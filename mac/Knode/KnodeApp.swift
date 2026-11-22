@@ -12,6 +12,9 @@ struct KnodeApp: App {
     @State private var agents: AgentsModel
     @State private var searchIndex: SearchIndexModel
     @State private var sources: SourcesModel
+    /// The sources Connect your things shows, in the main window: apart from Settings', which
+    /// may show another space at the same time.
+    @State private var connectSources: SourcesModel
     @State private var recording: RecordingController
     @State private var recordings: RecordingsProcessor
     /// Runs the calendar source for the spaces it is connected to, for the life of the app.
@@ -105,24 +108,31 @@ struct KnodeApp: App {
             Self.photosLibrarySyncer = photosSyncer
             Task { await photosSyncer.start() }
         }
-        _sources = State(initialValue: SourcesModel(
-            client: sourcesClient,
-            signIns: SourceSignIns(
-                [
-                    CalendarWire.source: CalendarAccessSignIn(store: calendarStore, client: calendarClient, openURL: { url in
-                        Task { @MainActor in NSWorkspace.shared.open(url) }
-                    }),
-                    PhotosLibraryWire.source: PhotosLibraryAccessSignIn(library: photoLibrary, client: photosLibraryClient, openURL: { url in
-                        Task { @MainActor in NSWorkspace.shared.open(url) }
-                    }),
-                ],
-                fallback: ServiceSourceSignIn(client: sourcesClient)
-            ),
-            openURL: { NSWorkspace.shared.open($0) },
-            startService: { await service.startService() },
-            contacts: testing ? NoContactStore() : SystemContactStore(),
-            preferences: testing ? nil : .standard
-        ))
+        let signIns = SourceSignIns(
+            [
+                CalendarWire.source: CalendarAccessSignIn(store: calendarStore, client: calendarClient, openURL: { url in
+                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                }),
+                PhotosLibraryWire.source: PhotosLibraryAccessSignIn(library: photoLibrary, client: photosLibraryClient, openURL: { url in
+                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                }),
+            ],
+            fallback: ServiceSourceSignIn(client: sourcesClient)
+        )
+        let accessCheck = SourceAccessCheck.live(client: sourcesClient, restartService: { await service.restartService() })
+        let makeSources = {
+            SourcesModel(
+                client: sourcesClient,
+                signIns: signIns,
+                openURL: { NSWorkspace.shared.open($0) },
+                startService: { await service.startService() },
+                contacts: testing ? NoContactStore() : SystemContactStore(),
+                preferences: testing ? nil : .standard,
+                accessCheck: accessCheck
+            )
+        }
+        _sources = State(initialValue: makeSources())
+        _connectSources = State(initialValue: makeSources())
         _searchIndex = State(initialValue: SearchIndexModel(service: ServiceSearchIndex(), settings: CoreKnodeSettings(), startService: { await service.startService() }))
     }
 
@@ -134,6 +144,7 @@ struct KnodeApp: App {
                 .environment(agents)
                 .environment(media)
                 .environment(recording)
+                .environment(connectSources)
                 .task {
                     // Once the knode command is installed on the first run: Connect your agents,
                     // unless Get started is open, which shows the same step.
@@ -172,6 +183,8 @@ struct KnodeApp: App {
                 Button("Uninstall Command Line Tool…") { appDelegate.installer.uninstall() }
                 Button("Connect Your Agents…") { model.showConnectAgents() }
                     .disabled(!model.canShowConnectAgents)
+                Button("Connect Your Things…") { model.showConnectSources() }
+                    .disabled(!model.canShowConnectSources)
             }
         }
 

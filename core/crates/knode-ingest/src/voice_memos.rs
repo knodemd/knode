@@ -55,7 +55,7 @@ use serde::{Deserialize, Serialize};
 use crate::recordings::{self, AudioInput, NewRecording, RecordingKind, Track};
 use crate::sources::sqlite::{self, DatabaseCopy};
 use crate::sources::{
-    Batch, Connector, Container, Cursor, FetchRequest, Fetched, Permission, SourceError,
+    Batch, Connector, Container, Cursor, FetchRequest, Fetched, Permission, Readiness, SourceError,
     SourceInfo, Trigger, Written,
 };
 
@@ -312,6 +312,14 @@ impl Connector for VoiceMemosConnector {
 
     fn check(&self) -> Result<(), SourceError> {
         self.snapshot().map(|_| ())
+    }
+
+    /// Whether `CloudRecordings.db` opens: macOS refuses it without Full Disk Access.
+    fn readiness(&self) -> Readiness {
+        match sqlite::readable(&self.database()) {
+            Ok(()) => Readiness::Ready,
+            Err(e) => Readiness::Blocked(e),
+        }
     }
 
     fn waiting(&self, cursor: &Cursor) -> bool {
@@ -733,6 +741,18 @@ impl Batch for VoiceMemosBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn readiness_says_whether_the_database_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let connector = VoiceMemosConnector::new(dir.path());
+        assert!(matches!(
+            connector.readiness(),
+            Readiness::Blocked(SourceError::Unavailable(_))
+        ));
+        std::fs::write(connector.database(), b"").unwrap();
+        assert!(matches!(connector.readiness(), Readiness::Ready));
+    }
 
     #[test]
     fn reads_core_data_times() {
