@@ -30,5 +30,7 @@
 	<string>Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Knode records your microphone only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Knode reads only the Photos albums you pick, after you connect the Photos library source to a space. It never changes your library, and your photos and videos stay on this Mac.</string>
 </dict>
 </plist>

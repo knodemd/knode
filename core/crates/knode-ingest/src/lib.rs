@@ -48,7 +48,8 @@
 //! Slack Web API, into the same nodes as a Slack export.
 //!
 //! Meetings recorded on the device, voice memos and audio files added by hand are stored by
-//! [`recordings`], with their transcript and their summary.
+//! [`recordings`], with their transcript and their summary. Photos are stored by [`photos`],
+//! with what the device reads in them, and [`media`] adds any photo, audio file or video.
 //! [`voice_memos::VoiceMemosConnector`] brings in the memos of Voice Memos on the Mac as
 //! recordings, with their audio attached, for the app to transcribe.
 
@@ -67,13 +68,17 @@ mod discover;
 mod exports;
 mod filter;
 mod gemini;
+pub mod media;
 mod model;
 mod opencode;
+pub mod photos;
+pub mod photos_library;
 mod reader;
 pub mod recordings;
 mod redact;
 mod render;
 pub mod sources;
+pub mod storage;
 
 /// The Slack connector: see [`slack::SlackConnector`].
 pub use chats::slack_live as slack;

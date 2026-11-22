@@ -120,6 +120,10 @@ struct SourceCard: View {
                     KHairline()
                     CalendarOptionsRows(space: space)
                 }
+                if source.id == PhotosLibraryWire.source, let space = sources.space {
+                    KHairline()
+                    PhotosLibraryOptionsRows(space: space)
+                }
                 KHairline()
                 HStack(spacing: KSpace.x2) {
                     KButton("Run now", icon: .refresh, size: .small) { Task { await sources.run(source) } }
@@ -580,8 +584,13 @@ private struct ContainersStep: View {
     var body: some View {
         let noun = flow.containerNoun
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation("Every one of your \(noun) comes in, and new ones too, except the ones you switch off. One switched off is never read again; what came from it stays."
-                + (flow.isManaging ? "" : " Nothing is read until you start it."))
+            if flow.source.picks {
+                KExplanation("Only the \(noun) you switch on are read, none until you pick one. One switched off is not read again; what came from it stays, marked as no longer read."
+                    + (flow.isManaging ? "" : " Nothing is read until you start it."))
+            } else {
+                KExplanation("Every one of your \(noun) comes in, and new ones too, except the ones you switch off. One switched off is never read again; what came from it stays."
+                    + (flow.isManaging ? "" : " Nothing is read until you start it."))
+            }
             if flow.containers.count > 8 {
                 KSearchField(placeholder: "Find", text: $filter, size: .small)
             }

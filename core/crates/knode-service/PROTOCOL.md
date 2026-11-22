@@ -70,7 +70,8 @@ grant takes effect on the next call:
 - With `read`, `recordings.get`, `recordings.pending` and `recordings.failed` are allowed; the
   other `recordings.*`
   methods store files of this machine and what the app made on the device, and are for people
-  only.
+  only. The same goes for `photos.*`: `photos.get`, `photos.pending` and `photos.failed` with
+  `read`, the others for people only.
 - Creating and renaming spaces, changing settings and folders, managing agents, keys and grants,
   `purge`, `markdown.folder.set`, `doc.peer`, `doc.merge` and every other method are for people
   only and fail with `forbidden`. (The authorship of merged Loro updates comes from their peers,
@@ -134,7 +135,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `onboarding.apply_into` | `space`, `plan` (a reviewed `knode onboard analyze` plan), `by` | The onboarding receipt. Applies the plan into this space instead of a new one, only while `space.set_up` is `false`: the source is checked against the plan, the plan is rehearsed in a throwaway space, then its documents, a `project` node per project with the documents `part-of` it and `onboarding.json` are written into the space, and `capture.enabled` is set to `off`. What the space held stays. Fails with `invalid` when the space is set up, the source changed or a note of the source has the id of a node already in the space, and then writes nothing. People only. |
 | `space.rename` | `space`, `name`, `by` | Space info, with the new name. Changes `name` in `manifest.json`; the package keeps its folder name. People only. |
 | `settings.get` | `space` | Every setting of the space, by key: `{ "space.id": "01K8…", "space.icon": "🌱" }`. A key left out has its default. Agents never get the settings of sources (`source.<id>`), whose exclusions name chats and mailboxes; `changes` and `change` give agents those changes without their values. |
-| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled` and `recordings.summaries` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); turning it on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
+| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
 | `folders.list` | `space` | The folders that feed the space, oldest first. See below. |
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
@@ -264,7 +265,7 @@ and their summary. Transcribing and summarising happen in the app, on the device
 store what it produces and say what is still to do. A recording is a node of kind `meeting`,
 `voice-memo` or `recording` with its audio files attached, its properties under `recording.`
 (`started_at`, `ended_at`, `duration_ms`, `source`, `key`, `language`, `transcript`, `summary`,
-`error`, `app`, `tracks`) and a `part-of` link to its project. Its transcript is a node of kind
+`error`, `app`, `tracks`, `original`) and a `part-of` link to its project. Its transcript is a node of kind
 `transcript`, `derived-from` it.
 
 Every method returns a recording, or a list of them:
@@ -275,7 +276,7 @@ Every method returns a recording, or a list of them:
   "started_at": 1795343400000, "ended_at": 1795345200000, "duration_ms": 1800000,
   "source": "recorder", "key": null, "language": "es-ES",
   "transcript": "done", "summary": "pending", "error": null, "app": "zoom.us",
-  "project": "01J…", "transcript_id": "01J…",
+  "project": "01J…", "transcript_id": "01J…", "original": null,
   "tracks": [{ "name": "microphone.m4a", "track": "microphone" }, { "name": "system.m4a", "track": "system" }]
 }
 ```
@@ -284,14 +285,19 @@ Every method returns a recording, or a list of them:
 or `file`. `track` is `microphone` (the person), `system` (the others in an online meeting) or
 `mixed` (everyone in one file). `transcript` is `pending`, `done` or `failed`; `summary` is
 `pending`, `done`, `off`, `unavailable` or `failed`; `error` says why a stage failed or is
-unavailable. Times are Unix milliseconds.
+unavailable. Times are Unix milliseconds. An audio file or a video added by hand is a
+`recording` with source `file`, the file attached as its one `mixed` track (a video's audio track
+is what the app transcribes) and `key` `sha256:<hex>` of the file, so the same file added again is
+the same recording. `original` names the file the audio was taken from when that file is not
+attached: a video larger than 100 MB, whose audio the app extracts and attaches instead.
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `recordings.create` | `space`, `kind`, `title`, `started_at`, `ended_at`, `project`?, `audio` (`[{ "path" (absolute), "track" }]`), `key`?, `app`?, `summaries`? (bool, `true` when omitted), `by` | The recording. Every file is checked first (it must exist, up to 100 MB), then the node is created with a header saying when and for how long, an `![[name]]` embed per file, the files attached (copied) and a `part-of` link to `project`; `recording.key` is written last, and a node left half made by a failed step is deleted, so a key the space has always names a whole recording. `transcript` is `pending`; `summary` is `pending` with `summaries`, else `off`. A `key` the space already has returns that recording, after attaching (and embedding) each file of `audio` whose `track` it has no attached file for and adding the `part-of` link to `project` if missing; its `tracks` list only what is attached. People only. |
+| `recordings.create` | `space`, `kind`, `title`, `started_at`, `ended_at`, `project`?, `audio` (`[{ "path" (absolute), "track" }]`), `key`?, `app`?, `summaries`? (bool, `true` when omitted), `original`?, `original_path`?, `by` | The recording. Every file is checked first (it must exist, up to 100 MB), then the node is created with a header saying when and for how long (when `ended_at` is `started_at`, only when it was recorded) and, with `original`, a line saying the audio was taken from it and it is not in the space (or, with `original_path` in a space that keeps large originals, that the space keeps it too, attached up to 4 GB: see Storage), an `![[name]]` embed per file, the files attached (copied) and a `part-of` link to `project`; `recording.key` is written last, and a node left half made by a failed step is deleted, so a key the space has always names a whole recording. `transcript` is `pending`; `summary` is `pending` with `summaries`, else `off`. A `key` the space already has returns that recording, after attaching (and embedding) each file of `audio` whose `track` it has no attached file for and adding the `part-of` link to `project` if missing; its `tracks` list only what is attached. People only. |
 | `recordings.pending` | `space` | The recordings whose transcript is `pending`, or whose summary is `pending` while the transcript is `done`, oldest first (by `started_at`). A recording that cannot be read is left out (and logged) rather than failing the list. |
 | `recordings.failed` | `space` | The recordings whose transcript is `failed`, or whose summary is `failed` or `unavailable`, newest first (by `started_at`): those the app offers to try again with `recordings.retry`. A recording that cannot be read is left out (and logged). |
 | `recordings.get` | `space`, `id` | The recording. Fails with `not_found` without such a node and `invalid` for a node that is not a recording. |
+| `recordings.find` | `space`, `key` | The recording whose `recording.key` is `key` (`sha256:<hex>` of its file), or `null`. The app asks before taking the audio out of a file too large to attach, so a file added again is not extracted again. People only. |
 | `recordings.transcript` | `space`, `id`, `transcript` (`{ "language"?, "engine", "segments": [{ "start_ms", "end_ms", "speaker", "text" }] }`), `by` | The recording. Creates its transcript node, `Transcript: <title> (<YYYY-MM-DD HH:MM>)` with the local time the recording started (followed by ` 2`, ` 3`... when another node already has that title, so the link finds this transcript), or replaces the one written before (keeping its title while no other node takes it): a line naming the engine, then one paragraph per turn (a run of segments by the same speaker), `**Speaker** (HH:MM:SS): text`. Sets `transcript` to `done` and `language`, removes `error` (unless the summary failed) and adds a `[[Transcript: …]]` line to the recording's body, after its embeds. People only. |
 | `recordings.summary` | `space`, `id`, `summary` (`{ "model", "overview", "key_points", "decisions", "action_items": [{ "task", "owner"? }], "open_questions" }`), `by` | The recording. Writes the minutes into its body between a `<!-- knode:minutes -->` line and a `<!-- /knode:minutes -->` line (HTML comments: hidden in Markdown, kept as they are in Markdown files): `## Summary`, `## Key points`, `## Decisions`, `## Action items` (`- [ ] task — owner`) and `## Open questions`, leaving out empty ones, and a line saying `model` wrote them on this Mac from the transcript. When the body has the two lines once, in order, only what is between them is replaced; otherwise the block is added after the header, embeds and transcript link. Text outside the markers is never changed. Sets `summary` to `done`. People only. |
 | `recordings.fail` | `space`, `id`, `stage` (`transcript` or `summary`), `state` (`failed`, or `unavailable` for a summary), `error`, `by` | The recording, with the stage in that state and `error` set. People only. |
@@ -304,6 +310,48 @@ changed with `settings.get` and `settings.set`; the app passes it as `summaries`
 recording. Agents with `read` may call `recordings.get`, `recordings.pending` and
 `recordings.failed`; the other
 methods are for people only.
+
+### Photos
+
+Photos added to a space, with what the device reads in them. Reading happens in the app, on the
+device (Vision on the Mac: the text in the photo and labels for what it shows); these methods
+store what it finds and say what is still to read. A photo is a node of kind `photo` with its
+original file attached unchanged, its properties under `photo.` (`taken_at`, `latitude`,
+`longitude`, `place`, `camera`, `width`, `height`, `key`, `file`, `reading`, `error`) and a
+`part-of` link to its project. Where the space setting `photos.location` is `off`, no
+`latitude`, `longitude` or `place` is stored (`on`, the default also when it is not set; read and
+changed with `settings.get` and `settings.set`). Setting it to `off` also removes them from every
+photo of the space, and the place from each first line still as Knode wrote it; a reading never
+brings them back. The attached original is never changed, so its own EXIF data, location
+included, stays in the file. Coordinates out of range (a bad GPS reading) are dropped, not
+refused.
+
+Every method returns a photo, or a list of them:
+
+```json
+{
+  "id": "01J…", "title": "IMG_0001", "file": "IMG_0001.HEIC", "key": "sha256:…",
+  "metadata": { "taken_at": 1795343400000, "latitude": 40.416775, "longitude": -3.70379,
+                "place": "Madrid", "camera": "Apple iPhone 16 Pro", "width": 4032, "height": 3024 },
+  "reading": "done", "error": null, "project": "01J…"
+}
+```
+
+Every part of `metadata` may be missing. `place` is there only when the device named the place
+without the network. `reading` is `pending`, `done` or `failed`; `error` says why it failed.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `photos.create` | `space`, `path` (absolute), `title`? (the file's name without its extension when empty), `project`?, `metadata`?, `by` | The photo. The file is checked first (it must exist, up to 100 MB), then the node is created with a first line saying when and where it was taken (`Taken on Sunday 22 November 2026 at 10:30, in Madrid, with Apple iPhone 16 Pro.`, or `A photo.`), an `![[name]]` embed, the file attached (copied, unchanged) and a `part-of` link to `project`; `photo.key`, the `sha256:<hex>` of the file, is written last, and a node left half made by a failed step is deleted. `reading` is `pending`. The same file (by hash) the space already holds returns that photo, with the `part-of` link to `project` added. A latitude outside -90..90 or a longitude outside -180..180 is dropped, both coordinates, not refused. People only. |
+| `photos.pending` | `space` | The photos whose `reading` is `pending`, oldest first. A photo that cannot be read is left out (and logged). |
+| `photos.failed` | `space` | The photos whose `reading` is `failed`, newest first. |
+| `photos.get` | `space`, `id` | The photo. Fails with `not_found` without such a node and `invalid` for a node that is not a photo. |
+| `photos.reading` | `space`, `id`, `reading` (`{ "engine", "text", "labels": [..], "description"?, "metadata"? }`), `by` | The photo. Writes what was read into its body between a `<!-- knode:photo-reading -->` line and a `<!-- /knode:photo-reading -->` line: `## Text in the photo` (the lines found, each kept on its own line; a line starting with `#` or `>` is kept as text), `## What it shows` (the labels, once each, comma separated), `## Description`, leaving out empty ones (`Nothing to read in this photo.` when all are), and a line saying `engine` read it on this Mac. When the body has the two lines once, in order, only what is between them is replaced; otherwise the block is added after the embed. `metadata` adds to the photo's properties (no location where `photos.location` is `off`), and the first line is said again when it is still the one Knode wrote. Sets `reading` to `done` and removes `error`. People only. |
+| `photos.fail` | `space`, `id`, `error`, `by` | The photo, with `reading` `failed` and `error` set. People only. |
+| `photos.retry` | `space`, `id`, `by` | The photo, with `reading` back to `pending` and `error` removed. People only. |
+
+The writes announce the photo as a change. The app writes readings as `{ "kind": "system",
+"actor": "photos", "source": "apple-vision" }`.
 
 ### Data exports
 
@@ -337,6 +385,7 @@ file. With `from` `apple-notes` or `bear` and no `path`, the app's own notes on 
 | `telegram` | A Telegram Desktop export in JSON: the folder with `result.json` (one chat, or the whole account), a `.zip` of it, or the `result.json`. One `chat` node per chat, as for `whatsapp`; formatted text becomes Markdown and replies name the message they answer |
 | `slack` | A Slack workspace export: the `.zip` or its folder (`users.json`, `channels.json`, and a folder of day files per conversation). One `chat` node per channel, group or direct message; each thread its own `chat` node, `part-of` its channel; the members who wrote or were mentioned `person` nodes, found again by `slack.user`, mentions `[[links]]` to them and chats `related` to who wrote in them. Files are links, or attached when the export has them in `__uploads/` |
 | `claude-code-memory` | Claude Code's `.claude` folder or its `projects` folder; without `path`, `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`, of the service. Each `<folder>/memory/*.md` but `MEMORY.md` becomes a note (`markdown.path` `claude-code-memory/<folder>/<file>`), `part-of` the project its folder belongs to; folders that are symbolic links are left out |
+| `media` | A photo (`.heic`, `.heif`, `.jpg`, `.jpeg`, `.png`), an audio file (`.m4a`, `.mp3`, `.wav`, `.aac`, `.aif`, `.aiff`, `.caf`, `.flac`, `.qta`) or a video (`.mov`, `.mp4`, `.m4v`), found by its extension; or, named with `from`, a folder, read three folders deep. Each file becomes a `photo` (`photos.create`, without metadata: the app reads it) or a `recording` with source `file` (`recordings.create`, titled after the file, started when it was last changed, of unknown length), its original attached; `key` `sha256:<hex>` finds the same file again, `unchanged`. A file larger than 100 MB is refused (the Mac app takes larger videos and keeps their audio); in a folder it is `skipped`. `attached` counts the new files |
 
 ```json
 { "source": "kindle", "format": "Kindle clippings", "from": "/Users/ada/Downloads/My Clippings.txt",
@@ -556,6 +605,11 @@ source's id (`whatsapp`, `apple-mail`...).
 | `sources.include` | `space`, `source`, `id`, `by` | The source, reading `id` again from now on |
 | `sources.media` | `space`, `source`, `max_mb`?, `by` | The source. The largest photo or file it downloads in this space from its next run, in megabytes (`0` for none), kept as `setting.media_max_mb`; without `max_mb`, the connector's default (Telegram: 20 MB). Larger ones are named in the text as not downloaded. Only sources whose `media` is `true` read it |
 | `sources.containers` | `space`, `source` | `[{ "id", "name", "excluded" }]`: the chats, channels or folders the connector has now, to choose what to exclude |
+
+A connector whose status has `"picks": true` (`photos-library`) reads only the containers the
+person picks, none until they pick one: its containers show `excluded` `true` unless picked;
+`sources.include` (with `name`?) picks one and `sources.exclude` drops it, and its setting keeps
+them as `include`.
 | `sources.run` | `space`, `source` | The source. Runs it now, without waiting for it to finish; for a connector the app runs (`calendar`), sets its `next_run` to now so the app runs it |
 | `sources.disconnect` | `space`, `source`, `by` | `true`. Removes its settings and forgets its state on this machine; what it brought in stays. A connector signed in to an account is signed out, and its session forgotten, once no space the service knows has it connected (a space it cannot read counts as having it) |
 | `sources.account` | `source` | Whether the connector is signed in to the account it reads, on this machine: `{ "state": "signed-out" }`, `{ "state": "code-sent", "via"? }`, `{ "state": "password-needed", "hint"? }`, `{ "state": "open-browser", "url" }` or `{ "state": "signed-in", "account" }`. `unavailable` for a connector with no account |
@@ -658,7 +712,8 @@ space from a Google Takeout `.mbox`, Apple Mail or the other connector is found 
 only in the system keychain, and are forgotten when the connector signs out or is disconnected
 from the last space that had it.
 
-The `calendar` connector is run by the Knode app, not by the service (see Calendar, below).
+The `calendar` and `photos-library` connectors are run by the Knode app, not by the service
+(see Calendar and Photos library, below).
 
 ## Calendar
 
@@ -737,6 +792,76 @@ first 1600 characters of an event's notes (the body keeps 1500).
 
 The window: from `days_back` days before the start of today (with the history `from-today`,
 never before the day the source was connected) to `days_ahead` days after the end of today.
+
+## Photos library
+
+The Photos library of a Mac is reached only through PhotoKit, which only the app can use. So the
+`photos-library` connector is *app-driven*, like the calendar: Knode Service lists it with the
+other connectors (`permissions` `["photos"]`, `container` `album`, `picks` `true`), keeps its
+settings in each space (on, the history, the albums picked) and its state on this machine, and
+never runs it itself; it asks the app to run it by setting its `next_run` (15 minutes after a run;
+at once after `sources.run` or a change of `photos_library.configure`). Only the albums the person
+picks are read, none until they pick one. A run of the app, for each space: `photos_library.plan`;
+list the identifiers of every asset in the albums picked; ask `photos_library.known` which the
+space has; export each new one and hand it to `photos_library.add`; end with
+`photos_library.sync`. Everything is written with the provenance
+`{ "kind": "system", "actor": "photos-library" }`. All `photos_library.*` methods are for people
+only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `photos_library.plan` | `space` | `{ "on", "albums", "since"?, "icloud", "room", "token"?, "next_run"? }`: whether to read anything (off when paused or when `sources` or `capture` is off in `config.toml`), the albums picked (`[{ "id", "name" }]`), with the history `from-today` the start of the day it was connected (Unix milliseconds; older assets are left out), whether assets kept only in iCloud are downloaded, whether the space is under its soft limit (`storage.check`; when not, nothing new is added), the change token saved by the last run, and when the next run is asked for. Fails with `invalid` when the source is not connected. |
+| `photos_library.albums` | `albums` (`[{ "id", "name" }]`) | `true`. The albums this Mac has, for `sources.containers`. Kept in memory. |
+| `photos_library.known` | `space`, `ids` | The identifiers of `ids` the space holds already, in order. |
+| `photos_library.add` | `space`, `asset` | `{ "node", "created", "room" }`: the node (`{ "type": "photo", ... }` as `photos.get`, or `{ "type": "recording", ... }` as `recordings.get`), whether it is new, and whether the space is still under its soft limit. An asset the space holds is returned unchanged. Fails with `invalid` when the source is paused, or for an asset taken before the day a `from-today` source was connected. |
+| `photos_library.sync` | `space`, `albums`?, `present`?, `token`?, `added`?, `waiting`?, `held`? | `{ "marked": { "removed", "restored" }, "source" }`. With `present` (every identifier in the albums picked now), marks the nodes whose assets are not among them and restores those back. Records the run (`last_items` = `added`, the cursor = `token`) with a notice when assets `waiting` for iCloud or `held` by the soft limit, and asks for the next run in 15 minutes. Marks nothing when the source is paused. |
+| `photos_library.fail` | `space`, `kind` (`permission`, `unavailable` or `failed`), `message` | The source, with the run failed: `permission` and `unavailable` show `needs-attention`. |
+| `photos_library.options` | `space` | `{ "icloud" }`: `false` unless changed. Kept in the space setting `photos_library.icloud` (`on`, else absent). |
+| `photos_library.configure` | `space`, `icloud`?, `by` | The options, after the change. |
+
+An asset in `photos_library.add`:
+
+```json
+{ "id": "9F983DBA-EC35-42B8-8773-B597CF782EDD/L0/001", "kind": "photo",
+  "path": "/private/var/folders/…/IMG_0042.HEIC", "title": "IMG_0042",
+  "created_at": 1795510800000, "metadata": { "width": 4032, "height": 3024, "latitude": 40.4, "longitude": -3.7 } }
+```
+
+`id` is the asset's PhotoKit `localIdentifier`, stable for a library on one Mac. `kind` is `photo`
+(`path` is the original, unchanged, with the photo's `metadata` as in `photos.create`) or `video`
+(`path` is the original or, for a video larger than 100 MB, the audio taken from it, with
+`original` naming the original and `original_path` the exported original; `duration_ms` is its
+length). Paths are absolute; the app deletes its exports after the call.
+
+A photo becomes a `photo` node (`photos.create`), a video a `recording` node with source `file`
+(`recordings.create` with `key` `photos-library:<id>`); both are read or transcribed on the device
+like any other. Each keeps `photos_library.id` (the identifier) and `photos_library.state`
+(`present` or `removed`). Adding the same asset again finds it by its identifier, so nothing is
+duplicated; an asset with the same content as a photo the space has is that photo, and its
+identifier is kept as an alias (`photos_library.alias.<hash>`). An asset that left the albums
+read (deleted, taken out of the album, or an album no longer picked) is marked `removed` and its
+body starts with `**No longer in the Photos albums this space reads.**`; it is never deleted, and
+one that comes back is restored.
+
+## Storage
+
+How much room a space takes and what fills it, and its limits. Sizes are computed on the device;
+blobs are counted once. All `storage.*` methods are for people only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `storage.summary` | `space`, `top`? (20, at most 200) | `{ "total", "kinds": { "notes", "photos", "videos", "audio", "other", "deleted" }, "nodes", "files", "photos", "recordings", "sources": [{ "actor", "kind", "size", "files" }], "largest": [{ "node", "title", "kind", "name", "size", "media_type", "added_by" }], "limits", "over" }`. `total` is the whole package on disk; `notes` the database (text, history, index) and `sync/`; `photos`, `videos`, `audio` and `other` the attached files by media type; `deleted` the files only deleted nodes use (a purge frees them). `sources` says who attached how much, largest first; `largest` lists the largest files of nodes that are not deleted. `over` is whether `total` is past the soft limit. |
+| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). |
+| `storage.configure` | `space`, `warn_at`?, `keep_large_originals`?, `by` | The limits after the change. |
+
+The limits: `{ "max_file", "max_original", "keep_large_originals", "warn_at" }`. One file is at
+most `max_file` (100 MB). A video larger than that keeps only the audio taken from it, with the
+original left where it was, unless the space keeps large originals (`keep_large_originals`, the
+space setting `media.keep_large_originals`, off by default): then `recordings.create` with
+`original_path` attaches the original too, up to `max_original` (4 GB). `warn_at` is the soft
+limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` never warns): past
+it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
+room is `attachment.remove`, which can be undone.
 
 ## Search
 

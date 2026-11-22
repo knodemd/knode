@@ -346,8 +346,10 @@ final class SourceConnectFlow: Identifiable {
     }
 
     /// What the sign-in step is called: a source that needs a system permission, such as the
-    /// calendar, asks for it there.
-    private var signInStepName: String { source.permissions.contains(.calendar) ? "Access" : "Sign in" }
+    /// Photos library, asks for it there.
+    private var signInStepName: String {
+        source.permissions.contains(.calendar) || source.permissions.contains(.photos) ? "Access" : "Sign in"
+    }
 
     var stepIndex: Int {
         let names = steps
@@ -604,6 +606,7 @@ enum SourceText {
         case "folder": "folders"
         case "mailbox": "mailboxes"
         case "calendar": "calendars"
+        case "album": "albums"
         default: "conversations"
         }
     }

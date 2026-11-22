@@ -34,6 +34,7 @@ pub mod imap;
 mod mail_live;
 #[cfg(test)]
 mod mail_test_support;
+pub mod photos_library;
 pub(crate) mod runtime;
 pub mod telegram;
 
@@ -107,6 +108,10 @@ pub fn builtin_connectors_with(contacts: &Arc<ContactBook>) -> Vec<Arc<dyn Conne
     // Read by the Knode app through EventKit, and handed to the service with `calendar.sync`.
     #[cfg(target_os = "macos")]
     connectors.push(Arc::new(calendar::CalendarConnector));
+    // Read by the Knode app through PhotoKit, and handed to the service with
+    // `photos_library.add`.
+    #[cfg(target_os = "macos")]
+    connectors.push(Arc::new(photos_library::PhotosLibraryConnector));
     connectors.push(Arc::new(telegram::connector()));
     connectors.push(Arc::new(gmail::GmailConnector::new()));
     connectors.push(Arc::new(imap::ImapConnector::new()));
@@ -272,6 +277,11 @@ fn importer_info(source: ImportSource) -> SourceInfo {
             "The memory Claude Code keeps for each folder it works in",
             &[],
         ),
+        ImportSource::Media => (
+            "Photos, videos and audio",
+            "Photos, videos and audio files, read and transcribed on this Mac",
+            &[],
+        ),
     };
     SourceInfo {
         id: source.id().to_string(),
@@ -281,6 +291,7 @@ fn importer_info(source: ImportSource) -> SourceInfo {
         permissions: permissions.to_vec(),
         container: None,
         media: false,
+        picks: false,
     }
 }
 
@@ -301,6 +312,10 @@ pub struct SourceSetting {
     /// The chats, channels or folders excluded: never read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<Container>,
+    /// For a source that reads only what the person picks ([`SourceInfo::picks`]), the albums
+    /// picked: only these are read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<Container>,
     /// The largest photo or file it downloads, in megabytes (`0` for none), for a connector
     /// with [`SourceInfo::media`]; `None` for the connector's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +547,17 @@ impl Registry {
             .insert(id.to_string(), containers);
     }
 
+    /// The name the app last reported for a container of a connector it runs.
+    pub(crate) fn reported_name(&self, id: &str, container: &str) -> Option<String> {
+        self.reported
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)?
+            .iter()
+            .find(|c| c.id == container)
+            .map(|c| c.name.clone())
+    }
+
     pub(crate) fn connector(&self, id: &str) -> Option<&Arc<dyn Connector>> {
         self.connectors.iter().find(|c| c.info().id == id)
     }
@@ -739,6 +765,21 @@ impl Registry {
                     container: excluded.clone(),
                     excluded: true,
                 });
+            }
+        }
+        if connector.info().picks {
+            // Only the picked ones are read: every other one shows as left out, and a picked one
+            // the source no longer lists is kept, so it can be dropped.
+            for info in &mut out {
+                info.excluded = !setting.include.iter().any(|i| i.id == info.container.id);
+            }
+            for picked in &setting.include {
+                if !out.iter().any(|c| c.container.id == picked.id) {
+                    out.push(ContainerInfo {
+                        container: picked.clone(),
+                        excluded: false,
+                    });
+                }
             }
         }
         Ok(out)
@@ -1048,6 +1089,7 @@ pub fn connect_with(
         since: start_of_today(),
         exclude: Vec::new(),
         media_max_mb: None,
+        include: Vec::new(),
     };
     write_setting(space, id, Some(&setting), by)?;
     Ok(setting)
@@ -1127,6 +1169,50 @@ pub fn include(
         )));
     }
     write_setting(space, id, Some(&setting), by)?;
+    Ok(setting)
+}
+
+/// Picks a container (an album) for a source that reads only what the person picks: it is read
+/// from now on. Picking one picked already renames it. Returns the settings.
+pub fn pick(
+    space: &mut Space,
+    id: &str,
+    container: Container,
+    by: &Provenance,
+) -> knode_format::Result<SourceSetting> {
+    person(by)?;
+    let container_id = container.id.trim().to_string();
+    if container_id.is_empty() {
+        return Err(invalid("the id of what to pick is empty"));
+    }
+    let mut setting = source_setting(space, id)?.ok_or_else(|| not_connected(id))?;
+    let name = match container.name.trim() {
+        "" => container_id.clone(),
+        name => name.to_string(),
+    };
+    match setting.include.iter_mut().find(|c| c.id == container_id) {
+        Some(existing) => existing.name = name,
+        None => setting.include.push(Container::new(container_id, name)),
+    }
+    write_setting(space, id, Some(&setting), by)?;
+    Ok(setting)
+}
+
+/// Drops a container picked before: it is not read any more; what came from it stays. Dropping
+/// one that is not picked changes nothing. Returns the settings.
+pub fn unpick(
+    space: &mut Space,
+    id: &str,
+    container_id: &str,
+    by: &Provenance,
+) -> knode_format::Result<SourceSetting> {
+    person(by)?;
+    let mut setting = source_setting(space, id)?.ok_or_else(|| not_connected(id))?;
+    let before = setting.include.len();
+    setting.include.retain(|c| c.id != container_id.trim());
+    if setting.include.len() != before {
+        write_setting(space, id, Some(&setting), by)?;
+    }
     Ok(setting)
 }
 

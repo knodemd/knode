@@ -144,6 +144,10 @@ pub struct SourceInfo {
     /// space ([`FetchRequest::media_max_bytes`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub media: bool,
+    /// Whether only the containers the person picks are read, none until they pick some
+    /// (`true`), instead of every one but those excluded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picks: bool,
 }
 
 impl SourceInfo {
@@ -161,6 +165,7 @@ impl SourceInfo {
             permissions: Vec::new(),
             container: None,
             media: false,
+            picks: false,
         }
     }
 
@@ -179,6 +184,14 @@ impl SourceInfo {
     /// The same source, whose `container`s (`chat`, `channel`, `folder`) can be excluded.
     pub fn excluding(mut self, container: impl Into<String>) -> Self {
         self.container = Some(container.into());
+        self
+    }
+
+    /// The same source, which reads only the `container`s (`album`) the person picks: none
+    /// until they pick one.
+    pub fn picking(mut self, container: impl Into<String>) -> Self {
+        self.container = Some(container.into());
+        self.picks = true;
         self
     }
 }

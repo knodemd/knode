@@ -16,6 +16,10 @@ struct KnodeApp: App {
     @State private var recordings: RecordingsProcessor
     /// Runs the calendar source for the spaces it is connected to, for the life of the app.
     @MainActor private static var calendarSyncer: CalendarSyncer?
+    /// Runs the Photos library source for the spaces it is connected to, for the life of the app.
+    @MainActor private static var photosLibrarySyncer: PhotosLibrarySyncer?
+    @State private var photos: PhotosProcessor
+    @State private var media: MediaImporter
 
     init() {
         KFont.register()
@@ -41,6 +45,12 @@ struct KnodeApp: App {
             spaceURLs: { [model] in model.recordingSpaceURLs }
         )
         _recordings = State(initialValue: recordings)
+        // Photos are read, and audio and video added by hand transcribed, on this Mac too.
+        let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs })
+        _photos = State(initialValue: photos)
+        _media = State(initialValue: MediaImporter(store: store) { url, kind in
+            if kind == .photo { photos.scan(spaceAt: url) } else { recordings.scan(spaceAt: url) }
+        })
         let recording = RecordingController(
             recorder: MeetingRecorder(),
             sink: StoreRecordingSink(store: store, calendar: ServiceCalendarClient()),
@@ -54,6 +64,7 @@ struct KnodeApp: App {
                 Task {
                     await store.serviceDidStart()
                     recordings.serviceDidStart()
+                    photos.serviceDidStart()
                     if !testing { await recording.saveUnsaved() }
                 }
             }
@@ -61,6 +72,7 @@ struct KnodeApp: App {
         service.start()
         if !testing {
             recordings.start()
+            photos.start()
             // Recordings that could not be saved before, such as when the app quit while saving.
             Task { await recording.saveUnsaved() }
         }
@@ -76,18 +88,31 @@ struct KnodeApp: App {
         // as a source and writes its events. Access is asked for only when it is connected.
         let calendarStore = EventKitCalendarStore()
         let calendarClient = ServiceCalendarClient()
+        // The Photos library is read here, through PhotoKit, and handed to Knode Service, which
+        // lists it as a source and writes its photos and videos. Access is asked for only when it
+        // is connected.
+        let photoLibrary = PhotoKitLibrary()
+        let photosLibraryClient = ServicePhotosLibraryClient()
         let sourcesClient = ServiceSourcesClient()
         if !testing {
             let syncer = CalendarSyncer(store: calendarStore, client: calendarClient)
             Self.calendarSyncer = syncer
             Task { await syncer.start() }
+            let photosSyncer = PhotosLibrarySyncer(library: photoLibrary, client: photosLibraryClient)
+            Self.photosLibrarySyncer = photosSyncer
+            Task { await photosSyncer.start() }
         }
         _sources = State(initialValue: SourcesModel(
             client: sourcesClient,
             signIns: SourceSignIns(
-                [CalendarWire.source: CalendarAccessSignIn(store: calendarStore, client: calendarClient, openURL: { url in
-                    Task { @MainActor in NSWorkspace.shared.open(url) }
-                })],
+                [
+                    CalendarWire.source: CalendarAccessSignIn(store: calendarStore, client: calendarClient, openURL: { url in
+                        Task { @MainActor in NSWorkspace.shared.open(url) }
+                    }),
+                    PhotosLibraryWire.source: PhotosLibraryAccessSignIn(library: photoLibrary, client: photosLibraryClient, openURL: { url in
+                        Task { @MainActor in NSWorkspace.shared.open(url) }
+                    }),
+                ],
                 fallback: ServiceSourceSignIn(client: sourcesClient)
             ),
             openURL: { NSWorkspace.shared.open($0) },
@@ -104,6 +129,7 @@ struct KnodeApp: App {
                 .knodeTheme(background: true)
                 .environment(model)
                 .environment(agents)
+                .environment(media)
 
                 .task {
                     // Once the knode command is installed on the first run: Connect your agents,
@@ -133,7 +159,7 @@ struct KnodeApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 760)
         .commands {
-            SpaceCommands(model: model)
+            SpaceCommands(model: model, media: media)
             #if DEBUG
             DesignGalleryCommands()
             #endif
@@ -173,6 +199,7 @@ struct KnodeApp: App {
 
         MenuBarExtra {
             ServiceMenu(monitor: service, model: model, searchIndex: searchIndex, recording: recording, recordings: recordings)
+                .environment(photos)
         } label: {
             if recording.isRecording {
                 // Always visible while recording: a dot and the time, beside the icon.
@@ -226,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct SpaceCommands: Commands {
     let model: AppModel
+    let media: MediaImporter
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -245,6 +273,10 @@ struct SpaceCommands: Commands {
                 model.sheet = .newSpace
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
+
+            Divider()
+            MediaMenuItems(model: model, media: media)
+            Divider()
 
             Button("Open Space…") {
                 if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }

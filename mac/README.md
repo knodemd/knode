@@ -209,6 +209,80 @@ The pieces are in `Knode/Calendar`: the event store behind a protocol (`Calendar
 the Connect sheet (`CalendarAccessSignIn`), and the views. Tests use a fake store and never ask
 for access.
 
+## Photos, recordings and videos
+
+**File > Add Photos…** and **Add Recording or Video…**, or dropping files on the note list, add
+photos (HEIC, JPEG, PNG), audio files and videos to the open space, in its selected project. Each
+file becomes one node with the original attached unchanged, and the same file added again (by its
+SHA-256, `photo.key` or `recording.key`) is found, not copied twice. `MediaImporter` does it:
+
+- A photo is stored with `photos.create`, with the date, place (coordinates), camera and size its
+  file says, read with ImageIO. `PhotosProcessor` then reads every photo a space says is still to
+  read (`photos.pending`), on this Mac, with Vision: the text in it (`VNRecognizeTextRequest`,
+  accurate, the language found by itself) and up to eight labels above 30% confidence
+  (`VNClassifyImageRequest`), stored with `photos.reading` between `<!-- knode:photo-reading -->`
+  markers, so search finds "the whiteboard photo". The place is never named: that needs the
+  network, so photos keep only coordinates. The space setting `photos.location` (`off`, with
+  `knode spaces photo-location <space> off`) keeps coordinates out. Readings are written as
+  `{ "kind": "system", "actor": "photos", "source": "apple-vision" }`; a photo that cannot be
+  read is `failed`, with **Retry** in the menu bar.
+- An audio file or a video is a recording (`recordings.create`, kind `recording`, source `file`),
+  titled after the file, from its creation date and for its length, with the file as its `mixed`
+  track, so `RecordingsProcessor` transcribes it and writes minutes like a meeting. A video is
+  always decoded through `AVAssetReader`, which reads its audio track.
+- A file larger than the 100 MB a space keeps in one attachment is never changed. For audio or
+  video, its audio is extracted on this Mac as mono AAC at 64 kbit/s (about 30 MB an hour) and
+  attached instead, and the recording says the original stays where it was (`recording.original`);
+  audio still over 100 MB, or a photo over 100 MB, is refused with why. A space that keeps large
+  originals (Settings > Spaces > Storage, `media.keep_large_originals`, off by default) attaches
+  the original too, up to 4 GB: the app always hands its path (`original_path`) and the core
+  decides.
+- Files that would take the space past its size limit (`storage.check`) are added only after
+  **Add Anyway**.
+
+`knode import <file>` (or `--from media <folder>`) adds the same nodes without the app; the app
+reads and transcribes them once it opens the space.
+
+### Photos library
+
+The **Photos library** source (Settings > Sources, `photos-library`) brings in the photos and
+videos of the albums the person picks, and only those: none until they pick one. PhotoKit is
+reached only by the app, so the connector is app-driven (`PROTOCOL.md`, "Photos library"):
+`PhotosLibrarySyncer` reads it and Knode Service writes.
+
+- Connecting it asks for Photos access in the Connect sheet (`PhotosLibraryAccessSignIn`), never
+  before; the albums step then lists the albums of the Mac to switch on (`picks`: switching one
+  on is `sources.include`, off is `sources.exclude`). `NSPhotoLibraryUsageDescription` and the
+  `com.apple.security.personal-information.photos-library` entitlement allow it.
+- A run, for each space: `photos_library.plan`, every asset of the albums picked, which the space
+  has (`photos_library.known`), then each new one exported with `PHAssetResourceManager` (a
+  photo's original HEIC or JPEG unchanged; a video, or its audio as AAC when the video is over
+  100 MB, with the original's path for a space that keeps large originals) and handed to
+  `photos_library.add`. The export is deleted after the call. `photos_library.sync` ends the run
+  with every identifier still in the albums, so the assets that left them are marked, never
+  deleted, and the library's change token.
+- Nothing is duplicated: each node keeps the asset's `localIdentifier`, stable for a library on
+  one Mac, and the same asset is never exported twice. Photos are then read by
+  `PhotosProcessor` and videos transcribed by `RecordingsProcessor`, like any other.
+- It runs every minute, at once when the library changes (`PHPhotoLibraryChangeObserver`), when
+  the albums picked change or when the service asks (Run now). With the same change token as the
+  last run and no request, nothing is read.
+- An original kept only in iCloud waits until the Mac has it, unless **Download from iCloud** is
+  on for the space (`photos_library.configure`). History From today leaves out what was taken
+  before the day it was connected. Once the space is past its size limit nothing new is added;
+  the source says how many wait.
+
+### Storage
+
+Settings > Spaces shows **Storage** for the space chosen: its total size; by kind (notes, photos,
+videos, audio, other files, and files of deleted nodes that a purge frees); who added how much;
+the largest files with **Show** (opens the node) and **Remove** (after a confirmation; the node
+keeps its text and the history can undo it); the size past which imports ask first and the
+Photos library holds back (10 GB unless changed, or Never); and whether large video originals are
+kept. Every size is computed by the core (`storage.summary`, `storage.check`,
+`storage.configure`, or `KnodeSpace.storageSummary` and friends when the app holds the space);
+`SpaceStorageModel` only shows them.
+
 ## Menu bar and the knode command
 
 The menu bar item shows whether Knode Service is running, the spaces it has open and how many
@@ -329,6 +403,9 @@ source file of `knode-cli` or of a crate it uses is missing from that list.
 | `Knode/Markdown` | The block parser behind the preview and `[[links]]` |
 | `Knode/Calendar` | The calendar source: EventKit behind a protocol, the syncer that hands events to Knode Service, calendar access, and the recorder's event suggestion |
 | `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller and its menu and window |
+| `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
+| `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
+| `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |
 | `KnodeTests` | Tests for the stores (against a fake Knode Service), the view models, the command installer and the Markdown preview |
 | `scripts` | The build of the core, of the `knode` command and of the document icon |
