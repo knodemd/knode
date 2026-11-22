@@ -720,6 +720,8 @@ impl Batch for VoiceMemosBatch {
                 key: Some(memo.key),
                 app: None,
                 summaries,
+                original: None,
+                original_path: None,
             };
             recordings::create(space, &new, by)?;
             written.items += 1;
