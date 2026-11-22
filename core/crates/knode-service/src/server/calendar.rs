@@ -137,7 +137,9 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         }
         methods::CALENDAR_CALENDARS => {
             let p: CalendarsParams = params(method, raw)?;
-            state.registry().report_containers(SOURCE_ID, p.calendars);
+            state
+                .registry()
+                .report_containers(SOURCE_ID, None, p.calendars);
             to_value(true)
         }
         methods::CALENDAR_SYNC => sync(state, params(method, raw)?),
