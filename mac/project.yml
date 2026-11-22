@@ -55,6 +55,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSContactsUsageDescription: Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac.
         NSMicrophoneUsageDescription: Knode records your microphone only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.
+        NSCalendarsFullAccessUsageDescription: Knode reads the events of the calendars you choose, only after you connect the Calendar source to a space. It never changes your calendars, and the events stay on this Mac.
         NSAudioCaptureUsageDescription: Knode records the sound of your Mac, such as the other people on a call, only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.
     # The hardened runtime blocks the microphone unless the app asks for it.
     entitlements:
@@ -62,6 +63,8 @@ targets:
       properties:
         com.apple.security.personal-information.addressbook: true
         com.apple.security.device.audio-input: true
+        # The hardened runtime blocks the calendars unless the app asks for them.
+        com.apple.security.personal-information.calendars: true
     settings:
       base:
         PRODUCT_NAME: Knode
