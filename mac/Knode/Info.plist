@@ -22,7 +22,11 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Knode records the sound of your Mac, such as the other people on a call, only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Knode records your microphone only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.</string>
 </dict>
 </plist>

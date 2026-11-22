@@ -12,25 +12,62 @@ struct KnodeApp: App {
     @State private var agents: AgentsModel
     @State private var searchIndex: SearchIndexModel
     @State private var sources: SourcesModel
+    @State private var recording: RecordingController
+    @State private var recordings: RecordingsProcessor
 
     init() {
         KFont.register()
         let store = RoutingSpaceStore()
         let command: @MainActor () -> KnodeCommand = { KnodeCommand(executable: CommandLineTool.forThisApp.executable()) }
         let service = ServiceMonitor(command: command)
-        service.onRunningChange = { running in
-            if running { Task { await store.serviceDidStart() } }
-        }
-        service.start()
         // While tests run in the app, the list of spaces stays in memory.
         let testing = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
-        _model = State(initialValue: AppModel(
+        let model = AppModel(
             store: store,
             recentSpaces: RecentSpaces(),
             library: testing ? nil : SpaceLibrary(),
             settings: CoreKnodeSettings(),
             preferences: testing ? nil : .standard
-        ))
+        )
+        _model = State(initialValue: model)
+        // The one pipeline that transcribes and summarises recordings on this Mac: the meetings
+        // recorded here and those that connectors bring in, such as voice memos.
+        let recordings = RecordingsProcessor(
+            store: store,
+            transcriber: SpeechAnalyzerTranscriber(),
+            summarizer: FoundationModelsSummarizer(),
+            spaceURLs: { [model] in model.recordingSpaceURLs }
+        )
+        _recordings = State(initialValue: recordings)
+        let recording = RecordingController(
+            recorder: MeetingRecorder(),
+            sink: StoreRecordingSink(store: store),
+            processor: recordings,
+            consent: DefaultsRecordingConsentStore(),
+            unsaved: UnsavedRecordingStore(home: .current)
+        )
+        _recording = State(initialValue: recording)
+        service.onRunningChange = { running in
+            if running {
+                Task {
+                    await store.serviceDidStart()
+                    recordings.serviceDidStart()
+                    if !testing { await recording.saveUnsaved() }
+                }
+            }
+        }
+        service.start()
+        if !testing {
+            recordings.start()
+            // Recordings that could not be saved before, such as when the app quit while saving.
+            Task { await recording.saveUnsaved() }
+        }
+        // Quitting while a meeting records stops it, closes its files and saves it first.
+        AppDelegate.beforeTerminating = { [recording] in
+            guard recording.shouldDelayTermination else { return false }
+            await recording.prepareForTermination(timeout: .seconds(20))
+            return true
+        }
         _service = State(initialValue: service)
         _agents = State(initialValue: AgentsModel(directory: ServiceAgentDirectory(), command: command, startService: { await service.startService() }))
         _sources = State(initialValue: SourcesModel(
@@ -100,6 +137,14 @@ struct KnodeApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Record Meeting", id: RecordingWindow.id) {
+            RecordingWindow()
+                .knodeTheme(background: true)
+                .environment(recording)
+                .environment(model)
+        }
+        .windowResizability(.contentSize)
+
         #if DEBUG
         Window("Design Gallery", id: DesignGallery.windowID) {
             DesignGallery()
@@ -109,10 +154,17 @@ struct KnodeApp: App {
         #endif
 
         MenuBarExtra {
-            ServiceMenu(monitor: service, model: model, searchIndex: searchIndex)
+            ServiceMenu(monitor: service, model: model, searchIndex: searchIndex, recording: recording, recordings: recordings)
         } label: {
-            KnodeMenuBarIcon.image(paused: !service.isRunning)
-                .accessibilityLabel(service.isRunning ? "Knode Service, running" : "Knode Service, stopped")
+            if recording.isRecording {
+                // Always visible while recording: a dot and the time, beside the icon.
+                Image(systemName: recording.isPaused ? "pause.circle.fill" : "record.circle.fill")
+                    .accessibilityLabel(recording.isPaused ? "Recording paused" : "Recording")
+                Text(RecordingText.elapsed(recording.elapsedSeconds))
+            } else {
+                KnodeMenuBarIcon.image(paused: !service.isRunning)
+                    .accessibilityLabel(service.isRunning ? "Knode Service, running" : "Knode Service, stopped")
+            }
         }
         .menuBarExtraStyle(.window)
     }
@@ -139,6 +191,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    /// Work to finish before the app quits; returns false when there is none. Set by `KnodeApp`.
+    static var beforeTerminating: (@MainActor () async -> Bool)?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let work = Self.beforeTerminating else { return .terminateNow }
+        Task { @MainActor in
+            _ = await work()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }
 
