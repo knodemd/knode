@@ -215,6 +215,7 @@ fn run_once(
             excluded,
             max_items,
             secrets: &NoSecrets,
+            media_max_bytes: None,
         };
         let fetched = connector.fetch(&request)?;
         fetches += 1;
@@ -489,6 +490,7 @@ fn excluded_folders_are_never_read() {
         excluded: &[],
         max_items: 10,
         secrets: &NoSecrets,
+        media_max_bytes: None,
     };
     assert_eq!(
         connector.containers(&request).unwrap(),
@@ -538,6 +540,7 @@ fn a_library_without_title_columns_or_folders_still_reads() {
         excluded: &[],
         max_items: 10,
         secrets: &NoSecrets,
+        media_max_bytes: None,
     };
     assert!(connector.containers(&request).unwrap().is_empty());
 }
