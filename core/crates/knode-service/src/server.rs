@@ -37,6 +37,7 @@ use crate::spaces::{self, SpaceEvent, SpaceEventKind};
 mod calendar;
 mod import;
 mod maps;
+mod moving;
 mod photos;
 mod photos_library;
 mod recordings;
@@ -1234,6 +1235,8 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         | methods::DOC_MERGE
         | methods::DOC_UPDATES => crate::coedit::call(state, method, raw),
         methods::IMPORT_RUN => import::run(state, raw),
+        methods::PROJECT_MOVE => moving::move_project(state, raw),
+        methods::PROJECT_MOVE_UNDO => moving::undo_move(state, raw),
         m if m.starts_with(methods::SOURCES_PREFIX) => sources::call(state, m, raw),
         m if m.starts_with(methods::CALENDAR_PREFIX) => calendar::call(state, m, raw),
         m if m.starts_with(methods::RECORDINGS_PREFIX) => recordings::call(state, m, raw),

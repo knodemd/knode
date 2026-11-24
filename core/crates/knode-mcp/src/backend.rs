@@ -175,6 +175,14 @@ pub trait Backend: Send + Sync + 'static {
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node>;
     /// `link.create`.
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link>;
+    /// Removes a link made by hand, recorded as a change by `by`. Returns whether there was one.
+    fn unlink(
+        &self,
+        from: &NodeId,
+        to: &NodeId,
+        kind: &str,
+        by: &Provenance,
+    ) -> BackendResult<bool>;
     /// `links.from`.
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>>;
     /// `links.back`.
@@ -283,6 +291,36 @@ pub trait Backend: Send + Sync + 'static {
     /// The folder of the space this backend serves, when it has one.
     fn space_path(&self) -> Option<PathBuf> {
         None
+    }
+    /// `grants.mine`: every space the agent of this connection may read, its own space among
+    /// them, each with a backend of its own. Empty when the backend cannot tell, such as a space
+    /// opened directly: the agent then reads and writes this backend's space alone.
+    fn reachable(&self) -> BackendResult<Vec<Reachable>> {
+        Ok(Vec::new())
+    }
+}
+
+/// A space an agent may read, as [`Backend::reachable`] lists it.
+pub struct Reachable {
+    /// The space, as Knode Service opened it.
+    pub path: PathBuf,
+    /// Its name.
+    pub name: String,
+    /// Whether the agent may write to it, and not only read it.
+    pub writable: bool,
+    /// Its folders, as the space records them, to find the space of the agent's working folder.
+    pub folders: Vec<knode_format::Folder>,
+    /// The backend that reads and writes it.
+    pub backend: Box<dyn Backend>,
+}
+
+impl std::fmt::Debug for Reachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reachable")
+            .field("path", &self.path)
+            .field("name", &self.name)
+            .field("writable", &self.writable)
+            .finish_non_exhaustive()
     }
 }
 
@@ -444,6 +482,16 @@ impl Backend for DirectBackend {
 
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link> {
         self.with(|s| s.link(from, to, kind, by))
+    }
+
+    fn unlink(
+        &self,
+        from: &NodeId,
+        to: &NodeId,
+        kind: &str,
+        by: &Provenance,
+    ) -> BackendResult<bool> {
+        self.with(|s| s.unlink_by(from, to, kind, by))
     }
 
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
@@ -687,6 +735,16 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
         (**self).link(from, to, kind, by)
     }
 
+    fn unlink(
+        &self,
+        from: &NodeId,
+        to: &NodeId,
+        kind: &str,
+        by: &Provenance,
+    ) -> BackendResult<bool> {
+        (**self).unlink(from, to, kind, by)
+    }
+
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         (**self).links_from(id)
     }
@@ -813,5 +871,9 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn space_path(&self) -> Option<PathBuf> {
         (**self).space_path()
+    }
+
+    fn reachable(&self) -> BackendResult<Vec<Reachable>> {
+        (**self).reachable()
     }
 }

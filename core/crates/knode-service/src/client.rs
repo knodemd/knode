@@ -13,8 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_format::{
-    ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link, NewNode, Node, NodeId, NodeSummary,
-    NodeUpdate, Project, Provenance, SearchHit, SearchMode,
+    ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link, MovePreview, MovedProject, NewNode,
+    Node, NodeId, NodeSummary, NodeUpdate, Project, Provenance, SearchHit, SearchMode, UndoneMove,
 };
 use knode_vault::{ExportReport, ImportReport};
 use serde::Serialize;
@@ -22,7 +22,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::agents::{
-    AgentAddParams, AgentInfo, AgentRevokeParams, AuthParams, GrantSetParams, Identity, SpaceGrant,
+    AgentAddParams, AgentInfo, AgentRevokeParams, AuthParams, GrantSetParams, Identity, MySpace,
+    SpaceGrant,
 };
 use crate::keys::{OWNER_TOKEN_FILE, read_owner_token};
 use crate::protocol::*;
@@ -711,6 +712,61 @@ impl Client {
         self.request(methods::UNDO, params)
     }
 
+    /// What moving `project` from `space` to `to` would do, writing nothing.
+    pub fn preview_move(
+        &self,
+        space: impl AsRef<Path>,
+        project: &NodeId,
+        to: impl AsRef<Path>,
+        by: &Provenance,
+    ) -> Result<MovePreview> {
+        let params = ProjectMoveParams {
+            space: space_path(space.as_ref())?,
+            to: space_path(to.as_ref())?,
+            project: *project,
+            dry_run: true,
+            by: by.clone(),
+        };
+        self.request(methods::PROJECT_MOVE, params)
+    }
+
+    /// Moves a project, the projects inside it and their nodes, with their history, from
+    /// `space` to `to`. Only a person can.
+    pub fn move_project(
+        &self,
+        space: impl AsRef<Path>,
+        project: &NodeId,
+        to: impl AsRef<Path>,
+        by: &Provenance,
+    ) -> Result<MovedProject> {
+        let params = ProjectMoveParams {
+            space: space_path(space.as_ref())?,
+            to: space_path(to.as_ref())?,
+            project: *project,
+            dry_run: false,
+            by: by.clone(),
+        };
+        self.request(methods::PROJECT_MOVE, params)
+    }
+
+    /// Undoes a move in both its spaces, given its `project.move` change in `space` and the
+    /// other space of the move. Only a person can.
+    pub fn undo_move(
+        &self,
+        space: impl AsRef<Path>,
+        change: ChangeId,
+        other: impl AsRef<Path>,
+        by: &Provenance,
+    ) -> Result<UndoneMove> {
+        let params = ProjectMoveUndoParams {
+            space: space_path(space.as_ref())?,
+            change,
+            other: space_path(other.as_ref())?,
+            by: by.clone(),
+        };
+        self.request(methods::PROJECT_MOVE_UNDO, params)
+    }
+
     /// Puts a node back to one of its versions (the `seq` of a row of its history), or
     /// recovers a deleted node, and returns it.
     pub fn restore(
@@ -867,6 +923,12 @@ impl Client {
             by: by.clone(),
         };
         self.request(methods::GRANTS_SET, params)
+    }
+
+    /// The spaces the agent of this connection may read, with its level in each: those it was
+    /// given `read` or `write` in. A space where it has `none` is never listed. Agents only.
+    pub fn my_spaces(&self) -> Result<Vec<MySpace>> {
+        self.request(methods::GRANTS_MINE, json!({}))
     }
 
     /// Starts receiving changes: to one space, or to every space with `None`. Changes made

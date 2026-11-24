@@ -52,6 +52,8 @@ grant takes effect on the next call:
 - With `none` the space is **invisible**: a call that names it fails exactly as for a space that
   does not exist (`not_a_space`, with the same message), it is left out of `service.status`, and
   its changes are not sent to the agent.
+- `grants.mine` lists the spaces it may read, with its level in each, so it can search them all
+  without knowing their paths beforehand.
 - With `read`, `space.open`, `space.set_up`, `settings.get`, `folders.list`, `node.get`, `node.find_by_title`, `links.from`, `links.back`,
   `links.unresolved`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
   `markdown.folder.get`, `doc.open`, `doc.updates` and `subscribe` are allowed; writes fail with
@@ -158,6 +160,8 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `undo` | `space`, `change`, `force`? (default `false`), `by` | The new change that undoes it. Fails with `undo_conflict` when later changes touched the same nodes or links, unless `force` is set; confirm with the person before forcing. |
 | `restore` | `space`, `id`, `version` (the `seq` of a row of its history), `by` | The node as it is now. Also recovers a deleted node: restore it to its `delete` version. |
 | `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge. |
+| `project.move` | `space`, `to` (the space it moves to), `project`, `dry_run`? (default `false`), `by` | With `dry_run`, the preview and nothing written: `{ "project", "from", "to", "projects", "notes", "versions", "attachments", "attachment_bytes", "links_kept", "crossing", "folders", "stays", "conflicts" }`. Otherwise `{ "preview", "from_change", "to_change" }`: the project, every project `part-of` it at any depth and every node `part-of` any of them move to `to` with their ids, history (who made each version, and when), tags, properties, attachments, Loro documents, the links among them and the project folders that hold them, in one `project.move` change in each space. Links to nodes that stay do not cross spaces (`crossing` lists them): typed links are removed, `[[links]]` stay as their text. Canvases stay. Fails with `invalid` when `conflicts` is not empty, and with `invalid_params` when `to` is `space`. Sends `changed` for every node in both spaces and `space` (`folders`) for both. People only. |
+| `project.move.undo` | `space`, `change` (the `project.move` change in `space`), `other` (the other space of the move), `by` | `{ "project", "from", "to", "from_change", "to_change", "nodes" }`, with both `undo` changes. Puts the nodes, links, properties and folders back in the space they left and removes them, with what they brought, from the space they went to. Fails with `undo_conflict` when they changed since in either space (move the project back instead) and with `already_undone`. `undo` refuses a `project.move` change, which must be undone in both spaces at once. People only. |
 | `vault.export` | `space`, `dir` (absolute) | `{ "written", "unchanged", "removed", "files" }`. Writes the space to `dir` as Markdown files; see below. |
 | `vault.import` | `space`, `dir` (absolute), `by` | `{ "created", "updated", "unchanged", "skipped", "attachments", "links" }`. Reads every `.md` file under `dir`, written by `vault.export` or from an Obsidian vault. `skipped` lists `{ "path", "reason" }`. |
 | `markdown.folder.get` | `space` | The live Markdown folder: `{ "folder", "path", "warning"? }`. |
@@ -179,6 +183,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `agents.add` | `name`, `kind`, `fingerprint`, `by` | The agent. Adds it with the fingerprint of its new key, or gives an agent of that name the new key and revokes its old ones, in every space it was given. People only. |
 | `agents.revoke` | `agent` (its name), `by` | The agent. Revokes all its keys and sets its level to `none` in every space it was given. People only. |
 | `grants.set` | `agent` (its name), `space`, `level` (`none`, `read` or `write`), `by` | `{ "space", "level" }`. Writes the agent and its key fingerprints into the space, then its level. People only. |
+| `grants.mine` | none | `[{ "space", "name", "level" }]`: the spaces the agent of the connection was given `read` or `write` in, as the service opened them. A space where its level is `none` is never listed. Agents only: `knode mcp` reads every space listed and saves to one of them. |
 
 An agent, as `agents.list`, `agents.add` and `agents.revoke` return it, is:
 
