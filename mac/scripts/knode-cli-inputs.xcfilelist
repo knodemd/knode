@@ -16,6 +16,7 @@ $(SRCROOT)/../core/crates/knode-cli/src/main.rs
 $(SRCROOT)/../core/crates/knode-cli/src/maps.rs
 $(SRCROOT)/../core/crates/knode-cli/src/markdown.rs
 $(SRCROOT)/../core/crates/knode-cli/src/onboard.rs
+$(SRCROOT)/../core/crates/knode-cli/src/projects.rs
 $(SRCROOT)/../core/crates/knode-cli/src/readwise.rs
 $(SRCROOT)/../core/crates/knode-cli/src/service.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sign_in.rs
@@ -47,6 +48,7 @@ $(SRCROOT)/../core/crates/knode-format/src/lib.rs
 $(SRCROOT)/../core/crates/knode-format/src/links.rs
 $(SRCROOT)/../core/crates/knode-format/src/loro.rs
 $(SRCROOT)/../core/crates/knode-format/src/manifest.rs
+$(SRCROOT)/../core/crates/knode-format/src/moving.rs
 $(SRCROOT)/../core/crates/knode-format/src/projects.rs
 $(SRCROOT)/../core/crates/knode-format/src/schema.rs
 $(SRCROOT)/../core/crates/knode-format/src/space.rs
@@ -161,6 +163,7 @@ $(SRCROOT)/../core/crates/knode-service/src/server.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/calendar.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/import.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/maps.rs
+$(SRCROOT)/../core/crates/knode-service/src/server/moving.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/photos.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/photos_library.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/recordings.rs
