@@ -475,7 +475,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 as a duplicate; to change a node, use write_node instead. [[links]] to it in \
                 other nodes wait, and come back if a node with its title is written again. \
                 Nothing is lost: the delete is a change in history, and undoing it brings the \
-                node back with its links. Tell the user the change id.",
+                node back as it was, with its tags, properties, attachments and links. Tell the \
+                user the change id.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

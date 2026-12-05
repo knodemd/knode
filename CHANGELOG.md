@@ -83,7 +83,15 @@ belongs to, newest first.
   brings it back. `knode delete <node>` does the same from the terminal (it asks first unless
   `--yes`), and the MCP tool `delete_node` lets an agent that may write delete a node when you ask.
   A delete is a change in the history, so `knode undo` or `knode restore` brings the note back
-  with its links.
+  as it was, with its tags, properties (frontmatter, its Markdown path, a project's folder),
+  attachments and links.
+
+#### Fixed
+
+- Undoing a delete, or restoring a deleted note, brings its properties back too: the change that
+  deletes a node keeps them in its `detail`. Before, a note came back without its frontmatter,
+  its Markdown path (so path links to it stayed broken and importing the folder again made a
+  duplicate), a project without its folder, and a conversation without its agent and session.
 
 ### v0.3 - Map and import (in progress)
 

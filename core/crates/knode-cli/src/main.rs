@@ -201,7 +201,7 @@ enum Command {
         force: bool,
     },
     /// Delete a node with its tags and links. The delete is a change in the history: `knode
-    /// undo` brings the node back with its links.
+    /// undo` brings the node back with its properties and links.
     Delete {
         /// A node id or exact title.
         node: String,

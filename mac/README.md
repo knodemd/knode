@@ -50,7 +50,8 @@ the text's own undo and redo while typing.
 has the keys, **Edit > Delete Note…** or the trash button above the open note asks first, then
 deletes the note with its tags and links. Unsaved edits are saved before. The delete is a change in
 the history of the space: **Edit > Undo Delete Note** undoes it and opens the note again, with its
-links, and `knode undo` or `knode restore` do the same from the terminal. In the note's text,
+links and properties, and `knode undo` or `knode restore` do the same from the terminal. Delete or
+Forward Delete alone, while the list has the keys, asks too (Edit > Delete). In the note's text,
 Command-Delete stays the text's own. The example space has no delete.
 
 ## Map: graph, canvases and links
