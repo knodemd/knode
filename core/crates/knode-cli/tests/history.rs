@@ -288,3 +288,65 @@ fn notes_deleted_from_the_live_markdown_folder() {
     let out = sb.ok(&["markdown", "deleted"]);
     assert!(out.contains("No note waits"), "{out}");
 }
+
+#[test]
+fn delete_asks_first_and_undo_brings_the_note_back() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    let (plan, goal) = {
+        let mut space = Space::open(sb.space("work")).unwrap();
+        let ada = Provenance::person("Ada");
+        let plan = space
+            .create_node(NewNode::note("Plan", "See [[Goal]]."), &ada)
+            .unwrap();
+        let goal = space
+            .create_node(NewNode::note("Goal", "Ship."), &ada)
+            .unwrap();
+        space.link(&goal.id, &plan.id, "related", &ada).unwrap();
+        (plan.id, goal.id)
+    };
+
+    // Without a terminal to ask on, nothing is deleted unless --yes says so.
+    let err = sb.fails(&["delete", "Goal"]);
+    assert!(err.contains("pass --yes"), "{err}");
+    let err = sb.fails(&["delete", "Nothing", "--yes"]);
+    assert!(err.contains("no node has the id or title"), "{err}");
+
+    let out = sb.ok(&["delete", "Goal", "--yes"]);
+    let change = number_after(&out, "knode undo");
+    assert_eq!(
+        out.trim(),
+        format!("Deleted \"Goal\" ({goal}). `knode undo {change}` brings it back with its links.")
+    );
+    {
+        let space = Space::open(sb.space("work")).unwrap();
+        assert!(space.get_node(&goal).unwrap().is_none());
+        assert!(space.backlinks(&plan).unwrap().is_empty());
+        assert_eq!(space.unresolved_links(&plan).unwrap(), ["Goal"]);
+    }
+    let out = sb.ok(&["history"]);
+    assert!(out.contains("node.delete"), "{out}");
+
+    sb.ok(&["undo", &change]);
+    let space = Space::open(sb.space("work")).unwrap();
+    assert_eq!(space.get_node(&goal).unwrap().unwrap().body, "Ship.");
+    assert_eq!(space.links_from(&goal).unwrap().len(), 1);
+    assert!(space.unresolved_links(&plan).unwrap().is_empty());
+    drop(space);
+
+    // Two notes with one title: deleted by id only.
+    let other = {
+        let mut space = Space::open(sb.space("work")).unwrap();
+        space
+            .create_node(NewNode::note("Goal", "Again."), &Provenance::person("Ada"))
+            .unwrap()
+            .id
+    };
+    let err = sb.fails(&["delete", "Goal", "--yes"]);
+    assert!(err.contains("2 notes have the title"), "{err}");
+    let out = sb.ok(&["delete", &other.to_string(), "-y"]);
+    assert!(out.starts_with("Deleted \"Goal\""), "{out}");
+    let space = Space::open(sb.space("work")).unwrap();
+    assert!(space.get_node(&other).unwrap().is_none());
+    assert!(space.get_node(&goal).unwrap().is_some());
+}

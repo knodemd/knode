@@ -188,6 +188,7 @@ fn a_client_uses_every_tool() {
             "recent",
             "history",
             "undo",
+            "delete_node",
             "link_kinds",
             "read_canvas",
             "attach_file",

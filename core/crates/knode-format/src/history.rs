@@ -9,9 +9,10 @@ use crate::attachments::{
     add_attachment, blob_file_exists, purge_node_attachments, remove_attachment, remove_blob_files,
 };
 use crate::space::{
-    Content, Fields, Write, add_change, add_change_with_detail, apply_fields, delete_in,
-    finish_rename, insert_link, insert_node, limit_param, link_exists, node_id, provenance,
-    provenance_id, query_history, read_node, record, remove_link,
+    Content, DELETED_PROPERTIES, Fields, Write, add_change, add_change_with_detail, apply_fields,
+    delete_in, deleted_properties, finish_rename, insert_link, insert_node, limit_param,
+    link_exists, node_id, provenance, provenance_id, query_history, read_node, record, remove_link,
+    write_properties,
 };
 use crate::types::{ActorKind, ChangeOp};
 use crate::views::purge_node_views;
@@ -151,8 +152,8 @@ impl Space {
     /// Written as an ordinary update: a restored title renames the node and rewrites the bodies
     /// that link to it. A deleted node is recovered with the same id, so links by id and
     /// `[[links]]` waiting for its title come back, and so do the links other than `mentions`
-    /// that its delete removed, when both nodes exist. Its properties are not part of the history
-    /// and do not come back. Restoring the version the node already has writes nothing.
+    /// that its delete removed, when both nodes exist, and the properties its last delete kept.
+    /// Restoring the version the node already has writes nothing.
     pub fn restore(&mut self, id: &NodeId, seq: i64, by: &Provenance) -> Result<Node> {
         let version = query_history(
             &self.conn,
@@ -244,6 +245,7 @@ impl Space {
             tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
         }
         tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
+        forget_deleted_properties(&tx, id)?;
         tx.execute(
             "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
             [id.to_string()],
@@ -544,6 +546,8 @@ fn put_version(
             finish_rename(tx, id, &current.title, &fields, write, rename)?;
         }
         None => {
+            // Read before the new row: the properties its last delete kept.
+            let properties = deleted_properties(tx, id)?;
             // The node keeps when and by whom it was first created.
             let created: (i64, i64) = tx
                 .query_row(
@@ -562,6 +566,7 @@ fn put_version(
                 write.prov,
                 write.now,
             )?;
+            write_properties(tx, id, &properties, write.prov, write.now)?;
             record(
                 tx,
                 id,
@@ -572,6 +577,38 @@ fn put_version(
                 Some(from),
             )?;
         }
+    }
+    Ok(())
+}
+
+/// Removes the properties of a purged node from the `detail` of the changes that deleted it.
+fn forget_deleted_properties(tx: &Transaction<'_>, id: &NodeId) -> Result<()> {
+    let id = id.to_string();
+    let found: Vec<(ChangeId, String)> = {
+        let mut stmt = tx.prepare("SELECT id, detail FROM changes WHERE instr(detail, ?1) > 0")?;
+        let rows = stmt.query_map([format!("\"{id}\"")], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (change, detail) in found {
+        let Ok(mut detail) = serde_json::from_str::<serde_json::Value>(&detail) else {
+            continue;
+        };
+        let Some(kept) = detail
+            .get_mut(DELETED_PROPERTIES)
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            continue;
+        };
+        if kept.remove(&id).is_none() {
+            continue;
+        }
+        if kept.is_empty() {
+            detail.as_object_mut().map(|o| o.remove(DELETED_PROPERTIES));
+        }
+        tx.execute(
+            "UPDATE changes SET detail = ?2 WHERE id = ?1",
+            params![change, detail.to_string()],
+        )?;
     }
     Ok(())
 }

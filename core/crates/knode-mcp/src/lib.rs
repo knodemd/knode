@@ -1,8 +1,8 @@
 //! The MCP server agents use to search, read and write a Knode space.
 //!
 //! [`KnodeServer`] answers the [Model Context Protocol](https://modelcontextprotocol.io) with
-//! eleven tools, `search`, `read_node`, `write_node`, `link_nodes`, `recent`, `history`,
-//! `undo`, `link_kinds`, `read_canvas`, `attach_file` and `read_attachment` (see [`tools`]),
+//! its tools, such as `search`, `read_node`, `write_node`, `link_nodes`, `history`, `undo` and
+//! `delete_node` (see [`tools::TOOL_NAMES`]),
 //! on top of a [`Backend`]: [`ServiceBackend`] through Knode Service, or [`DirectBackend`],
 //! which opens the space itself when the service cannot run. Through the service, the agent
 //! connects with its own key: Knode Service checks its grants on every call and records its
@@ -62,7 +62,8 @@ remembering beyond this conversation (decisions and their reasons, findings, pla
 with write_node, one topic per node, and link related nodes with [[Title]] in the text or with \
 link_nodes, with a kind from link_kinds that says how they relate. Search first and update an \
 existing node instead of creating a duplicate. history shows who changed what; undo takes back a \
-change of your own. Use read_excerpt for bounded body ranges of long notes; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
+change of your own; delete_node deletes a node, only when the user asks or for a mistake of your \
+own. Use read_excerpt for bounded body ranges of long notes; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
 
 /// What the server adds to [`INSTRUCTIONS`] when the space it serves is not set up yet and the
 /// agent runs commands on this machine (see [`runs_commands`]), which the guide needs.

@@ -200,6 +200,15 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Delete a node with its tags and links. The delete is a change in the history: `knode
+    /// undo` brings the node back with its properties and links.
+    Delete {
+        /// A node id or exact title.
+        node: String,
+        /// Delete without asking first.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
     /// Put a node back to an earlier version, or recover it after a delete.
     Restore {
         /// A node id or exact title.
@@ -413,6 +422,11 @@ fn run(cli: Cli) -> Result<()> {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
             history::undo(backend.as_ref(), change, force, &person())
+        }
+        Command::Delete { node, yes } => {
+            let space = existing_space(&paths, cli.space.as_deref())?;
+            let backend = service::backend(&space)?;
+            history::delete(backend.as_ref(), &node, yes, &person())
         }
         Command::Restore { node, version } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
