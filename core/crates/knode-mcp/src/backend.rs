@@ -173,6 +173,8 @@ pub trait Backend: Send + Sync + 'static {
     fn create_node(&self, new: NewNode, by: &Provenance) -> BackendResult<Node>;
     /// `node.update`.
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node>;
+    /// `node.delete`: deletes a node with its links; the delete is a change that can be undone.
+    fn delete_node(&self, id: &NodeId, by: &Provenance) -> BackendResult<()>;
     /// `link.create`.
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link>;
     /// `links.from`.
@@ -442,6 +444,10 @@ impl Backend for DirectBackend {
         self.with(|s| s.update_node(id, update, by))
     }
 
+    fn delete_node(&self, id: &NodeId, by: &Provenance) -> BackendResult<()> {
+        self.with(|s| s.delete_node(id, by))
+    }
+
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link> {
         self.with(|s| s.link(from, to, kind, by))
     }
@@ -681,6 +687,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node> {
         (**self).update_node(id, update, by)
+    }
+
+    fn delete_node(&self, id: &NodeId, by: &Provenance) -> BackendResult<()> {
+        (**self).delete_node(id, by)
     }
 
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link> {

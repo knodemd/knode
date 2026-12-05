@@ -44,6 +44,15 @@ history panel. When someone else changed the note after the picked change, the a
 person's own undone edits and undos in between do not count. Command-Z and Shift-Command-Z stay
 the text's own undo and redo while typing.
 
+## Deleting a note
+
+**Delete…** in the context menu of a note in the list, Command-Delete or Edit > Delete while the list
+has the keys, **Edit > Delete Note…** or the trash button above the open note asks first, then
+deletes the note with its tags and links. Unsaved edits are saved before. The delete is a change in
+the history of the space: **Edit > Undo Delete Note** undoes it and opens the note again, with its
+links, and `knode undo` or `knode restore` do the same from the terminal. In the note's text,
+Command-Delete stays the text's own. The example space has no delete.
+
 ## Map: graph, canvases and links
 
 **Show Graph** (Shift-Command-M, or the graph button in the toolbar) shows the space as a graph:

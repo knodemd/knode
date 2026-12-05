@@ -60,6 +60,10 @@ final class AppModel {
     }
     /// The space the person asked to take off the sidebar, while they confirm.
     var spaceToRemove: SpaceItem?
+    /// The note the person asked to delete, while they confirm.
+    var noteToDelete: NoteDeletion?
+    /// The note deleted last in the selected space, which `undoDeleteNote()` brings back.
+    private(set) var lastDeletedNote: NoteDeletion?
     private(set) var selectedSpaceID: Space.ID?
     /// The nodes shown in the list: every node newest first, or the search results.
     private(set) var nodes: [NodeSummary] = []
@@ -320,6 +324,8 @@ final class AppModel {
         guard id != selectedSpaceID else { return }
         await editor?.save()
         selectedSpaceID = id
+        noteToDelete = nil
+        lastDeletedNote = nil
         editor = nil
         canvas = nil
         selectedProjectID = nil
@@ -671,6 +677,61 @@ final class AppModel {
             Task { await self?.history?.load() }
         }
         return editor
+    }
+
+    // MARK: Deleting notes
+
+    /// Whether notes of the selected space can be deleted: not those of the example space.
+    var canDeleteNotes: Bool {
+        guard let space = selectedSpaceID else { return false }
+        return store(for: space) is any DeletedNotesStore
+    }
+
+    /// Asks the person to confirm deleting a note, the open one when `id` is nil.
+    func askToDeleteNote(_ id: Node.ID? = nil) {
+        guard canDeleteNotes, let id = id ?? editor?.nodeID else { return }
+        noteToDelete = NoteDeletion(id: id, title: title(of: id))
+    }
+
+    /// Deletes a note as the person, after saving its unsaved edits. The delete is a change in
+    /// the history of the space: `undoDeleteNote()` brings the note back with its links.
+    func deleteNote(_ id: Node.ID) async {
+        guard let space = selectedSpaceID, let deleter = store(for: space) as? any DeletedNotesStore else { return }
+        let deletion = NoteDeletion(id: id, title: title(of: id))
+        if editor?.nodeID == id { await openNode(nil) }
+        do {
+            try await deleter.deleteNode(id, in: space)
+            guard space == selectedSpaceID else { return }
+            lastDeletedNote = deletion
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await reload()
+        graph?.reloadSoon()
+        await deletedNotes?.load()
+    }
+
+    /// Undoes the last delete through the history and opens the note again.
+    func undoDeleteNote() async {
+        guard let deleted = lastDeletedNote, let space = selectedSpaceID else { return }
+        let spaceStore = store(for: space)
+        do {
+            let changes = try await spaceStore.changes(of: deleted.id, in: space, limit: 1)
+            lastDeletedNote = nil
+            guard let change = changes.first, change.action == ChangeRecord.Action.delete else { return }
+            try await spaceStore.undo(change: change.id, in: space, force: false)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        await reload()
+        graph?.reloadSoon()
+        await openNode(deleted.id)
+    }
+
+    private func title(of id: Node.ID) -> String {
+        let title = (nodes + projectNotes).first { $0.id == id }?.title ?? (editor?.nodeID == id ? editor?.title : nil) ?? ""
+        return title.isEmpty ? "Untitled" : title
     }
 
     // MARK: History
@@ -1028,4 +1089,10 @@ extension AppModel {
         guard let space = selectedSpaceID else { return "" }
         return (try? await store(for: space).node(id, in: space).body) ?? ""
     }
+}
+
+/// A note to delete, or deleted last: its id and its title when it was deleted.
+struct NoteDeletion: Identifiable, Hashable {
+    var id: Node.ID
+    var title: String
 }

@@ -1,5 +1,5 @@
 //! The tools agents call: `search`, `read_node`, `write_node`, `link_nodes`, `recent`,
-//! `history`, `undo`, `link_kinds`, `read_canvas`, `attach_file`, `read_attachment`,
+//! `history`, `undo`, `delete_node`, `link_kinds`, `read_canvas`, `attach_file`, `read_attachment`,
 //! `read_excerpt` and `setup_guide`.
 //!
 //! Each tool answers with Markdown for the model to read and the same data as structured
@@ -84,7 +84,7 @@ impl From<BackendError> for ToolOutput {
 }
 
 /// The names of every tool, in the order they are listed.
-pub const TOOL_NAMES: [&str; 14] = [
+pub const TOOL_NAMES: [&str; 15] = [
     "search",
     "read_node",
     "write_node",
@@ -93,6 +93,7 @@ pub const TOOL_NAMES: [&str; 14] = [
     "recent",
     "history",
     "undo",
+    "delete_node",
     "link_kinds",
     "read_canvas",
     "attach_file",
@@ -466,6 +467,35 @@ pub fn definitions() -> Vec<ToolDefinition> {
             idempotent: false,
             destructive: true,
         },
+        ToolDefinition {
+            name: "delete_node",
+            title: "Delete a node",
+            description: "Delete a node of the user's Knode memory, with its tags and links. Only \
+                delete when the user asks you to, or a node you wrote yourself by mistake, such \
+                as a duplicate; to change a node, use write_node instead. [[links]] to it in \
+                other nodes wait, and come back if a node with its title is written again. \
+                Nothing is lost: the delete is a change in history, and undoing it brings the \
+                node back with its links. Tell the user the change id.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "node": { "type": "string", "description": node_ref }
+                },
+                "required": ["node"]
+            }),
+            output_schema: json!({
+                "type": "object",
+                "properties": {
+                    "deleted": { "type": "string", "description": "The id of the deleted node." },
+                    "title": { "type": "string" },
+                    "change": { "type": ["integer", "null"], "description": "The change that deleted it; undo it to bring the node back." }
+                },
+                "required": ["deleted", "title", "change"]
+            }),
+            read_only: false,
+            idempotent: false,
+            destructive: true,
+        },
     ];
     tools.extend(maps::definitions(node_ref, &provenance));
     tools.push(excerpt::definition());
@@ -521,6 +551,7 @@ pub fn call<B: Backend + ?Sized>(
         "projects" => parse(arguments).and_then(|args| projects(backend, args)),
         "history" => parse(arguments).and_then(|args| history(backend, args)),
         "undo" => parse(arguments).and_then(|args| undo(backend, args, &by)),
+        "delete_node" => parse(arguments).and_then(|args| delete_node(backend, args, &by)),
         "link_kinds" => maps::link_kinds(backend),
         "read_canvas" => parse(arguments).and_then(|args| maps::read_canvas(backend, args)),
         "attach_file" => parse(arguments).and_then(|args| maps::attach_file(backend, args, &by)),
@@ -1167,6 +1198,50 @@ fn undo<B: Backend + ?Sized>(backend: &B, args: UndoArgs, by: &Provenance) -> Ou
         original.id, original.action, undo.id
     );
     let structured = json!({ "undone": original.id, "change": change_json(&undo, title) });
+    Ok(ToolOutput::ok(text, structured))
+}
+
+#[derive(Deserialize)]
+struct DeleteArgs {
+    node: String,
+}
+
+fn delete_node<B: Backend + ?Sized>(backend: &B, args: DeleteArgs, by: &Provenance) -> Outcome {
+    let reference = args.node.trim();
+    if reference.is_empty() {
+        return Err(ToolOutput::error(
+            "Pass the id or title of the node to delete.",
+        ));
+    }
+    if NodeId::parse(reference).is_err() {
+        let same = backend.find_by_title(reference)?;
+        if same.len() > 1 {
+            let ids: Vec<String> = same.iter().map(|n| format!("`{}`", n.id)).collect();
+            return Err(ToolOutput::error(format!(
+                "{} nodes have the title \"{reference}\": {}. Read them and pass the id of the \
+                 one to delete.",
+                same.len(),
+                ids.join(", ")
+            )));
+        }
+    }
+    let id = resolve_ref(backend, reference)?;
+    let Some(node) = backend.get_node(&id)? else {
+        return Err(ToolOutput::error(format!("There is no node {id}.")));
+    };
+    backend.delete_node(&id, by)?;
+    let change = backend
+        .changes_of(&id.to_string(), 1)?
+        .into_iter()
+        .next()
+        .filter(|c| c.action == actions::NODE_DELETE)
+        .map(|c| c.id);
+    let undo = match change {
+        Some(change) => format!(" The delete is change {change}; undo it to bring the node back."),
+        None => String::new(),
+    };
+    let text = format!("Deleted [[{}]] (`{id}`).{undo}\n", node.title);
+    let structured = json!({ "deleted": id.to_string(), "title": node.title, "change": change });
     Ok(ToolOutput::ok(text, structured))
 }
 
@@ -1884,5 +1959,58 @@ mod tests {
             out.text
         );
         assert_eq!(out.structured.unwrap()["source"], Value::Null);
+    }
+
+    #[test]
+    fn delete_node_deletes_and_undo_brings_it_back() {
+        let (_dir, backend) = backend();
+        let person = Provenance::person("Ada");
+        let plan = backend
+            .create_node(
+                knode_format::NewNode::note("Plan", "See [[Goal]]."),
+                &person,
+            )
+            .unwrap();
+        let goal = backend
+            .create_node(knode_format::NewNode::note("Goal", "Ship."), &person)
+            .unwrap();
+        backend
+            .link(&goal.id, &plan.id, "related", &person)
+            .unwrap();
+
+        let out = run(&backend, "delete_node", json!({ "node": "goal" }));
+        assert!(!out.is_error, "{}", out.text);
+        check_schema("delete_node", &out);
+        let change = out.structured.as_ref().unwrap()["change"].as_i64().unwrap();
+        assert!(
+            out.text.starts_with(&format!(
+                "Deleted [[Goal]] (`{}`). The delete is change {change}",
+                goal.id
+            )),
+            "{}",
+            out.text
+        );
+        assert!(backend.get_node(&goal.id).unwrap().is_none());
+        assert!(backend.backlinks(&plan.id).unwrap().is_empty());
+        let deleted = backend.change(change).unwrap().unwrap().change;
+        assert_eq!(deleted.changed_by.kind, ActorKind::Agent);
+
+        // Its own delete can be undone: the node comes back with its links.
+        let out = run(&backend, "undo", json!({ "change": change }));
+        assert!(!out.is_error, "{}", out.text);
+        assert_eq!(backend.get_node(&goal.id).unwrap().unwrap().body, "Ship.");
+        assert_eq!(backend.links_from(&goal.id).unwrap().len(), 1);
+        assert_eq!(backend.backlinks(&goal.id).unwrap().len(), 1);
+
+        // Unknown and ambiguous titles delete nothing.
+        let out = run(&backend, "delete_node", json!({ "node": "Nothing" }));
+        assert!(out.is_error);
+        backend
+            .create_node(knode_format::NewNode::note("Goal", "Again."), &person)
+            .unwrap();
+        let out = run(&backend, "delete_node", json!({ "node": "Goal" }));
+        assert!(out.is_error);
+        assert!(out.text.contains("2 nodes have the title"), "{}", out.text);
+        assert!(backend.get_node(&goal.id).unwrap().is_some());
     }
 }

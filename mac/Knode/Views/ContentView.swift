@@ -61,6 +61,10 @@ struct ContentView: View {
         .kSheet(item: $model.spaceToRemove, width: 460) { item in
             RemoveSpaceCard(item: item)
         }
+        .kConfirm(Binding(
+            get: { model.noteToDelete.map { deleteConfirmation($0, model: model) } },
+            set: { if $0 == nil { model.noteToDelete = nil } }
+        ))
         .kSheet(isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }), width: 400) {
             VStack(alignment: .leading, spacing: KSpace.x5) {
                 KSheetHeader(title: "Something went wrong", message: model.errorMessage)
@@ -111,6 +115,32 @@ extension SpaceSheet {
         case .newSpace, .rename, .icon: false
         }
     }
+}
+
+/// Asks before deleting a note.
+@MainActor
+private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfirmation {
+    KConfirmation(
+        title: "Delete “\(note.title)”?",
+        message: "Its links go with it. Edit > Undo Delete Note or the history brings it back, with its links.",
+        confirmTitle: "Delete",
+        isDestructive: true,
+        confirmIcon: .delete
+    ) {
+        Task { await model.deleteNote(note.id) }
+    }
+}
+
+/// What can be done to a note, in its context menu in the list.
+@MainActor
+func noteMenuEntries(_ id: Node.ID, model: AppModel) -> [KMenuEntry] {
+    [
+        .action("Open", icon: .note) { model.selectedNodeID = id },
+        .divider,
+        .action("Delete…", icon: .delete, shortcut: [.command, .char("⌫")], isDestructive: true, isEnabled: model.canDeleteNotes) {
+            model.askToDeleteNote(id)
+        },
+    ]
 }
 
 /// Asks before taking a space off the sidebar.
@@ -171,6 +201,9 @@ private struct TopBar: View {
                 }
                 .disabled(!model.canAttach)
                 KIconButton(.history, title: "History (Command-Y)", isActive: model.isShowingHistory) { model.toggleHistory() }
+                if model.canDeleteNotes {
+                    KIconButton(.delete, title: "Delete Note…") { model.askToDeleteNote() }
+                }
             }
         }
         .padding(.horizontal, KSpace.x3)
@@ -660,6 +693,7 @@ private struct NoteList: View {
                             KRow(isSelected: model.selectedNodeID == hit.id, isFocused: isFocused(hit.id), action: { choose(hit.id) }) {
                                 SearchResultRow(hit: hit)
                             }
+                            .kContextMenu { noteMenuEntries(hit.id, model: model) }
                             .draggable(hit.id)
                             .id(hit.id)
                         }
@@ -668,6 +702,7 @@ private struct NoteList: View {
                             KRow(isSelected: model.selectedNodeID == node.id, isFocused: isFocused(node.id), action: { choose(node.id) }) {
                                 NodeRow(node: node)
                             }
+                            .kContextMenu { noteMenuEntries(node.id, model: model) }
                             .draggable(node.id)
                             .id(node.id)
                         }
@@ -678,6 +713,16 @@ private struct NoteList: View {
             }
             .kKeyboardList(ids: model.noteListIDs, selection: cursor ?? model.selectedNodeID, focus: focus,
                            select: { cursor = $0 }, activate: edit)
+            // Command-Delete, and Edit > Delete while the list has the keys; in the note's text
+            // they stay the text's own.
+            .onKeyPress(.delete, phases: .down) { press in
+                guard press.modifiers == .command, let id = cursor ?? model.selectedNodeID else { return .ignored }
+                model.askToDeleteNote(id)
+                return .handled
+            }
+            .onDeleteCommand {
+                if let id = cursor ?? model.selectedNodeID { model.askToDeleteNote(id) }
+            }
             .onAppear {
                 cursor = model.selectedNodeID
                 if !KFocus.isEditingText { focus.wrappedValue = true }
@@ -860,6 +905,7 @@ private struct ProjectList: View {
                         KRow(isSelected: model.selectedNodeID == node.id, action: { model.selectedNodeID = node.id }) {
                             NodeRow(node: node)
                         }
+                        .kContextMenu { noteMenuEntries(node.id, model: model) }
                         .draggable(node.id)
                     }
                 } else {

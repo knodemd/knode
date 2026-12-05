@@ -78,6 +78,12 @@ belongs to, newest first.
   client secret); the sign-in stays in the system keychain, and signing out or disconnecting
   the last space revokes it and removes it. Every conversation comes in except the channels you exclude. It reads within
   Slack's rate limits, spreading what does not fit over the next runs.
+- **Delete a note**: from its context menu in the Mac app's list, Command-Delete in the list, Edit >
+  Delete Note or the trash button above the note, after a confirmation; Edit > Undo Delete Note
+  brings it back. `knode delete <node>` does the same from the terminal (it asks first unless
+  `--yes`), and the MCP tool `delete_node` lets an agent that may write delete a node when you ask.
+  A delete is a change in the history, so `knode undo` or `knode restore` brings the note back
+  with its links.
 
 ### v0.3 - Map and import (in progress)
 

@@ -213,6 +213,18 @@ struct SpaceCommands: Commands {
             }
             .keyboardShortcut("z", modifiers: [.command, .option, .shift])
             .disabled(model.editor == nil)
+
+            Button(model.lastDeletedNote.map { "Undo Delete of “\($0.title)”" } ?? "Undo Delete Note") {
+                Task { await model.undoDeleteNote() }
+            }
+            .disabled(model.lastDeletedNote == nil)
+        }
+
+        // Command-Delete deletes a note from the list, where it asks first; in the note's text it
+        // stays the text's own, so the menu item has no shortcut of its own.
+        CommandGroup(after: .pasteboard) {
+            Button("Delete Note…") { model.askToDeleteNote() }
+                .disabled(model.editor == nil || !model.canDeleteNotes)
         }
 
         CommandGroup(after: .sidebar) {

@@ -1,8 +1,10 @@
-//! `knode history`, `knode undo` and `knode restore`: the changes of a space, through Knode
-//! Service or the space opened directly.
+//! `knode history`, `knode undo`, `knode restore` and `knode delete`: the changes of a space,
+//! through Knode Service or the space opened directly.
+
+use std::io::{BufRead, IsTerminal, Write};
 
 use anyhow::{Result, anyhow, bail};
-use knode_format::{Change, ChangeId, HistoryEntry, NodeId, Provenance};
+use knode_format::{Change, ChangeId, HistoryEntry, NodeId, Provenance, actions};
 use knode_mcp::{Backend, BackendError};
 
 /// A node by id, even a deleted one, or by its exact title.
@@ -151,4 +153,64 @@ pub fn restore(backend: &dyn Backend, node: &str, version: i64, by: &Provenance)
         println!("Restored \"{}\" ({id}) to version {version}.", node.title);
     }
     Ok(())
+}
+
+/// Deletes a node as the person using the command, after asking unless `yes`.
+pub fn delete(backend: &dyn Backend, node: &str, yes: bool, by: &Provenance) -> Result<()> {
+    let reference = node.trim();
+    let found = match NodeId::parse(reference) {
+        Ok(id) => backend.get_node(&id)?.map(|node| (id, node.title)),
+        Err(_) => {
+            let same = backend.find_by_title(reference)?;
+            if same.len() > 1 {
+                let ids: Vec<String> = same.iter().map(|n| format!("  {}", n.id)).collect();
+                bail!(
+                    "{} notes have the title \"{reference}\"; delete one by its id:\n{}",
+                    same.len(),
+                    ids.join("\n")
+                );
+            }
+            same.into_iter().next().map(|n| (n.id, n.title))
+        }
+    };
+    let Some((id, title)) = found else {
+        bail!("no node has the id or title \"{reference}\"; `knode search` finds it");
+    };
+    let links = backend.links_from(&id)?.len() + backend.backlinks(&id)?.len();
+    if !yes && !confirm(&title, id, links)? {
+        println!("Nothing was deleted.");
+        return Ok(());
+    }
+    backend.delete_node(&id, by)?;
+    let change = backend
+        .changes_of(&id.to_string(), 1)?
+        .into_iter()
+        .next()
+        .filter(|c| c.action == actions::NODE_DELETE);
+    match change {
+        Some(change) => println!(
+            "Deleted \"{title}\" ({id}). `knode undo {}` brings it back with its links.",
+            change.id
+        ),
+        None => println!("Deleted \"{title}\" ({id})."),
+    }
+    Ok(())
+}
+
+/// Asks on the terminal before a delete. Without a terminal, refuses: pass --yes.
+fn confirm(title: &str, id: NodeId, links: usize) -> Result<bool> {
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        bail!("not deleting \"{title}\" without asking; pass --yes to delete it");
+    }
+    let links = match links {
+        0 => String::new(),
+        1 => " and its link".to_string(),
+        n => format!(" and its {n} links"),
+    };
+    print!("Delete \"{title}\" ({id}){links}? It can be undone with `knode undo`. [y/N] ");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    stdin.lock().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }

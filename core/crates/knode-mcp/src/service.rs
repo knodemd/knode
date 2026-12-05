@@ -167,6 +167,10 @@ impl Backend for ServiceBackend {
         self.with(|c, s| c.update_node(s, id, update.clone(), by))
     }
 
+    fn delete_node(&self, id: &NodeId, by: &Provenance) -> BackendResult<()> {
+        self.with(|c, s| c.delete_node(s, id, by))
+    }
+
     fn link(&self, from: &NodeId, to: &NodeId, kind: &str, by: &Provenance) -> BackendResult<Link> {
         self.with(|c, s| c.link(s, from, to, kind, by))
     }
