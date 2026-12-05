@@ -90,4 +90,42 @@ import Testing
         #expect(service.deletedFiles(in: path) == [plan: "Plan.md"])
         #expect(service.node(plan, in: path) != nil)
     }
+
+    @Test func deletingANoteFromTheAppAsksFirstAndCanBeUndone() async throws {
+        let model = await makeModel()
+        let plan = service.agentCreatesNode(in: path, title: "Plan", body: "Draft.")
+        #expect(try await eventually { model.nodes.contains { $0.id == plan } })
+        await model.openNode(plan)
+        #expect(model.canDeleteNotes)
+
+        // Asking deletes nothing until the person confirms.
+        model.askToDeleteNote()
+        #expect(model.noteToDelete == NoteDeletion(id: plan, title: "Plan"))
+        #expect(service.node(plan, in: path) != nil)
+
+        model.noteToDelete = nil
+        await model.deleteNote(plan)
+        #expect(model.editor == nil)
+        #expect(service.node(plan, in: path) == nil)
+        #expect(!model.nodes.contains { $0.id == plan })
+        #expect(model.lastDeletedNote == NoteDeletion(id: plan, title: "Plan"))
+        let by = service.params(of: "node.delete")?["by"] as? [String: Any]
+        #expect(by?["kind"] as? String == "person")
+
+        // Undone through the history of the note: the delete is the newest change.
+        service.setChanges([
+            ["id": 8, "changed_at": 1_792_489_800_700, "changed_by": ["kind": "person", "actor": "Ada"], "action": "node.delete", "subject": plan, "detail": [String: Any]()],
+        ], for: plan)
+        await model.undoDeleteNote()
+        #expect((service.params(of: "undo")?["change"] as? NSNumber)?.int64Value == 8)
+        #expect(model.lastDeletedNote == nil)
+    }
+
+    @Test func theExampleSpaceHasNoDelete() async {
+        let model = AppModel(store: PreviewSpaceStore(), searchDelay: .zero, saveDelay: .seconds(60))
+        await model.openExampleSpace()
+        #expect(!model.canDeleteNotes)
+        model.askToDeleteNote(model.nodes.first?.id)
+        #expect(model.noteToDelete == nil)
+    }
 }

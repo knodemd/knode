@@ -5,7 +5,7 @@ use std::path::Path;
 use knode_format::{
     ActorKind, ChangeOp, Error, FolderSpec, GrantLevel, ImportedNode, NewNode, NodeId, NodeUpdate,
     Properties, Provenance, SCHEMA_VERSION, Space, Timestamp, actions, folder_kinds, link_kinds,
-    setting_keys,
+    property_keys, setting_keys,
 };
 use tempfile::TempDir;
 
@@ -904,4 +904,78 @@ fn imports_refuse_ids_in_use_and_dates_out_of_order() {
         .map(|h| h.op)
         .collect();
     assert_eq!(ops, [ChangeOp::Create, ChangeOp::Delete, ChangeOp::Create]);
+}
+
+#[test]
+fn undo_and_restore_bring_a_deleted_node_back_with_its_properties() {
+    let (_dir, mut space) = new_space();
+    let project = space
+        .create_node(NewNode::note("Plans", ""), &ada())
+        .unwrap();
+    let note = space
+        .create_node(NewNode::note("Plan", "text"), &ada())
+        .unwrap();
+    let from = space
+        .create_node(NewNode::note("Index", "see [[Work/Plan]]"), &ada())
+        .unwrap();
+    let props = |pairs: &[(&str, &str)]| -> Properties {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    };
+    let note_props = props(&[
+        (property_keys::MARKDOWN_PATH, "Work/Plan.md"),
+        ("markdown.file", "abc123"),
+        ("status", "draft"),
+    ]);
+    let project_props = props(&[(property_keys::PROJECT_FOLDER, "~/Code/plans")]);
+    space.set_properties(&note.id, &note_props, &ada()).unwrap();
+    space
+        .set_properties(&project.id, &project_props, &ada())
+        .unwrap();
+    space
+        .attach(&note.id, "a.txt", &b"hello"[..], &ada())
+        .unwrap();
+    assert_eq!(space.links_from(&from.id).unwrap().len(), 1);
+
+    // Delete, then undo: every property is back, and the path link resolves again.
+    space.delete_node(&note.id, &ada()).unwrap();
+    let deleted = last_change(&space);
+    assert!(space.properties(&note.id).unwrap().is_empty());
+    assert!(space.links_from(&from.id).unwrap().is_empty());
+    space.undo(deleted, &ada(), false).unwrap();
+    assert_eq!(space.properties(&note.id).unwrap(), note_props);
+    assert_eq!(space.links_from(&from.id).unwrap().len(), 1);
+    assert_eq!(space.attachments(&note.id).unwrap().len(), 1);
+
+    // Undo the undo deletes it again; undoing that brings it back once more.
+    let undo = last_change(&space);
+    space.undo(undo, &ada(), false).unwrap();
+    assert!(space.get_node(&note.id).unwrap().is_none());
+    let redo = last_change(&space);
+    space.undo(redo, &ada(), false).unwrap();
+    assert_eq!(space.properties(&note.id).unwrap(), note_props);
+
+    // Restore to the delete version also brings them back.
+    space.delete_node(&project.id, &claude()).unwrap();
+    let delete_row = space.history(&project.id).unwrap().pop().unwrap();
+    space.restore(&project.id, delete_row.seq, &ada()).unwrap();
+    assert_eq!(space.properties(&project.id).unwrap(), project_props);
+
+    // A purge forgets them, in the changes too.
+    space.delete_node(&project.id, &ada()).unwrap();
+    let deleted = last_change(&space);
+    let detail = &space.change(deleted).unwrap().unwrap().change.detail;
+    assert_eq!(
+        detail["properties"][project.id.to_string()][property_keys::PROJECT_FOLDER],
+        "~/Code/plans"
+    );
+    space.purge(&project.id, &ada()).unwrap();
+    for change in space.changes(100, None).unwrap() {
+        assert!(
+            !change.detail.to_string().contains("~/Code/plans"),
+            "{change:?}"
+        );
+    }
 }

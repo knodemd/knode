@@ -370,9 +370,10 @@ impl Space {
         self.require_node(id)
     }
 
-    /// Deletes a node, its tags and every link from or to it. Its last version stays in the
-    /// history, and the links other than `mentions` it had are kept in the history of links, so
-    /// the delete can be undone with them. `[[links]]` to it in other nodes wait as unresolved
+    /// Deletes a node, its tags, its properties and every link from or to it. Its last version
+    /// stays in the history, the links other than `mentions` it had are kept in the history of
+    /// links, and its properties in the change's `detail` (`{"properties": {id: {...}}}`), so the
+    /// delete can be undone, or the node restored, with them. `[[links]]` to it in other nodes wait as unresolved
     /// links, and come back if a node with the same title is created.
     pub fn delete_node(&mut self, id: &NodeId, by: &Provenance) -> Result<()> {
         let node = self.require_node(id)?;
@@ -569,11 +570,7 @@ impl Space {
 
     /// The properties of a node, by key. Empty for a node without properties or with no such id.
     pub fn properties(&self, id: &NodeId) -> Result<Properties> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT key, value FROM properties WHERE node_id = ?1")?;
-        let rows = stmt.query_map([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        read_properties(&self.conn, id)
     }
 
     /// One property of a node, or `None` if it is not set.
@@ -1554,8 +1551,72 @@ pub(crate) fn delete_in(
         write.change,
         None,
     )?;
+    keep_deleted_properties(tx, id, write.change)?;
     tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
     Ok(())
+}
+
+/// The key of a change's `detail` that keeps the properties of the nodes it deleted, by node id,
+/// so an undo or a restore can put them back with the node (17.4, 17.5).
+pub(crate) const DELETED_PROPERTIES: &str = "properties";
+
+/// Every property of a node.
+pub(crate) fn read_properties(conn: &Connection, id: &NodeId) -> Result<Properties> {
+    let mut stmt = conn.prepare_cached("SELECT key, value FROM properties WHERE node_id = ?1")?;
+    let rows = stmt.query_map([id.to_string()], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps the properties of a node about to be deleted in the `detail` of the change.
+fn keep_deleted_properties(tx: &Transaction<'_>, id: &NodeId, change: ChangeId) -> Result<()> {
+    let properties = read_properties(tx, id)?;
+    if properties.is_empty() {
+        return Ok(());
+    }
+    let detail: String = tx.query_row(
+        "SELECT detail FROM changes WHERE id = ?1",
+        [change],
+        |row| row.get(0),
+    )?;
+    let mut detail: serde_json::Value =
+        serde_json::from_str(&detail).unwrap_or_else(|_| serde_json::json!({}));
+    if !detail.is_object() {
+        detail = serde_json::json!({});
+    }
+    let kept = &mut detail[DELETED_PROPERTIES];
+    if !kept.is_object() {
+        *kept = serde_json::json!({});
+    }
+    kept[id.to_string()] = serde_json::json!(properties);
+    tx.execute(
+        "UPDATE changes SET detail = ?2 WHERE id = ?1",
+        params![change, detail.to_string()],
+    )?;
+    Ok(())
+}
+
+/// The properties a node had when it was last deleted, from the `detail` of the change that
+/// deleted it; empty when it is not deleted or that change kept none (such as one written before
+/// properties were kept).
+pub(crate) fn deleted_properties(conn: &Connection, id: &NodeId) -> Result<Properties> {
+    let detail: Option<String> = conn
+        .query_row(
+            "SELECT c.detail FROM history h JOIN changes c ON c.id = h.change_id
+             WHERE h.node_id = ?1 AND h.op = 'delete'
+               AND h.seq = (SELECT MAX(seq) FROM history WHERE node_id = ?1)",
+            [id.to_string()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(detail) = detail else {
+        return Ok(Properties::new());
+    };
+    let detail: serde_json::Value = serde_json::from_str(&detail).unwrap_or_default();
+    Ok(detail
+        .get(DELETED_PROPERTIES)
+        .and_then(|kept| kept.get(id.to_string()))
+        .and_then(|props| serde_json::from_value(props.clone()).ok())
+        .unwrap_or_default())
 }
 
 /// Whether a link exists.

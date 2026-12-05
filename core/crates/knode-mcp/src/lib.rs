@@ -2,7 +2,7 @@
 //!
 //! [`KnodeServer`] answers the [Model Context Protocol](https://modelcontextprotocol.io) with
 //! the tools [`tools::TOOL_NAMES`] lists, such as `search`, `read_node`, `write_node`,
-//! `link_nodes`, `unlink_nodes`, `recent`, `history` and `undo` (see [`tools`]),
+//! `link_nodes`, `unlink_nodes`, `recent`, `history`, `undo` and `delete_node` (see [`tools`]),
 //! on top of a [`Backend`]: [`ServiceBackend`] through Knode Service, or [`DirectBackend`],
 //! which opens the space itself when the service cannot run. Through the service, the agent
 //! connects with its own key: Knode Service checks its grants on every call and records its
@@ -66,7 +66,8 @@ with write_node, one topic per node, and link related nodes with [[Title]] in th
 link_nodes, with a kind from link_kinds that says how they relate (unlink_nodes removes a link \
 made by hand). Search first and update an \
 existing node instead of creating a duplicate. history shows who changed what; undo takes back a \
-change of your own. Use read_excerpt for bounded body ranges of long notes; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
+change of your own; delete_node deletes a node, only when the user asks or for a mistake of your \
+own. Use read_excerpt for bounded body ranges of long notes; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
 
 /// What the server adds to [`INSTRUCTIONS`] when the space it serves is not set up yet and the
 /// agent runs commands on this machine (see [`runs_commands`]), which the guide needs.
