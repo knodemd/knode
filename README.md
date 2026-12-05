@@ -40,7 +40,7 @@ Needs Rust 1.88 or newer. The CLI takes a couple of minutes to build.
 git clone --recurse-submodules https://github.com/knodemd/knode.git
 cd knode/core
 cargo build --release -p knode-cli
-sudo install target/release/knode /usr/local/bin/knode
+sudo mkdir -p /usr/local/bin && sudo install target/release/knode /usr/local/bin/knode
 knode init Demo               # creates ~/Knode/Demo.knode, your default space
 knode connect claude-code     # adds Knode to Claude Code as an MCP server
 ```
