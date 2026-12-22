@@ -21,8 +21,8 @@ pub const SYSTEMD_UNIT: &str = "knode.service";
 
 /// The launch agent property list that runs `<exe> service run` at login, and again if it
 /// crashes. A service stopped on purpose (it exits cleanly on SIGTERM) stays stopped until the
-/// next login. Its messages go to `log` when given.
-pub fn launch_agent_plist(exe: &Path, log: Option<&Path>) -> String {
+/// next login. Its messages go to `log` when given, and it gets the variables of `env`.
+pub fn launch_agent_plist(exe: &Path, log: Option<&Path>, env: &[(String, String)]) -> String {
     let exe = xml_escape(&exe.to_string_lossy());
     let log = match log {
         Some(log) => {
@@ -33,6 +33,21 @@ pub fn launch_agent_plist(exe: &Path, log: Option<&Path>) -> String {
             )
         }
         None => String::new(),
+    };
+    let env = if env.is_empty() {
+        String::new()
+    } else {
+        let entries: String = env
+            .iter()
+            .map(|(name, value)| {
+                format!(
+                    "\t\t<key>{}</key>\n\t\t<string>{}</string>\n",
+                    xml_escape(name),
+                    xml_escape(value)
+                )
+            })
+            .collect();
+        format!("\t<key>EnvironmentVariables</key>\n\t<dict>\n{entries}\t</dict>\n")
     };
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -56,7 +71,7 @@ pub fn launch_agent_plist(exe: &Path, log: Option<&Path>) -> String {
 	</dict>
 	<key>ProcessType</key>
 	<string>Background</string>
-{log}</dict>
+{env}{log}</dict>
 </plist>
 "#
     )
@@ -72,9 +87,18 @@ fn launch_agents_dir() -> Result<PathBuf> {
 }
 
 /// The systemd user unit that runs `<exe> service run`, and again if it fails. A service
-/// stopped on purpose stays stopped.
-pub fn systemd_unit(exe: &Path) -> String {
-    let exe = systemd_quote(&exe.to_string_lossy());
+/// stopped on purpose stays stopped. It gets the variables of `env`.
+pub fn systemd_unit(exe: &Path, env: &[(String, String)]) -> String {
+    let exe = systemd_quote(&exe.to_string_lossy()).replace('$', "$$");
+    let env: String = env
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "Environment={}\n",
+                systemd_quote(&format!("{name}={value}"))
+            )
+        })
+        .collect();
     format!(
         "[Unit]
 Description=Knode Service
@@ -82,7 +106,7 @@ Documentation=https://knode.md
 
 [Service]
 Type=simple
-ExecStart={exe} service run
+{env}ExecStart={exe} service run
 Restart=on-failure
 RestartSec=2
 
@@ -133,17 +157,41 @@ pub struct LoginService {
     kind: LoginKind,
     dir: PathBuf,
     program: PathBuf,
+    env: Vec<(String, String)>,
 }
+
+/// The variables that say where Knode keeps its things. The service manager starts the service
+/// without the environment of the shell that installed it.
+const KEPT_VARS: [&str; 2] = ["KNODE_HOME", "KNODE_SPACES_DIR"];
 
 impl LoginService {
     /// The launch agent in `~/Library/LaunchAgents` loaded with `launchctl` on macOS; the
     /// systemd user unit loaded with `systemctl` elsewhere.
+    ///
+    /// `KNODE_HOME` and `KNODE_SPACES_DIR` go into the file when they are set now, so the
+    /// service started at login uses the same folders.
     pub fn for_this_system() -> Result<Self> {
-        if cfg!(target_os = "macos") {
-            Ok(Self::launch_agent(launch_agents_dir()?, "launchctl"))
+        let login = if cfg!(target_os = "macos") {
+            Self::launch_agent(launch_agents_dir()?, "launchctl")
         } else {
-            Ok(Self::systemd_unit(systemd_user_dir()?, "systemctl"))
+            Self::systemd_unit(systemd_user_dir()?, "systemctl")
+        };
+        let mut env = Vec::new();
+        for name in KEPT_VARS {
+            if let Some(value) = env::var_os(name).filter(|v| !v.is_empty()) {
+                env.push((name.to_string(), std::path::absolute(value)?));
+            }
         }
+        Ok(login.with_env(env))
+    }
+
+    /// The variables the service gets, each a folder.
+    pub fn with_env(mut self, env: impl IntoIterator<Item = (String, PathBuf)>) -> Self {
+        self.env = env
+            .into_iter()
+            .map(|(name, value)| (name, value.to_string_lossy().into_owned()))
+            .collect();
+        self
     }
 
     /// A launch agent in the folder `dir`, loaded with the `launchctl` program at `launchctl`.
@@ -152,6 +200,7 @@ impl LoginService {
             kind: LoginKind::LaunchAgent,
             dir: dir.into(),
             program: launchctl.into(),
+            env: Vec::new(),
         }
     }
 
@@ -162,6 +211,7 @@ impl LoginService {
             kind: LoginKind::SystemdUnit,
             dir: dir.into(),
             program: systemctl.into(),
+            env: Vec::new(),
         }
     }
 
@@ -195,7 +245,7 @@ impl LoginService {
                     // Loading a label that is already loaded fails: unload it first.
                     let _ = self.run(&["bootout".as_ref(), self.target().as_ref()]);
                 }
-                write_file(&path, &launch_agent_plist(&exe, log))?;
+                write_file(&path, &launch_agent_plist(&exe, log, &self.env))?;
                 self.run(&[
                     "bootstrap".as_ref(),
                     self.domain().as_ref(),
@@ -203,7 +253,7 @@ impl LoginService {
                 ])?;
             }
             LoginKind::SystemdUnit => {
-                write_file(&path, &systemd_unit(&exe))?;
+                write_file(&path, &systemd_unit(&exe, &self.env))?;
                 self.run(&["--user".as_ref(), "daemon-reload".as_ref()])?;
                 self.run(&[
                     "--user".as_ref(),
@@ -327,7 +377,7 @@ fn xml_escape(text: &str) -> String {
     out
 }
 
-/// Quotes one word of a systemd command line.
+/// Quotes one word of a systemd unit. A command line also needs its `$` doubled.
 fn systemd_quote(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
@@ -335,7 +385,6 @@ fn systemd_quote(text: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             '%' => out.push_str("%%"),
-            '$' => out.push_str("$$"),
             c => out.push(c),
         }
     }
@@ -488,6 +537,38 @@ mod tests {
                 "--user daemon-reload",
             ]
         );
+    }
+
+    #[test]
+    fn the_knode_home_goes_into_both_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = fake_program(dir.path(), "none", 0);
+        let env = || [("KNODE_HOME".to_string(), PathBuf::from("/me/50% & $more"))];
+        let login = LoginService::launch_agent(dir.path().join("agents"), &tool);
+        let plain = fs::read_to_string(login.install("/bin/knode", None).unwrap()).unwrap();
+        assert!(!plain.contains("EnvironmentVariables"));
+        let login = login.with_env(env());
+        let plist = fs::read_to_string(login.install("/bin/knode", None).unwrap()).unwrap();
+        assert!(
+            plist.contains(
+                "<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>KNODE_HOME</key>\n\t\t\
+                 <string>/me/50% &amp; $more</string>\n\t</dict>"
+            ),
+            "{plist}"
+        );
+        assert!(login.is_installed());
+        assert!(login.uninstall().unwrap());
+
+        let login = LoginService::systemd_unit(dir.path().join("units"), &tool);
+        let plain = fs::read_to_string(login.install("/bin/knode", None).unwrap()).unwrap();
+        assert!(!plain.contains("Environment="));
+        let login = login.with_env(env());
+        let unit = fs::read_to_string(login.install("/bin/knode", None).unwrap()).unwrap();
+        assert!(
+            unit.contains("Environment=\"KNODE_HOME=/me/50%% & $more\"\nExecStart="),
+            "{unit}"
+        );
+        assert!(login.uninstall().unwrap());
     }
 
     #[test]

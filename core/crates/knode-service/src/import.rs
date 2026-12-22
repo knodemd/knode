@@ -1026,7 +1026,12 @@ pub fn run(
             )?
         }
         Input::App(app, path) => {
-            let report = apps::import_notes(space, *app, path, by).map_err(app_error)?;
+            let report = apps::import_notes(space, *app, path, by).map_err(|e| {
+                app_error(match &what.reader {
+                    Some(program) => e.read_by(program),
+                    None => e,
+                })
+            })?;
             for n in &report.created {
                 result.node(Some(n.node_id), n.title.clone(), ImportOutcome::Created);
             }

@@ -109,6 +109,7 @@
 
 #![warn(missing_docs)]
 
+mod access;
 pub mod apps;
 mod attachments;
 pub mod claude_memory;

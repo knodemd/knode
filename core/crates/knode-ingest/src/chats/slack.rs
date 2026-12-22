@@ -277,40 +277,18 @@ pub(crate) fn import(
         }
     }
 
-    // Every day file of every conversation, read first, so the members can be written before
-    // the channels that mention them.
-    let mut read = Vec::new();
-    for (conversation, kind, folder) in conversations {
-        // The names are sorted, so the files under a folder are found where they start.
-        let prefix = format!("{folder}/");
-        let days: Vec<String> = files
-            .names()
-            .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
-            .take_while(|n| n.starts_with(&prefix))
-            .filter(|n| parent(n) == folder && is_day_file(file_name(n)))
-            .cloned()
-            .collect();
-        let mut messages: Vec<Message> = Vec::new();
-        for day in days {
-            let mut more: Vec<Message> = read_json(files, &day)?;
-            messages.append(&mut more);
-        }
-        for m in &mut messages {
-            let (text, n) = crate::redact::redact_tokens(&m.text);
-            if n > 0 {
-                m.text = text;
-                m.redacted = n;
-            }
-        }
-        messages.sort_by_key(|m| mark(&m.ts));
-        read.push((conversation, kind, messages));
+    // Every day file is read twice, one conversation at a time, so memory does not grow with the
+    // export: first for the members who wrote or are mentioned, who are written before the
+    // channels that link to them, then to write each conversation.
+    let mut members = BTreeSet::new();
+    for (_, _, folder) in &conversations {
+        members.extend(wanted(&messages_in(files, folder)?));
     }
-
-    let wanted = wanted(read.iter().flat_map(|(_, _, messages)| messages));
-    write_people(&mut workspace, &wanted, writer)?;
+    write_people(&mut workspace, &members, writer)?;
 
     let threaded = BTreeSet::new();
-    for (conversation, kind, messages) in read {
+    for (conversation, kind, folder) in conversations {
+        let messages = messages_in(files, &folder)?;
         write_conversation(
             &workspace,
             &conversation,
@@ -322,6 +300,34 @@ pub(crate) fn import(
         )?;
     }
     Ok(())
+}
+
+/// The messages of the conversation whose day files are in `folder`, oldest first, with secrets
+/// taken out.
+fn messages_in(files: &mut Files, folder: &str) -> Result<Vec<Message>, ChatImportError> {
+    // The names are sorted, so the files under a folder are found where they start.
+    let prefix = format!("{folder}/");
+    let days: Vec<String> = files
+        .names()
+        .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
+        .take_while(|n| n.starts_with(&prefix))
+        .filter(|n| parent(n) == folder && is_day_file(file_name(n)))
+        .cloned()
+        .collect();
+    let mut messages: Vec<Message> = Vec::new();
+    for day in days {
+        let mut more: Vec<Message> = read_json(files, &day)?;
+        messages.append(&mut more);
+    }
+    for m in &mut messages {
+        let (text, n) = crate::redact::redact_tokens(&m.text);
+        if n > 0 {
+            m.text = text;
+            m.redacted = n;
+        }
+    }
+    messages.sort_by_key(|m| mark(&m.ts));
+    Ok(messages)
 }
 
 /// The members who wrote or are mentioned in `messages`.

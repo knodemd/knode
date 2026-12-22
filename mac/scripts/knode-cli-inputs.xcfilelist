@@ -193,6 +193,7 @@ $(SRCROOT)/../core/crates/knode-sync/src/files.rs
 $(SRCROOT)/../core/crates/knode-sync/src/lib.rs
 $(SRCROOT)/../core/crates/knode-sync/src/version.rs
 $(SRCROOT)/../core/crates/knode-vault/Cargo.toml
+$(SRCROOT)/../core/crates/knode-vault/src/access.rs
 $(SRCROOT)/../core/crates/knode-vault/src/apps/apple_notes.rs
 $(SRCROOT)/../core/crates/knode-vault/src/apps/bear.rs
 $(SRCROOT)/../core/crates/knode-vault/src/apps/dates.rs

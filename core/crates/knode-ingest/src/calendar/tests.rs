@@ -567,3 +567,38 @@ fn all_day_and_multi_day_times_read_well() {
         "Tuesday 24 November 2026, 10:00 to Wednesday 25 November 2026, 10:00"
     );
 }
+
+#[test]
+fn an_event_the_space_has_no_more_does_not_come_back() {
+    let (dir, mut space) = space();
+    let mut team = Space::create(dir.path().join("Team.knode"), "Team").unwrap();
+    let events = [event("E1", T0), event("E2", T0 + 24 * HOUR)];
+    assert_eq!(run(&mut space, &events, &[]).created, 2);
+    let project = space
+        .create_node(
+            NewNode {
+                kind: kinds::PROJECT.into(),
+                title: "Launch".into(),
+                ..Default::default()
+            },
+            &me(),
+        )
+        .unwrap()
+        .id;
+    let moved = find(&space, "E1").unwrap().unwrap();
+    space
+        .link(&moved, &project, link_kinds::PART_OF, &me())
+        .unwrap();
+    space.move_project(&project, &mut team, &me()).unwrap();
+    let deleted = find(&space, "E2").unwrap().unwrap();
+    space.delete_node(&deleted, &me()).unwrap();
+
+    // Neither the one that left with its project nor the one the person deleted is written.
+    let report = run(&mut space, &events, &[]);
+    assert_eq!((report.created, report.skipped), (0, 2));
+    assert!(find(&space, "E1").unwrap().is_none());
+    assert!(find(&team, "E1").unwrap().is_some());
+    // A new one still is.
+    let more = [event("E1", T0), event("E3", T0 + 48 * HOUR)];
+    assert_eq!(run(&mut space, &more, &[]).created, 1);
+}

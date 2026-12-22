@@ -138,19 +138,21 @@ impl fmt::Display for NoteApp {
 #[non_exhaustive]
 pub enum ImportError {
     /// macOS keeps Knode from reading the app's notes: the app running Knode needs Full Disk
-    /// Access.
+    /// Access. The message names it when it is known ([`ImportError::read_by`]).
     #[error(
         "macOS does not let Knode read {} ({app} keeps its notes there): only apps with Full \
-         Disk Access can. Open System Settings > Privacy & Security > Full Disk Access, turn it \
-         on for the app that runs Knode (Knode, or your terminal), then quit and reopen that \
-         app. Or export the notes from {app} and import the exported files.",
-        path.display()
+         Disk Access can. {}. Or export the notes from {app} and import the exported files.",
+        path.display(),
+        crate::access::how_to_allow(program.as_deref())
     )]
     NoAccess {
         /// The app.
         app: NoteApp,
         /// The folder or file that could not be read.
         path: PathBuf,
+        /// The program that tried to read it, when it is not one people started themselves:
+        /// Knode Service, which macOS asks about by its own path.
+        program: Option<PathBuf>,
     },
     /// Nothing at the path.
     #[error("{} does not exist", .0.display())]
@@ -190,6 +192,21 @@ pub enum ImportError {
     Space(#[from] knode_format::Error),
 }
 
+impl ImportError {
+    /// Names `program` as the one that read the notes: Knode Service, when the import ran in
+    /// it. Other errors are left as they are.
+    pub fn read_by(self, program: impl Into<PathBuf>) -> Self {
+        match self {
+            ImportError::NoAccess { app, path, .. } => ImportError::NoAccess {
+                app,
+                path,
+                program: Some(program.into()),
+            },
+            other => other,
+        }
+    }
+}
+
 pub(crate) fn io_error(path: impl Into<PathBuf>) -> impl FnOnce(std::io::Error) -> ImportError {
     let path = path.into();
     move |source| ImportError::Io { path, source }
@@ -214,6 +231,7 @@ fn check_access(app: NoteApp, path: &Path) -> Result<(), ImportError> {
         return Err(ImportError::NoAccess {
             app,
             path: path.to_path_buf(),
+            program: None,
         });
     }
     Ok(())

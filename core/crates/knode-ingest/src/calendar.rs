@@ -459,7 +459,8 @@ pub struct Synced {
 /// An event is found again by its key; one not in the space is created, one that changed is
 /// brought in step (its title, body and properties), one that did not is left alone, so
 /// writing the same events twice changes nothing. A cancelled event is marked cancelled; one
-/// cancelled before it was ever written is not written. An event the space has, of a calendar
+/// cancelled before it was ever written is not written, nor is one the space had and has no
+/// more: the person deleted it, or it moved to another space with its project. An event the space has, of a calendar
 /// read and in the window, that is no longer among the events read is handed back as missing,
 /// not changed: it may have moved outside the window ([`remove`] marks those gone). Events of
 /// excluded calendars are never written or changed.
@@ -491,6 +492,8 @@ where
         }
         wanted.insert(key, event);
     }
+    // Asked once, and only when there is an event to create.
+    let mut gone: Option<BTreeSet<String>> = None;
     let people = people(space, wanted.values().copied(), request.attendee_emails)?;
     for (key, event) in &wanted {
         let existing = find(space, key)?;
@@ -498,6 +501,13 @@ where
         match existing {
             None if event.status == EventStatus::Cancelled => report.skipped += 1,
             None => {
+                if gone.is_none() {
+                    gone = Some(space.deleted_property_values(keys::KEY)?);
+                }
+                if gone.as_ref().is_some_and(|g| g.contains(key)) {
+                    report.skipped += 1;
+                    continue;
+                }
                 let title = free_title(space, &rendered.title, None)?;
                 space.create_node_with_properties(
                     NewNode::note(title, rendered.body).with_kind(EVENT_KIND),

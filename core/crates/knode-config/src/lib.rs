@@ -9,7 +9,8 @@
 //!   (`spaces = ["/path/to/Personal.knode"]`), so Knode Service routes captured conversations
 //!   by the folders of every one of them. `embeddings = "off"` turns search by meaning off
 //!   (see [`Config::embeddings_enabled`]).
-//! - **Spaces** are created by default in `~/Knode`, as `~/Knode/<name>.knode`.
+//! - **Spaces** are created by default in `~/Knode`, as `~/Knode/<name>.knode`; in
+//!   `KNODE_SPACES_DIR` when it is set, else in `$KNODE_HOME/spaces` when `KNODE_HOME` is.
 //!
 //! The space a command uses is, in order: the `--space <path>` flag, the `KNODE_SPACE`
 //! environment variable, then `default_space` in `config.toml`.
@@ -28,7 +29,7 @@
 //! config.save(&paths)?;
 //!
 //! let space = knode_config::resolve_space(None, None, &Config::load(&paths)?)?;
-//! assert_eq!(space.path, dir.path().join("Knode/Work.knode"));
+//! assert_eq!(space.path, dir.path().join("home/spaces/Work.knode"));
 //! assert_eq!(space.source, SpaceSource::Config);
 //! # Ok::<(), knode_config::Error>(())
 //! ```
@@ -56,6 +57,8 @@ pub const KNODE_EMBEDDINGS_VAR: &str = "KNODE_EMBEDDINGS";
 pub const CONFIG_FILE: &str = "config.toml";
 /// The Knode Service socket inside the Knode home folder.
 pub const SERVICE_SOCKET: &str = "service.sock";
+/// The environment variable that names the folder where new spaces are created and found.
+pub const KNODE_SPACES_DIR_VAR: &str = "KNODE_SPACES_DIR";
 /// The folder in the user's home where spaces are created by default.
 pub const SPACES_DIR: &str = "Knode";
 
@@ -95,7 +98,8 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 pub struct Paths {
     /// The Knode home folder, with `config.toml`.
     pub home: PathBuf,
-    /// The folder where new spaces are created by default, `~/Knode`.
+    /// The folder where new spaces are created by default: `KNODE_SPACES_DIR`, else
+    /// `$KNODE_HOME/spaces` when `KNODE_HOME` is set, else `~/Knode`.
     pub spaces_dir: PathBuf,
 }
 
@@ -127,9 +131,11 @@ impl Paths {
                 }
             }
         };
-        let spaces_dir = match user_home {
-            Some(user_home) => user_home.join(SPACES_DIR),
-            None => home.join("spaces"),
+        let spaces_dir = match (get(KNODE_SPACES_DIR_VAR), get(KNODE_HOME_VAR), user_home) {
+            (Some(dir), _, _) => dir,
+            // Another Knode home is another installation: its spaces are apart too.
+            (None, None, Some(user_home)) => user_home.join(SPACES_DIR),
+            (None, _, _) => home.join("spaces"),
         };
         Ok(Paths { home, spaces_dir })
     }
@@ -436,10 +442,30 @@ mod tests {
         assert_eq!(paths.home, PathBuf::from("/k"));
         assert_eq!(paths.config_file(), PathBuf::from("/k/config.toml"));
         assert_eq!(paths.service_socket(), PathBuf::from("/k/service.sock"));
-        assert_eq!(paths.spaces_dir, PathBuf::from("/u/Knode"));
+        assert_eq!(paths.spaces_dir, PathBuf::from("/k/spaces"));
         assert_eq!(
             paths.space_path("Work"),
-            PathBuf::from("/u/Knode/Work.knode")
+            PathBuf::from("/k/spaces/Work.knode")
+        );
+    }
+
+    #[test]
+    fn the_spaces_folder_can_be_chosen() {
+        let dir = |list: &[(&'static str, &'static str)]| {
+            Paths::from_vars(vars(list)).unwrap().spaces_dir
+        };
+        assert_eq!(dir(&[("HOME", "/u")]), PathBuf::from("/u/Knode"));
+        assert_eq!(
+            dir(&[("HOME", "/u"), ("KNODE_SPACES_DIR", "/s")]),
+            PathBuf::from("/s")
+        );
+        assert_eq!(
+            dir(&[
+                ("HOME", "/u"),
+                ("KNODE_HOME", "/k"),
+                ("KNODE_SPACES_DIR", "/s")
+            ]),
+            PathBuf::from("/s")
         );
     }
 

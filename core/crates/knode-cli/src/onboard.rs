@@ -279,10 +279,24 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             let archived = onboarding::archive(&target);
             // The service was stopped only so the package could move: start it again, whatever
             // happened to the archive, so the app and agents keep working.
-            if was_running {
-                crate::service::connect().context("Knode Service could not start again")?;
-            }
+            let client = was_running
+                .then(|| crate::service::connect().context("Knode Service could not start again"))
+                .transpose()?;
             let archived = archived?;
+            // No agent keeps a space that is not there any more. Without the service,
+            // `knode agents list` says it is missing and how to forget it.
+            if let Some(client) = client {
+                for agent in client.agents()? {
+                    if agent.spaces.iter().any(|g| g.space == target) {
+                        client.set_grant(
+                            &agent.name,
+                            &target,
+                            knode_format::GrantLevel::None,
+                            &crate::person(),
+                        )?;
+                    }
+                }
+            }
             let recovery = restore_connection(paths, &receipt.space_id).unwrap_or("Copy archived, but Codex configuration recovery needs review. Reconnect your preferred space in Settings.");
             let mut out =
                 serde_json::json!({"archived": archived, "codex_configuration": recovery});
