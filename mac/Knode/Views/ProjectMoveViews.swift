@@ -55,7 +55,7 @@ struct MoveProjectSheet: View {
                 }
                 section("What moves", ProjectMoveModel.summary(of: preview))
                 if !preview.crossing.isEmpty {
-                    section("Links that do not cross spaces", preview.crossing.map { "\($0.fromTitle) to \($0.toTitle) (\($0.kind))" })
+                    section("Links that will be lost", preview.crossing.map { "\($0.fromTitle) to \($0.toTitle) (\($0.kind))" })
                 }
                 if !preview.stays.isEmpty {
                     section("What stays in \(preview.from.name)", preview.stays.map { "\($0.what): \($0.reason)" })
