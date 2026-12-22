@@ -851,7 +851,11 @@ mod tests {
         // Pinned to another space: wrong space, and access is about the space it uses.
         let report = check(vec![pinned(&personal)], &[(&work, GrantLevel::Write)]);
         assert_eq!(codes(&report), ["wrong_space", "no_access"]);
-        assert!(report.problems[0].message.contains("without --space"));
+        assert!(
+            report.problems[0]
+                .message
+                .contains("--space <default space>")
+        );
 
         // No space in its settings: it saves to the project's space when it may write there.
         let free = entry(&["mcp", "--agent", "gemini-cli"]);
