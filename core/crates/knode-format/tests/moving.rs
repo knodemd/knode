@@ -577,7 +577,7 @@ fn a_move_stopped_half_way_is_finished_by_moving_again() {
 fn a_copy_left_half_way_and_changed_since_is_not_dropped() {
     let mut s = setup();
     let before = s._dir.path().join("Before.knode");
-    copy_space(&s.personal.path().to_path_buf(), &before);
+    copy_space(s.personal.path(), &before);
     s.personal
         .move_project(&s.acme, &mut s.team, &ada())
         .unwrap();
@@ -607,7 +607,7 @@ fn an_undo_stopped_half_way_is_finished_by_undoing_again() {
         .move_project(&s.acme, &mut s.team, &ada())
         .unwrap();
     let before = s._dir.path().join("Before.knode");
-    copy_space(&s.team.path().to_path_buf(), &before);
+    copy_space(s.team.path(), &before);
     s.personal
         .undo_move(moved.from_change, &mut s.team, &ada())
         .unwrap();
