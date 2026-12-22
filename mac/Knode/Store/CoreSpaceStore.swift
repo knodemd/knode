@@ -150,6 +150,11 @@ public final class CoreSpaceStore: SpaceStore {
         return try await run { try core.captureEnabled() }
     }
 
+    public func captureWaits(in space: Space.ID) async throws -> Bool {
+        let core = try self.core(space)
+        return try await run { try core.captureWaitsForSetup() }
+    }
+
     public func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws {
         let core = try self.core(space)
         let author = author

@@ -978,8 +978,9 @@ fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
 }
 
 /// The node a `[[link]]` target names: a node id, or else the node with that title. When several
-/// nodes have it, the one whose `markdown.path` is nearest to that of `from`, the linking node, as
-/// Obsidian resolves notes of the same name; else the oldest.
+/// nodes have it, a `project` goes before the rest: a project's name is what people and agents
+/// mean by it. Among those left, the one whose `markdown.path` is nearest to that of `from`, the
+/// linking node, as Obsidian resolves notes of the same name; else the oldest.
 pub(crate) fn resolve(
     tx: &Connection,
     from: Option<&NodeId>,
@@ -998,16 +999,26 @@ pub(crate) fn resolve(
         }
     }
     let mut stmt = tx.prepare_cached(
-        "SELECT n.id, p.value FROM nodes n
+        "SELECT n.id, p.value, n.kind = ?3 FROM nodes n
          LEFT JOIN properties p ON p.node_id = n.id AND p.key = ?2
          WHERE n.title_key = ?1 ORDER BY n.seq",
     )?;
     let candidates = stmt
         .query_map(
-            params![knode_md::title_key(target), property_keys::MARKDOWN_PATH],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
+            params![
+                knode_md::title_key(target),
+                property_keys::MARKDOWN_PATH,
+                kinds::PROJECT
+            ],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<rusqlite::Result<Vec<(String, Option<String>, bool)>>>()?;
+    let any_project = candidates.iter().any(|(_, _, project)| *project);
+    let candidates = candidates
+        .into_iter()
+        .filter(|(_, _, project)| *project || !any_project)
+        .map(|(id, path, _)| (id, path))
+        .collect();
     nearest(tx, from, candidates)
 }
 

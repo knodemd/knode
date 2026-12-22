@@ -566,3 +566,88 @@ fn a_new_space_turned_off_stays_off() {
     thread::sleep(Duration::from_millis(1000));
     assert!(conversations(&client, &space).is_empty());
 }
+
+#[test]
+fn a_captured_conversation_is_part_of_the_project_of_its_folder() {
+    let f = Fixture::new();
+    let client = f.client();
+    // The folders exist before capture starts: a file written into a folder created a moment
+    // earlier may only be found by the next rescan.
+    let inside = format!("{PROJECT}/web");
+    f.session(&inside, "after");
+    f.session(PRIVATE, "other");
+    f.write_config("");
+    // Captured before the folder was added: linked once it is.
+    append(
+        &f.session(PROJECT, "before"),
+        &record(PROJECT, "before", "user", 0, "Held before"),
+    );
+    wait_until("the first conversation", || {
+        conversations(&client, &f.space()).len() == 1
+    });
+    let folder = knode_service::FolderInput {
+        id: None,
+        kind: "project".into(),
+        path: PROJECT.into(),
+        capture: true,
+        rules: json!({}),
+    };
+    let info = client.set_folder(f.space(), &folder, &me()).unwrap();
+    let project = info.project.unwrap().node.id;
+    let notes = || client.project_notes(f.space(), &project, 10).unwrap();
+    wait_until("the earlier conversation in the project", || {
+        notes().len() == 1
+    });
+
+    // A new one in a folder inside it, and one held elsewhere.
+    append(
+        &f.session(&inside, "after"),
+        &record(&inside, "after", "user", 1, "Held after"),
+    );
+    append(
+        &f.session(PRIVATE, "other"),
+        &record(PRIVATE, "other", "user", 2, "Held elsewhere"),
+    );
+    wait_until("every conversation", || {
+        conversations(&client, &f.space()).len() == 3
+    });
+    wait_until("the new conversation in the project", || notes().len() == 2);
+
+    // Taken out of the project by hand, it stays out when it goes on.
+    let after = notes()
+        .into_iter()
+        .find(|n| n.title.contains("after"))
+        .unwrap();
+    client
+        .unlink(f.space(), &after.id, &project, "part-of", &me())
+        .unwrap();
+    append(
+        &f.session(&inside, "after"),
+        &record(&inside, "after", "assistant", 3, "Going on"),
+    );
+    append(
+        &f.session(PROJECT, "third"),
+        &record(PROJECT, "third", "user", 4, "Held third"),
+    );
+    wait_until("the third conversation in the project", || {
+        notes().iter().any(|n| n.title.contains("third"))
+    });
+    assert!(!notes().iter().any(|n| n.id == after.id));
+}
+
+#[test]
+fn a_space_waiting_for_setup_says_so() {
+    let f = Fixture::fresh();
+    let client = f.client();
+    f.write_config("");
+    wait_until("capture", || client.status().unwrap().capture.is_some());
+    assert!(client.status().unwrap().capture_waits);
+    assert!(client.open_space(f.space()).unwrap().waits_for_setup);
+    client
+        .set_setting(f.space(), setting_keys::CAPTURE_ENABLED, Some("on"), &me())
+        .unwrap();
+    wait_until("capture into the space", || {
+        !client.status().unwrap().capture_waits
+    });
+    assert!(!client.open_space(f.space()).unwrap().waits_for_setup);
+}

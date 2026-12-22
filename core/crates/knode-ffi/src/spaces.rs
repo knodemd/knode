@@ -179,6 +179,12 @@ impl KnodeSpace {
         Ok(rules::capture_enabled(&self.lock())?)
     }
 
+    /// Whether the space takes no captured conversations yet, because it is new and nobody has
+    /// set it up, although its `capture.enabled` is not off.
+    pub fn capture_waits_for_setup(&self) -> Result<bool> {
+        Ok(rules::capture_waits_for_setup(&self.lock())?)
+    }
+
     /// The folders that feed the space, oldest first.
     pub fn folders(&self) -> Result<Vec<SpaceFolder>> {
         let folders = rules::folders(&self.lock())?;

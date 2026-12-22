@@ -5,12 +5,13 @@
 //! These functions work on an open space, so the CLI can use them when the service cannot run.
 //! Only a person changes the name, the settings and the folders of a space.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use knode_format::{
-    ActorKind, Folder, FolderProject, FolderSpec, Provenance, Space, folder_kinds, setting_keys,
+    ActorKind, Folder, FolderProject, FolderSpec, NodeId, Provenance, Space, folder_kinds,
+    link_kinds, property_keys, setting_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -448,6 +449,8 @@ pub struct SpaceFolders {
     pub name: String,
     /// Its folders, as the space records them.
     pub folders: Vec<Folder>,
+    /// The title of the project each project folder holds the files of, by folder id.
+    pub projects: BTreeMap<String, String>,
     /// Whether captured conversations are written to it: its
     /// [`capture.enabled`](setting_keys::CAPTURE_ENABLED) setting.
     pub capture: bool,
@@ -456,10 +459,19 @@ pub struct SpaceFolders {
 impl SpaceFolders {
     /// The folders of an open space.
     pub fn of(space: &Space) -> knode_format::Result<Self> {
+        let mut folders = Vec::new();
+        let mut projects = BTreeMap::new();
+        for (folder, project) in space.folders_with_projects()? {
+            if let Some(project) = project {
+                projects.insert(folder.id.clone(), project.title);
+            }
+            folders.push(folder);
+        }
         Ok(SpaceFolders {
             space: space.path().to_path_buf(),
             name: space.manifest().name.clone(),
-            folders: space.folders()?,
+            folders,
+            projects,
             capture: capture_enabled(space)?,
         })
     }
@@ -476,6 +488,10 @@ pub struct MappedFolder {
     pub folder: String,
     /// The folder as the space records it.
     pub path: String,
+    /// The title of the project it holds the files of, when it has one. It can differ from the
+    /// folder's name, such as `api (b)` when two folders are named `api`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     /// Whether its conversations are captured.
     pub capture: bool,
     /// Whether its space keeps captured conversations: with this or [`capture`](Self::capture)
@@ -495,8 +511,36 @@ impl MappedFolder {
             space_name: space.name.clone(),
             folder: folder.id.clone(),
             path: folder.path.clone(),
+            project: space.projects.get(&folder.id).cloned(),
             capture: folder.capture,
             space_capture: space.capture,
+        }
+    }
+
+    /// The folder and its project, for a message: `~/code/site (project "site")`.
+    fn named(&self) -> String {
+        match &self.project {
+            Some(project) => format!("{} (project \"{project}\")", self.path),
+            None => self.path.clone(),
+        }
+    }
+
+    /// The folder, its project and its space: `~/code/site (project "site", "Work")`.
+    fn named_in_space(&self) -> String {
+        match &self.project {
+            Some(project) => format!(
+                "{} (project \"{project}\", \"{}\")",
+                self.path, self.space_name
+            ),
+            None => format!("{} (\"{}\")", self.path, self.space_name),
+        }
+    }
+
+    /// The space and the project in it: `"Work" (project "site")`.
+    fn space_and_project(&self) -> String {
+        match &self.project {
+            Some(project) => format!("\"{}\" (project \"{project}\")", self.space_name),
+            None => format!("\"{}\"", self.space_name),
         }
     }
 
@@ -585,8 +629,10 @@ pub fn folder_overlaps(spaces: &[SpaceFolders]) -> Vec<FolderOverlap> {
                 overlaps.push(FolderOverlap {
                     kind: OverlapKind::Same,
                     message: format!(
-                        "{} is a project folder of both \"{}\" and \"{}\": {what}.",
-                        a.path, a.space_name, b.space_name
+                        "{} is a project folder of both {} and {}: {what}.",
+                        a.path,
+                        a.space_and_project(),
+                        b.space_and_project()
                     ),
                     outer: a.clone(),
                     inner: b.clone(),
@@ -604,27 +650,25 @@ pub fn folder_overlaps(spaces: &[SpaceFolders]) -> Vec<FolderOverlap> {
                 format!(
                     "{} is inside {}, both in \"{}\": conversations held in it belong to its own \
                      project, not to the one around it.",
-                    inner.path, outer.path, inner.space_name
+                    inner.named(),
+                    outer.named(),
+                    inner.space_name
                 )
             } else if inner.captures() {
                 format!(
-                    "{} (\"{}\") is inside {} (\"{}\"): conversations held in it are captured \
-                     into \"{}\" only, not into \"{}\".",
-                    inner.path,
-                    inner.space_name,
-                    outer.path,
-                    outer.space_name,
+                    "{} is inside {}: conversations held in it are captured into \"{}\" only, \
+                     not into \"{}\".",
+                    inner.named_in_space(),
+                    outer.named_in_space(),
                     inner.space_name,
                     outer.space_name
                 )
             } else {
                 format!(
-                    "{} (\"{}\") is inside {} (\"{}\"): conversations held in it are not \
-                     captured, since {}, and do not go to \"{}\" either.",
-                    inner.path,
-                    inner.space_name,
-                    outer.path,
-                    outer.space_name,
+                    "{} is inside {}: conversations held in it are not captured, since {}, and \
+                     do not go to \"{}\" either.",
+                    inner.named_in_space(),
+                    outer.named_in_space(),
                     inner.off(),
                     outer.space_name
                 )
@@ -671,6 +715,41 @@ pub fn working_space<'a>(spaces: &'a [SpaceFolders], folder: &Path) -> Option<&'
     }
     let first = found.first()?;
     spaces.iter().find(|space| space.space == first.space)
+}
+
+/// Links every conversation held in a project folder of the space `part-of` the project of the
+/// folder nearest to it, by the rule capture routes with, and returns those it linked. One that
+/// is already part of something, or was and no longer is, is left as it is, and so is one whose
+/// session is in `taken_out`: someone took it out of a project in another space. One whose
+/// nearest folder has no project is not given to the project of a folder around it.
+pub(crate) fn link_conversations(
+    space: &mut Space,
+    taken_out: &BTreeSet<String>,
+    by: &Provenance,
+) -> knode_format::Result<Vec<NodeId>> {
+    let folders: Vec<(String, Option<NodeId>)> = space
+        .folders_with_projects()?
+        .into_iter()
+        .filter(|(folder, _)| folder.kind == folder_kinds::PROJECT)
+        .map(|(folder, project)| (folder.path, project.map(|p| p.id)))
+        .collect();
+    if folders.iter().all(|(_, project)| project.is_none()) {
+        return Ok(Vec::new());
+    }
+    let mut linked = Vec::new();
+    for (id, held_in) in space.conversations_without_project()? {
+        let recorded = record_path(Path::new(&held_in));
+        let nearest = nearest(&folders, |(path, _)| path, &recorded);
+        let Some(project) = nearest.iter().find_map(|(_, project)| project.as_ref()) else {
+            continue;
+        };
+        let session = space.property(&id, property_keys::CONVERSATION_SESSION)?;
+        if !session.is_some_and(|session| taken_out.contains(&session)) {
+            space.link(&id, project, link_kinds::PART_OF, by)?;
+            linked.push(id);
+        }
+    }
+    Ok(linked)
 }
 
 /// Of `items`, those whose folder (`path_of`, as the space records it) holds the recorded path
@@ -783,6 +862,7 @@ mod tests {
             space: PathBuf::from(format!("/spaces/{name}.knode")),
             name: name.to_string(),
             folders: folders.iter().map(|f| project_at(f)).collect(),
+            projects: BTreeMap::new(),
             capture: true,
         }
     }
@@ -887,6 +967,7 @@ mod tests {
             space: PathBuf::from(format!("/k/{name}.knode")),
             name: name.into(),
             folders,
+            projects: BTreeMap::new(),
             capture: true,
         }
     }
@@ -1029,5 +1110,45 @@ mod tests {
         assert_eq!(ids("/code/site"), ["w1", "p1"]);
         assert!(ids("/code/sitemap").is_empty());
         assert!(ids("/other").is_empty());
+    }
+
+    #[test]
+    fn conversations_join_the_project_of_the_nearest_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Work.knode"), "Work").unwrap();
+        let ada = Provenance::person("Ada");
+        let folder = |space: &mut Space, path: &str| {
+            let spec = FolderSpec {
+                id: None,
+                kind: folder_kinds::PROJECT.into(),
+                path: path.into(),
+                capture: true,
+                rules: serde_json::json!({}),
+            };
+            space.add_folder(&spec, &ada).unwrap().project.unwrap().node
+        };
+        let code = folder(&mut space, "/code");
+        let web = folder(&mut space, "/code/web");
+        space.delete_node(&web.id, &ada).unwrap();
+        let conversation = |space: &mut Space, held_in: &str, session: &str| {
+            let node = knode_format::NewNode::note(session, "Hello").with_kind("conversation");
+            let id = space.create_node(node, &ada).unwrap().id;
+            for (key, value) in [
+                (property_keys::CONVERSATION_PROJECT, held_in),
+                (property_keys::CONVERSATION_SESSION, session),
+            ] {
+                space.set_property(&id, key, value, &ada).unwrap();
+            }
+            id
+        };
+        let joins = conversation(&mut space, "/code/api", "joins");
+        // Its folder has no project: it is not given to the one around it.
+        conversation(&mut space, "/code/web/src", "inner");
+        // Someone took the same session out of a project in another space.
+        conversation(&mut space, "/code/api", "out");
+        let out = BTreeSet::from(["out".to_string()]);
+        let linked = link_conversations(&mut space, &out, &Provenance::system()).unwrap();
+        assert_eq!(linked, [joins]);
+        assert_eq!(space.links_from(&joins).unwrap()[0].to, code.id);
     }
 }

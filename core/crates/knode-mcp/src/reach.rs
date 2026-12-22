@@ -335,6 +335,7 @@ fn nearest_space(
             space,
             name: String::new(),
             folders,
+            projects: Default::default(),
             capture: true,
         })
         .collect();

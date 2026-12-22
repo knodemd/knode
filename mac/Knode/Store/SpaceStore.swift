@@ -59,6 +59,10 @@ public protocol SpaceStore: Sendable {
     /// Whether captured agent conversations are written to the space (`capture.enabled`).
     func captureEnabled(in space: Space.ID) async throws -> Bool
 
+    /// Whether the space takes no captured conversations yet, because it is new and nobody has set
+    /// it up, although capture is not off.
+    func captureWaits(in space: Space.ID) async throws -> Bool
+
     /// Turns capture into the space on or off. Off, nothing captured is written to it.
     func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws
 

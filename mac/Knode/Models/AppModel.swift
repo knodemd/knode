@@ -724,7 +724,9 @@ final class AppModel {
                     return
                 }
             }
-            if let match = all.first(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
+            // A project goes first, as the space resolves links.
+            let named = all.filter { $0.title.caseInsensitiveCompare(title) == .orderedSame }
+            if let match = named.first(where: { $0.kind == NodeKind.project }) ?? named.first {
                 await openNode(match.id)
             }
         } catch {

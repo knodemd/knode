@@ -187,6 +187,11 @@ fn status(paths: &Paths) -> Result<()> {
                 }
             }
             match &status.capture {
+                Some(space) if status.capture_waits => println!(
+                    "Capture: waiting until {} is set up. `knode spaces capture <space> on` \
+                     keeps conversations from now on.",
+                    space.display()
+                ),
                 Some(space) => println!("Capture: on, into {}", space.display()),
                 None => println!("Capture: off"),
             }

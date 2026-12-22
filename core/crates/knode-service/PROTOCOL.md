@@ -141,10 +141,10 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `folders.list` | `space` | The folders that feed the space, oldest first. See below. |
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
-| `folders.overlaps` | `spaces` (paths) | The project folders of these spaces that overlap, each pair once: `{ "kind": "same" or "nested", "outer": f, "inner": f, "message": "..." }`, where `f` is `{ "space", "space_name", "folder" (id), "path", "capture", "space_capture" }` (`capture`: the folder's own switch; `space_capture`: the space's `capture.enabled`; a folder's conversations are captured only when both are on). `same`: one folder is a project folder of two spaces, so its conversations are captured into each of them where capture is on (`outer` is the first space). `nested`: `inner` is inside `outer`, so conversations held in it go to `inner`'s space only, and nowhere when capture is off there. `message` says so in a sentence, naming the space or folder whose capture is off. People only. |
+| `folders.overlaps` | `spaces` (paths) | The project folders of these spaces that overlap, each pair once: `{ "kind": "same" or "nested", "outer": f, "inner": f, "message": "..." }`, where `f` is `{ "space", "space_name", "folder" (id), "path", "project"?, "capture", "space_capture" }` (`project`: the title of the project the folder holds the files of, when it has one) (`capture`: the folder's own switch; `space_capture`: the space's `capture.enabled`; a folder's conversations are captured only when both are on). `same`: one folder is a project folder of two spaces, so its conversations are captured into each of them where capture is on (`outer` is the first space). `nested`: `inner` is inside `outer`, so conversations held in it go to `inner`'s space only, and nowhere when capture is off there. `message` says so in a sentence, naming the space or folder whose capture is off. People only. |
 | `node.create` | `space`, `title`, `body`?, `kind`? (default `note`), `tags`?, `by` | The node. |
 | `node.get` | `space`, `id` | The node, or `null` when no node has this id. |
-| `node.find_by_title` | `space`, `title` | Node summaries with this title, oldest first. Titles are compared without regard to case or extra spaces; a `[[link]]` with this title points at the first one. |
+| `node.find_by_title` | `space`, `title` | Node summaries with this title, oldest first. Titles are compared without regard to case or extra spaces; a `[[link]]` with this title points at the first project among them, else at the first one. |
 | `node.update` | `space`, `id`, `title`?, `body`?, `kind`?, `tags`?, `version`?, `by` | The node as it is now. Fields left out stay as they are. With `version` (from `doc.open`), the new `body` is merged with what others wrote since; see Editing together. When the body was written through its document, the node also has `version` and `seen`. |
 | `node.delete` | `space`, `id`, `by` | `null`. |
 | `link.create` | `space`, `from`, `to`, `kind`? (default `related`), `by` | The link. |
@@ -175,7 +175,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `doc.updates` | `space`, `id`, `since`? | `{ "update", "version" }`: the Loro updates made since the version `since` (the whole document without it), in base64. |
 | `subscribe` | `space`?, `updates`? (default `false`) | `true`. Starts `changed` notifications; see below. With `updates`, those of body writes carry the Loro updates. |
 | `unsubscribe` | none | `true`. Stops them. |
-| `service.status` | none | `{ "version", "pid", "spaces", "clients", "connections"?, "capture", "index" }`. `capture` is the default space while capture runs (where conversations of no folder go), or `null`. `index` is as `index.status` answers it, from what the index last saw. An agent only sees the spaces it may read. `connections` is returned to the person only: authenticated connections as `{ "id", "identity", "space" }`, with the identity from `auth` and the last space successfully used, or `null` before using one. A successful request updates its space; a refused request does not. Entries disappear on disconnect; ids are unique until restart. Older clients may ignore the field and older servers omit it. |
+| `service.status` | none | `{ "version", "pid", "spaces", "clients", "connections"?, "capture", "capture_waits", "index" }`. `capture` is the default space while capture runs (where conversations of no folder go), or `null`; `capture_waits` is true while that space is new and takes nothing until it is set up. `index` is as `index.status` answers it, from what the index last saw. An agent only sees the spaces it may read. `connections` is returned to the person only: authenticated connections as `{ "id", "identity", "space" }`, with the identity from `auth` and the last space successfully used, or `null` before using one. A successful request updates its space; a refused request does not. Entries disappear on disconnect; ids are unique until restart. Older clients may ignore the field and older servers omit it. |
 | `index.status` | none | How far the open spaces are indexed for search by meaning, and the model. See Search. People only. |
 | `index.run` | `space`? | As `index.status`. Opens `space` when given, then indexes every open space now, even on battery, and tries a failed download again. People only. |
 | `auth` | `owner` or `key` | `{ "as": "person" }`, or `{ "as": "agent", "id", "name", "kind" }`. See Authentication. |
@@ -220,8 +220,11 @@ Space info is:
 
 ```json
 { "path": "/Users/ada/Knode/Personal.knode", "id": "01K83N6V4W5D2XQJ0Y7RZ9T1AB", "name": "Personal",
-  "format": 0, "created_at": "2026-10-20T09:30:00.000Z", "nodes": 42 }
+  "format": 0, "created_at": "2026-10-20T09:30:00.000Z", "nodes": 42, "waits_for_setup": false }
 ```
+
+`waits_for_setup` is true while the space is new and takes no captured conversations until it is
+set up, although its `capture.enabled` is not off.
 
 ### Link kinds, views, canvases and attachments
 
@@ -590,7 +593,9 @@ after a restart it only reads what is new; the text of a conversation that goes 
 kept there either. Its writes are made with the provenance
 `{ "kind": "agent", "actor": "claude-code" | "codex" | ..., "session": "<session id>" }`, go
 through the same space as every client's, one at a time, and are announced with `changed` like
-any other write. `service.status` gives the default space as `capture` while capture runs.
+any other write. A conversation held in a project folder of its space is then linked `part-of` the
+project of the nearest one, by `{ "kind": "system" }`, also when the folder is added later. One that
+is part of something else, or was taken out of its project, is left as it is. `service.status` gives the default space as `capture` while capture runs.
 
 ## Sources
 

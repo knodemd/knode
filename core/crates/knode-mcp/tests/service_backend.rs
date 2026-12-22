@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use knode_format::NewNode;
 use knode_mcp::{Backend, BackendError, ServiceBackend, tools};
 use knode_service::{Client, Config, start};
 use serde_json::{Map, Value, json};
@@ -770,5 +771,56 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     let server = agent(true, Some(&repo));
     assert_eq!(server.with_reach(|r| r.why()), Home::Given);
     assert_eq!(home(&server), "Personal");
+    service.stop().unwrap();
+}
+
+#[test]
+fn a_link_to_a_title_several_nodes_have_says_where_it_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = start(Config::new(dir.path().join("home"))).unwrap();
+    let socket = service.socket_path().to_path_buf();
+    let space = dir.path().join("Work.knode");
+    let person = Client::connect(&socket).unwrap();
+    person.create_space(&space, "Work").unwrap();
+    let me = knode_format::Provenance::person("me");
+    let note = person
+        .create_node(&space, NewNode::note("API", "imported"), &me)
+        .unwrap();
+    let project = person
+        .create_node(&space, NewNode::note("api", "").with_kind("project"), &me)
+        .unwrap();
+    let backend = backend_for(socket, space);
+    run(&backend, "write_node", json!({"title": "Alone"}));
+
+    // The project wins over the older note, and the result says so once.
+    let out = run(
+        &backend,
+        "write_node",
+        json!({"title": "Map", "body": "[[api]], [[API#Setup]], [[Alone]] and [[Nowhere]]"}),
+    );
+    let links = out.structured.as_ref().unwrap()["ambiguous_links"].clone();
+    assert_eq!(links.as_array().unwrap().len(), 1, "{links}");
+    assert_eq!(links[0]["linked"]["id"], project.id.to_string());
+    assert_eq!(links[0]["others"][0]["id"], note.id.to_string());
+    assert!(out.text.contains("several nodes"), "{}", out.text);
+
+    // Also when the text links the other one by its id.
+    let body = format!("[[api]], not [[{}|the imported one]]", note.id);
+    let out = run(
+        &backend,
+        "write_node",
+        json!({"title": "Map", "body": body}),
+    );
+    let links = out.structured.unwrap()["ambiguous_links"].clone();
+    assert_eq!(links[0]["linked"]["id"], project.id.to_string());
+
+    // Named by its id, nothing is ambiguous.
+    let out = run(
+        &backend,
+        "write_node",
+        json!({"title": "Map", "body": format!("[[{}|API]]", note.id)}),
+    );
+    assert!(out.structured.unwrap().get("ambiguous_links").is_none());
+    assert!(!out.text.contains("several nodes"), "{}", out.text);
     service.stop().unwrap();
 }

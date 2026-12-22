@@ -95,8 +95,10 @@ struct SpaceFoldersForm: View {
         VStack(alignment: .leading, spacing: KSpace.x6) {
             KSettingsSection("Capture") {
                 KSettingToggle("Capture agent conversations into this space",
-                               detail: "Off, nothing captured is written to \(folders.spaceName), whatever its folders say.",
-                               isOn: Binding(get: { folders.captureEnabled }, set: { on in Task { await folders.setCaptureEnabled(on) } }))
+                               detail: folders.captureWaits
+                                   ? "Waiting until \(folders.spaceName) is set up. Turn it on to keep your conversations from now on, or add a folder or a note."
+                                   : "Off, nothing captured is written to \(folders.spaceName), whatever its folders say.",
+                               isOn: Binding(get: { folders.captures }, set: { on in Task { await folders.setCaptureEnabled(on) } }))
                     .disabled(!folders.isLoaded || folders.isBusy)
                 KHairline()
                 RoutingExplanation()

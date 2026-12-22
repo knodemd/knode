@@ -1064,3 +1064,25 @@ fn searches_ten_thousand_nodes_quickly() {
         assert!(each.as_millis() < 10, "{query:?} took {each:?}");
     }
 }
+
+#[test]
+fn a_link_to_a_shared_title_prefers_the_project() {
+    for kinds in [["project", "note"], ["note", "project"]] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Work.knode"), "Work").unwrap();
+        let me = Provenance::person("me");
+        let ids = kinds.map(|kind| {
+            space
+                .create_node(NewNode::note("Marketing", "").with_kind(kind), &me)
+                .unwrap()
+                .id
+        });
+        let project = ids[kinds.iter().position(|k| *k == "project").unwrap()];
+        let map = space
+            .create_node(NewNode::note("Map", "See [[marketing]]."), &me)
+            .unwrap();
+        let links = space.links_from(&map.id).unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].to, project, "{kinds:?}");
+    }
+}

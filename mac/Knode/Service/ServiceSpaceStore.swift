@@ -207,6 +207,12 @@ public actor ServiceSpaceStore: CoeditingStore {
         try await settings(of: space)[CaptureSetting.key].map { $0 == "on" } ?? true
     }
 
+    public func captureWaits(in space: Space.ID) async throws -> Bool {
+        let path = try path(space)
+        let info = try await call("space.open", ["space": .string(path)], as: ServiceSpaceInfo.self)
+        return info.waitsForSetup ?? false
+    }
+
     public func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws {
         try await setSetting(CaptureSetting.key, to: enabled ? "on" : "off", of: space)
     }
@@ -438,6 +444,8 @@ struct ServiceSpaceInfo: Decodable, Sendable {
     var path: String
     var id: String
     var name: String
+    /// Missing from a service older than the app.
+    var waitsForSetup: Bool?
 }
 
 struct WireNode: Decodable, Sendable {

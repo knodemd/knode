@@ -68,6 +68,7 @@ impl Fixture {
                     .into_iter()
                     .map(|f| f.folder)
                     .collect(),
+                projects: Default::default(),
                 capture: true,
             })
             .collect()
