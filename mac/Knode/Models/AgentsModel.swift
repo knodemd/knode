@@ -107,6 +107,11 @@ final class AgentsModel {
         await perform { try await self.directory.setLevel(level, for: agent.name, in: space) }
     }
 
+    /// Takes a space that is not there any more off the agent's list.
+    func forget(_ space: URL, for agent: AgentInfo) async {
+        await perform { try await self.directory.setLevel(.none, for: agent.name, in: space) }
+    }
+
     func revoke(_ agent: AgentInfo) async {
         await perform { try await self.directory.revoke(agent.name) }
     }

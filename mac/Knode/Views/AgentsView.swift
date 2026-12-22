@@ -273,7 +273,12 @@ struct GrantPicker: View {
 
     var body: some View {
         let grant = agent.grant(for: url)
-        if grant != nil, grant?.level == nil {
+        if grant != nil, !FileManager.default.fileExists(atPath: url.path) {
+            KSettingRow(title, detail: "Missing: this space is not there any more", icon: icon) {
+                KButton("Forget", kind: .ghost, size: .small) { Task { await agents.forget(url, for: agent) } }
+                    .disabled(agents.isBusy)
+            }
+        } else if grant != nil, grant?.level == nil {
             KSettingRow(title, detail: "Space unavailable", icon: icon) { EmptyView() }
         } else {
             KSettingRow(title, detail: agent.validKey == nil ? "Revoked: connect it again first." : agent.level(for: url).explanation, icon: icon) {

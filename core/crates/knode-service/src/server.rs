@@ -360,6 +360,12 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
 /// Each open space, by canonical path.
 type OpenSpaces = HashMap<PathBuf, Arc<Mutex<Space>>>;
 
+/// Which folder a package is, whatever its path: its device and inode.
+fn folder_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
 /// What subscribed connections hear about.
 #[derive(Debug, Clone)]
 pub(crate) enum Notice {
@@ -383,6 +389,9 @@ pub(crate) struct State {
     /// Each open space, by canonical path. A space is only used with its mutex held, so writes
     /// to one space happen one at a time, in one place.
     spaces: Mutex<OpenSpaces>,
+    /// The folder each open space was when it was opened, by canonical path. Locked after
+    /// `spaces`, and never held while another lock is taken.
+    folder_ids: Mutex<HashMap<PathBuf, Option<(u64, u64)>>>,
     changes: broadcast::Sender<Notice>,
     /// What agents read, for the person: a feed of its own, so it never crowds out a change.
     activity: broadcast::Sender<Activity>,
@@ -427,6 +436,7 @@ impl State {
             sources_wake: Mutex::new(None),
             auth,
             spaces: Mutex::new(HashMap::new()),
+            folder_ids: Mutex::new(HashMap::new()),
             changes: broadcast::channel(CHANGE_BUFFER).0,
             activity: broadcast::channel(ACTIVITY_BUFFER).0,
             reads: Mutex::new(HashMap::new()),
@@ -449,20 +459,31 @@ impl State {
         lock_ignoring_poison(&self.docs)
     }
 
-    /// The open space at `path`, opening it the first time.
+    /// The open space at `path`, opening it the first time, and again when the package there is
+    /// another one: a space that was renamed or deleted, with its grants, must not answer for
+    /// the one now at its path.
     pub(crate) fn space(&self, path: &Path) -> Result<Arc<Mutex<Space>>, RpcError> {
         require_absolute(path)?;
         let key = fs::canonicalize(path)
             .map_err(|_| RpcError::from(knode_format::Error::NotASpace(path.to_path_buf())))?;
         let mut spaces = self.open_spaces()?;
-        if let Some(space) = spaces.get(&key) {
+        let folder = folder_id(&key);
+        if let Some(space) = spaces.get(&key)
+            && lock_ignoring_poison(&self.folder_ids).get(&key) == Some(&folder)
+        {
             return Ok(space.clone());
         }
         let space = Arc::new(Mutex::new(Space::open(&key)?));
         // Hold the space while its live folder catches up, so no change is made before.
         let mut guard = lock_ignoring_poison(&space);
-        spaces.insert(key.clone(), space.clone());
+        let replaced = spaces.insert(key.clone(), space.clone()).is_some();
+        lock_ignoring_poison(&self.folder_ids).insert(key.clone(), folder);
         drop(spaces);
+        if replaced {
+            // Nothing kept of the old package goes into this one, a copy with its id included.
+            lock_ignoring_poison(&self.live).remove(&key);
+            self.docs().forget_space(&guard);
+        }
         self.start_live(&mut guard);
         drop(guard);
         self.index.changed(&key);
@@ -612,7 +633,15 @@ impl State {
         let key = fs::canonicalize(path).map_err(knode_format::Error::from)?;
         let space = Space::open(&key)?;
         let info = SpaceInfo::of(&space)?;
-        spaces.insert(key, Arc::new(Mutex::new(space)));
+        let folder = folder_id(&key);
+        let replaced = spaces
+            .insert(key.clone(), Arc::new(Mutex::new(space)))
+            .is_some();
+        lock_ignoring_poison(&self.folder_ids).insert(key.clone(), folder);
+        drop(spaces);
+        if replaced {
+            lock_ignoring_poison(&self.live).remove(&key);
+        }
         Ok(info)
     }
 

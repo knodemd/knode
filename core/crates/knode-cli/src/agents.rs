@@ -72,16 +72,14 @@ fn agent_name(arg: &str) -> String {
 }
 
 /// A space given as a path, or as the name of a space in ~/Knode.
-fn space_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
+/// Where the space `arg` names is, or was.
+fn named_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
     let looks_like_path = arg.contains('/') || arg.ends_with(knode_format::EXTENSION);
     let path = if looks_like_path {
         crate::absolute(Path::new(arg))?
     } else {
         paths.space_path(arg)
     };
-    if !path.exists() {
-        bail!("there is no space at {}", path.display());
-    }
     Ok(path)
 }
 
@@ -132,6 +130,15 @@ fn list(paths: &Paths) -> Result<()> {
         };
         println!("{} ({}, {key})", agent.name, agent.kind);
         for grant in &agent.spaces {
+            if !grant.space.exists() {
+                println!(
+                    "  {}  missing; `knode agents grant {} \"{}\" none` forgets it",
+                    grant.space.display(),
+                    agent.name,
+                    grant.space.display()
+                );
+                continue;
+            }
             let level = grant.level.map_or("cannot be opened now", |l| l.as_str());
             println!(
                 "  {}  {}  {level}",
@@ -207,8 +214,23 @@ fn captured_agents() -> Vec<(knode_ingest::Agent, PathBuf)> {
 
 fn grant(paths: &Paths, agent: &str, space: &str, level: GrantLevel) -> Result<()> {
     let name = agent_name(agent);
-    let path = space_path(paths, space)?;
+    let path = named_path(paths, space)?;
     let client = crate::service::connect().context("Knode Service could not start")?;
+    if !path.exists() {
+        let listed = client
+            .agents()?
+            .iter()
+            .any(|a| a.name == name && a.spaces.iter().any(|g| g.space == path));
+        if level != GrantLevel::None || !listed {
+            bail!("there is no space at {}", path.display());
+        }
+        client.set_grant(&name, &path, level, &crate::person())?;
+        println!(
+            "Forgot {} for {name}: the space is not there any more.",
+            path.display()
+        );
+        return Ok(());
+    }
     client.set_grant(&name, &path, level, &crate::person())?;
     println!(
         "{name} now {} {} ({}).",

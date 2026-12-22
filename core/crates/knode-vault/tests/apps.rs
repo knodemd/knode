@@ -408,7 +408,12 @@ fn apple_notes_without_access_says_how_to_give_it() {
         return;
     };
     assert!(matches!(error, ImportError::NoAccess { .. }), "{error:?}");
-    assert!(error.to_string().contains("Full Disk Access"));
+    let text = error.to_string();
+    assert!(text.contains("Full Disk Access"), "{text}");
+    assert!(text.contains("your terminal"), "{text}");
+    let text = error.read_by("/opt/knode").to_string();
+    assert!(text.contains("add /opt/knode"), "{text}");
+    assert!(!text.contains("your terminal"), "{text}");
 }
 
 #[test]

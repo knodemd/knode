@@ -243,17 +243,7 @@ impl MailError {
 
 /// What [`MailError::NoAccess`] says: what to allow, and the way round it.
 fn no_access(path: &Path, program: Option<&Path>) -> String {
-    let allow = match program {
-        Some(program) => format!(
-            "Knode Service read it: open System Settings > Privacy & Security > Full Disk \
-             Access, click +, add {} (press Command-Shift-G to type the path) and turn it on, \
-             then restart Knode Service (knode service stop, then knode service start)",
-            program.display()
-        ),
-        None => "Open System Settings > Privacy & Security > Full Disk Access, turn it on for the \
-                 app that runs Knode (Knode, or your terminal), then quit and reopen that app"
-            .to_string(),
-    };
+    let allow = crate::access::how_to_allow(program);
     format!(
         "macOS does not let Knode read {} (Apple Mail keeps its mail there): only apps with Full \
          Disk Access can. {allow}. Or export the mailboxes from Apple Mail (Mailbox > Export \

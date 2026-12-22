@@ -14,6 +14,17 @@ belongs to, newest first.
 
 #### Fixed
 
+- **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
+  `$KNODE_HOME/spaces`, not `~/Knode`. `KNODE_SPACES_DIR` names another folder. Both are kept by
+  `knode service install`, so the service started at login uses them too.
+- **An agent forgets a space that is gone**: `knode agents list` and the app say it is missing, and
+  `knode agents grant <agent> <space> none`, or Forget in the app, removes it. A space created where
+  another was, while Knode Service runs, no longer answers with the old one and its access.
+- **Calendar events you delete, or that leave with their project, do not come back** on the next
+  sync.
+- **The Full Disk Access message for Apple Notes and Bear names the right program** when Knode
+  Service ran the import: Knode.app when the program is inside it, for Apple Mail too.
+- **A Slack export is imported one conversation at a time**, so memory does not grow with it.
 - **Moving a project no longer tells the space it goes to the titles of the notes that stay.** A
   move, or its undo, that a crash stopped half way is finished by running it again, and undoing a
   move never picks one made to another space.

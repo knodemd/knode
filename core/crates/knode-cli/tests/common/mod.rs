@@ -43,6 +43,7 @@ impl Sandbox {
             .env("HOME", self.home())
             .env("USER", "tester")
             .env("KNODE_HOME", self.knode_home())
+            .env("KNODE_SPACES_DIR", self.home().join("Knode"))
             .env("CODEX_HOME", self.path("codex"))
             .env("CLAUDE_CONFIG_DIR", self.path("claude"))
             .env("XDG_CONFIG_HOME", self.path("config"))

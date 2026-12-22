@@ -585,6 +585,42 @@ impl Space {
             .optional()?)
     }
 
+    /// The values of the property `key` of the nodes this space had and has no more: deleted, or
+    /// moved to another space with their project. A source checks them before it creates a node
+    /// again. Reads the whole list of changes: ask once per run, not once per node.
+    pub fn deleted_property_values(&self, key: &str) -> Result<BTreeSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, detail FROM changes WHERE detail LIKE '%\"properties\"%' ORDER BY id",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, ChangeId>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut last = self.conn.prepare(
+            "SELECT change_id FROM history
+             WHERE node_id = ?1 AND op = 'delete'
+               AND seq = (SELECT MAX(seq) FROM history WHERE node_id = ?1)",
+        )?;
+        let mut values = BTreeSet::new();
+        for row in rows {
+            let (change, detail) = row?;
+            let detail: serde_json::Value = serde_json::from_str(&detail).unwrap_or_default();
+            let Some(nodes) = detail.get(DELETED_PROPERTIES).and_then(|v| v.as_object()) else {
+                continue;
+            };
+            for (id, properties) in nodes {
+                let Some(value) = properties.get(key).and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let gone: Option<Option<ChangeId>> =
+                    last.query_row([id], |row| row.get(0)).optional()?;
+                if gone.flatten() == Some(change) {
+                    values.insert(value.to_string());
+                }
+            }
+        }
+        Ok(values)
+    }
+
     /// The nodes whose property `key` is exactly `value`, oldest first. Uses an index, so it is
     /// fast in any space, such as finding the conversation of an agent session.
     pub fn find_by_property(&self, key: &str, value: &str) -> Result<Vec<NodeSummary>> {

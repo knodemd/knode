@@ -786,6 +786,20 @@ fn set_grant(state: &State, p: GrantSetParams) -> Result<Value, RpcError> {
         .by_name(&p.agent)
         .cloned()
         .ok_or_else(|| unknown_agent(&p.agent))?;
+    // Grants live in the space: for one that is gone, taking access away is forgetting it.
+    if p.level == GrantLevel::None && !p.space.exists() && agent.spaces.contains(&p.space) {
+        let mut registry = lock_ignoring_poison(&state.auth.registry);
+        if let Some(agent) = registry.by_name_mut(&p.agent) {
+            agent.spaces.retain(|space| *space != p.space);
+            registry
+                .save()
+                .map_err(|e| RpcError::new(codes::INTERNAL_ERROR, e.to_string()))?;
+        }
+        return to_value(SpaceGrant {
+            space: p.space,
+            level: Some(GrantLevel::None),
+        });
+    }
     let space = state.space(&p.space)?;
     let path = {
         let mut space = lock_ignoring_poison(&space);

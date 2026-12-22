@@ -67,6 +67,17 @@ import Testing
         #expect(service.requests.count == count)
     }
 
+    /// A space that is gone reads as no access, and is still taken off the agent's list.
+    @Test func forgetsASpaceThatIsGone() async throws {
+        service.addAgent("claude-code", levels: ["/tmp/Work.knode": "none"])
+        let model = makeModel()
+        await model.load()
+        await model.forget(work, for: try #require(model.agents.first))
+        let params = try #require(service.params(of: "grants.set"))
+        #expect(params["space"] as? String == "/tmp/Work.knode")
+        #expect(params["level"] as? String == "none")
+    }
+
     @Test func revokesAnAgent() async throws {
         service.addAgent("claude-code", levels: ["/tmp/Work.knode": "write"])
         let model = makeModel()

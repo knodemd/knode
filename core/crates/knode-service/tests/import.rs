@@ -380,6 +380,12 @@ fn apple_notes_without_access_says_how_to_give_it() {
         "{}",
         error.message
     );
+    // The service read it, so it is the one to allow, not the terminal.
+    assert!(
+        error.message.contains("Knode Service read it"),
+        "{}",
+        error.message
+    );
 }
 
 #[test]

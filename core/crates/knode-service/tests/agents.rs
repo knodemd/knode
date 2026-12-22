@@ -642,3 +642,39 @@ fn agents_never_see_the_settings_of_sources() {
     let one = agent.change(f.space("Work"), set.id).unwrap().unwrap();
     assert!(!serde_json::to_string(&one).unwrap().contains("Family"));
 }
+
+#[test]
+fn a_space_that_is_gone_is_forgotten_and_a_new_one_there_gives_nothing() {
+    let f = Fixture::new();
+    let key = f.agent("codex");
+    let old = std::fs::canonicalize(f.dir.path())
+        .unwrap()
+        .join("Old.knode");
+    drop(knode_format::Space::create(&old, "Old").unwrap());
+    f.person
+        .set_grant("codex", &old, GrantLevel::Write, &me())
+        .unwrap();
+    std::fs::rename(&old, f.dir.path().join("Renamed.knode")).unwrap();
+    // Access to a space that is gone cannot be given, only taken away.
+    rpc(f.person.set_grant("codex", &old, GrantLevel::Read, &me()));
+    let listed = || {
+        let agents = f.person.agents().unwrap();
+        let codex = agents.iter().find(|a| a.name == "codex").unwrap();
+        codex.spaces.iter().any(|g| g.space == old)
+    };
+    assert!(listed());
+    f.person
+        .set_grant("codex", &old, GrantLevel::None, &me())
+        .unwrap();
+    assert!(!listed());
+    rpc(f.person.set_grant("codex", &old, GrantLevel::None, &me()));
+    // A new space at the same path knows nothing of the agent.
+    let new = knode_format::Space::create(&old, "New").unwrap();
+    let new_id = new.manifest().id.to_string();
+    drop(new);
+    let refused = rpc(f.connect(&key).recent(&old, 1));
+    assert_eq!(refused.kind(), Some("not_a_space"), "{refused}");
+    // The person, who may read it, gets the new space and not the one that was open.
+    let settings = f.person.settings(&old).unwrap();
+    assert_eq!(settings["space.id"], new_id);
+}

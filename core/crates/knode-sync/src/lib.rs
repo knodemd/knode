@@ -485,6 +485,14 @@ impl Docs {
         Ok(updates.len() > COMPACT_AFTER_FILES || bytes > snapshot)
     }
 
+    /// Forgets every document read of `space`, for when its package was replaced on disk by
+    /// another copy of it.
+    pub fn forget_space(&mut self, space: &Space) {
+        let id = &space.manifest().id;
+        self.open.retain(|(space, _), _| space != id);
+        self.peers.retain(|(space, _), _| space != id);
+    }
+
     /// Forgets a node's document loaded in memory. Its files stay.
     pub fn close(&mut self, space: &Space, node: &NodeId) {
         self.open.remove(&key(space, node));
