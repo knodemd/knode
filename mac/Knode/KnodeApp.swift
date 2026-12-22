@@ -179,8 +179,8 @@ struct KnodeApp: App {
             DesignGalleryCommands()
             #endif
             CommandGroup(after: .appInfo) {
-                Button("Install Command Line Tool…") { appDelegate.installer.install() }
-                Button("Uninstall Command Line Tool…") { appDelegate.installer.uninstall() }
+                Button("Install Command Line Tool…") { Task { await appDelegate.installer.install() } }
+                Button("Uninstall Command Line Tool…") { Task { await appDelegate.installer.uninstall() } }
                 Button("Connect Your Agents…") { model.showConnectAgents() }
                     .disabled(!model.canShowConnectAgents)
                 Button("Connect Your Things…") { model.showConnectSources() }
@@ -240,14 +240,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let mover = ApplicationMover()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Never while tests run in the app: the dialog would wait for a click.
+        // Never while tests run in the app: the sheet would wait for a click.
         guard !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("XCTest") }) else { return }
-        DispatchQueue.main.async { [installer, mover] in
+        // Opening the app again, as from the Dock, brings its main window back.
+        KPrompts.shared.openWindow = { NSWorkspace.shared.open(Bundle.main.bundleURL) }
+        Task { [installer, mover] in
             #if !DEBUG
             // Debug builds run from Xcode's build folder on purpose.
-            if mover.offerToMove() { return }
+            if await mover.offerToMove() { return }
             #endif
-            installer.offerOnLaunch()
+            await installer.offerOnLaunch()
         }
     }
 

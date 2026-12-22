@@ -23,6 +23,17 @@ struct HistoryPanel: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else {
+                if let move = history.move {
+                    HStack(spacing: KSpace.x2) {
+                        KIcon(.folder, size: .sm, color: theme.muted)
+                        Text("Moved here from \(move.from.name)").font(KFont.ui(12, .medium)).foregroundStyle(theme.fg)
+                        Spacer(minLength: KSpace.x2)
+                        KButton("Undo", kind: .secondary, size: .small) { Task { await history.undoMove() } }
+                            .disabled(history.isUndoingMove)
+                    }
+                    .padding(KSpace.x3)
+                    KDivider()
+                }
                 KScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         KSectionLabel("Versions") {

@@ -115,7 +115,7 @@ struct OnboardingSheet: View {
 
     var body: some View {
         KSheetSurface(width: 760) {
-            KSheetTitle(kicker: step == 0 && byAgent ? "Get started" : "Get started · Step \(step + 1) of 3", title: step == 0 ? "Bring your projects" : step == 1 ? "Review your new memory" : "Try your imported copy", close: { if !busy { model.sheet = nil } })
+            KSheetTitle(kicker: step == 0 && byAgent ? "Get started" : "Get started, step \(step + 1) of 3", title: step == 0 ? "Bring your projects" : step == 1 ? "Review your new memory" : "Try your imported copy", close: { if !busy { model.sheet = nil } })
             if step == 0 { startingPoint }
             if step == 1 { review }
             if step == 2 {
@@ -380,7 +380,7 @@ struct OnboardingSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             if let result {
                 KExplanation("Created \(result.contexts.count) projects from your folders, each with its notes, the projects inside it and related projects. The import left your original source unchanged; edits here are independent. Optional instruction installation is a separate file edit.")
-                Text(result.contexts.keys.sorted().joined(separator: " · ")).font(KFont.ui(13))
+                Text(result.contexts.keys.sorted().joined(separator: ", ")).font(KFont.ui(13))
                 if let brought = result.conversations {
                     Text("Brought \(brought.brought) agent conversations into their projects\(brought.redacted > 0 ? ", with \(brought.redacted) likely secrets replaced with [redacted]" : "").").font(KFont.ui(12))
                 }

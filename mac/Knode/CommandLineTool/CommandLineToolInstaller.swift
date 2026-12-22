@@ -15,10 +15,14 @@ final class CommandLineToolInstaller {
 
     let tool: CommandLineTool
     private let defaults: UserDefaults
+    private let prompts: KPrompts
+    /// An offer waits for its answer.
+    private var isOffering = false
 
-    init(tool: CommandLineTool = .forThisApp, defaults: UserDefaults = .standard) {
+    init(tool: CommandLineTool = .forThisApp, defaults: UserDefaults = .standard, prompts: KPrompts = .shared) {
         self.tool = tool
         self.defaults = defaults
+        self.prompts = prompts
     }
 
     var installedLink: URL? {
@@ -34,33 +38,32 @@ final class CommandLineToolInstaller {
 
     /// On every launch: when `knode` runs another copy of Knode, offers to point it at this one;
     /// otherwise, on the first run, offers to install it.
-    func offerOnLaunch() {
+    func offerOnLaunch() async {
         if case .staleLink(let link) = tool.status() {
-            offerToRelink(link)
+            await offerToRelink(link)
         } else {
-            offerOnFirstRun()
+            await offerOnFirstRun()
         }
     }
 
     /// The command is a link into another copy of Knode, gone or elsewhere: agents and the
     /// terminal would keep running that copy's version. Asked once per other copy. On the first
     /// run, pointing it at this copy also goes on to Connect your agents.
-    private func offerToRelink(_ link: URL) {
+    private func offerToRelink(_ link: URL) async {
+        guard !isOffering else { return }
+        isOffering = true
         let firstRun = !defaults.bool(forKey: Self.offeredKey)
-        defaults.set(true, forKey: Self.offeredKey)
+        // Only once answered: the app may quit before.
+        defer { isOffering = false; defaults.set(true, forKey: Self.offeredKey) }
         let destination = tool.staleLinkDestination(link)
         let other = destination.flatMap(CommandLineTool.app(containing:))?.path(percentEncoded: false)
         let key = other ?? destination?.path(percentEncoded: false) ?? link.path(percentEncoded: false)
         guard defaults.string(forKey: Self.keptStaleLinkKey) != key else { return }
-        let alert = NSAlert()
-        alert.messageText = "Use this copy of Knode for the knode command?"
         let elsewhere = other.map { "another copy of Knode, at \($0)" } ?? "a copy of Knode that is no longer there"
-        alert.informativeText = "\(link.path(percentEncoded: false)) runs the knode command inside \(elsewhere). "
+        let message = "\(link.path(percentEncoded: false)) runs the knode command inside \(elsewhere). "
             + "Claude Code, Codex and your terminal use that one until it points to this copy."
-        alert.addButton(withTitle: "Use This Copy")
-        alert.addButton(withTitle: "Keep It")
-        if alert.runModal() == .alertFirstButtonReturn {
-            if install(), firstRun { readyOnThisFirstRun() }
+        if await prompts.ask("Use this copy of Knode for the knode command?", message, confirm: "Use This Copy", cancel: "Keep It") {
+            if await install(), firstRun { readyOnThisFirstRun() }
         } else {
             defaults.set(key, forKey: Self.keptStaleLinkKey)
         }
@@ -93,17 +96,14 @@ final class CommandLineToolInstaller {
 
     /// On the first run, offers to install the command, unless one is installed already. Once it
     /// is installed, or when it already was, the app goes on to Connect your agents.
-    func offerOnFirstRun() {
-        guard !defaults.bool(forKey: Self.offeredKey) else { return }
-        defaults.set(true, forKey: Self.offeredKey)
+    func offerOnFirstRun() async {
+        guard !defaults.bool(forKey: Self.offeredKey), !isOffering else { return }
+        isOffering = true
+        defer { isOffering = false; defaults.set(true, forKey: Self.offeredKey) }
         guard case .link = tool.installPlan() else { readyOnThisFirstRun(); return }
-        let alert = NSAlert()
-        alert.messageText = "Install the knode command?"
-        alert.informativeText = "With the knode command, Claude Code, Codex and your terminal can use Knode. "
+        let message = "With the knode command, Claude Code, Codex and your terminal can use Knode. "
             + "You can also install it later from the Knode menu."
-        alert.addButton(withTitle: "Install")
-        alert.addButton(withTitle: "Not Now")
-        if alert.runModal() == .alertFirstButtonReturn, install() { readyOnThisFirstRun() }
+        if await prompts.ask("Install the knode command?", message, confirm: "Install", cancel: "Not Now"), await install() { readyOnThisFirstRun() }
     }
 
     // MARK: Install and uninstall
@@ -111,36 +111,36 @@ final class CommandLineToolInstaller {
     /// Installs the command, or says why there is nothing to do. Returns whether the command is
     /// installed afterwards.
     @discardableResult
-    func install() -> Bool {
+    func install() async -> Bool {
         switch tool.installPlan() {
         case .alreadyInstalled(let link):
-            inform("The knode command is installed", "\(link.path(percentEncoded: false)) runs the knode command inside Knode.")
+            await inform("The knode command is installed", "\(link.path(percentEncoded: false)) runs the knode command inside Knode.")
             return true
         case .useExisting(let url, let homebrew):
             let how = homebrew ? "with Homebrew" : "already"
-            inform("The knode command is installed \(how)", "Knode uses \(url.path(percentEncoded: false)) and installs nothing.")
+            await inform("The knode command is installed \(how)", "Knode uses \(url.path(percentEncoded: false)) and installs nothing.")
             return true
         case .link(let link, let needsAdministrator):
             do {
                 try makeLink(at: link, needsAdministrator: needsAdministrator)
                 defaults.set(link.path(percentEncoded: false), forKey: Self.installedLinkKey)
-                inform("The knode command is installed", "Open a new terminal window and run knode --help.")
+                await inform("The knode command is installed", "Open a new terminal window and run knode --help.")
                 return true
             } catch CommandLineToolError.cancelled {
                 return false
             } catch {
-                fail("The knode command could not be installed", error, link: link)
+                await fail("The knode command could not be installed", error, link: link)
                 return false
             }
         }
     }
 
     /// Removes the link the app made, and nothing else.
-    func uninstall() {
+    func uninstall() async {
         switch tool.uninstallPlan(installedLink: installedLink) {
         case .nothing:
             defaults.removeObject(forKey: Self.installedLinkKey)
-            inform("Nothing to uninstall", "Knode did not install the knode command, so it leaves it as it is.")
+            await inform("Nothing to uninstall", "Knode did not install the knode command, so it leaves it as it is.")
         case .remove(let link, let needsAdministrator):
             do {
                 if needsAdministrator {
@@ -149,11 +149,11 @@ final class CommandLineToolInstaller {
                     try tool.fileSystem.removeItem(at: link)
                 }
                 defaults.removeObject(forKey: Self.installedLinkKey)
-                inform("The knode command is uninstalled", "\(link.path(percentEncoded: false)) was removed.")
+                await inform("The knode command is uninstalled", "\(link.path(percentEncoded: false)) was removed.")
             } catch CommandLineToolError.cancelled {
                 return
             } catch {
-                fail("The knode command could not be uninstalled", error, link: nil)
+                await fail("The knode command could not be uninstalled", error, link: nil)
             }
         }
     }
@@ -183,23 +183,16 @@ final class CommandLineToolInstaller {
 
     // MARK: Messages
 
-    private func inform(_ title: String, _ message: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = message
-        alert.runModal()
+    private func inform(_ title: String, _ message: String) async {
+        await prompts.tell(title, message)
     }
 
-    private func fail(_ title: String, _ error: any Error, link: URL?) {
+    private func fail(_ title: String, _ error: any Error, link: URL?) async {
         var message = error.localizedDescription
         if let link {
             message += "\n\nTo install it yourself, run in Terminal:\nsudo ln -sf \(Self.quoted(tool.bundledBinary)) \(Self.quoted(link))"
         }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        alert.runModal()
+        await prompts.tell(title, message)
     }
 
     // MARK: Quoting
@@ -249,33 +242,31 @@ final class ApplicationMover {
 
     private let defaults: UserDefaults
     private let manager = FileManager.default
+    private let prompts: KPrompts
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, prompts: KPrompts = .shared) {
         self.defaults = defaults
+        self.prompts = prompts
     }
 
     /// Asks, and moves the app if the person agrees. Returns true when the moved copy is opening
     /// and this one is about to quit. With `evenIfDeclined`, because the person asked, it asks
     /// even when they chose to keep Knode where it is before.
-    func offerToMove(bundle: URL = Bundle.main.bundleURL, evenIfDeclined: Bool = false) -> Bool {
+    func offerToMove(bundle: URL = Bundle.main.bundleURL, evenIfDeclined: Bool = false) async -> Bool {
         let location = ApplicationLocation(bundle: bundle, home: manager.homeDirectoryForCurrentUser)
         let path = bundle.path(percentEncoded: false)
         guard location.shouldOfferMove, evenIfDeclined || defaults.string(forKey: Self.keptLocationKey) != path else { return false }
         let destination = URL(filePath: "/Applications").appending(path: bundle.lastPathComponent)
         let replaces = manager.fileExists(atPath: destination.path(percentEncoded: false))
-        let alert = NSAlert()
-        alert.messageText = "Move Knode to the Applications folder?"
-        alert.informativeText = location == .diskImage || location == .translocated
+        var message = location == .diskImage || location == .translocated
             ? "Knode is running from its disk image. In Applications it stays when the image is ejected, "
                 + "and the knode command your agents use keeps working."
             : "Knode is running from \(bundle.deletingLastPathComponent().path(percentEncoded: false)). "
                 + "In Applications it stays put, and the knode command your agents use keeps working."
         if replaces {
-            alert.informativeText += "\n\n" + Self.replacementNote(existing: Self.version(of: destination), this: Self.version(of: bundle))
+            message += "\n\n" + Self.replacementNote(existing: Self.version(of: destination), this: Self.version(of: bundle))
         }
-        alert.addButton(withTitle: "Move to Applications")
-        alert.addButton(withTitle: "Do Not Move")
-        guard alert.runModal() == .alertFirstButtonReturn else {
+        guard await prompts.ask("Move Knode to the Applications folder?", message, confirm: "Move to Applications", cancel: "Do Not Move") else {
             defaults.set(path, forKey: Self.keptLocationKey)
             return false
         }
@@ -289,10 +280,7 @@ final class ApplicationMover {
                 try manager.copyItem(at: bundle, to: destination)
             }
         } catch {
-            let failed = NSAlert()
-            failed.messageText = "Knode could not be moved"
-            failed.informativeText = "\(error.localizedDescription)\n\nDrag Knode to the Applications folder in Finder, then open it from there."
-            failed.runModal()
+            await prompts.tell("Knode could not be moved", "\(error.localizedDescription)\n\nDrag Knode to the Applications folder in Finder, then open it from there.")
             return false
         }
         NSWorkspace.shared.openApplication(at: destination, configuration: NSWorkspace.OpenConfiguration()) { _, _ in

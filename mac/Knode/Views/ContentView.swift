@@ -61,6 +61,12 @@ struct ContentView: View {
             default: EmptyView()
             }
         }
+        .kSheet(item: $model.shownProjectMove, width: 500) { move in
+            MoveProjectSheet(move: move) { model.shownProjectMove = nil }
+        }
+        .kSheet(item: $model.parentToChange, width: 440) { choice in
+            ChangeParentSheet(choice: choice) { model.parentToChange = nil }
+        }
         .kSheet(item: $model.spaceToRemove, width: 460) { item in
             RemoveSpaceCard(item: item)
         }
@@ -147,6 +153,10 @@ private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfi
 func noteMenuEntries(_ id: Node.ID, model: AppModel) -> [KMenuEntry] {
     [
         .action("Open", icon: .note) { model.selectedNodeID = id },
+        .action("Change project…", icon: .folder, isEnabled: model.canChangeParent) {
+            let title = (model.nodes + model.projectNotes).first { $0.id == id }?.title ?? "this note"
+            Task { await model.askForParent(of: id, title: title) }
+        },
         .divider,
         .action("Delete…", icon: .delete, shortcut: [.command, .char("⌫")], isDestructive: true, isEnabled: model.canDeleteNotes) {
             model.askToDeleteNote(id)
@@ -1016,6 +1026,7 @@ private struct ProjectRow: View {
                 KIcon(.forward, size: .xs, color: theme.muted)
             }
         }
+        .kContextMenu { projectMenuEntries(project, model: model) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(project.title), \(project.notes) notes\(project.projects > 0 ? ", \(project.projects) projects inside" : "")")
     }
@@ -1046,6 +1057,12 @@ private struct ProjectPage: View {
                         KButton("Edit description", icon: .edit, kind: .secondary, size: .small) {
                             model.selectedNodeID = project.id
                         }
+                        KMenuButton(style: .secondary) {
+                            Array(projectMenuEntries(project, model: model).dropFirst(2))
+                        } label: {
+                            KIcon(.more, size: .sm)
+                        }
+                        .accessibilityLabel("More for \(project.title)")
                     }
                     if !summary.isEmpty {
                         Text(summary)

@@ -25,7 +25,7 @@ struct SpaceStorageSection: View {
                 }
                 if !summary.sources.isEmpty {
                     KHairline()
-                    KSettingRow("Added by", detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: " · ")) { EmptyView() }
+                    KSettingRow("Added by", detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", ")) { EmptyView() }
                 }
                 KHairline()
                 KSettingRow("Warn past", detail: "Imports ask first and the Photos library holds back once the space is larger.") {
@@ -77,7 +77,7 @@ private struct StorageFileRow: View {
         HStack(spacing: KSpace.x2) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(KFont.ui(12, .semibold)).lineLimit(1)
-                Text("\(file.title) · \(StorageText.size(file.size)) · \(StorageText.actor(file.addedBy))")
+                Text("\(file.title), \(StorageText.size(file.size)), \(StorageText.actor(file.addedBy))")
                     .font(KFont.ui(11)).foregroundStyle(theme.muted).lineLimit(1)
             }
             Spacer(minLength: KSpace.x2)

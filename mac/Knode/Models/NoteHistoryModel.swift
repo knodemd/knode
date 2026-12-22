@@ -41,6 +41,14 @@ final class NoteHistoryModel {
     var conflict: Conflict?
     var errorMessage: String?
 
+    /// The move that brought this project to the space, while it can be undone.
+    private(set) var move: ProjectMove?
+    private(set) var isUndoingMove = false
+    /// Where a space the app knows is.
+    @ObservationIgnored var spaceURL: @MainActor (Space.ID) -> URL? = { _ in nil }
+    /// Runs after the project went back to the space it came from.
+    @ObservationIgnored var didUndoMove: (@MainActor () async -> Void)?
+
     @ObservationIgnored private let store: any SpaceStore
     /// The title and text in the editor, which may not be saved yet.
     @ObservationIgnored var currentTitle: @MainActor () -> String = { "" }
@@ -70,6 +78,27 @@ final class NoteHistoryModel {
             versions = try await store.history(of: nodeID, in: spaceID)
             if let selected = selectedVersionID, !versions.contains(where: { $0.id == selected }) { selectedVersionID = nil }
             errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        // Only projects move, and only Knode Service moves them: without either there is none.
+        move = try? await (store as? any ProjectMovingStore)?.lastMove(of: nodeID, in: spaceID)
+    }
+
+    /// Puts the project back in the space it came from, in both spaces at once.
+    func undoMove() async {
+        guard let move, !isUndoingMove, let store = store as? any ProjectMovingStore else { return }
+        guard let origin = spaceURL(move.from.id) else {
+            errorMessage = "Knode does not know where \(move.from.name) is. Add it to the sidebar, then undo again."
+            return
+        }
+        isUndoingMove = true
+        defer { isUndoingMove = false }
+        await willChange?()
+        do {
+            try await store.undoMove(move, other: origin)
+            self.move = nil
+            await didUndoMove?()
         } catch {
             errorMessage = error.localizedDescription
         }
