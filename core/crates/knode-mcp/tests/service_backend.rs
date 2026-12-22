@@ -636,11 +636,14 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     let call = |server: &KnodeServer<ServiceBackend>, name: &str, value: Value| {
         server.call("claude-code", name, args(value)).unwrap()
     };
+    let home = |server: &KnodeServer<ServiceBackend>| {
+        server.with_reach(|r| r.home().name.unwrap_or("").to_string())
+    };
 
     // In a nested project folder of the team space: it saves there.
     let server = agent(false, Some(&repo.join("src")));
-    assert_eq!(server.reach().why(), Home::Folder);
-    assert_eq!(server.reach().home().name, Some("Team"));
+    assert_eq!(server.with_reach(|r| r.why()), Home::Folder);
+    assert_eq!(home(&server), "Team");
     let out = call(
         &server,
         "write_node",
@@ -723,16 +726,49 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     assert!(out.is_error);
     assert!(out.text.contains("\"Shared\""), "{}", out.text);
 
+    // Each space numbers its own changes, so history names the space and undo needs it.
+    let out = call(&server, "history", json!({"node": "Decision"}));
+    let history = out.structured.unwrap();
+    assert_eq!(history["space"], "Team", "{}", out.text);
+    let change = history["changes"][0]["id"].clone();
+    let out = call(&server, "undo", json!({ "change": change }));
+    assert!(out.is_error);
+    assert!(out.text.contains("Pass space"), "{}", out.text);
+    let out = call(
+        &server,
+        "undo",
+        json!({"change": change, "space": "Personal"}),
+    );
+    assert!(out.is_error);
+    assert!(out.text.contains("Nothing was changed"), "{}", out.text);
+    assert_eq!(person.find_by_title(&team, "Decision").unwrap().len(), 1);
+    let out = call(&server, "undo", json!({"change": change, "space": "Team"}));
+    assert!(!out.is_error, "{}", out.text);
+    assert!(person.find_by_title(&team, "Decision").unwrap().is_empty());
+
+    // The project folder goes to another space while the session is open: it follows it.
+    let held = person.folders(&team).unwrap()[0].folder.id.clone();
+    person.remove_folder(&team, &held, &me).unwrap();
+    assert_eq!(home(&server), "Personal");
+    let out = call(
+        &server,
+        "write_node",
+        json!({"title": "After", "body": "x"}),
+    );
+    assert!(!out.is_error, "{}", out.text);
+    assert_eq!(person.find_by_title(&personal, "After").unwrap().len(), 1);
+    assert!(person.find_by_title(&team, "After").unwrap().is_empty());
+
     // No project folder of a space it may write to holds the folder: the default space.
     let outside = tempfile::tempdir().unwrap();
     let server = agent(false, Some(outside.path()));
-    assert_eq!(server.reach().why(), Home::Default);
-    assert_eq!(server.reach().home().name, Some("Personal"));
+    assert_eq!(server.with_reach(|r| r.why()), Home::Default);
+    assert_eq!(home(&server), "Personal");
     // No folder at all, as from a client that gives none.
-    assert_eq!(agent(false, None).reach().home().name, Some("Personal"));
+    assert_eq!(home(&agent(false, None)), "Personal");
     // The space given with --space wins over the folder.
     let server = agent(true, Some(&repo));
-    assert_eq!(server.reach().why(), Home::Given);
-    assert_eq!(server.reach().home().name, Some("Personal"));
+    assert_eq!(server.with_reach(|r| r.why()), Home::Given);
+    assert_eq!(home(&server), "Personal");
     service.stop().unwrap();
 }

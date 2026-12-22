@@ -310,8 +310,9 @@ pub struct Reachable {
     pub name: String,
     /// Whether the agent may write to it, and not only read it.
     pub writable: bool,
-    /// Its folders, as the space records them, to find the space of the agent's working folder.
-    pub folders: Vec<knode_format::Folder>,
+    /// Its folders, as the space records them, to find the space of the agent's working folder,
+    /// or why they cannot be read.
+    pub folders: Result<Vec<knode_format::Folder>, String>,
     /// The backend that reads and writes it.
     pub backend: Box<dyn Backend>,
 }

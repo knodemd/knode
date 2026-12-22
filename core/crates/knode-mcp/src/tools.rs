@@ -486,6 +486,7 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 "type": "object",
                 "properties": {
                     "node": { "type": ["string", "null"], "description": "The node id, or null for the whole space." },
+                    "space": { "type": ["string", "null"], "description": "The space the changes are in, to pass to undo, when you read several." },
                     "changes": { "type": "array", "items": change }
                 },
                 "required": ["node", "changes"]
@@ -501,7 +502,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "change": { "type": "integer", "description": "The id of the change to undo, from history." }
+                    "change": { "type": "integer", "description": "The id of the change to undo, from history." },
+                    "space": { "type": "string", "description": "The space the change is in, as history or the tool that made the change names it. Required when you read several spaces: each numbers its own changes." }
                 },
                 "required": ["change"]
             }),
@@ -611,6 +613,14 @@ pub fn call_in(
         let reference = arguments.get(key).and_then(Value::as_str).unwrap_or("");
         reach.space_of(reference).backend
     };
+    if let Some(reason) = reach.unsure()
+        && SAVING_TOOLS.contains(&name)
+    {
+        return Some(ToolOutput::error(format!(
+            "Nothing was changed: Knode cannot tell which space the folder you work in belongs \
+             to, because {reason}. Try again; if it keeps failing, tell the user."
+        )));
+    }
     let output = match name {
         "search" => parse(arguments).and_then(|args| search(reach, args)),
         "read_node" => parse(arguments).and_then(|args| read_node(reach, args)),
@@ -624,10 +634,11 @@ pub fn call_in(
         "recent" => parse(arguments).and_then(|args| recent(reach, args)),
         "projects" => parse(arguments).and_then(|args| projects(reach, args)),
         "history" => {
-            let backend = of("node");
-            parse(arguments).and_then(|args| history(backend, args))
+            let reference = arguments.get("node").and_then(Value::as_str).unwrap_or("");
+            let space = reach.space_of(reference);
+            parse(arguments).and_then(|args| history(reach, space, args))
         }
-        "undo" => parse(arguments).and_then(|args| undo(home, args, &by)),
+        "undo" => parse(arguments).and_then(|args| undo(reach, args, &by)),
         "delete_node" => parse(arguments).and_then(|args| delete_node(home, args, &by)),
         "link_kinds" => maps::link_kinds(home),
         "read_canvas" => {
@@ -644,6 +655,16 @@ pub fn call_in(
     };
     Some(output.unwrap_or_else(|e| e))
 }
+
+/// The tools that change the space the agent saves to.
+const SAVING_TOOLS: [&str; 6] = [
+    "write_node",
+    "link_nodes",
+    "unlink_nodes",
+    "undo",
+    "delete_node",
+    "attach_file",
+];
 
 type Outcome = Result<ToolOutput, ToolOutput>;
 
@@ -1345,7 +1366,10 @@ struct HistoryArgs {
     limit: Option<usize>,
 }
 
-fn history<B: Backend + ?Sized>(backend: &B, args: HistoryArgs) -> Outcome {
+fn history(reach: &Reach<'_>, space: &Reached<'_>, args: HistoryArgs) -> Outcome {
+    let backend = space.backend;
+    // Change ids are numbers of one space: undo needs to know which.
+    let label = reach.is_several().then(|| reach.label(space)).flatten();
     let limit = clamp_limit(args.limit);
     let node = match non_empty(args.node) {
         // A deleted node has no title any more, but its id still has a history.
@@ -1385,8 +1409,12 @@ fn history<B: Backend + ?Sized>(backend: &B, args: HistoryArgs) -> Outcome {
         };
         let _ = writeln!(
             text,
-            "The latest {} {what}, newest first:\n",
-            count(changes.len(), "change")
+            "The latest {} {what}{}, newest first:\n",
+            count(changes.len(), "change"),
+            label
+                .as_ref()
+                .map(|l| format!(" in \"{l}\""))
+                .unwrap_or_default()
         );
         for change in &changes {
             let subject = match title_of(change) {
@@ -1410,6 +1438,7 @@ fn history<B: Backend + ?Sized>(backend: &B, args: HistoryArgs) -> Outcome {
     }
     let structured = json!({
         "node": node.map(|id| id.to_string()),
+        "space": label,
         "changes": changes.iter().map(|c| change_json(c, title_of(c))).collect::<Vec<_>>(),
     });
     Ok(ToolOutput::ok(text, structured))
@@ -1418,9 +1447,36 @@ fn history<B: Backend + ?Sized>(backend: &B, args: HistoryArgs) -> Outcome {
 #[derive(Deserialize)]
 struct UndoArgs {
     change: ChangeId,
+    space: Option<String>,
 }
 
-fn undo<B: Backend + ?Sized>(backend: &B, args: UndoArgs, by: &Provenance) -> Outcome {
+fn undo(reach: &Reach<'_>, args: UndoArgs, by: &Provenance) -> Outcome {
+    let home = reach.home();
+    let backend = home.backend;
+    // Every space numbers its own changes, so the same id is another change in another space.
+    if reach.is_several()
+        && let Some(label) = reach.label(home)
+    {
+        match non_empty(args.space) {
+            Some(space) if space == label => {}
+            Some(space) => {
+                return Err(ToolOutput::error(format!(
+                    "Change {} of \"{space}\" cannot be undone from here: you save to \
+                     \"{label}\" only. Nothing was changed. Ask the user, who can undo it in the \
+                     history of \"{space}\".",
+                    args.change
+                )));
+            }
+            None => {
+                return Err(ToolOutput::error(format!(
+                    "Pass space with the change: you read several spaces, and change {} is \
+                     another change in each. history says which space its changes are in. \
+                     Nothing was changed.",
+                    args.change
+                )));
+            }
+        }
+    }
     let Some(detail) = backend.change(args.change)? else {
         return Err(ToolOutput::error(format!(
             "There is no change {}. Use history to find the id of your change.",

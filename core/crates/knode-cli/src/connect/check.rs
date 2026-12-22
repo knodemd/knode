@@ -347,9 +347,9 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                         } else {
                             format!(
                                 "{} is fixed to {} by its settings ({}), so it saves there \
-                                 wherever it works, not to {}, which {why}. `knode connect {}` \
-                                 without --space lets it follow the default space and the \
-                                 project folder it works in; `knode connect {} --space {}` \
+                                 wherever it works, not to {}, which {why}. `knode connect {} \
+                                 --space <default space>` lets it follow the default space \
+                                 and the project folder it works in; `knode connect {} --space {}` \
                                  fixes it to {} instead.",
                                 agent.name(),
                                 space.shown(),

@@ -19,7 +19,7 @@ use crate::projects::PROJECT_RULE;
 use crate::space::{
     Content, Write, add_change, add_change_with_detail, delete_in, insert_link, link_exists,
     provenance, provenance_id, query_history, read_node, resolve_waiting_links,
-    resolve_waiting_paths,
+    resolve_waiting_paths, resolved_body_links,
 };
 use crate::types::{ActorKind, ChangeOp};
 use crate::views::purge_node_views;
@@ -152,6 +152,15 @@ struct Plan {
     /// Nodes the space it goes to had before and gave away in an earlier move: their old history
     /// there is replaced by the history they bring.
     returning: Vec<NodeId>,
+    /// The copy an interrupted move, or an interrupted undo of one, left in the space it goes to.
+    leftover: Option<Leftover>,
+}
+
+/// What a crash between the two transactions of a move, or of its undo, left in the space the
+/// project went to, while the space it came from has it too.
+struct Leftover {
+    nodes: Vec<NodeId>,
+    folders: Vec<Folder>,
 }
 
 /// The `detail` of a `project.move` change.
@@ -165,7 +174,8 @@ struct MoveDetail {
     nodes: Vec<NodeId>,
     #[serde(default)]
     folders: Vec<String>,
-    #[serde(default)]
+    /// Only in the space the project left: who reads the other may not read the nodes that stay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     crossing: Vec<CrossingLink>,
 }
 
@@ -202,7 +212,8 @@ impl Space {
     /// `target`.
     ///
     /// `target` is written first: if writing this space then fails, what was written there is
-    /// removed again, and nothing is lost either way. Only a person can move a project; it fails
+    /// removed again, and nothing is lost either way. When a crash between the two left a copy
+    /// in `target`, moving the project again replaces it, unless someone changed it since. Only a person can move a project; it fails
     /// with [`Error::PersonOnly`] for anyone else, and with [`Error::Invalid`] when the preview
     /// has conflicts.
     pub fn move_project(
@@ -224,6 +235,9 @@ impl Space {
             )));
         }
         let now = Timestamp::now();
+        if let Some(left) = &plan.leftover {
+            remove_moved(target, &left.nodes, &left.folders, None, by, now)?;
+        }
         let to_change = copy_into(self, target, &plan, by, now)?;
         match self.move_out(&plan, to_change, by, now) {
             Ok(from_change) => Ok(MovedProject {
@@ -233,8 +247,14 @@ impl Space {
             }),
             Err(error) => {
                 // Nothing may be in both spaces: take back what the target got.
-                let _ = remove_moved(target, &plan.nodes, &plan.preview.folders, None, by, now);
-                Err(error)
+                match remove_moved(target, &plan.nodes, &plan.preview.folders, None, by, now) {
+                    Ok(_) => Err(error),
+                    Err(left) => Err(Error::Invalid(format!(
+                        "{error}. A copy of {} is left in {}, because it could not be removed \
+                         ({left}); move the project again to finish",
+                        plan.preview.project.title, plan.preview.to.name
+                    ))),
+                }
             }
         }
     }
@@ -276,7 +296,7 @@ impl Space {
                 .ok_or_else(|| cannot("it does not name the change in the other space".into()))?;
             (self, other, (change, to_change))
         } else if &detail.to.id == mine && &detail.from.id == theirs {
-            let from_change = find_move_out(other, change)?.ok_or_else(|| {
+            let from_change = find_move_out(other, mine, change)?.ok_or_else(|| {
                 cannot(format!(
                     "{} has no record of this move",
                     other.manifest().name
@@ -360,7 +380,15 @@ impl Space {
         // Nodes the target has, or had.
         let mut returning = Vec::new();
         let same_space = !conflicts.is_empty();
+        let leftover = if same_space {
+            None
+        } else {
+            leftover_of(self, target, project)?
+        };
         for id in nodes.iter().filter(|_| !same_space) {
+            if leftover.as_ref().is_some_and(|l| l.nodes.contains(id)) {
+                continue;
+            }
             if read_node(&target.conn, id)?.is_some() {
                 conflicts.push(format!(
                     "{} already has {} ({id})",
@@ -452,6 +480,11 @@ impl Space {
             }
             if target_folders
                 .iter()
+                .filter(|f| {
+                    !leftover
+                        .as_ref()
+                        .is_some_and(|l| l.folders.iter().any(|left| left.id == f.id))
+                })
                 .any(|f| f.id == folder.id || (f.kind == folder.kind && f.path == folder.path))
             {
                 stays.push(Staying {
@@ -510,6 +543,7 @@ impl Space {
             folders,
             attachments,
             returning,
+            leftover,
         })
     }
 
@@ -554,7 +588,11 @@ fn move_detail(plan: &Plan, change: Option<ChangeId>) -> String {
         change,
         nodes: plan.nodes.clone(),
         folders: plan.folders.iter().map(|(f, _)| f.id.clone()).collect(),
-        crossing: plan.preview.crossing.clone(),
+        // The change in the target has no number of the other half, and names no node that stays.
+        crossing: match change {
+            Some(_) => plan.preview.crossing.clone(),
+            None => Vec::new(),
+        },
     };
     serde_json::to_string(&detail).unwrap_or_else(|_| "{}".into())
 }
@@ -749,7 +787,8 @@ fn copy_into(
     }
 
     // `[[links]]` waiting for a title: those that waited before, and those that pointed at a
-    // node that stays, which wait for its title as the author wrote it.
+    // node that stays, which wait for what the author wrote: never for its title when the body
+    // names it by id or path, because who reads the target may not read that node.
     for id in &plan.nodes {
         let mut stmt = src.prepare_cached(
             "SELECT target_key, target FROM unresolved_links WHERE source_id = ?1",
@@ -765,17 +804,25 @@ fn copy_into(
             )?;
         }
     }
-    for link in &plan.preview.crossing {
-        if link.from_moves && link.kind == link_kinds::MENTIONS {
-            tx.execute(
-                "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
-                 VALUES (?1, ?2, ?3)",
-                params![
-                    link.from.to_string(),
-                    knode_md::title_key(&link.to_title),
-                    link.to_title
-                ],
-            )?;
+    let mentions: BTreeSet<NodeId> = plan
+        .preview
+        .crossing
+        .iter()
+        .filter(|link| link.from_moves && link.kind == link_kinds::MENTIONS)
+        .map(|link| link.from)
+        .collect();
+    for id in &mentions {
+        let Some(node) = read_node(src, id)? else {
+            continue;
+        };
+        for (text, to) in resolved_body_links(src, id, &node.body)? {
+            if !plan.nodes.contains(&to) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
+                     VALUES (?1, ?2, ?3)",
+                    params![id.to_string(), knode_md::title_key(&text), text],
+                )?;
+            }
         }
     }
 
@@ -1015,15 +1062,73 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The `project.move` change in the space a project left whose other half is `to_change`.
-fn find_move_out(source: &Space, to_change: ChangeId) -> Result<Option<ChangeId>> {
+/// The `project.move` change in the space a project left whose other half is `to_change` in the
+/// space `target`: change numbers repeat between spaces, so the number alone may name a move to
+/// another one.
+fn find_move_out(source: &Space, target: &str, to_change: ChangeId) -> Result<Option<ChangeId>> {
     let mut stmt = source.conn.prepare(
         "SELECT id FROM changes WHERE action = ?1 AND json_extract(detail, '$.change') = ?2
+           AND json_extract(detail, '$.to.id') = ?3
          ORDER BY id DESC LIMIT 1",
     )?;
     Ok(stmt
-        .query_row(params![actions::PROJECT_MOVE, to_change], |row| row.get(0))
+        .query_row(params![actions::PROJECT_MOVE, to_change, target], |row| {
+            row.get(0)
+        })
         .optional()?)
+}
+
+/// The copy of `project` that a crash left in `target`: its last `project.move` from `source`
+/// there is in effect, but `source` has no half of it, or has undone its half. `None` when there
+/// is no such copy, or when someone changed it since: that work is not dropped.
+fn leftover_of(source: &Space, target: &Space, project: &NodeId) -> Result<Option<Leftover>> {
+    let last: Option<ChangeId> = target
+        .conn
+        .query_row(
+            "SELECT id FROM changes WHERE action = ?1 AND subject = ?2
+               AND json_extract(detail, '$.to.id') = ?3
+               AND json_extract(detail, '$.from.id') = ?4
+             ORDER BY id DESC LIMIT 1",
+            params![
+                actions::PROJECT_MOVE,
+                project.to_string(),
+                target.manifest().id,
+                source.manifest().id
+            ],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(change) = last else {
+        return Ok(None);
+    };
+    if active_undo(&target.conn, change)?.is_some() {
+        return Ok(None);
+    }
+    if let Some(out) = find_move_out(source, &target.manifest().id, change)?
+        && active_undo(&source.conn, out)?.is_none()
+    {
+        return Ok(None);
+    }
+    let found = read_change(&target.conn, change)?.ok_or(Error::ChangeNotFound(change))?;
+    let detail = MoveDetail::read(&found)?;
+    // A node the source no longer has may only be in this copy.
+    for id in &detail.nodes {
+        if read_node(&source.conn, id)?.is_none() {
+            return Ok(None);
+        }
+    }
+    if !later_changes(&target.conn, &detail.nodes, change)?.is_empty() {
+        return Ok(None);
+    }
+    let folders = detail
+        .folders
+        .iter()
+        .filter_map(|id| target.folder(id).transpose())
+        .collect::<Result<_>>()?;
+    Ok(Some(Leftover {
+        nodes: detail.nodes,
+        folders,
+    }))
 }
 
 /// The changes after `after` that touched any of `nodes`.
@@ -1060,16 +1165,35 @@ fn undo_move_between(
     to_change: ChangeId,
     by: &Provenance,
 ) -> Result<UndoneMove> {
-    for (space, change) in [(&*source, from_change), (&*target, to_change)] {
-        if let Some(undone_by) = active_undo(&space.conn, change)? {
-            return Err(Error::AlreadyUndone { change, undone_by });
-        }
+    if let Some(undone_by) = active_undo(&target.conn, to_change)? {
+        return Err(Error::AlreadyUndone {
+            change: to_change,
+            undone_by,
+        });
     }
     let found =
         read_change(&source.conn, from_change)?.ok_or(Error::ChangeNotFound(from_change))?;
     let detail = MoveDetail::read(&found)?;
     let project = NodeId::parse(&found.subject)?;
     let nodes = detail.nodes.clone();
+    if let Some(from_undo) = active_undo(&source.conn, from_change)? {
+        // A crash stopped this undo after the project came back: finish it in the target.
+        let Some(left) = leftover_of(source, target, &project)? else {
+            return Err(Error::AlreadyUndone {
+                change: from_change,
+                undone_by: from_undo,
+            });
+        };
+        let to_undo = remove_moved(
+            target,
+            &left.nodes,
+            &left.folders,
+            Some((to_change, project)),
+            by,
+            Timestamp::now(),
+        )?;
+        return undone_move(source, target, project, detail, from_undo, to_undo);
+    }
 
     // Later work on the moved nodes, in either space, would be lost.
     let mut later = later_changes(&target.conn, &nodes, to_change)?;
@@ -1194,6 +1318,17 @@ fn undo_move_between(
         by,
         now,
     )?;
+    undone_move(source, target, project, detail, from_undo, to_undo)
+}
+
+fn undone_move(
+    source: &Space,
+    target: &Space,
+    project: NodeId,
+    detail: MoveDetail,
+    from_undo: ChangeId,
+    to_undo: ChangeId,
+) -> Result<UndoneMove> {
     Ok(UndoneMove {
         project,
         from: detail.from,
@@ -1201,7 +1336,7 @@ fn undo_move_between(
         from_change: read_change(&source.conn, from_undo)?
             .ok_or(Error::ChangeNotFound(from_undo))?,
         to_change: read_change(&target.conn, to_undo)?.ok_or(Error::ChangeNotFound(to_undo))?,
-        nodes,
+        nodes: detail.nodes,
     })
 }
 

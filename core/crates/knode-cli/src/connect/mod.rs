@@ -188,7 +188,9 @@ fn current_pin(agent: Agent) -> Option<String> {
 ///
 /// Only a space other than the default is written into the agent's settings: an agent without
 /// one follows the default space and saves to the space of the project folder it works in
-/// (decision 0017), and running this again without `--space` removes a space it was fixed to.
+/// (decision 0017). An agent fixed to another space stays fixed to it until `--space` names the
+/// default one: a limit someone set is not lifted by connecting again, which the Mac app also
+/// does to give a new key.
 pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Result<()> {
     if agent == Agent::Aider {
         print_aider();
@@ -196,10 +198,23 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
     }
     let knode = knode_path()?;
     let flag = space.map(crate::absolute).transpose()?;
-    let pin = flag.as_deref().filter(|f| !is_default_space(paths, f));
-    let args = mcp_args(agent, pin);
     let previous = current_pin(agent);
+    let kept = previous
+        .as_deref()
+        .map(Path::new)
+        .filter(|old| flag.is_none() && !is_default_space(paths, old));
+    let pin = kept.or_else(|| flag.as_deref().filter(|f| !is_default_space(paths, f)));
+    let args = mcp_args(agent, pin);
     let would = if print { "would" } else { "will" };
+    if let Some(kept) = kept {
+        println!(
+            "{} stays fixed to {}. To let it follow the default space and the project folder it \
+             works in, name the default space: `knode connect {} --space <default space>`.\n",
+            agent.name(),
+            kept.display(),
+            agent.arg()
+        );
+    }
     if let Some(flag) = &flag
         && pin.is_none()
     {
@@ -244,7 +259,7 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let target = crate::resolve(paths, flag.as_deref())
+    let target = crate::resolve(paths, flag.as_deref().or(kept))
         .ok()
         .map(|r| r.path)
         .filter(|p| p.exists());

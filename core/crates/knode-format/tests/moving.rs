@@ -484,3 +484,161 @@ fn a_canvas_stays_and_is_listed() {
         .unwrap();
     assert!(s.personal.get_node(&board).unwrap().is_some());
 }
+
+/// A copy of a space as it is on disk now, to put back as a crash would leave it.
+fn copy_space(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_space(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_target_never_learns_the_titles_of_what_stays() {
+    let mut s = setup();
+    let secret = note(&mut s.personal, "Secret layoffs", "Private.");
+    s.personal
+        .link(&secret, &s.spec, link_kinds::RELATED, &ada())
+        .unwrap();
+    let by_id = note(&mut s.personal, "By id", &format!("See [[{secret}]]."));
+    s.personal
+        .link(&by_id, &s.acme, link_kinds::PART_OF, &ada())
+        .unwrap();
+    let moved = s
+        .personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    let there = s.team.change(moved.to_change).unwrap().unwrap().change;
+    assert!(there.detail.get("crossing").is_none(), "{}", there.detail);
+    assert!(!there.detail.to_string().contains("Secret"));
+    assert_eq!(
+        s.team.unresolved_links(&by_id).unwrap(),
+        [secret.to_string()]
+    );
+    // What the author wrote as a title still waits for that title.
+    assert_eq!(s.team.unresolved_links(&s.plan).unwrap(), ["Brand"]);
+    // The space it left keeps them, and the move is still undone from either side.
+    let here = s
+        .personal
+        .change(moved.from_change)
+        .unwrap()
+        .unwrap()
+        .change;
+    assert!(here.detail["crossing"].to_string().contains("Secret"));
+    s.team
+        .undo_move(moved.to_change, &mut s.personal, &ada())
+        .unwrap();
+    assert!(
+        s.personal
+            .links_from(&by_id)
+            .unwrap()
+            .iter()
+            .any(|l| l.kind == link_kinds::MENTIONS && l.to == secret)
+    );
+}
+
+#[test]
+fn a_move_stopped_half_way_is_finished_by_moving_again() {
+    let mut s = setup();
+    let path = s.personal.path().to_path_buf();
+    let before = s._dir.path().join("Before.knode");
+    copy_space(&path, &before);
+    s.personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    // The crash: the target was written and the source was not.
+    let mut personal = Space::open(&before).unwrap();
+    assert!(personal.get_node(&s.plan).unwrap().is_some());
+    assert!(s.team.get_node(&s.plan).unwrap().is_some());
+
+    let preview = personal.preview_move(&s.acme, &s.team).unwrap();
+    assert!(preview.conflicts.is_empty(), "{:?}", preview.conflicts);
+    assert_eq!(preview.folders.len(), 1);
+    let moved = personal.move_project(&s.acme, &mut s.team, &ada()).unwrap();
+    for id in [s.acme, s.app, s.spec, s.plan] {
+        assert!(personal.get_node(&id).unwrap().is_none(), "{id}");
+        assert!(s.team.get_node(&id).unwrap().is_some(), "{id}");
+    }
+    assert!(s.team.attachment(&s.spec, "diagram.svg").unwrap().is_some());
+    assert_eq!(s.team.folders().unwrap().len(), 1);
+    s.team
+        .undo_move(moved.to_change, &mut personal, &ada())
+        .unwrap();
+    assert!(personal.get_node(&s.plan).unwrap().is_some());
+}
+
+#[test]
+fn a_copy_left_half_way_and_changed_since_is_not_dropped() {
+    let mut s = setup();
+    let before = s._dir.path().join("Before.knode");
+    copy_space(&s.personal.path().to_path_buf(), &before);
+    s.personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    s.team
+        .update_node(
+            &s.plan,
+            NodeUpdate {
+                body: Some("Work done in the team space.".into()),
+                ..Default::default()
+            },
+            &ada(),
+        )
+        .unwrap();
+    let mut personal = Space::open(&before).unwrap();
+    assert!(matches!(
+        personal.move_project(&s.acme, &mut s.team, &ada()),
+        Err(Error::Invalid(_))
+    ));
+    assert!(s.team.get_node(&s.plan).unwrap().is_some());
+}
+
+#[test]
+fn an_undo_stopped_half_way_is_finished_by_undoing_again() {
+    let mut s = setup();
+    let moved = s
+        .personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    let before = s._dir.path().join("Before.knode");
+    copy_space(&s.team.path().to_path_buf(), &before);
+    s.personal
+        .undo_move(moved.from_change, &mut s.team, &ada())
+        .unwrap();
+    let mut team = Space::open(&before).unwrap();
+    assert!(team.get_node(&s.plan).unwrap().is_some());
+    let undone = s
+        .personal
+        .undo_move(moved.from_change, &mut team, &ada())
+        .unwrap();
+    assert_eq!(undone.to_change.undoes, Some(moved.to_change));
+    assert!(team.get_node(&s.plan).unwrap().is_none());
+    assert!(s.personal.get_node(&s.plan).unwrap().is_some());
+}
+
+/// Change numbers repeat between spaces: two moves to two spaces may have the same one there.
+#[test]
+fn a_move_is_undone_in_the_space_it_went_to() {
+    let mut s = setup();
+    let mut other = Space::create(s._dir.path().join("Other.knode"), "Other").unwrap();
+    let solo = project(&mut s.personal, "Solo");
+    let first = s
+        .personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    let second = s.personal.move_project(&solo, &mut other, &ada()).unwrap();
+    assert_eq!(first.to_change, second.to_change);
+    let undone = s
+        .team
+        .undo_move(first.to_change, &mut s.personal, &ada())
+        .unwrap();
+    assert_eq!(undone.project, s.acme);
+    assert!(s.personal.get_node(&solo).unwrap().is_none());
+    assert!(other.get_node(&solo).unwrap().is_some());
+}

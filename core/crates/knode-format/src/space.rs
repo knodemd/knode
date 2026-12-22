@@ -1173,14 +1173,7 @@ fn apply_body_links(
         if attached.contains(link.destination.as_str()) {
             continue;
         }
-        let mut found = resolve(tx, Some(id), &link.destination)?;
-        if found.is_none() && link.heading.is_some() {
-            found = resolve(tx, Some(id), &link.target)?;
-        }
-        if found.is_none() {
-            found = resolve_path(tx, Some(id), &link.target)?;
-        }
-        match found {
+        match resolve_body_link(tx, id, link)? {
             Some(target) => {
                 targets.insert(target);
             }
@@ -1222,6 +1215,44 @@ fn apply_body_links(
         )?;
     }
     Ok(())
+}
+
+/// The node a link in the body of `id` points at, if any.
+fn resolve_body_link(
+    conn: &Connection,
+    id: &NodeId,
+    link: &knode_md::WikiLink,
+) -> Result<Option<String>> {
+    let mut found = resolve(conn, Some(id), &link.destination)?;
+    if found.is_none() && link.heading.is_some() {
+        found = resolve(conn, Some(id), &link.target)?;
+    }
+    if found.is_none() {
+        found = resolve_path(conn, Some(id), &link.target)?;
+    }
+    Ok(found)
+}
+
+/// The links in the body of `id` that point at a node: what each would wait for if that node
+/// were not there, which is what the author wrote, and the node.
+pub(crate) fn resolved_body_links(
+    conn: &Connection,
+    id: &NodeId,
+    body: &str,
+) -> Result<Vec<(String, NodeId)>> {
+    let attached = attachments::attachment_names(conn, id)?;
+    let mut out = Vec::new();
+    for link in &knode_md::extract(body).links {
+        if attached.contains(link.destination.as_str()) {
+            continue;
+        }
+        if let Some(to) = resolve_body_link(conn, id, link)? {
+            let text = relative_target(conn, Some(id), &link.target)?
+                .unwrap_or_else(|| link.target.clone());
+            out.push((text, NodeId::parse(&to)?));
+        }
+    }
+    Ok(out)
 }
 
 /// Reads a node's body again for its `[[links]]`, after its attachments changed.

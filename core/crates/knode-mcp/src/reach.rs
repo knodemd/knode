@@ -59,6 +59,7 @@ pub struct Reach<'a> {
     spaces: Vec<Reached<'a>>,
     home: usize,
     why: Home,
+    unsure: Option<String>,
 }
 
 impl<'a> Reach<'a> {
@@ -76,6 +77,37 @@ impl<'a> Reach<'a> {
             }],
             home: 0,
             why: Home::Default,
+            unsure: None,
+        }
+    }
+
+    /// The space the agent was started on alone, because its spaces could not be listed, for
+    /// `reason`. It may read, but unless the space was `given` it may not save: the folder it
+    /// works in could belong to another space.
+    pub fn unlisted(own: &'a dyn Backend, given: bool, reason: String) -> Self {
+        let mut reach = Reach::single(own);
+        if given {
+            reach.why = Home::Given;
+        } else {
+            reach.unsure = Some(reason);
+        }
+        reach
+    }
+
+    /// Why the space to save to is not known now, if it is not: nothing is saved then, rather
+    /// than saved to the wrong space.
+    pub fn unsure(&self) -> Option<&str> {
+        self.unsure.as_deref()
+    }
+
+    /// How a result names `space` and `undo` takes it back: its name, or its path when another
+    /// space the agent reads has the same name.
+    pub fn label(&self, space: &Reached<'_>) -> Option<String> {
+        let name = space.name?;
+        let shared = self.readable().filter(|s| s.name == Some(name)).count() > 1;
+        match space.path {
+            Some(path) if shared => Some(path.display().to_string()),
+            _ => Some(name.to_string()),
         }
     }
 
@@ -108,7 +140,7 @@ impl<'a> Reach<'a> {
                 path: Some(&reachable[i].path),
                 readable: true,
                 writable: reachable[i].writable,
-                folders: &reachable[i].folders,
+                folders: reachable[i].folders.as_deref().unwrap_or_default(),
                 backend: own,
             },
             // The agent may not read the space it was started on: it is kept only to save to,
@@ -129,7 +161,7 @@ impl<'a> Reach<'a> {
                     path: Some(&r.path),
                     readable: true,
                     writable: r.writable,
-                    folders: &r.folders,
+                    folders: r.folders.as_deref().unwrap_or_default(),
                     backend: r.backend.as_ref(),
                 });
             }
@@ -138,7 +170,17 @@ impl<'a> Reach<'a> {
             spaces,
             home: 0,
             why: if given { Home::Given } else { Home::Default },
+            unsure: None,
         };
+        if !given && folder.is_some() {
+            reach.unsure = reachable.iter().filter(|r| r.writable).find_map(|r| {
+                let error = r.folders.as_ref().err()?;
+                Some(format!(
+                    "the folders of \"{}\" cannot be read: {error}",
+                    r.name
+                ))
+            });
+        }
         if !given && let Some(at) = folder.and_then(|folder| reach.working_space(folder)) {
             reach.home = at;
             reach.why = Home::Folder;

@@ -12,6 +12,18 @@ belongs to, newest first.
 
 ### v0.4 - Capture life (in progress)
 
+#### Fixed
+
+- **Moving a project no longer tells the space it goes to the titles of the notes that stay.** A
+  move, or its undo, that a crash stopped half way is finished by running it again, and undoing a
+  move never picks one made to another space.
+- **`undo` over MCP says which space**: `history` names the space of its changes, and an agent that
+  reads several spaces passes it back, because each space numbers its own changes.
+- **An agent follows a project folder that moves to another space during a session**, and saves
+  nothing when Knode cannot tell which space its folder belongs to.
+- **Connecting an agent again keeps the space it is fixed to.** `knode connect <agent> --space
+  <default space>` removes it.
+
 #### Added
 
 - **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal

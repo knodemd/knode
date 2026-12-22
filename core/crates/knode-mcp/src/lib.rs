@@ -104,8 +104,6 @@ pub struct KnodeServer<B> {
     backend: Arc<B>,
     /// Whether the space is set up, asked once, the first time the instructions are needed.
     set_up: Arc<OnceLock<bool>>,
-    /// The spaces the agent may read, asked once, the first time they are needed.
-    reachable: Arc<OnceLock<Vec<Reachable>>>,
     /// Whether the backend's space was given with `--space` or `KNODE_SPACE`.
     given: bool,
     /// The folder the agent works in.
@@ -117,7 +115,6 @@ impl<B> Clone for KnodeServer<B> {
         KnodeServer {
             backend: Arc::clone(&self.backend),
             set_up: Arc::clone(&self.set_up),
-            reachable: Arc::clone(&self.reachable),
             given: self.given,
             folder: self.folder.clone(),
         }
@@ -131,7 +128,6 @@ impl<B: Backend> KnodeServer<B> {
         KnodeServer {
             backend: Arc::new(backend),
             set_up: Arc::default(),
-            reachable: Arc::default(),
             given: false,
             folder: None,
         }
@@ -157,18 +153,21 @@ impl<B: Backend> KnodeServer<B> {
         &self.backend
     }
 
-    /// The spaces the agent reaches: every space it may read, and the one it saves to. When the
-    /// backend cannot list them, its own space alone.
-    pub fn reach(&self) -> Reach<'_> {
-        let reachable = self
-            .reachable
-            .get_or_init(|| self.backend.reachable().unwrap_or_default());
-        Reach::new(
-            self.backend.as_ref(),
-            reachable,
-            self.given,
-            self.folder.as_deref(),
-        )
+    /// Runs `f` with the spaces the agent reaches now: every space it may read, and the one it
+    /// saves to. They are asked for each time, because a project folder may move to another space
+    /// while the agent works in it. When the backend cannot list them, its own space alone, to
+    /// read ([`Reach::unlisted`]).
+    pub fn with_reach<T>(&self, f: impl FnOnce(&Reach<'_>) -> T) -> T {
+        let own = self.backend.as_ref();
+        match self.backend.reachable() {
+            Ok(reachable) => f(&Reach::new(
+                own,
+                &reachable,
+                self.given,
+                self.folder.as_deref(),
+            )),
+            Err(e) => f(&Reach::unlisted(own, self.given, e.to_string())),
+        }
     }
 
     /// Runs a tool for the agent `agent` on the spaces it reaches ([`tools::call_in`]).
@@ -178,7 +177,7 @@ impl<B: Backend> KnodeServer<B> {
         name: &str,
         arguments: serde_json::Map<String, Value>,
     ) -> Option<tools::ToolOutput> {
-        tools::call_in(&self.reach(), agent, name, arguments)
+        self.with_reach(|reach| tools::call_in(reach, agent, name, arguments))
     }
 
     /// What the server tells the agent `client` (the name it gave in `initialize`) when it
@@ -187,12 +186,14 @@ impl<B: Backend> KnodeServer<B> {
     /// [`SETUP_IN_APP_INSTRUCTIONS`] for any other. Whether it is set up is asked of the backend
     /// once and kept; a space that cannot be asked counts as set up.
     pub fn instructions(&self, client: Option<&str>) -> String {
-        let reach = self.reach();
-        let set_up = *self
-            .set_up
-            .get_or_init(|| reach.home().backend.is_set_up().unwrap_or(true));
+        let (set_up, spaces) = self.with_reach(|reach| {
+            let set_up = *self
+                .set_up
+                .get_or_init(|| reach.home().backend.is_set_up().unwrap_or(true));
+            (set_up, reach.describe())
+        });
         let mut text = INSTRUCTIONS.to_string();
-        if let Some(spaces) = reach.describe() {
+        if let Some(spaces) = spaces {
             text = format!("{text}\n\n{spaces}");
         }
         if set_up {

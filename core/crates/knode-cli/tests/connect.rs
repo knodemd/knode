@@ -546,7 +546,7 @@ fn check_says_whether_an_agent_reaches_the_space_of_a_project() {
 }
 
 #[test]
-fn the_default_space_is_never_fixed_and_connecting_again_unfixes_an_agent() {
+fn the_default_space_is_never_fixed_and_only_naming_it_unfixes_an_agent() {
     let sb = Sandbox::new();
     sb.ok(&["init", "work"]);
     sb.ok(&["init", "personal"]);
@@ -571,16 +571,21 @@ fn the_default_space_is_never_fixed_and_connecting_again_unfixes_an_agent() {
     let report: Value =
         serde_json::from_str(&sb.ok(&["connect", "gemini", "--check", "--json"])).unwrap();
     let problem = report["problems"][0]["message"].as_str().unwrap();
-    assert!(problem.contains("without --space"), "{report}");
+    assert!(problem.contains("--space <default space>"), "{report}");
 
-    // Connecting again without --space says so, and removes it.
-    let preview = sb.ok(&["connect", "gemini", "--print"]);
+    // Connecting again, as for a new key, keeps it, and says how to remove it.
+    let out = sb.ok(&["connect", "gemini"]);
+    assert!(out.contains("stays fixed to"), "{out}");
+    assert_eq!(space_arg().as_deref(), Some(fixed.as_str()));
+
+    // Naming the default space removes it.
+    let preview = sb.ok(&["--space", "work", "connect", "gemini", "--print"]);
     assert!(
         preview.contains("would follow the default space"),
         "{preview}"
     );
     assert_eq!(space_arg().as_deref(), Some(fixed.as_str()));
-    let out = sb.ok(&["connect", "gemini"]);
+    let out = sb.ok(&["--space", "work", "connect", "gemini"]);
     assert!(out.contains("is fixed to"), "{out}");
     assert_eq!(space_arg(), None);
     assert!(sb.ok(&["connect", "gemini"]).contains("already in"));
