@@ -156,8 +156,11 @@ fn the_service_captures_sessions_into_the_default_space() {
     // until it is set up, so the earlier session is not captured yet.
     sb.ok(&["init", "work"]);
     let deadline = Instant::now() + Duration::from_secs(20);
-    while !sb.ok(&["service", "status"]).contains("Capture: on, into ") {
-        assert!(Instant::now() < deadline, "capture did not start");
+    while !sb
+        .ok(&["service", "status"])
+        .contains("Capture: waiting until ")
+    {
+        assert!(Instant::now() < deadline, "capture did not find the space");
         thread::sleep(Duration::from_millis(200));
     }
     thread::sleep(Duration::from_secs(2));
