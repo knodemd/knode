@@ -17,6 +17,8 @@ final class FakeSourcesClient: SourcesClient {
         var browserWaits: [String: Int] = [:]
         /// What a mail account was started with, until its app password comes.
         var mailAccount: String?
+        /// The names from Contacts last given.
+        var contactNames: [String: String]?
     }
 
     let state = Mutex(State())
@@ -104,6 +106,16 @@ final class FakeSourcesClient: SourcesClient {
         return try change(source) { $0.setting?.exclude.removeAll { $0.id == container } }
     }
 
+    func setMedia(_ maxMB: Int64?, _ source: String, in space: URL) async throws -> SourceStatus {
+        try record("media \(source) \(maxMB.map(String.init) ?? "default")", "media")
+        return try change(source) { status in
+            guard status.setting != nil else {
+                throw ServiceError.remote(code: -32004, kind: "invalid", message: "\(source) is not connected")
+            }
+            status.setting?.mediaMaxMB = maxMB
+        }
+    }
+
     func run(_ source: String, in space: URL) async throws -> SourceStatus {
         try record("run \(source)", "run")
         return try change(source) { $0.state = .running }
@@ -174,6 +186,14 @@ final class FakeSourcesClient: SourcesClient {
             state.accounts[source] = next.isSignedIn ? next : state.accounts[source] ?? .signedOut
             return next
         }
+    }
+
+    var contactNames: [String: String]? { state.withLock { $0.contactNames } }
+
+    func setContactNames(_ names: [String: String]) async throws -> Int {
+        try record("contact-names \(names.count)", "contact-names")
+        state.withLock { $0.contactNames = names }
+        return names.count
     }
 
     func signOut(_ source: String) async throws -> Bool {
@@ -383,6 +403,27 @@ final class FakeSignIn: SourceSignIn {
         #expect(flow.isFinished)
         #expect(client.source("whatsapp")?.isOn == true)
         #expect(client.source("whatsapp")?.setting?.history == .everything)
+    }
+
+    @Test func closingTheSheetBeforeStartLeavesTheSourcePaused() async throws {
+        let client = FakeSourcesClient([Self.whatsapp()])
+        client.setContainers([SourceContainer(id: "2@g.us", name: "Family")], for: "whatsapp")
+        let model = makeModel(client)
+        await model.select(space)
+        let first = try #require(model.connectors.first)
+        let flow = try #require(model.connectFlow(for: first))
+
+        await flow.continueFromFullDiskAccess()
+        await flow.connect()
+        #expect(flow.step == .containers)
+        #expect(!flow.isManaging, "Start, not Done, until the person starts it.")
+
+        // Closed, or Start later: nothing turns it on.
+        flow.cancel()
+        #expect(!flow.isFinished)
+        #expect(!client.calls.contains { $0.hasPrefix("resume") })
+        #expect(client.source("whatsapp")?.isOn == false)
+        #expect(client.source("whatsapp")?.isConnected == true)
     }
 
     @Test func choosingWhatAConnectedSourceReadsDoesNotPauseIt() async throws {

@@ -59,9 +59,11 @@ mod history;
 mod links;
 mod loro;
 mod manifest;
+mod moving;
 mod projects;
 mod schema;
 mod space;
+mod storage;
 mod types;
 mod vector;
 mod views;
@@ -81,9 +83,11 @@ pub use graph::{CanvasBoard, CanvasItem, Graph, GraphEdge, GraphFilter, GraphNod
 pub use links::{LinkDirection, LinkKind, LinkKindSpec, NodeLink};
 pub use loro::{LoroLock, SYNC_NODES_DIR};
 pub use manifest::{FORMAT_VERSION, Manifest};
+pub use moving::{CrossingLink, MovePreview, MovedProject, SpaceRef, Staying, UndoneMove};
 pub use projects::{AddedFolder, FolderProject, PassedOverProject, Project, folder_project_name};
 pub use schema::SCHEMA_VERSION;
 pub use space::Space;
+pub use storage::{DiskUsage, StoredBlob, StoredFile};
 pub use types::{
     ActorKind, Agent, AgentKey, Change, ChangeDetail, ChangeId, ChangeOp, Folder, FolderSpec,
     GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode, Node, NodeId,
@@ -244,6 +248,10 @@ pub mod actions {
     pub const ATTACHMENT_REMOVE: &str = "attachment.remove";
     /// Unused blobs were removed, files and rows (schema version 4).
     pub const BLOBS_PURGE: &str = "blobs.purge";
+    /// A project, the projects inside it and their nodes moved to or from another space, with
+    /// their history. Undone in both spaces at once with
+    /// [`Space::undo_move`](crate::Space::undo_move).
+    pub const PROJECT_MOVE: &str = "project.move";
 }
 
 /// The folder kinds the format defines (schema version 3). Folders of other kinds are kept and
@@ -270,4 +278,14 @@ pub mod setting_keys {
     pub const MARKDOWN_FOLDER: &str = "markdown.folder";
     /// The id of the embedding model searches by meaning use, in decimal (schema version 4).
     pub const EMBEDDING_MODEL: &str = "embedding.model";
+    /// `on` (the default, also when absent) or `off`: whether recordings are summarised on the
+    /// device once they are transcribed. Only `off` turns it off.
+    pub const RECORDINGS_SUMMARIES: &str = "recordings.summaries";
+    /// `on` (the default, also when absent) or `off`: whether photos keep where they were taken
+    /// (coordinates and place). Only `off` turns it off.
+    pub const PHOTOS_LOCATION: &str = "photos.location";
+    /// The size, in bytes and in decimal, past which the space warns before it takes more:
+    /// imports ask first and connectors that add media hold back. Absent for the default
+    /// (10 GB); `0` never warns.
+    pub const STORAGE_WARN_AT: &str = "storage.warn_at";
 }

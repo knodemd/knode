@@ -82,6 +82,11 @@ pub mod methods {
     pub const RESTORE: &str = "restore";
     /// Erases a node and every version of it, for good. People only.
     pub const PURGE: &str = "purge";
+    /// Moves a project, the projects inside it and their nodes, with their history, to another
+    /// space, or previews the move. People only.
+    pub const PROJECT_MOVE: &str = "project.move";
+    /// Undoes a move between two spaces, in both. People only.
+    pub const PROJECT_MOVE_UNDO: &str = "project.move.undo";
     /// Writes a space to a folder of Markdown files.
     pub const VAULT_EXPORT: &str = "vault.export";
     /// Reads a folder of Markdown files, or an Obsidian vault, into a space.
@@ -111,6 +116,8 @@ pub mod methods {
     pub const AGENTS_REVOKE: &str = "agents.revoke";
     /// Sets what an agent may do in a space. People only.
     pub const GRANTS_SET: &str = "grants.set";
+    /// The spaces the agent of the connection may read, with its level in each. Agents only.
+    pub const GRANTS_MINE: &str = "grants.mine";
     /// Opens a node's body for editing together: its text and the version of its document.
     pub const DOC_OPEN: &str = "doc.open";
     /// Edits a node's body with splices or a new text, based on the version the editor has.
@@ -189,6 +196,103 @@ pub mod methods {
     /// export, Markdown, a session, reading or another app's notes. People only.
     pub const IMPORT_RUN: &str = "import.run";
 
+    // Recordings: meetings, voice memos and audio files, with their transcript and summary.
+
+    /// What every `recordings.*` method starts with.
+    pub const RECORDINGS_PREFIX: &str = "recordings.";
+    /// Stores a recording, copying its audio files into the space. People only.
+    pub const RECORDINGS_CREATE: &str = "recordings.create";
+    /// The recordings whose transcript or summary is still to be made.
+    pub const RECORDINGS_PENDING: &str = "recordings.pending";
+    /// The recordings whose transcript failed, or whose summary failed or is unavailable.
+    pub const RECORDINGS_FAILED: &str = "recordings.failed";
+    /// A recording.
+    pub const RECORDINGS_GET: &str = "recordings.get";
+    /// The recording of a space whose file has a hash, if any.
+    pub const RECORDINGS_FIND: &str = "recordings.find";
+    /// Writes the transcript of a recording. People only.
+    pub const RECORDINGS_TRANSCRIPT: &str = "recordings.transcript";
+    /// Writes the summary of a recording. People only.
+    pub const RECORDINGS_SUMMARY: &str = "recordings.summary";
+    /// Marks the transcript or the summary of a recording as failed or unavailable. People only.
+    pub const RECORDINGS_FAIL: &str = "recordings.fail";
+    /// Puts the transcript or the summary of a recording back to pending. People only.
+    pub const RECORDINGS_RETRY: &str = "recordings.retry";
+
+    // Calendar: events the Knode app reads through EventKit, people only.
+
+    /// What every `calendar.*` method starts with.
+    pub const CALENDAR_PREFIX: &str = "calendar.";
+    /// The days and calendars a space wants from the calendar source now.
+    pub const CALENDAR_PLAN: &str = "calendar.plan";
+    /// The calendars this machine has, reported by the app.
+    pub const CALENDAR_CALENDARS: &str = "calendar.calendars";
+    /// Writes the events the app read into a space.
+    pub const CALENDAR_SYNC: &str = "calendar.sync";
+    /// Marks the events the app found gone from their calendar removed.
+    pub const CALENDAR_REMOVE: &str = "calendar.remove";
+    /// Says why the app could not read the calendars, such as a missing permission.
+    pub const CALENDAR_FAIL: &str = "calendar.fail";
+    /// The event happening at a time, that a meeting recorded then belongs to.
+    pub const CALENDAR_CURRENT: &str = "calendar.current";
+    /// Links a recording to the event it was made at.
+    pub const CALENDAR_LINK: &str = "calendar.link";
+    /// The calendar options of a space: days back and ahead, attendees' addresses.
+    pub const CALENDAR_OPTIONS: &str = "calendar.options";
+    /// Changes the calendar options of a space.
+    pub const CALENDAR_CONFIGURE: &str = "calendar.configure";
+
+    // Photos: photos added to a space, with what the device reads in them.
+
+    /// What every `photos.*` method starts with.
+    pub const PHOTOS_PREFIX: &str = "photos.";
+    /// Adds a photo, copying its file into the space. People only.
+    pub const PHOTOS_CREATE: &str = "photos.create";
+    /// The photos still to read.
+    pub const PHOTOS_PENDING: &str = "photos.pending";
+    /// The photos whose reading failed.
+    pub const PHOTOS_FAILED: &str = "photos.failed";
+    /// A photo.
+    pub const PHOTOS_GET: &str = "photos.get";
+    /// Writes what the device read in a photo. People only.
+    pub const PHOTOS_READING: &str = "photos.reading";
+    /// Marks the reading of a photo as failed. People only.
+    pub const PHOTOS_FAIL: &str = "photos.fail";
+    /// Puts the reading of a photo back to pending. People only.
+    pub const PHOTOS_RETRY: &str = "photos.retry";
+
+    // Photos library: the albums the Knode app reads through PhotoKit, people only.
+
+    /// What every `photos_library.*` method starts with.
+    pub const PHOTOS_LIBRARY_PREFIX: &str = "photos_library.";
+    /// What a space wants from the Photos library now: the albums picked, the history, iCloud.
+    pub const PHOTOS_LIBRARY_PLAN: &str = "photos_library.plan";
+    /// The albums this machine has, reported by the app.
+    pub const PHOTOS_LIBRARY_ALBUMS: &str = "photos_library.albums";
+    /// Which assets of a list a space holds already.
+    pub const PHOTOS_LIBRARY_KNOWN: &str = "photos_library.known";
+    /// Adds one asset the app exported.
+    pub const PHOTOS_LIBRARY_ADD: &str = "photos_library.add";
+    /// Ends a run: marks the assets that left the albums and records the run.
+    pub const PHOTOS_LIBRARY_SYNC: &str = "photos_library.sync";
+    /// Says why the app could not read the library, such as a missing permission.
+    pub const PHOTOS_LIBRARY_FAIL: &str = "photos_library.fail";
+    /// The Photos library options of a space.
+    pub const PHOTOS_LIBRARY_OPTIONS: &str = "photos_library.options";
+    /// Changes the Photos library options of a space.
+    pub const PHOTOS_LIBRARY_CONFIGURE: &str = "photos_library.configure";
+
+    // Storage: how much room a space takes and its limits, people only.
+
+    /// What every `storage.*` method starts with.
+    pub const STORAGE_PREFIX: &str = "storage.";
+    /// How much room a space takes, by kind and by source, and its largest files.
+    pub const STORAGE_SUMMARY: &str = "storage.summary";
+    /// What a space would take after adding some bytes, and whether to ask first.
+    pub const STORAGE_CHECK: &str = "storage.check";
+    /// Changes the limits of a space.
+    pub const STORAGE_CONFIGURE: &str = "storage.configure";
+
     // Sources: importers and connectors, people only.
 
     /// What every `sources.*` method starts with.
@@ -207,6 +311,8 @@ pub mod methods {
     pub const SOURCES_EXCLUDE: &str = "sources.exclude";
     /// Includes again a chat, channel or folder excluded before.
     pub const SOURCES_INCLUDE: &str = "sources.include";
+    /// Sets the largest photo or file a connector downloads.
+    pub const SOURCES_MEDIA: &str = "sources.media";
     /// The chats, channels or folders of a connector, the excluded ones marked.
     pub const SOURCES_CONTAINERS: &str = "sources.containers";
     /// Runs a connector now.
@@ -219,6 +325,8 @@ pub mod methods {
     pub const SOURCES_SIGN_IN: &str = "sources.sign_in";
     /// Signs a connector out and forgets its session.
     pub const SOURCES_SIGN_OUT: &str = "sources.sign_out";
+    /// Replaces the names from Contacts that connectors show people with.
+    pub const SOURCES_CONTACT_NAMES: &str = "sources.contact_names";
 }
 
 /// The JSON-RPC error codes the service answers with.
@@ -715,6 +823,30 @@ pub(crate) struct UndoParams {
     pub change: ChangeId,
     #[serde(default)]
     pub force: bool,
+    pub by: Provenance,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ProjectMoveParams {
+    /// The space the project is in.
+    pub space: PathBuf,
+    /// The space it moves to.
+    pub to: PathBuf,
+    pub project: NodeId,
+    /// Only work out what the move would do.
+    #[serde(default)]
+    pub dry_run: bool,
+    pub by: Provenance,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct ProjectMoveUndoParams {
+    /// A space of the move: the one the project left or the one it went to.
+    pub space: PathBuf,
+    /// The `project.move` change in `space`.
+    pub change: ChangeId,
+    /// The other space of the move.
+    pub other: PathBuf,
     pub by: Provenance,
 }
 

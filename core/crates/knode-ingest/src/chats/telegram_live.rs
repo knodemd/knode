@@ -42,8 +42,8 @@ use super::telegram::{Entity as Part, clean_name, entity_markdown};
 use super::write::ChatWriter;
 use super::{ChatFormat, ChatImportReport, keys};
 use crate::sources::{
-    Batch, Connector, Container, Cursor, FetchRequest, Fetched, History, Permission, Secrets,
-    SignInState, SignInStep, SourceError, SourceInfo, Trigger, Written,
+    Batch, Connector, Container, Cursor, FetchRequest, Fetched, History, Permission, Readiness,
+    Secrets, SignInState, SignInStep, SourceError, SourceInfo, Trigger, Written,
 };
 
 /// The id of the connector.
@@ -322,6 +322,11 @@ pub trait TelegramApi: Send + Sync {
     /// Connects with a saved session, or with a new one when `None`, and starts receiving
     /// updates once signed in. Returns whether the session is signed in.
     fn connect(&self, session: Option<&str>) -> Result<bool, ApiError>;
+    /// Whether this build has a Telegram app id to connect with. Yes unless the API says
+    /// otherwise.
+    fn has_app(&self) -> bool {
+        true
+    }
     /// The session to keep, once signed in. Only the keychain holds it.
     fn session(&self) -> Result<String, ApiError>;
     /// Asks Telegram to send a login code to this phone number. Returns where it was sent.
@@ -764,7 +769,10 @@ impl<A: TelegramApi> TelegramConnector<A> {
         if found.is_empty() {
             return Ok(Fetched::nothing(next).with_more(more));
         }
-        let (batch, cut) = self.batch(found, &dialogs)?;
+        let max = request
+            .media_max_bytes
+            .unwrap_or(self.options.media_max_bytes);
+        let (batch, cut) = self.batch(found, &dialogs, max)?;
         if !cut {
             return Ok(Fetched::batch(batch, next).with_more(more));
         }
@@ -789,12 +797,13 @@ impl<A: TelegramApi> TelegramConnector<A> {
         &self,
         messages: Vec<Message>,
         dialogs: &[Dialog],
+        max: u64,
     ) -> Result<(TelegramBatch, bool), SourceError> {
         let mut chats: BTreeMap<i64, ChatBatch> = BTreeMap::new();
         let mut media = MediaDir::default();
         let mut cut = false;
         for message in messages {
-            let file = match self.download(&message, &mut media) {
+            let file = match self.download(&message, &mut media, max) {
                 Ok(file) => file,
                 Err(DownloadError::Wait(_)) if !chats.is_empty() => {
                     cut = true;
@@ -857,8 +866,8 @@ impl<A: TelegramApi> TelegramConnector<A> {
         &self,
         message: &Message,
         dir: &mut MediaDir,
+        max: u64,
     ) -> Result<Option<Downloaded>, DownloadError> {
-        let max = self.options.media_max_bytes;
         let (name, size) = match &message.media {
             Some(MessageMedia::Photo { size }) => (format!("photo_{}.jpg", message.id), *size),
             Some(MessageMedia::File { name, size, .. }) => (
@@ -870,11 +879,11 @@ impl<A: TelegramApi> TelegramConnector<A> {
             _ => return Ok(None),
         };
         if max == 0 || size.is_some_and(|s| s > max) {
-            return Ok(Some(Downloaded::TooLarge(name)));
+            return Ok(Some(Downloaded::TooLarge(name, max)));
         }
         let bytes = match self.call(|api| api.download(&message.chat, message.id, max)) {
             Ok(Some(bytes)) => bytes,
-            Ok(None) => return Ok(Some(Downloaded::TooLarge(name))),
+            Ok(None) => return Ok(Some(Downloaded::TooLarge(name, max))),
             Err(e @ ApiError::FloodWait(_)) => return Err(DownloadError::Wait(e)),
             Err(e @ (ApiError::SignedOut | ApiError::NoApp)) => {
                 return Err(DownloadError::Source(source_error(e)));
@@ -932,6 +941,15 @@ impl<A: TelegramApi> Connector for TelegramConnector<A> {
         )
         .needing([Permission::SignIn, Permission::Network])
         .excluding("chat")
+        .with_media()
+    }
+
+    fn readiness(&self) -> Readiness {
+        if self.api.has_app() {
+            Readiness::Ready
+        } else {
+            Readiness::Unsupported(NO_APP.into())
+        }
     }
 
     fn trigger(&self) -> Trigger {
@@ -1101,8 +1119,12 @@ enum DownloadError {
 /// A downloaded file, or why there is none.
 #[derive(Debug)]
 enum Downloaded {
-    File { name: String, entry: String },
-    TooLarge(String),
+    File {
+        name: String,
+        entry: String,
+    },
+    /// Larger than this many bytes (0 when media downloads are off).
+    TooLarge(String, u64),
     Failed(String),
 }
 
@@ -1223,6 +1245,18 @@ fn import_error(error: super::ChatImportError) -> SourceError {
 }
 
 /// The local time of a date in seconds since 1970.
+/// Why a file larger than `max` bytes was not downloaded.
+fn too_large(max: u64) -> String {
+    if max == 0 {
+        return "media downloads are off".into();
+    }
+    if max >= 1024 * 1024 {
+        format!("larger than {} MB", max / (1024 * 1024))
+    } else {
+        format!("larger than {} KB", max.div_ceil(1024))
+    }
+}
+
 fn local_time(date: i64) -> chrono::NaiveDateTime {
     use chrono::{Local, TimeZone};
     match Local.timestamp_opt(date, 0) {
@@ -1343,15 +1377,22 @@ fn to_chat(batch: &ChatBatch, replied: &BTreeMap<(i64, i64), Message>) -> Chat {
                         name: name.clone(),
                         entry: entry.clone(),
                     }),
-                    Some(Downloaded::TooLarge(name)) => message.media.push(Media::Omitted {
-                        what: format!("{name} (too large to download)"),
-                    }),
-                    Some(Downloaded::Failed(name)) => {
-                        message.media.push(Media::Missing { name: name.clone() })
+                    Some(Downloaded::TooLarge(name, max)) => {
+                        message.media.push(Media::NotDownloaded {
+                            name: name.clone(),
+                            reason: Some(too_large(*max)),
+                        })
                     }
+                    Some(Downloaded::Failed(name)) => message.media.push(Media::NotDownloaded {
+                        name: name.clone(),
+                        reason: Some("the download failed".into()),
+                    }),
                     None => {
                         if let Some(MessageMedia::Other { what }) = &m.media {
-                            message.media.push(Media::Omitted { what: what.clone() });
+                            message.media.push(Media::NotDownloaded {
+                                name: what.clone(),
+                                reason: None,
+                            });
                         }
                     }
                 }

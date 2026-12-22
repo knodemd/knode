@@ -14,11 +14,17 @@ use knode_format as format;
 use knode_format::NodeId;
 
 mod attachments;
+mod calendar;
 mod maps;
+mod photos;
+mod recordings;
 mod spaces;
+mod storage;
 
 pub use attachments::*;
 pub use maps::*;
+pub use photos::*;
+pub use recordings::*;
 pub use spaces::*;
 
 uniffi::setup_scaffolding!();

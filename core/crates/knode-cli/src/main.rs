@@ -9,6 +9,7 @@ mod instructions;
 mod maps;
 mod markdown;
 mod onboard;
+mod projects;
 mod readwise;
 mod service;
 mod sign_in;
@@ -88,7 +89,9 @@ enum Command {
     /// WhatsApp chat export (the `.zip`, its folder or the chat's `.txt`), a Telegram Desktop
     /// export in JSON (the folder with `result.json`), a Slack workspace export, or the memory
     /// Claude Code keeps for each folder (`--from claude-code-memory`), each note linked to the
-    /// project of the space its folder belongs to. Knode tells which from the path; --from says it.
+    /// project of the space its folder belongs to, or photos, audio files and videos (one file,
+    /// or a folder with `--from media`), each kept as a node with the original attached. Knode
+    /// tells which from the path; --from says it.
     Import {
         /// A file or folder, or an http(s) URL to fetch. Leave out with `--from apple-notes`,
         /// `--from bear` or `--from apple-mail` to read the app's own store on this Mac, with
@@ -148,6 +151,23 @@ enum Command {
         /// The kind of link, such as part-of or answers; `knode kinds` lists them.
         #[arg(long)]
         kind: Option<String>,
+    },
+    /// Remove a link made by hand, related by default. With `knode link`, it moves a note or a
+    /// project to another project: unlink its part-of link, then link it to the new one.
+    Unlink {
+        /// The node the link starts from: an id or exact title.
+        from: String,
+        /// The node it points at: an id or exact title.
+        to: String,
+        /// The kind of link, such as part-of; `knode links <node>` shows them.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// List the projects of the space, or move one, with its notes, links and history, to
+    /// another space.
+    Projects {
+        #[command(subcommand)]
+        action: Option<projects::Action>,
     },
     /// List the kinds of link, or define or remove one of the space's own.
     Kinds {
@@ -397,6 +417,15 @@ fn run(cli: Cli) -> Result<()> {
             let backend = service::backend(&space)?;
             maps::link(backend.as_ref(), &from, &to, kind.as_deref(), &person())
         }
+        Command::Unlink { from, to, kind } => {
+            let space = existing_space(&paths, cli.space.as_deref())?;
+            let backend = service::backend(&space)?;
+            maps::unlink(backend.as_ref(), &from, &to, kind.as_deref(), &person())
+        }
+        Command::Projects { action } => {
+            let space = existing_space(&paths, cli.space.as_deref())?;
+            projects::run(&paths, &space, action, &person())
+        }
         Command::Kinds { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             maps::kinds(service::backend(&space)?.as_ref(), action, &person())
@@ -421,6 +450,12 @@ fn run(cli: Cli) -> Result<()> {
         Command::Undo { change, force } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
+            // A move between spaces is undone in both at once.
+            if let Some(detail) = backend.change(change)?
+                && detail.change.action == knode_format::actions::PROJECT_MOVE
+            {
+                return projects::undo_move(&paths, &space, &detail.change, &person());
+            }
             history::undo(backend.as_ref(), change, force, &person())
         }
         Command::Delete { node, yes } => {
@@ -691,15 +726,25 @@ fn agent_key(paths: &Paths, agent: Option<String>) -> Result<String, String> {
 }
 
 fn mcp(paths: &Paths, flag: Option<&Path>, agent: Option<String>) -> Result<()> {
+    let mut given = false;
     let backend = match resolve(paths, flag) {
-        Ok(resolved) => match agent_key(paths, agent) {
-            Ok(key) => service::agent_backend(&resolved.path, key)?,
-            Err(message) => Box::new(knode_mcp::DirectBackend::unavailable(message)),
-        },
+        Ok(resolved) => {
+            // A space given with --space or KNODE_SPACE is where the agent saves, wherever it
+            // works; otherwise the folder it works in chooses (decision 0017).
+            given = matches!(resolved.source, SpaceSource::Flag | SpaceSource::Env);
+            match agent_key(paths, agent) {
+                Ok(key) => service::agent_backend(&resolved.path, key)?,
+                Err(message) => Box::new(knode_mcp::DirectBackend::unavailable(message)),
+            }
+        }
         // The server still starts, so the agent can tell the person what to do.
         Err(error) => Box::new(knode_mcp::DirectBackend::unavailable(format!(
             "Knode has no space to use: {error:#}. Ask the user to run `knode init <name>` in a terminal."
         ))),
     };
-    knode_mcp::run_stdio(backend).context("the MCP server stopped")
+    // Claude Code and Codex start the server in the folder the agent works in.
+    let server = knode_mcp::KnodeServer::new(backend)
+        .given(given)
+        .working_in(std::env::current_dir().ok());
+    knode_mcp::serve_stdio(server).context("the MCP server stopped")
 }

@@ -9,9 +9,11 @@ struct ServiceMenu: View {
     let monitor: ServiceMonitor
     let model: AppModel
     let searchIndex: SearchIndexModel
+    let recording: RecordingController
+    let recordings: RecordingsProcessor
 
     var body: some View {
-        ServiceMenuPanel(monitor: monitor, model: model, searchIndex: searchIndex)
+        ServiceMenuPanel(monitor: monitor, model: model, searchIndex: searchIndex, recording: recording, recordings: recordings)
             .knodeTheme(background: true)
     }
 
@@ -30,6 +32,8 @@ private struct ServiceMenuPanel: View {
     let monitor: ServiceMonitor
     let model: AppModel
     let searchIndex: SearchIndexModel
+    let recording: RecordingController
+    let recordings: RecordingsProcessor
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @Environment(\.kTheme) private var theme
@@ -41,6 +45,11 @@ private struct ServiceMenuPanel: View {
             KHairline()
             VStack(alignment: .leading, spacing: KSpace.x4) {
                 if let error = monitor.errorMessage { KErrorText(error) }
+                if monitor.isOutdated {
+                    KErrorText("Knode Service is older than this app, so some of what the app asks of it fails. Restart it; if the knode command was installed apart from the app, update it first.")
+                }
+                RecordingMenuSection(controller: recording, processor: recordings)
+                PhotosMenuSection()
                 openSpaces
                 spaceForAgents
                 if case .running(let status) = monitor.state, let index = status.index {
@@ -127,11 +136,15 @@ private struct ServiceMenuPanel: View {
                 NSApp.activate()
             }
             ServiceMenuAction("Agents and access", icon: .private) {
-                UserDefaults.standard.set(SettingsTab.agents.rawValue, forKey: SettingsTab.storageKey)
+                SettingsTab.select(.agents)
                 NSApp.activate()
                 openSettings()
             }
             if monitor.isRunning {
+                if monitor.isOutdated {
+                    ServiceMenuAction("Restart Knode Service", icon: .play) { Task { await monitor.restartService() } }
+                        .disabled(monitor.isBusy)
+                }
                 ServiceMenuAction("Stop Knode Service", icon: .stop) { Task { await monitor.stopService() } }
                     .disabled(monitor.isBusy)
             } else {

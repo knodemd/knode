@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Settings > Sources: what brings things into a space. Connectors keep running in Knode Service
@@ -74,8 +75,11 @@ private struct SourcesSections: View {
                 KExplanation("An importer runs once, on an export you give it, with the knode import command. Importing again brings in only what is new.")
                 ForEach(sources.importers) { source in
                     KHairline()
-                    KSettingRow(source.name, detail: source.reads) {
-                        KChip(SourceText.state(.importer), icon: .import)
+                    HStack(spacing: KSpace.x3) {
+                        SourceIcon(sourceID: source.id, size: 28)
+                        KSettingRow(source.name, detail: source.reads) {
+                            KChip(SourceText.state(.importer), icon: .import)
+                        }
                     }
                 }
             }
@@ -91,42 +95,63 @@ struct SourceCard: View {
     let spaceName: String
 
     var body: some View {
-        KSettingsSection(source.name, highlighted: source.state == .needsUpdate) {
-            SourceStateChip(state: source.state)
-        } content: {
-            KExplanation(source.reads, size: 13)
-            SourceFacts(source: source)
-            SourceNotice(source: source, spaceName: spaceName)
-            if source.needsSignIn, let account = sources.account(of: source) {
+        KCard(highlighted: source.state == .needsUpdate, padding: KSpace.x4) {
+            VStack(alignment: .leading, spacing: KSpace.x3) {
+                content
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        SourceHeader(source: source)
+        SourceFacts(source: source)
+        SourceNotice(source: source, spaceName: spaceName)
+        if source.needsSignIn, let account = sources.account(of: source) {
+            KHairline()
+            SourceAccountRow(source: source, account: account)
+        }
+        KHairline()
+        if source.isConnected {
+            KSettingToggle("On in \(spaceName)",
+                           detail: source.isOn ? "Off pauses it: nothing new comes in until you turn it on again." : "Paused: nothing new comes in.",
+                           isOn: Binding(get: { source.isOn }, set: { on in Task { await sources.setOn(on, for: source) } }))
+                .disabled(sources.isBusy || source.state == .unavailable)
+            if source.media {
                 KHairline()
-                SourceAccountRow(source: source, account: account)
+                SourceMediaLimitRow(source: source)
+            }
+            if sources.contactNames.supports(source) {
+                KHairline()
+                ContactNamesToggle(isOn: sources.contactNames.isOn) { on in await sources.setNamesFromContacts(on) }
+                    .disabled(sources.isBusy || sources.contactNames.isBusy)
+            }
+            if source.id == CalendarWire.source, let space = sources.space {
+                KHairline()
+                CalendarOptionsRows(space: space)
+            }
+            if source.id == PhotosLibraryWire.source, let space = sources.space {
+                KHairline()
+                PhotosLibraryOptionsRows(space: space)
             }
             KHairline()
-            if source.isConnected {
-                KSettingToggle("On in \(spaceName)",
-                               detail: source.isOn ? "Off pauses it: nothing new comes in until you turn it on again." : "Paused: nothing new comes in.",
-                               isOn: Binding(get: { source.isOn }, set: { on in Task { await sources.setOn(on, for: source) } }))
+            HStack(spacing: KSpace.x2) {
+                KButton("Run now", icon: .refresh, size: .small) { Task { await sources.run(source) } }
+                    .disabled(sources.isBusy || !source.isOn || source.state == .running || source.state == .unavailable)
+                    .kTooltip("Bring in what is new now, without waiting")
+                KButton("Choose \(SourceText.containers(source.container))", icon: .filter, size: .small) { open() }
                     .disabled(sources.isBusy || source.state == .unavailable)
-                KHairline()
-                HStack(spacing: KSpace.x2) {
-                    KButton("Run now", icon: .refresh, size: .small) { Task { await sources.run(source) } }
-                        .disabled(sources.isBusy || !source.isOn || source.state == .running || source.state == .unavailable)
-                        .kTooltip("Bring in what is new now, without waiting")
-                    KButton("Choose \(SourceText.containers(source.container))", icon: .filter, size: .small) { open() }
-                        .disabled(sources.isBusy || source.state == .unavailable)
-                    Spacer()
-                    KButton("Disconnect", icon: .close, kind: .destructive, size: .small) { confirmDisconnect() }
-                        .disabled(sources.isBusy)
+                Spacer()
+                KButton("Disconnect", icon: .close, kind: .destructive, size: .small) { confirmDisconnect() }
+                    .disabled(sources.isBusy)
+            }
+        } else {
+            HStack {
+                if source.state == .unavailable {
+                    KExplanation("This Mac has no such connector.")
                 }
-            } else {
-                HStack {
-                    if source.state == .unavailable {
-                        KExplanation("This Mac has no such connector.")
-                    }
-                    Spacer()
-                    KButton("Connect", icon: .connect, kind: .primary, size: .small) { open() }
-                        .disabled(sources.isBusy || source.state == .unavailable)
-                }
+                Spacer()
+                KButton("Connect", icon: .connect, kind: .primary, size: .small) { open() }
+                    .disabled(sources.isBusy || source.state == .unavailable)
             }
         }
     }
@@ -136,7 +161,9 @@ struct SourceCard: View {
     }
 
     private func confirmDisconnect() {
-        let secrets = source.needsSignIn ? " Its sign-in is removed from your Keychain." : ""
+        let secrets = source.needsSignIn
+            ? " Once no space on this Mac has it connected, its sign-in is removed from your Keychain."
+            : ""
         overlays?.confirmation = KConfirmation(
             title: "Disconnect \(source.name)?",
             message: "It stops bringing things into \(spaceName). Everything it brought in stays in the space, and so do your notes about it.\(secrets) Connecting it again asks for the history again.",
@@ -144,6 +171,51 @@ struct SourceCard: View {
             isDestructive: true,
             confirmIcon: .close
         ) { [sources] in Task { await sources.disconnect(source) } }
+    }
+}
+
+/// The largest photo or file a connected source downloads, changed later from Settings.
+private struct SourceMediaLimitRow: View {
+    @Environment(SourcesModel.self) private var sources
+    let source: SourceStatus
+    @State private var text = ""
+
+    var body: some View {
+        KSettingRow("Largest file to download",
+                    detail: "In MB, from its next run. 0 downloads none; empty uses \(source.name)'s default. Larger files are named in the text.") {
+            HStack(spacing: KSpace.x2) {
+                KTextField("Default", text: $text, size: .small) { apply() }
+                    .frame(width: 90)
+                KButton("Apply", size: .small) { apply() }
+                    .disabled(sources.isBusy || MediaLimit(text).map { $0.megabytes == source.setting?.mediaMaxMB } ?? false)
+            }
+        }
+        .onAppear { text = MediaLimit.text(source.setting?.mediaMaxMB) }
+        .onChange(of: source.setting?.mediaMaxMB) { _, new in text = MediaLimit.text(new) }
+    }
+
+    private func apply() {
+        Task { await sources.setMediaLimit(text, for: source) }
+    }
+}
+
+/// The top of a source's card: its app's icon, its name, its state and what it reads.
+struct SourceHeader: View {
+    let source: SourceStatus
+    @Environment(\.kTheme) private var theme
+
+    var body: some View {
+        HStack(alignment: .center, spacing: KSpace.x3) {
+            SourceIcon(sourceID: source.id, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(source.name).font(KFont.ui(15, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
+                Text(source.reads).font(KFont.ui(12)).foregroundStyle(theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            SourceStateChip(state: source.state)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -159,6 +231,7 @@ private struct SourceFacts: View {
                 fact("History", setting.history == .fromToday
                     ? "From \(Date(unixMilliseconds: setting.since).formatted(.dateTime.day().month(.abbreviated)))"
                     : SourceText.history(.everything))
+                if source.media { fact("Largest file", MediaLimit.words(setting.mediaMaxMB)) }
                 fact("Last run", source.lastRun.map { Date(unixMilliseconds: $0).formatted(.relative(presentation: .named)) } ?? "Not yet")
                 fact("Items", SourceText.items(source.items), detail: source.lastRun == nil ? nil : "\(source.lastItems) last time")
             }
@@ -268,8 +341,11 @@ struct ConnectSourceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: flow.isManaging ? "What it reads" : "Connect a source", title: flow.source.name,
-                        message: flow.source.reads, close: dismiss)
+            HStack(alignment: .top, spacing: KSpace.x4) {
+                SourceIcon(sourceID: flow.source.id, size: 44)
+                KSheetTitle(kicker: flow.isManaging ? "What it reads" : "Connect a source", title: flow.source.name,
+                            message: flow.source.reads, close: cancel)
+            }
             if !flow.isManaging {
                 SourceStepsBar(steps: flow.steps, current: flow.stepIndex)
             }
@@ -288,21 +364,16 @@ struct ConnectSourceSheet: View {
         }
         .task { await flow.begin() }
         .onChange(of: flow.isFinished) { _, finished in if finished { close() } }
+        // Back from System Settings once the access is given, to see the sheet go on.
+        .onChange(of: flow.accessWatch) { _, watch in if watch == .granted { NSApp.activate() } }
         .onDisappear { flow.cancel() }
     }
 
-    /// Closing after connecting turns the source on, as Done does.
+    /// Closes without starting: a source this sheet connected stays connected, paused, until
+    /// the person starts it from its card.
     private func cancel() {
         flow.cancel()
         close()
-    }
-
-    private func dismiss() {
-        if flow.step == .containers {
-            Task { await flow.finish() }
-        } else {
-            close()
-        }
     }
 
     @ViewBuilder private var footer: some View {
@@ -327,8 +398,11 @@ struct ConnectSourceSheet: View {
                 }
             case .history:
                 KButton("Cancel", icon: .close, action: cancel)
-                primary("Connect", icon: .connect, disabled: flow.isBusy) { Task { await flow.connect() } }
+                primary("Connect", icon: .connect, disabled: flow.isBusy || !flow.isMediaLimitValid) { Task { await flow.connect() } }
             case .containers:
+                if !flow.isManaging {
+                    KButton("Start later", icon: .history, action: cancel)
+                }
                 primary(flow.isManaging ? "Done" : "Start", icon: flow.isManaging ? .done : .play, disabled: flow.isBusy) {
                     Task { await flow.finish() }
                 }
@@ -371,7 +445,9 @@ private struct SourceStepsBar: View {
     }
 }
 
-/// Full Disk Access: why it is needed, and the pane of System Settings where it is turned on.
+/// Full Disk Access: why it is needed, the pane of System Settings where it is turned on, a
+/// picture of what to turn on, and, while it shows, a check every second that goes on by itself
+/// once Knode can read the source.
 private struct FullDiskAccessStep: View {
     let flow: SourceConnectFlow
     @Environment(\.kTheme) private var theme
@@ -384,12 +460,81 @@ private struct FullDiskAccessStep: View {
                     Text("Give Knode Full Disk Access").font(KFont.ui(13, .semibold))
                 }
                 KExplanation("\(flow.source.name) keeps its data where macOS lets an app read only with Full Disk Access. Knode reads a copy of it, never changes it, and keeps what it reads on this Mac.")
-                VStack(alignment: .leading, spacing: KSpace.x1) {
-                    KExplanation("1. Open Full Disk Access in System Settings.")
-                    KExplanation("2. Turn on Knode. If it is not in the list, add it with the + button, from Applications.")
-                    KExplanation("3. Come back here and continue.")
+                HStack(alignment: .center, spacing: KSpace.x4) {
+                    VStack(alignment: .leading, spacing: KSpace.x1) {
+                        KExplanation("1. In System Settings, in Full Disk Access, turn on Knode.")
+                        KExplanation("2. Not in the list? Add it with the + button, from Applications.")
+                        KExplanation(flow.canWatchAccess ? "3. That's it: this sheet goes on by itself." : "3. Come back here and continue.")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    FullDiskAccessPicture()
                 }
-                KButton("Open Full Disk Access", icon: .settings, size: .small) { flow.openFullDiskAccess() }
+                HStack(spacing: KSpace.x2) {
+                    KButton("Open System Settings", icon: .settings, size: .small) { flow.openFullDiskAccess() }
+                    switch flow.accessWatch {
+                    case .waiting:
+                        KSpinner(size: 12)
+                        KExplanation("Waiting for access", size: 11)
+                    case .restartingService:
+                        KSpinner(size: 12)
+                        KExplanation("Restarting Knode Service so it sees the access", size: 11)
+                    case .granted:
+                        KIcon(.done, size: .xs)
+                        KExplanation("Access given", size: 11)
+                    case .idle:
+                        EmptyView()
+                    }
+                }
+            }
+        }
+        .task { await flow.watchFullDiskAccess() }
+    }
+}
+
+/// A small picture of the Full Disk Access list of System Settings, with Knode's switch turning
+/// on: what to look for there. Still when Reduce Motion is on.
+private struct FullDiskAccessPicture: View {
+    @Environment(\.kTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var on = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Full Disk Access").font(KFont.ui(10, .semibold)).foregroundStyle(theme.muted)
+            HStack(spacing: 6) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 18, height: 18)
+                Text("Knode").font(KFont.ui(11, .medium)).foregroundStyle(theme.fg)
+                Spacer(minLength: KSpace.x2)
+                Capsule()
+                    .fill(on ? Color.accentColor : theme.line)
+                    .frame(width: 26, height: 15)
+                    .overlay(alignment: on ? .trailing : .leading) {
+                        Circle().fill(.white).padding(2).shadow(radius: 0.5)
+                    }
+            }
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(theme.highlight))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(theme.indigo.opacity(0.7), lineWidth: 1))
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 4).fill(theme.line).frame(width: 18, height: 18)
+                RoundedRectangle(cornerRadius: 2).fill(theme.line).frame(width: 48, height: 6)
+                Spacer(minLength: KSpace.x2)
+                Capsule().fill(theme.line).frame(width: 26, height: 15)
+            }
+            .padding(.horizontal, 6)
+            .opacity(0.6)
+        }
+        .padding(KSpace.x2)
+        .frame(width: 170)
+        .background(RoundedRectangle(cornerRadius: KRadius.small, style: .continuous).fill(theme.bg))
+        .overlay(RoundedRectangle(cornerRadius: KRadius.small, style: .continuous).strokeBorder(theme.line))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("In the list, turn on the switch beside Knode")
+        .task {
+            guard !reduceMotion else { on = true; return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.2))
+                withAnimation(.easeInOut(duration: 0.25)) { on.toggle() }
             }
         }
     }
@@ -403,6 +548,10 @@ private struct SignInStepView: View {
     var body: some View {
         KCard(padding: KSpace.x4) {
             VStack(alignment: .leading, spacing: KSpace.x3) {
+                if let preset = flow.preset, preset.stepID == step.id {
+                    SourcePresetGuide(preset: preset) { flow.openPresetLink() }
+                    KHairline()
+                }
                 Text(step.title).font(KFont.ui(13, .semibold))
                 if let message = step.message { KExplanation(message) }
                 if step.browserURL != nil {
@@ -422,8 +571,34 @@ private struct SignInStepView: View {
                         }
                     }
                 }
-                KExplanation("What you enter goes to Knode Service on this Mac, which keeps the sign-in in your Keychain.", size: 11)
+                if !step.fields.isEmpty {
+                    KExplanation("What you enter goes to Knode Service on this Mac, which keeps the sign-in in your Keychain.", size: 11)
+                }
             }
+        }
+    }
+}
+
+/// The steps of a guided way to connect, such as making a Gmail app password, with a button to
+/// the page where it is done.
+private struct SourcePresetGuide: View {
+    let preset: SourceConnectPreset
+    let open: () -> Void
+    @Environment(\.kTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KSpace.x2) {
+            Text(preset.title).font(KFont.ui(13, .semibold))
+            ForEach(Array(preset.steps.enumerated()), id: \.offset) { index, text in
+                HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
+                    Text("\(index + 1)").kLineStyle(10)
+                        .foregroundStyle(theme.onAccent)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(theme.accent))
+                    KExplanation(text)
+                }
+            }
+            KButton(preset.linkTitle, icon: .web, kind: .primary, size: .small, action: open)
         }
     }
 }
@@ -471,6 +646,23 @@ private struct HistoryStep: View {
                 }
             }
             KExplanation("The history is chosen once. To change it, disconnect and connect again; what came in stays.")
+            if flow.offersMediaLimit {
+                VStack(alignment: .leading, spacing: KSpace.x2) {
+                    Text("Largest file to download").font(KFont.ui(13, .semibold))
+                    HStack(spacing: KSpace.x2) {
+                        KTextField("Default", text: $flow.mediaLimit) { Task { await flow.connect() } }
+                            .frame(width: 110)
+                        Text("MB").font(KFont.ui(13))
+                    }
+                    KExplanation("Photos and files up to this size are attached; larger ones are named in the text. 0 downloads none; leave it empty for \(flow.source.name)'s default. You can change it later in Settings.")
+                }
+            }
+            if let names = flow.contactNames {
+                KCard(padding: KSpace.x2) {
+                    ContactNamesToggle(isOn: names.isOn) { on in await flow.setNamesFromContacts(on) }
+                        .disabled(flow.isBusy || names.isBusy)
+                }
+            }
         }
     }
 
@@ -480,6 +672,20 @@ private struct HistoryStep: View {
             KSettingText(title: title, detail: detail)
         }
         .accessibilityLabel(title)
+    }
+}
+
+/// Names from Contacts instead of phone numbers and email addresses, for Messages.
+struct ContactNamesToggle: View {
+    var isOn: Bool
+    var set: @MainActor (Bool) async -> Void
+
+    var body: some View {
+        KSettingToggle("Names from Contacts",
+                       detail: isOn
+                           ? "People show by their names in Contacts. Knode reads Contacts on this Mac and keeps the names in its own folder, never in the space."
+                           : "People show by phone number or email address. Turn on to show their names from Contacts; Knode asks for access first.",
+                       isOn: Binding(get: { isOn }, set: { on in Task { await set(on) } }))
     }
 }
 
@@ -510,7 +716,13 @@ private struct ContainersStep: View {
     var body: some View {
         let noun = flow.containerNoun
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation("Every one of your \(noun) comes in, and new ones too, except the ones you switch off. One switched off is never read again; what came from it stays.")
+            if flow.source.picks {
+                KExplanation("Only the \(noun) you switch on are read, none until you pick one. One switched off is not read again; what came from it stays, marked as no longer read."
+                    + (flow.isManaging ? "" : " Nothing is read until you start it."))
+            } else {
+                KExplanation("Every one of your \(noun) comes in, and new ones too, except the ones you switch off. One switched off is never read again; what came from it stays."
+                    + (flow.isManaging ? "" : " Nothing is read until you start it."))
+            }
             if flow.containers.count > 8 {
                 KSearchField(placeholder: "Find", text: $filter, size: .small)
             }
@@ -596,6 +808,7 @@ private struct PreviewSourcesClient: SourcesClient {
     func exclude(_ container: SourceContainer, from source: String, in space: URL) async throws -> SourceStatus { SourcesPreviews.slack }
     func include(_ container: String, in source: String, in space: URL) async throws -> SourceStatus { SourcesPreviews.slack }
     func run(_ source: String, in space: URL) async throws -> SourceStatus { SourcesPreviews.slack }
+    func setMedia(_ maxMB: Int64?, _ source: String, in space: URL) async throws -> SourceStatus { SourcesPreviews.slack }
     func disconnect(_ source: String, in space: URL) async throws {}
     func account(of source: String) async throws -> SourceAccountState { account }
     func signIn(_ source: String, _ step: SourceSignInRequest) async throws -> SourceAccountState {
@@ -603,6 +816,7 @@ private struct PreviewSourcesClient: SourcesClient {
         return account
     }
     func signOut(_ source: String) async throws -> Bool { true }
+    func setContactNames(_ names: [String: String]) async throws -> Int { names.count }
 }
 
 enum SourcesPreviews {

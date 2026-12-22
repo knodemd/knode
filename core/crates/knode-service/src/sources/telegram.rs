@@ -691,6 +691,10 @@ fn describe_action(action: &tl::enums::MessageAction) -> String {
 }
 
 impl TelegramApi for MtprotoApi {
+    fn has_app(&self) -> bool {
+        self.app.is_some()
+    }
+
     fn connect(&self, session: Option<&str>) -> Result<bool, ApiError> {
         self.app()?;
         self.open(session)?;
@@ -928,6 +932,8 @@ mod tests {
         let run = (Some("123"), Some("abc"));
         let build = (Some("456"), Some("def"));
         assert_eq!(App::from_values(run, build).unwrap().id, 123);
+        assert_eq!(App::from_values(run, build).unwrap().hash, "abc");
+        assert_eq!(App::from_values((None, None), build).unwrap().hash, "def");
         assert_eq!(App::from_values((None, None), build).unwrap().id, 456);
         assert_eq!(
             App::from_values((Some("123"), None), build).unwrap().id,
@@ -954,6 +960,10 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.kind(), "unavailable");
         assert!(error.to_string().contains("no Telegram app id"));
+        assert!(matches!(
+            connector.readiness(),
+            knode_ingest::sources::Readiness::Unsupported(why) if why.contains("no Telegram app id")
+        ));
         assert!(
             connector.api().runtime.get().is_none(),
             "no client was started"

@@ -1,19 +1,20 @@
 //! [`ServiceBackend`]: the tools read and write through Knode Service.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use knode_format::{
-    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, HistoryEntry, Link, LinkKind,
-    LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate, Project, Provenance,
-    SearchMode, View,
+    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link,
+    LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate, Project,
+    Provenance, SearchMode, View,
 };
 use knode_service::{Client, Error};
 
 use crate::backend::{
-    Backend, BackendError, BackendResult, BodyDoc, LocalFolder, ReadVersions, SearchResults,
-    Written, append_splice,
+    Backend, BackendError, BackendResult, BodyDoc, LocalFolder, Reachable, ReadVersions,
+    SearchResults, Written, append_splice,
 };
 
 type Connect = dyn Fn() -> knode_service::Result<Client> + Send + Sync;
@@ -26,9 +27,12 @@ type Connect = dyn Fn() -> knode_service::Result<Client> + Send + Sync;
 /// A request whose answer was lost is not sent again, so a write is never made twice.
 pub struct ServiceBackend {
     space: PathBuf,
-    connect: Box<Connect>,
-    client: Mutex<Option<Arc<Client>>>,
-    read: ReadVersions,
+    connect: Arc<Connect>,
+    client: Arc<Mutex<Option<Arc<Client>>>>,
+    /// What the agent read of each space, shared by the backends made with
+    /// [`for_space`](Self::for_space), which are made again on every call.
+    read_by_space: Arc<Mutex<HashMap<PathBuf, Arc<ReadVersions>>>>,
+    read: Arc<ReadVersions>,
 }
 
 impl fmt::Debug for ServiceBackend {
@@ -48,12 +52,37 @@ impl ServiceBackend {
         connect: impl Fn() -> knode_service::Result<Client> + Send + Sync + 'static,
     ) -> knode_service::Result<Self> {
         let client = connect()?;
+        let space = space.into();
+        let read = Arc::new(ReadVersions::default());
         Ok(ServiceBackend {
-            space: space.into(),
-            connect: Box::new(connect),
-            client: Mutex::new(Some(Arc::new(client))),
-            read: ReadVersions::default(),
+            read_by_space: Arc::new(Mutex::new(HashMap::from([(
+                space.clone(),
+                Arc::clone(&read),
+            )]))),
+            read,
+            space,
+            connect: Arc::new(connect),
+            client: Arc::new(Mutex::new(Some(Arc::new(client)))),
         })
+    }
+
+    /// A backend for another space over the same connection, as the same person or agent.
+    pub fn for_space(&self, space: impl Into<PathBuf>) -> Self {
+        let space = space.into();
+        let read = Arc::clone(
+            self.read_by_space
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(space.clone())
+                .or_default(),
+        );
+        ServiceBackend {
+            space,
+            connect: Arc::clone(&self.connect),
+            client: Arc::clone(&self.client),
+            read_by_space: Arc::clone(&self.read_by_space),
+            read,
+        }
     }
 
     /// The space this backend reads and writes.
@@ -175,6 +204,16 @@ impl Backend for ServiceBackend {
         self.with(|c, s| c.link(s, from, to, kind, by))
     }
 
+    fn unlink(
+        &self,
+        from: &NodeId,
+        to: &NodeId,
+        kind: &str,
+        by: &Provenance,
+    ) -> BackendResult<bool> {
+        self.with(|c, s| c.unlink(s, from, to, kind, by))
+    }
+
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         self.with(|c, s| c.links_from(s, id))
     }
@@ -201,6 +240,38 @@ impl Backend for ServiceBackend {
 
     fn space_path(&self) -> Option<PathBuf> {
         Some(self.space.clone())
+    }
+
+    fn reachable(&self) -> BackendResult<Vec<Reachable>> {
+        let client = self.client()?;
+        let mine = match client.my_spaces() {
+            // A service from before several spaces: the agent works in its own space alone.
+            Err(Error::Rpc(rpc))
+                if rpc.code == knode_service::protocol::codes::METHOD_NOT_FOUND =>
+            {
+                return Ok(Vec::new());
+            }
+            _ => self.with(|c, _| c.my_spaces())?,
+        };
+        Ok(mine
+            .into_iter()
+            .map(|mine| {
+                let backend = self.for_space(&mine.space);
+                let folders = match backend.with(|c, s| c.folders(s)) {
+                    Ok(folders) => Ok(folders.into_iter().map(|f| f.folder).collect()),
+                    // A space that is gone holds no folder the agent could work in.
+                    Err(_) if !mine.space.exists() => Ok(Vec::new()),
+                    Err(e) => Err(e.to_string()),
+                };
+                Reachable {
+                    path: mine.space,
+                    name: mine.name,
+                    writable: mine.level == GrantLevel::Write,
+                    folders,
+                    backend: Box::new(backend),
+                }
+            })
+            .collect())
     }
 
     fn history(&self, id: &NodeId) -> BackendResult<Vec<HistoryEntry>> {

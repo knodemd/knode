@@ -140,6 +140,14 @@ pub struct SourceInfo {
     /// when nothing can be.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
+    /// Whether it downloads photos and files, up to a largest size the person can set for each
+    /// space ([`FetchRequest::media_max_bytes`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub media: bool,
+    /// Whether only the containers the person picks are read, none until they pick some
+    /// (`true`), instead of every one but those excluded.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picks: bool,
 }
 
 impl SourceInfo {
@@ -156,6 +164,8 @@ impl SourceInfo {
             reads: reads.into(),
             permissions: Vec::new(),
             container: None,
+            media: false,
+            picks: false,
         }
     }
 
@@ -165,9 +175,23 @@ impl SourceInfo {
         self
     }
 
+    /// The same source, downloading photos and files up to a size the person can set.
+    pub fn with_media(mut self) -> Self {
+        self.media = true;
+        self
+    }
+
     /// The same source, whose `container`s (`chat`, `channel`, `folder`) can be excluded.
     pub fn excluding(mut self, container: impl Into<String>) -> Self {
         self.container = Some(container.into());
+        self
+    }
+
+    /// The same source, which reads only the `container`s (`album`) the person picks: none
+    /// until they pick one.
+    pub fn picking(mut self, container: impl Into<String>) -> Self {
+        self.container = Some(container.into());
+        self.picks = true;
         self
     }
 }
@@ -212,6 +236,14 @@ pub enum Trigger {
     },
     /// Every so often: for network APIs.
     Interval(Duration),
+    /// Never by Knode Service: the app runs it. For a source only the app can read, through a
+    /// system API the service has no access to (EventKit, PhotoKit). The service lists it,
+    /// keeps its settings and its state like any other connector's, and asks the app to run it
+    /// by setting its `next_run`; the app reads the source and hands what it read to the
+    /// service with a method of that source (such as `calendar.sync`), which writes it through
+    /// the source's importer. Its [`Connector::fetch`] is never called by the service, and its
+    /// containers are the ones the app last reported.
+    App,
 }
 
 impl Default for Trigger {
@@ -356,6 +388,10 @@ pub struct FetchRequest<'a> {
     pub max_items: usize,
     /// The connector's secrets.
     pub secrets: &'a dyn Secrets,
+    /// The largest photo or file to download, in bytes, as the person set it for this space
+    /// (`0` downloads none); `None` for the connector's own default. Only connectors with
+    /// [`SourceInfo::media`] read it.
+    pub media_max_bytes: Option<u64>,
 }
 
 impl FetchRequest<'_> {
@@ -622,6 +658,22 @@ fn no_account(info: &SourceInfo) -> SourceError {
     SourceError::Unavailable(format!("{} has no account to sign in to", info.name))
 }
 
+/// Whether a connector could read on this machine now, as far as it can tell cheaply: shown
+/// with the source before it is connected, so an app can guide the person (turn on Full Disk
+/// Access, add a Mail account) and say honestly when this build cannot use it.
+#[derive(Debug)]
+pub enum Readiness {
+    /// The connector cannot tell without trying.
+    Unknown,
+    /// It could read now (it may still need to be signed in).
+    Ready,
+    /// This build of Knode cannot use it, such as one built without the app's client id.
+    Unsupported(String),
+    /// It could not read now: the error it would fail with, such as
+    /// [`SourceError::Permission`] without Full Disk Access.
+    Blocked(SourceError),
+}
+
 /// A source that keeps running in Knode Service and brings in what is new.
 ///
 /// One value serves every space the connector is switched on in: what differs by space comes
@@ -643,6 +695,14 @@ pub trait Connector: Send + Sync {
     /// anything is read or written. Fine unless the connector says otherwise.
     fn check(&self) -> Result<(), SourceError> {
         Ok(())
+    }
+
+    /// Whether it could read on this machine now. It must be cheap and quiet (look at a file
+    /// or a folder, or at its own configuration; never open a database, ask the network or
+    /// make the system show a prompt): lists of sources ask for it every few seconds.
+    /// [`Readiness::Unknown`] unless the connector says otherwise.
+    fn readiness(&self) -> Readiness {
+        Readiness::Unknown
     }
 
     /// The chats, channels or folders the source has now, for the person to pick the ones to
@@ -738,6 +798,7 @@ mod tests {
             excluded: &excluded,
             max_items: 10,
             secrets: &NoSecrets,
+            media_max_bytes: None,
         };
         assert!(request.is_excluded("c1"));
         assert!(!request.is_excluded("c2"));

@@ -57,6 +57,36 @@ public struct SourcePermission: RawRepresentable, Sendable, Hashable, Decodable 
     public static let photos = SourcePermission(rawValue: "photos")
 }
 
+/// Whether a connector could read on this Mac now, as `sources.list` says (`readiness`), when
+/// the connector can tell.
+public enum SourceReadiness: Sendable, Hashable, Decodable {
+    /// It could read now; it may still need to be signed in.
+    case ready
+    /// This build of Knode cannot use it, such as one built without the Google client id.
+    case unsupported(message: String)
+    /// It could not read now: `kind` is `permission` without Full Disk Access, `unavailable` when
+    /// there is nothing to read yet (Apple Mail with no account).
+    case blocked(kind: String, message: String)
+
+    enum CodingKeys: String, CodingKey { case state, kind, message }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let message = try c.decodeIfPresent(String.self, forKey: .message) ?? ""
+        switch try c.decode(String.self, forKey: .state) {
+        case "ready": self = .ready
+        case "unsupported": self = .unsupported(message: message)
+        default: self = .blocked(kind: try c.decodeIfPresent(String.self, forKey: .kind) ?? "unknown", message: message)
+        }
+    }
+
+    /// Full Disk Access is missing.
+    public var lacksFullDiskAccess: Bool {
+        if case .blocked(kind: "permission", _) = self { return true }
+        return false
+    }
+}
+
 /// A chat, channel or folder of a source.
 public struct SourceContainer: Identifiable, Sendable, Hashable, Decodable {
     public var id: String
@@ -150,16 +180,25 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         /// With `fromToday`, nothing older is brought in.
         public var since: Int64
         public var exclude: [SourceContainer]
+        /// The largest photo or file it downloads in this space, in megabytes (`0` for none);
+        /// `nil` for the connector's own default. Only for a source whose `media` is true.
+        public var mediaMaxMB: Int64?
 
-        public init(on: Bool, history: SourceHistory, connectedAt: Int64, since: Int64, exclude: [SourceContainer] = []) {
+        public init(
+            on: Bool, history: SourceHistory, connectedAt: Int64, since: Int64, exclude: [SourceContainer] = [], mediaMaxMB: Int64? = nil
+        ) {
             self.on = on
             self.history = history
             self.connectedAt = connectedAt
             self.since = since
             self.exclude = exclude
+            self.mediaMaxMB = mediaMaxMB
         }
 
-        enum CodingKeys: String, CodingKey { case on, history, connectedAt, since, exclude }
+        enum CodingKeys: String, CodingKey {
+            case on, history, connectedAt, since, exclude
+            case mediaMaxMB = "mediaMaxMb"
+        }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -168,6 +207,7 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
             connectedAt = try container.decode(Int64.self, forKey: .connectedAt)
             since = try container.decode(Int64.self, forKey: .since)
             exclude = try container.decodeIfPresent([SourceContainer].self, forKey: .exclude) ?? []
+            mediaMaxMB = try container.decodeIfPresent(Int64.self, forKey: .mediaMaxMB)
         }
     }
 
@@ -194,6 +234,11 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
     public var permissions: [SourcePermission]
     /// What it calls the things it reads: `chat`, `channel`, `folder`.
     public var container: String?
+    /// Whether it downloads photos and files, up to a size the person sets (`sources.media`).
+    public var media: Bool
+    /// Whether only the containers the person picks are read (the Photos library's albums),
+    /// none until they pick one, instead of every one but those excluded.
+    public var picks = false
     public var state: SourceState
     public var setting: Setting?
     public var lastRun: Int64?
@@ -202,11 +247,13 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
     public var items: Int64
     public var lastError: LastError?
     public var nextRun: Int64?
+    /// Whether it could read on this Mac now, when the connector can tell.
+    public var readiness: SourceReadiness?
 
     public init(
         id: String, name: String, kind: String, reads: String, permissions: [SourcePermission] = [], container: String? = nil,
-        state: SourceState, setting: Setting? = nil, lastRun: Int64? = nil, lastSuccess: Int64? = nil, lastItems: Int = 0,
-        items: Int64 = 0, lastError: LastError? = nil, nextRun: Int64? = nil
+        media: Bool = false, state: SourceState, setting: Setting? = nil, lastRun: Int64? = nil, lastSuccess: Int64? = nil, lastItems: Int = 0,
+        items: Int64 = 0, lastError: LastError? = nil, nextRun: Int64? = nil, readiness: SourceReadiness? = nil
     ) {
         self.id = id
         self.name = name
@@ -214,6 +261,7 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         self.reads = reads
         self.permissions = permissions
         self.container = container
+        self.media = media
         self.state = state
         self.setting = setting
         self.lastRun = lastRun
@@ -222,10 +270,11 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         self.items = items
         self.lastError = lastError
         self.nextRun = nextRun
+        self.readiness = readiness
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, kind, reads, permissions, container, state, setting, lastRun, lastSuccess, lastItems, items, lastError, nextRun
+        case id, name, kind, reads, permissions, container, media, picks, state, setting, lastRun, lastSuccess, lastItems, items, lastError, nextRun, readiness
     }
 
     public init(from decoder: any Decoder) throws {
@@ -236,6 +285,8 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         reads = try c.decodeIfPresent(String.self, forKey: .reads) ?? ""
         permissions = try c.decodeIfPresent([SourcePermission].self, forKey: .permissions) ?? []
         container = try c.decodeIfPresent(String.self, forKey: .container)
+        media = try c.decodeIfPresent(Bool.self, forKey: .media) ?? false
+        picks = try c.decodeIfPresent(Bool.self, forKey: .picks) ?? false
         state = try c.decodeIfPresent(SourceState.self, forKey: .state) ?? .unknown
         setting = try c.decodeIfPresent(Setting.self, forKey: .setting)
         lastRun = try c.decodeIfPresent(Int64.self, forKey: .lastRun)
@@ -244,6 +295,8 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         items = try c.decodeIfPresent(Int64.self, forKey: .items) ?? 0
         lastError = try c.decodeIfPresent(LastError.self, forKey: .lastError)
         nextRun = try c.decodeIfPresent(Int64.self, forKey: .nextRun)
+        // A readiness this app does not understand is as good as none.
+        readiness = try? c.decodeIfPresent(SourceReadiness.self, forKey: .readiness)
     }
 
     public var isConnector: Bool { kind != "importer" }
@@ -252,6 +305,11 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
     public var isOn: Bool { setting?.on ?? false }
     public var needsFullDiskAccess: Bool { permissions.contains(.fullDiskAccess) }
     public var needsSignIn: Bool { permissions.contains(.signIn) }
+    /// Why this build of Knode cannot use it, when it cannot.
+    public var unsupportedReason: String? {
+        if case .unsupported(let message) = readiness { return message }
+        return nil
+    }
 }
 
 /// The sources of a space, managed as the person who owns the Knode home: Settings > Sources.
@@ -269,6 +327,9 @@ public protocol SourcesClient: Sendable {
     func exclude(_ container: SourceContainer, from source: String, in space: URL) async throws -> SourceStatus
     /// `sources.include`: reads the container again from now on.
     func include(_ container: String, in source: String, in space: URL) async throws -> SourceStatus
+    /// `sources.media`: the largest photo or file it downloads in the space, in megabytes (`0`
+    /// for none), or `nil` for the connector's default; from its next run.
+    func setMedia(_ maxMB: Int64?, _ source: String, in space: URL) async throws -> SourceStatus
     /// `sources.run`: runs it now, without waiting for it to finish.
     func run(_ source: String, in space: URL) async throws -> SourceStatus
     /// `sources.disconnect`: removes its settings and secrets; what it brought in stays.
@@ -279,6 +340,9 @@ public protocol SourcesClient: Sendable {
     func signIn(_ source: String, _ step: SourceSignInRequest) async throws -> SourceAccountState
     /// `sources.sign_out`: ends the session and forgets it. Whether it was signed in.
     @discardableResult func signOut(_ source: String) async throws -> Bool
+    /// `sources.contact_names`: replaces the names from Contacts that connectors show people
+    /// with, phone numbers and email addresses to names; empty forgets them. How many it kept.
+    @discardableResult func setContactNames(_ names: [String: String]) async throws -> Int
 }
 
 /// The `SourcesClient` of Knode Service, over its socket as the person.
@@ -325,6 +389,11 @@ public struct ServiceSourcesClient: SourcesClient {
         try await call("sources.include", params(space, source, ["id": .string(container)], by: true), as: SourceStatus.self)
     }
 
+    public func setMedia(_ maxMB: Int64?, _ source: String, in space: URL) async throws -> SourceStatus {
+        let extra: [String: JSONValue] = maxMB.map { ["max_mb": .int($0)] } ?? [:]
+        return try await call("sources.media", params(space, source, extra, by: true), as: SourceStatus.self)
+    }
+
     public func run(_ source: String, in space: URL) async throws -> SourceStatus {
         try await call("sources.run", params(space, source), as: SourceStatus.self)
     }
@@ -343,6 +412,10 @@ public struct ServiceSourcesClient: SourcesClient {
 
     @discardableResult public func signOut(_ source: String) async throws -> Bool {
         try await call("sources.sign_out", ["source": .string(source)], as: Bool.self)
+    }
+
+    @discardableResult public func setContactNames(_ names: [String: String]) async throws -> Int {
+        try await call("sources.contact_names", ["names": .object(names.mapValues { .string($0) })], as: Int.self)
     }
 
     /// One short connection per call, like the Agents settings.

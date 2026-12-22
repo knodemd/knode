@@ -17,6 +17,7 @@ struct ContentView: View {
     @State private var level: SidebarLevel = .spaces
     @State private var overlays = KOverlays()
     @AppStorage("didOfferGuidedOnboarding") private var didOfferGuidedOnboarding = false
+    @AppStorage("didOfferConnectSources") private var didOfferConnectSources = false
 
     var body: some View {
         @Bindable var model = model
@@ -30,6 +31,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 TopBar(collapsed: collapsed, expand: toggleSidebar)
                 KDivider()
+                RecordingBar()
                 MainArea()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -55,6 +57,7 @@ struct ContentView: View {
             case .onboarding: OnboardingSheet()
             case .onboardingReview(let url): OnboardingSheet(existing: url)
             case .connectAgents: ConnectAgentsSheet()
+            case .connectSources: ConnectSourcesSheet()
             default: EmptyView()
             }
         }
@@ -87,6 +90,14 @@ struct ContentView: View {
                 model.sheet = .onboarding
             }
         }
+        .onChange(of: model.sheet) { closed, now in
+            // Once, after the first run's sheets: Connect your things.
+            let hasSpace = model.sidebarSpaces.contains { !$0.isExample && !$0.isMissing }
+            if AppModel.shouldOfferConnectSources(after: closed, now: now, offered: didOfferConnectSources, hasSpace: hasSpace) {
+                didOfferConnectSources = true
+                model.sheet = .connectSources
+            }
+        }
     }
 
     private func toggleSidebar() {
@@ -111,7 +122,7 @@ extension AppModel {
 extension SpaceSheet {
     fileprivate var isPanel: Bool {
         switch self {
-        case .access, .folders, .onboarding, .onboardingReview, .connectAgents: true
+        case .access, .folders, .onboarding, .onboardingReview, .connectAgents, .connectSources: true
         case .newSpace, .rename, .icon: false
         }
     }
@@ -193,6 +204,7 @@ private struct TopBar: View {
             }
             breadcrumb
             Spacer(minLength: KSpace.x4)
+            RecordButton()
             if model.editor != nil, model.canvas == nil, model.mode == .notes {
                 KIconButton(.link, title: "Links (Shift-Command-L)", isActive: model.isShowingLinks) { model.toggleLinks() }
                     .disabled(model.links == nil)
@@ -312,9 +324,10 @@ private struct SpacesSidebar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.kTheme) private var theme
     let open: () -> Void
-    /// The space the keyboard is on. Moving it does not open the space; Return does.
+    /// The space the keyboard is on. Moving it does not open the space; a click or Return does.
     @State private var cursor: URL?
     @FocusState private var listFocused: Bool
+    @Environment(\.openSettings) private var openSettingsAction
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -351,6 +364,12 @@ private struct SpacesSidebar: View {
                 KButton("Open space", icon: .folder, kind: .ghost, size: .small) {
                     if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
                 }
+                HStack(spacing: KSpace.x1) {
+                    KButton("Sources", icon: .import, kind: .ghost, size: .small) { model.showConnectSources() }
+                        .kTooltip("Connect your mail, chats and other apps to a space")
+                    Spacer(minLength: 0)
+                    KIconButton(.settings, title: "Settings (Command-Comma)") { openSettings(nil) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(KSpace.x3)
@@ -363,13 +382,26 @@ private struct SpacesSidebar: View {
         }
     }
 
+    /// A click or Return opens the space: its notes slide in once it is selected, also when
+    /// selecting it takes a moment, such as opening it in the store first.
     private func openSpace(_ url: URL) {
         cursor = url
-        if url != model.selectedSpaceURL {
-            Task { await model.selectSpace(at: url) }
+        if isSelected(url) {
+            open()
+            return
         }
-        open()
+        Task {
+            await model.selectSpace(at: url)
+            if isSelected(url) { open() }
+        }
     }
+
+    private func isSelected(_ url: URL) -> Bool {
+        guard let selected = model.selectedSpaceURL else { return false }
+        return selected == url || selected == url.standardizedFileURL
+    }
+
+    private func openSettings(_ tab: SettingsTab?) { SettingsTab.open(tab, with: openSettingsAction) }
 }
 
 /// One space in the sidebar: its icon, its name, and a mark on the default space.
@@ -519,6 +551,7 @@ private struct SpaceSidebar: View {
     let back: () -> Void
     @FocusState private var searchFocused: Bool
     @FocusState private var listFocused: Bool
+    @Environment(\.openSettings) private var openSettingsAction
 
     var body: some View {
         @Bindable var model = model
@@ -592,6 +625,7 @@ private struct SpaceSidebar: View {
 
             NoteList(focus: $listFocused)
                 .frame(maxHeight: .infinity)
+                .mediaDropTarget()
 
             HStack(spacing: KSpace.x1) {
                 KButton("New note", icon: .add, kind: .primary, size: .small) {
@@ -602,11 +636,15 @@ private struct SpaceSidebar: View {
                     .disabled(!model.hasMap)
                 KIconButton(.canvas, title: "New canvas (Option-Command-N)") { Task { await model.createCanvas() } }
                     .disabled(!model.hasMap)
+                KIconButton(.import, title: "Sources of this space") { openSettings(.sources) }
+                KIconButton(.settings, title: "Settings (Command-Comma)") { openSettings(nil) }
             }
             .padding(KSpace.x3)
             .overlay(alignment: .top) { KDivider() }
         }
     }
+
+    private func openSettings(_ tab: SettingsTab?) { SettingsTab.open(tab, with: openSettingsAction) }
 
     /// Opens the first note of the list, unless one in it is open, and gives the list the keys.
     @discardableResult
@@ -824,15 +862,8 @@ struct WelcomeView: View {
             Text("Open a space to see what you and your agents remember.")
                 .font(KFont.ui(15))
                 .foregroundStyle(theme.muted)
-            HStack(spacing: KSpace.x2) {
-                KButton("Open space", icon: .folder, kind: .primary, size: .large) {
-                    if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
-                }
-                KButton("Get started", icon: .add, size: .large) { model.sheet = .onboarding }
-                KButton("Try the example space", icon: .knode, kind: .ghost, size: .large) {
-                    Task { await model.openExampleSpace() }
-                }
-            }
+                .multilineTextAlignment(.center)
+            WelcomeActions()
             if !model.recentSpaceURLs.isEmpty {
                 RecentSpacesList().padding(.top, KSpace.x4)
             }
@@ -840,6 +871,36 @@ struct WelcomeView: View {
         .padding(KSpace.x10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.bg)
+    }
+}
+
+/// The buttons of the welcome screen: in a row when the window is wide enough, else one under
+/// the other, so every label shows whole.
+struct WelcomeActions: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: KSpace.x2) { buttons }
+            VStack(spacing: KSpace.x2) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        KButton("Open space", icon: .folder, kind: .primary, size: .large) {
+            if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
+        }
+        .fixedSize()
+        KButton("Get started", icon: .add, size: .large) { model.sheet = .onboarding }
+            .fixedSize()
+        if model.sidebarSpaces.contains(where: { !$0.isExample && !$0.isMissing }) {
+            KButton("Connect your things", icon: .connect, size: .large) { model.showConnectSources() }
+                .fixedSize()
+        }
+        KButton("Try the example space", icon: .knode, kind: .ghost, size: .large) {
+            Task { await model.openExampleSpace() }
+        }
+        .fixedSize()
     }
 }
 

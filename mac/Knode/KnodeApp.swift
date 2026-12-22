@@ -12,32 +12,127 @@ struct KnodeApp: App {
     @State private var agents: AgentsModel
     @State private var searchIndex: SearchIndexModel
     @State private var sources: SourcesModel
+    /// The sources Connect your things shows, in the main window: apart from Settings', which
+    /// may show another space at the same time.
+    @State private var connectSources: SourcesModel
+    @State private var recording: RecordingController
+    @State private var recordings: RecordingsProcessor
+    /// Runs the calendar source for the spaces it is connected to, for the life of the app.
+    @MainActor private static var calendarSyncer: CalendarSyncer?
+    /// Runs the Photos library source for the spaces it is connected to, for the life of the app.
+    @MainActor private static var photosLibrarySyncer: PhotosLibrarySyncer?
+    @State private var photos: PhotosProcessor
+    @State private var media: MediaImporter
+    @State private var dockIndicator: RecordingDockIndicator
 
     init() {
         KFont.register()
         let store = RoutingSpaceStore()
         let command: @MainActor () -> KnodeCommand = { KnodeCommand(executable: CommandLineTool.forThisApp.executable()) }
         let service = ServiceMonitor(command: command)
-        service.onRunningChange = { running in
-            if running { Task { await store.serviceDidStart() } }
-        }
-        service.start()
         // While tests run in the app, the list of spaces stays in memory.
         let testing = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
-        _model = State(initialValue: AppModel(
+        let model = AppModel(
             store: store,
             recentSpaces: RecentSpaces(),
             library: testing ? nil : SpaceLibrary(),
             settings: CoreKnodeSettings(),
             preferences: testing ? nil : .standard
-        ))
+        )
+        _model = State(initialValue: model)
+        // The one pipeline that transcribes and summarises recordings on this Mac: the meetings
+        // recorded here and those that connectors bring in, such as voice memos.
+        let recordings = RecordingsProcessor(
+            store: store,
+            transcriber: SpeechAnalyzerTranscriber(),
+            summarizer: FoundationModelsSummarizer(),
+            spaceURLs: { [model] in model.recordingSpaceURLs }
+        )
+        _recordings = State(initialValue: recordings)
+        // Photos are read, and audio and video added by hand transcribed, on this Mac too.
+        let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs })
+        _photos = State(initialValue: photos)
+        _media = State(initialValue: MediaImporter(store: store) { url, kind in
+            if kind == .photo { photos.scan(spaceAt: url) } else { recordings.scan(spaceAt: url) }
+        })
+        let recording = RecordingController(
+            recorder: MeetingRecorder(),
+            sink: StoreRecordingSink(store: store, calendar: ServiceCalendarClient()),
+            processor: recordings,
+            consent: DefaultsRecordingConsentStore(),
+            unsaved: UnsavedRecordingStore(home: .current)
+        )
+        _recording = State(initialValue: recording)
+        // A Dock badge for as long as it records: the menu bar item can be hidden by a full menu bar.
+        _dockIndicator = State(initialValue: RecordingDockIndicator(controller: recording, dock: AppDockBadge()))
+        service.onRunningChange = { running in
+            if running {
+                Task {
+                    await store.serviceDidStart()
+                    recordings.serviceDidStart()
+                    photos.serviceDidStart()
+                    if !testing { await recording.saveUnsaved() }
+                }
+            }
+        }
+        service.start()
+        if !testing {
+            recordings.start()
+            photos.start()
+            // Recordings that could not be saved before, such as when the app quit while saving.
+            Task { await recording.saveUnsaved() }
+        }
+        // Quitting while a meeting records stops it, closes its files and saves it first.
+        AppDelegate.beforeTerminating = { [recording] in
+            guard recording.shouldDelayTermination else { return false }
+            await recording.prepareForTermination(timeout: .seconds(20))
+            return true
+        }
         _service = State(initialValue: service)
         _agents = State(initialValue: AgentsModel(directory: ServiceAgentDirectory(), command: command, startService: { await service.startService() }))
-        _sources = State(initialValue: SourcesModel(
-            client: ServiceSourcesClient(),
-            openURL: { NSWorkspace.shared.open($0) },
-            startService: { await service.startService() }
-        ))
+        // The calendar is read here, through EventKit, and handed to Knode Service, which lists it
+        // as a source and writes its events. Access is asked for only when it is connected.
+        let calendarStore = EventKitCalendarStore()
+        let calendarClient = ServiceCalendarClient()
+        // The Photos library is read here, through PhotoKit, and handed to Knode Service, which
+        // lists it as a source and writes its photos and videos. Access is asked for only when it
+        // is connected.
+        let photoLibrary = PhotoKitLibrary()
+        let photosLibraryClient = ServicePhotosLibraryClient()
+        let sourcesClient = ServiceSourcesClient()
+        if !testing {
+            let syncer = CalendarSyncer(store: calendarStore, client: calendarClient)
+            Self.calendarSyncer = syncer
+            Task { await syncer.start() }
+            let photosSyncer = PhotosLibrarySyncer(library: photoLibrary, client: photosLibraryClient)
+            Self.photosLibrarySyncer = photosSyncer
+            Task { await photosSyncer.start() }
+        }
+        let signIns = SourceSignIns(
+            [
+                CalendarWire.source: CalendarAccessSignIn(store: calendarStore, client: calendarClient, openURL: { url in
+                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                }),
+                PhotosLibraryWire.source: PhotosLibraryAccessSignIn(library: photoLibrary, client: photosLibraryClient, openURL: { url in
+                    Task { @MainActor in NSWorkspace.shared.open(url) }
+                }),
+            ],
+            fallback: ServiceSourceSignIn(client: sourcesClient)
+        )
+        let accessCheck = SourceAccessCheck.live(client: sourcesClient, restartService: { await service.restartService() })
+        let makeSources = {
+            SourcesModel(
+                client: sourcesClient,
+                signIns: signIns,
+                openURL: { NSWorkspace.shared.open($0) },
+                startService: { await service.startService() },
+                contacts: testing ? NoContactStore() : SystemContactStore(),
+                preferences: testing ? nil : .standard,
+                accessCheck: accessCheck
+            )
+        }
+        _sources = State(initialValue: makeSources())
+        _connectSources = State(initialValue: makeSources())
         _searchIndex = State(initialValue: SearchIndexModel(service: ServiceSearchIndex(), settings: CoreKnodeSettings(), startService: { await service.startService() }))
     }
 
@@ -47,7 +142,9 @@ struct KnodeApp: App {
                 .knodeTheme(background: true)
                 .environment(model)
                 .environment(agents)
-
+                .environment(media)
+                .environment(recording)
+                .environment(connectSources)
                 .task {
                     // Once the knode command is installed on the first run: Connect your agents,
                     // unless Get started is open, which shows the same step.
@@ -76,7 +173,8 @@ struct KnodeApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1200, height: 760)
         .commands {
-            SpaceCommands(model: model)
+            SpaceCommands(model: model, media: media)
+            RecordingCommands(controller: recording, model: model, processor: recordings)
             #if DEBUG
             DesignGalleryCommands()
             #endif
@@ -85,6 +183,8 @@ struct KnodeApp: App {
                 Button("Uninstall Command Line Tool…") { appDelegate.installer.uninstall() }
                 Button("Connect Your Agents…") { model.showConnectAgents() }
                     .disabled(!model.canShowConnectAgents)
+                Button("Connect Your Things…") { model.showConnectSources() }
+                    .disabled(!model.canShowConnectSources)
             }
         }
 
@@ -98,6 +198,14 @@ struct KnodeApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Record Meeting", id: RecordingWindow.id) {
+            RecordingWindow()
+                .knodeTheme(background: true)
+                .environment(recording)
+                .environment(model)
+        }
+        .windowResizability(.contentSize)
+
         #if DEBUG
         Window("Design Gallery", id: DesignGallery.windowID) {
             DesignGallery()
@@ -107,10 +215,18 @@ struct KnodeApp: App {
         #endif
 
         MenuBarExtra {
-            ServiceMenu(monitor: service, model: model, searchIndex: searchIndex)
+            ServiceMenu(monitor: service, model: model, searchIndex: searchIndex, recording: recording, recordings: recordings)
+                .environment(photos)
         } label: {
-            KnodeMenuBarIcon.image(paused: !service.isRunning)
-                .accessibilityLabel(service.isRunning ? "Knode Service, running" : "Knode Service, stopped")
+            if recording.isRecording {
+                // Always visible while recording: a dot and the time, beside the icon.
+                Image(systemName: recording.isPaused ? "pause.circle.fill" : "record.circle.fill")
+                    .accessibilityLabel(recording.isPaused ? "Recording paused" : "Recording")
+                Text(RecordingText.elapsed(recording.elapsedSeconds))
+            } else {
+                KnodeMenuBarIcon.image(paused: !service.isRunning)
+                    .accessibilityLabel(service.isRunning ? "Knode Service, running" : "Knode Service, stopped")
+            }
         }
         .menuBarExtraStyle(.window)
     }
@@ -138,10 +254,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
+
+    /// Work to finish before the app quits; returns false when there is none. Set by `KnodeApp`.
+    static var beforeTerminating: (@MainActor () async -> Bool)?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let work = Self.beforeTerminating else { return .terminateNow }
+        Task { @MainActor in
+            _ = await work()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+}
+
+/// The Record menu: the same recordings as the menu bar item, which macOS hides when the menu
+/// bar is full.
+struct RecordingCommands: Commands {
+    let controller: RecordingController
+    let model: AppModel
+    let processor: RecordingsProcessor
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        let state = controller.commandState
+        CommandMenu("Record") {
+            Button(state.primaryTitle) {
+                if state.isRecording {
+                    controller.stop()
+                    RecordingWindow.show(openWindow)
+                } else {
+                    begin(.online(.allApps))
+                }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .disabled(!state.canStart && !state.canStop)
+
+            Button("Record In Person…") { begin(.inPerson) }
+                .keyboardShortcut("r", modifiers: [.command, .option, .shift])
+                .disabled(!state.canStart)
+
+            Divider()
+
+            Button(state.pauseTitle) {
+                state.isPaused ? controller.resume() : controller.pause()
+            }
+            .keyboardShortcut("p", modifiers: [.command, .option])
+            .disabled(!state.canPauseOrResume)
+
+            Button("Show Recording") { RecordingWindow.show(openWindow) }
+                .disabled(controller.phase == .idle)
+
+            Divider()
+
+            // The open recording, such as one transcribed in the wrong language.
+            Button("Transcribe Again") {
+                guard let editor = model.editor else { return }
+                Task {
+                    do { try await processor.transcribeAgain(editor.nodeID, in: editor.spaceID) } catch { NSSound.beep() }
+                }
+            }
+            .disabled(!Self.isRecording(model.editor?.kind))
+        }
+    }
+
+    /// Whether a note of this kind is a recording the app transcribes.
+    static func isRecording(_ kind: String?) -> Bool {
+        kind.flatMap(StoredRecording.Kind.init(rawValue:)) != nil
+    }
+
+    private func begin(_ mode: RecordingMode) {
+        controller.begin(mode)
+        RecordingWindow.show(openWindow)
+    }
 }
 
 struct SpaceCommands: Commands {
     let model: AppModel
+    let media: MediaImporter
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -161,6 +351,10 @@ struct SpaceCommands: Commands {
                 model.sheet = .newSpace
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
+
+            Divider()
+            MediaMenuItems(model: model, media: media)
+            Divider()
 
             Button("Open Space…") {
                 if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }

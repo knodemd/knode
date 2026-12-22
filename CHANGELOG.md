@@ -12,8 +12,24 @@ belongs to, newest first.
 
 ### v0.4 - Capture life (in progress)
 
+#### Fixed
+
+- **Moving a project no longer tells the space it goes to the titles of the notes that stay.** A
+  move, or its undo, that a crash stopped half way is finished by running it again, and undoing a
+  move never picks one made to another space.
+- **`undo` over MCP says which space**: `history` names the space of its changes, and an agent that
+  reads several spaces passes it back, because each space numbers its own changes.
+- **An agent follows a project folder that moves to another space during a session**, and saves
+  nothing when Knode cannot tell which space its folder belongs to.
+- **Connecting an agent again keeps the space it is fixed to.** `knode connect <agent> --space
+  <default space>` removes it.
+
 #### Added
 
+- **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal
+  becomes one conversation per chat, with its title, project, model and date, read from
+  `~/.cursor/chats` (or `KNODE_CURSOR_CLI_ROOT`). They are apart from the Cursor editor's
+  conversations, so nothing is captured twice. Thinking and tool results are left out.
 - **Sources**: one list of everything that brings things into a space, the importers you run once
   and the connectors that keep bringing in what is new. A connector is off until you connect it
   to a space, choosing to bring in what happens from today on (the default) or everything it
@@ -53,6 +69,15 @@ belongs to, newest first.
   after it was brought in keeps the text it had then. If Messages numbers its messages again (a
   rebuilt database, or one moved to a new Mac), the connector notices and brings in only what
   each conversation is missing. People show as their phone number or email address.
+- **Voice Memos connector**, on macOS: `knode sources connect voice-memos` brings every memo of
+  Voice Memos on the Mac, and those of your iPhone synced through iCloud, into one `voice-memo`
+  recording each, with its title (or its date when it has none), when it was recorded and for
+  how long, and its audio attached, ready for the app to transcribe and summarise on the device.
+  It reads a copy of the Voice Memos database and needs Full Disk Access, which it asks for by
+  name when it is missing. Memos in Recently Deleted are left out and come in if restored, a memo
+  whose audio is still in iCloud comes in once the Mac downloads it, a memo still being recorded
+  or written comes in once its file stops changing, folders of Voice Memos can be excluded, and a
+  memo read twice is stored once.
 - **Telegram connector**: brings your Telegram chats in as they arrive, through Telegram's
   official API, as Knode's own client. `knode sources connect telegram` signs in once with your
   phone number, the code Telegram sends and your password if you set one; the session stays in
@@ -60,8 +85,10 @@ belongs to, newest first.
   space) ends it. While Knode Service runs new messages come in as they happen, and after a
   restart it catches up from the last message it brought in of each chat. Messages land in the
   same `chat` nodes a Telegram Desktop export makes, so an export and the connector never write a
-  message twice. Photos and files up to 20 MB are attached. Secret chats are not read. It needs a
-  build of Knode with its Telegram app id.
+  message twice. Photos and files up to 20 MB are attached; `knode sources media telegram <MB>`
+  (or `sources.media`) sets another limit for a space, `0` for none, and the ones left out are
+  named in the text as *not downloaded*, saying why. Secret chats are not read. It needs a build
+  of Knode with its Telegram app id.
 - **Gmail and mail over IMAP, live**: two connectors bring new mail into a space as it arrives,
   as threads with their people, like a mail import. **Gmail** signs in with Google in your
   browser and only asks to read mail; mail goes from Google straight to your machine. **Mail

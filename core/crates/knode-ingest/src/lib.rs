@@ -46,9 +46,16 @@
 //! of the Messages database of the Mac, into the same `chat` nodes, and
 //! [`slack::SlackConnector`] brings in the Slack conversations the person is in, through the
 //! Slack Web API, into the same nodes as a Slack export.
+//!
+//! Meetings recorded on the device, voice memos and audio files added by hand are stored by
+//! [`recordings`], with their transcript and their summary. Photos are stored by [`photos`],
+//! with what the device reads in them, and [`media`] adds any photo, audio file or video.
+//! [`voice_memos::VoiceMemosConnector`] brings in the memos of Voice Memos on the Mac as
+//! recordings, with their audio attached, for the app to transcribe.
 
 mod aider;
 mod amp;
+pub mod calendar;
 mod capture;
 mod chats;
 pub mod claude_code;
@@ -56,20 +63,27 @@ mod cline;
 pub mod codex;
 mod copilot;
 mod cursor;
+mod cursor_cli;
 mod discover;
 mod exports;
 mod filter;
 mod gemini;
+pub mod media;
 mod model;
 mod opencode;
+pub mod photos;
+pub mod photos_library;
 mod reader;
+pub mod recordings;
 mod redact;
 mod render;
 pub mod sources;
+pub mod storage;
 
 /// The Slack connector: see [`slack::SlackConnector`].
 pub use chats::slack_live as slack;
 mod text;
+pub mod voice_memos;
 mod vscdb;
 mod watch;
 mod windsurf;
@@ -115,6 +129,7 @@ pub(crate) fn apply(conversation: &mut Conversation, record: &serde_json::Value)
         | Agent::Amp
         | Agent::Aider
         | Agent::Cursor
+        | Agent::CursorCli
         | Agent::Windsurf
         | Agent::Cline
         | Agent::RooCode

@@ -34,9 +34,15 @@ use crate::search::{Index, IndexOptions};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
 
+mod calendar;
 mod import;
 mod maps;
+mod moving;
+mod photos;
+mod photos_library;
+mod recordings;
 mod sources;
+mod storage;
 
 /// How many changes a subscribed connection may fall behind before it gets `lagged`.
 const CHANGE_BUFFER: usize = 1024;
@@ -276,11 +282,14 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         auth,
     } = bound;
     let listener = UnixListener::from_std(listener)?;
-    let connectors = match &sources {
-        Some(options) => options.connectors.clone(),
-        None => crate::sources::builtin_connectors(),
+    let (connectors, contacts) = match &sources {
+        Some(options) => (options.connectors.clone(), options.contacts.clone()),
+        None => {
+            let contacts = Arc::new(crate::sources::ContactBook::new());
+            (crate::sources::builtin_connectors_with(&contacts), contacts)
+        }
     };
-    let registry = Arc::new(Registry::new(&home, connectors));
+    let registry = Arc::new(Registry::with_contacts(&home, connectors, contacts));
     let state = Arc::new(State::new(auth, registry));
     let index = index.and_then(|options| state.index.start(state.clone(), &home, options));
     let sources = match sources {
@@ -903,7 +912,10 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let p: SettingsSetParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
+            let mark = last_change(&space)?;
             let changed = spaces::set_setting(&mut space, &p.key, p.value.as_deref(), &p.by)?;
+            // Turning photo locations off rewrites the photos that had one.
+            state.notify_since(&space, mark)?;
             if changed {
                 state.notify_space(&space, SpaceEventKind::Settings, |e| {
                     e.key = Some(p.key.clone());
@@ -1223,7 +1235,14 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         | methods::DOC_MERGE
         | methods::DOC_UPDATES => crate::coedit::call(state, method, raw),
         methods::IMPORT_RUN => import::run(state, raw),
+        methods::PROJECT_MOVE => moving::move_project(state, raw),
+        methods::PROJECT_MOVE_UNDO => moving::undo_move(state, raw),
         m if m.starts_with(methods::SOURCES_PREFIX) => sources::call(state, m, raw),
+        m if m.starts_with(methods::CALENDAR_PREFIX) => calendar::call(state, m, raw),
+        m if m.starts_with(methods::RECORDINGS_PREFIX) => recordings::call(state, m, raw),
+        m if m.starts_with(methods::PHOTOS_PREFIX) => photos::call(state, m, raw),
+        m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
+        m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
         _ => maps::call(state, method, raw).unwrap_or_else(|| {
             Err(RpcError::new(
                 codes::METHOD_NOT_FOUND,

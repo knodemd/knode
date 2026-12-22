@@ -8,6 +8,8 @@ enum SpaceSheet: Identifiable, Hashable {
     case onboardingReview(URL)
     /// Connect your agents, on its own.
     case connectAgents
+    /// Connect your things: the sources of a space, as big tiles.
+    case connectSources
     case rename(URL)
     case icon(URL)
     /// Which agents may do what in the space.
@@ -57,6 +59,24 @@ final class AppModel {
     /// Opens Connect your agents unless another sheet is open.
     func showConnectAgents() {
         if canShowConnectAgents { sheet = .connectAgents }
+    }
+
+    /// Whether Connect your things can open now: never over another sheet.
+    var canShowConnectSources: Bool { sheet == nil || sheet == .connectSources }
+
+    /// Opens Connect your things unless another sheet is open.
+    func showConnectSources() {
+        if canShowConnectSources { sheet = .connectSources }
+    }
+
+    /// Whether Connect your things opens by itself once, after a first-run sheet closes: Get
+    /// started, Connect your agents or a new space, once there is a space to connect things to.
+    static func shouldOfferConnectSources(after closed: SpaceSheet?, now: SpaceSheet?, offered: Bool, hasSpace: Bool) -> Bool {
+        guard !offered, hasSpace, now == nil, let closed else { return false }
+        switch closed {
+        case .onboarding, .onboardingReview, .connectAgents, .newSpace: return true
+        default: return false
+        }
     }
     /// The space the person asked to take off the sidebar, while they confirm.
     var spaceToRemove: SpaceItem?
@@ -374,6 +394,17 @@ final class AppModel {
         return items
     }
 
+    /// The spaces whose recordings the app transcribes and summarises: the open ones, and the
+    /// default space, where connectors such as Voice Memos write.
+    var recordingSpaceURLs: [URL] {
+        var urls: [URL] = []
+        let open = spaces.filter { !exampleSpaceIDs.contains($0.id) }.compactMap { $0.url?.standardizedFileURL }
+        for url in open + [defaultSpaceURL?.standardizedFileURL].compactMap({ $0 }) where !urls.contains(url) {
+            urls.append(url)
+        }
+        return urls
+    }
+
     /// The sidebar item of the selected space.
     var selectedSpaceURL: URL? {
         guard let space = selectedSpace else { return nil }
@@ -403,6 +434,37 @@ final class AppModel {
     func space(at url: URL) -> Space? {
         if url == SpacePanels.exampleURL { return spaces.first { exampleSpaceIDs.contains($0.id) } }
         return spaces.first { $0.url?.standardizedFileURL.path(percentEncoded: false) == url.standardizedFileURL.path(percentEncoded: false) && !exampleSpaceIDs.contains($0.id) }
+    }
+
+    /// The projects of a space of the sidebar, opened in the store if needed without selecting it.
+    func projects(inSpaceAt url: URL) async -> [ProjectSummary] {
+        do {
+            let space: Space = if let open = space(at: url) { open } else { try await store.openSpace(at: url) }
+            return try await store(for: space.id).projects(in: space.id)
+        } catch {
+            return []
+        }
+    }
+
+    /// Whether a space of the sidebar writes minutes for its recordings (`recordings.summaries`):
+    /// on unless it says `off`, and on when it cannot be read.
+    func recordingSummaries(inSpaceAt url: URL) async -> Bool {
+        do {
+            let space: Space = if let open = space(at: url) { open } else { try await store.openSpace(at: url) }
+            guard let recordings = store(for: space.id) as? any RecordingStore else { return true }
+            return try await recordings.recordingSummariesEnabled(in: space.id)
+        } catch {
+            return true
+        }
+    }
+
+    /// Turns minutes on or off for a space's recordings, through the space settings.
+    func setRecordingSummaries(_ enabled: Bool, inSpaceAt url: URL) async throws {
+        let space: Space = if let open = space(at: url) { open } else { try await store.openSpace(at: url) }
+        guard let recordings = store(for: space.id) as? any RecordingStore else {
+            throw SpaceStoreError.unsupported("this space keeps no recordings")
+        }
+        try await recordings.setRecordingSummariesEnabled(enabled, in: space.id)
     }
 
     /// Renames a space: its name in `manifest.json`. The package keeps its file name.
@@ -1028,6 +1090,22 @@ final class AppModel {
         update(id) { open in
             open.name = space.name
             open.icon = space.icon
+        }
+    }
+
+    /// The storage view of a space, opening the space if needed. Show opens a file's node here.
+    func storageModel(at url: URL) async -> SpaceStorageModel? {
+        do {
+            let space = try await openedSpace(at: url)
+            let store = store(for: space.id)
+            guard let storage = store as? any SpaceStorage else { return nil }
+            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore) { [weak self] node in
+                await self?.selectSpace(at: url)
+                await self?.openNode(node)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
         }
     }
 

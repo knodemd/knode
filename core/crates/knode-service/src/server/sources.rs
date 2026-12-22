@@ -19,6 +19,9 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
     if method == methods::SOURCES_STATUS {
         return to_value(status(state, &p)?);
     }
+    if method == methods::SOURCES_CONTACT_NAMES {
+        return contact_names(state, p);
+    }
     if matches!(
         method,
         methods::SOURCES_ACCOUNT | methods::SOURCES_SIGN_IN | methods::SOURCES_SIGN_OUT
@@ -55,7 +58,21 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                     "{id} is not connected and on in this space"
                 ))));
             }
-            state.wake_sources(Wake::Run(state_key(&space.manifest().id, &id)));
+            let key = state_key(&space.manifest().id, &id);
+            if registry.is_app_driven(&id) {
+                // The app runs it: it reads `next_run` and runs it once that time comes.
+                let mut states = registry.states();
+                states.entry(&key).next_run = Some(knode_format::Timestamp::now());
+                states.save(registry.home()).map_err(|e| {
+                    RpcError::new(
+                        codes::STORAGE,
+                        format!("the state of {id} could not be saved: {e}"),
+                    )
+                })?;
+                drop(states);
+                return to_value(registry.get(&space, &id)?);
+            }
+            state.wake_sources(Wake::Run(key));
             to_value(status)
         }
         methods::SOURCES_CONNECT
@@ -63,6 +80,7 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         | methods::SOURCES_RESUME
         | methods::SOURCES_EXCLUDE
         | methods::SOURCES_INCLUDE
+        | methods::SOURCES_MEDIA
         | methods::SOURCES_DISCONNECT => {
             let by = by(&p, method)?;
             change(state, &mut space, method, &id, &p, &by)?;
@@ -83,6 +101,14 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             format!("no method named {method:?}"),
         )),
     }
+}
+
+/// Whether the connector `id` reads only the containers the person picks.
+fn picks(state: &State, id: &str) -> bool {
+    state
+        .registry()
+        .connector(id)
+        .is_some_and(|c| c.info().picks)
 }
 
 fn change(
@@ -109,6 +135,23 @@ fn change(
         methods::SOURCES_RESUME => {
             sources::set_on(space, id, true, by)?;
         }
+        // A source that reads only what the person picks: including picks, excluding drops.
+        methods::SOURCES_EXCLUDE | methods::SOURCES_INCLUDE if picks(state, id) => {
+            let container_id = container_id(p, method)?;
+            if method == methods::SOURCES_INCLUDE {
+                // Named as given, else as the app last reported it.
+                let name = p
+                    .name
+                    .clone()
+                    .filter(|n| !n.trim().is_empty())
+                    .or_else(|| state.registry().reported_name(id, &container_id))
+                    .unwrap_or_default();
+                let container = Container::new(container_id, name);
+                sources::pick(space, id, container, by)?;
+            } else {
+                sources::unpick(space, id, &container_id, by)?;
+            }
+        }
         methods::SOURCES_EXCLUDE => {
             let container =
                 Container::new(container_id(p, method)?, p.name.clone().unwrap_or_default());
@@ -116,6 +159,9 @@ fn change(
         }
         methods::SOURCES_INCLUDE => {
             sources::include(space, id, &container_id(p, method)?, by)?;
+        }
+        methods::SOURCES_MEDIA => {
+            sources::set_media_limit(space, id, p.max_mb, by)?;
         }
         _ => {
             if sources::disconnect(space, id, by)? {
@@ -163,6 +209,26 @@ fn account(state: &State, method: &str, p: SourceParams) -> Result<Value, RpcErr
         }
         _ => to_value(connector.sign_out(&secrets).map_err(rpc)?),
     }
+}
+
+/// `sources.contact_names`: the names from Contacts belong to this machine, not to a space.
+/// They are kept in the Knode home, never in a space, and named people only in what connectors
+/// bring in from now on.
+fn contact_names(state: &State, p: SourceParams) -> Result<Value, RpcError> {
+    let names = p.names.ok_or_else(|| {
+        RpcError::invalid_params(format!("{} needs names", methods::SOURCES_CONTACT_NAMES))
+    })?;
+    let registry = state.registry();
+    let count = registry
+        .contacts()
+        .replace(registry.home(), names)
+        .map_err(|e| {
+            RpcError::new(
+                codes::STORAGE,
+                format!("the names from Contacts could not be kept: {e}"),
+            )
+        })?;
+    to_value(count)
 }
 
 /// Signs a connector out of its account once no space this service knows has it connected:

@@ -13,7 +13,10 @@ the first time, it holds the default space, the recent spaces and the spaces in 
 
 - **New Space…** (Shift-Command-N) asks for a name and a folder, `~/Knode` by default, and can make
   the new space the default one.
-- Command-1 to Command-9 switch to the first nine spaces; clicking a space opens it.
+- Command-1 to Command-9 switch to the first nine spaces; a click on a space opens it and slides its
+  notes in. Up and Down move through the list without opening; Return opens.
+- **Sources** at the bottom of the sidebar opens Connect your things (see [Sources](#sources)); the
+  gear opens Settings.
 - The **Space** menu and the context menu of a space rename it (its name in `manifest.json`; the
   package keeps its file name), choose its icon (one emoji, the `space.icon` setting of the space),
   make it the default space for agents and capture, show it in the Finder, or remove it from the
@@ -81,6 +84,50 @@ app reads and writes them through the core in the app even while the service hol
 does for renaming; making and removing a link goes through the service when it runs, so its other
 clients see it.
 
+## Settings
+
+Settings (Command-Comma, or the gear at the bottom of the sidebar) has a sidebar of sections, as in
+System Settings: **Sources**, **Spaces**, **Agents and access**, **Search** and **General**. Up and
+Down move between them. Each source shows with the icon of its app, read from the copy installed on
+this Mac (no third-party logo ships with Knode), or a web app named after it, or a Knode icon when
+neither is here, such as IMAP. **Connect…** at the top of Sources opens Connect your things in the
+main window.
+
+## Sources
+
+**Connect your things** shows every connector of this Mac as a big tile: the icon of its app, its
+name, a line of what it brings and its state (**Connect**, **Connected**, **Needs access** or
+**Coming soon**). It opens by itself once, after the first run's Get started, Connect your agents
+or New Space sheet closes and there is a space; and from the welcome screen, the sidebar's
+**Sources** button, **Knode > Connect Your Things…** and **Connect…** in Settings > Sources. The
+space things come into is chosen once at the top (the default space first). A click opens that
+source's Connect sheet (access, sign-in, history, what it reads, Start); closing it comes back to
+the tiles. The tiles come from `sources.list`, so connectors on other branches or in later versions
+show up as they are added.
+
+The tiles use `readiness`, which Knode Service reports in `sources.list` when a connector can tell
+cheaply (see the [protocol](../core/crates/knode-service/PROTOCOL.md#sources)):
+
+- **Full Disk Access.** The access step opens System Settings on Privacy & Security > Full Disk
+  Access, shows a small picture of Knode's switch, and asks every second whether the service can
+  read the source; once it can, the sheet goes on by itself. macOS gives the access to a process
+  when it starts, so when the app can read a protected folder (`~/Library/Safari`, `Mail`,
+  `Messages`) but the service still cannot, the app restarts Knode Service once
+  (`knode service stop`, then `start`). Without `readiness` (an older service, or a connector
+  that cannot check, such as WhatsApp) it trusts the app's own check.
+- **Gmail.** When the build has a Google client, the tile signs in with Google in the browser.
+  When it has none (`readiness` `unsupported`), the tile offers, in this order, **Use Apple Mail**
+  (connect Apple Mail, or open Mail to add the Gmail account first when Mail has none) and **Use an
+  app password**: the IMAP sheet filled in with `imap.gmail.com`, three steps and a button to
+  Google's App passwords page.
+- **Other connectors this build cannot use** (Slack, Telegram without their app ids) show
+  **Coming soon** and cannot be clicked.
+
+When the app of a source is not installed, its icon comes from a web app or an app named after the
+service in `~/Applications`, its Chrome Apps folder or `/Applications` (a Safari web app
+`com.apple.Safari.WebApp.*`, a Chrome app shim `com.google.Chrome.app.*`, or an app called Gmail,
+Slack, Telegram, WhatsApp or Google Calendar), else a Knode icon.
+
 ## Agents and access
 
 **Settings > Agents** lists the agents of this machine: their kind, when they were added and
@@ -112,6 +159,200 @@ History, the changes of a note, restore and undo go through the service when it 
 the core when it does not. Knode Service has no methods yet to rename a space or change its
 settings. For those, `RoutingSpaceStore` opens the space with the core in the app for the call, even
 while the service holds it (SQLite allows both), and the app reloads what it shows.
+
+## Meetings
+
+**Record Meeting…** (Shift-Command-R) records the sound of the Mac (everyone on the call, through
+a Core Audio process tap) and the microphone (you), as two AAC tracks; **Record In Person…** records
+only the microphone, for people in a room (Option-Shift-Command-R). Both are in the **Record** menu,
+in **Record** at the top right of the Knode window and in the menu bar menu; macOS hides the menu bar
+item when the menu bar is full, so nothing depends on it. The first time, the app explains that some places
+require every participant's consent; after that, each recording starts only by hand, for that
+meeting, after choosing its space and project, with a notice to copy into the meeting chat. The
+same sheet has **Write minutes**, the space setting `recordings.summaries` (on unless it says
+`off`), written at once; the transcript is always kept. While it records, a red bar across the top of
+the Knode window shows the time, where it goes, **Pause** and **Stop** (Command-Period), the Dock icon
+carries a **REC** badge (**Paused** while paused), and the menu bar item shows a red dot and the time.
+In the Record menu, Shift-Command-R becomes **Stop Recording**, and **Pause Recording** (Option-Command-P)
+pauses and resumes.
+
+Both tracks are resampled to 48 kHz mono before they are encoded (AAC, a constant 64 kbps: about
+29 MB an hour), so a Bluetooth headset at 8 or 16 kHz or an interface at 96 or 192 kHz records like
+the built-in microphone. When the microphone changes mid-meeting (AirPods connect, a USB microphone
+is unplugged), the engine starts again with the new input and the same `Me` track goes on; the
+window and the menu say so briefly. The system audio comes from a process tap read through a private
+aggregate device that holds the tap alone, so a headset's microphone never ends up on the `Others`
+track; only when such a device cannot be made is the default output added as its clock, and then
+only the tap's own buffers (the last ones of the list) are read.
+
+When it stops, the files are closed and moved, with a `manifest.json` (space, project, mode, start,
+duration, tracks and the key that keeps a second save from storing it twice), to
+`~/Library/Application Support/Knode/Unsaved Recordings/<id>` (under `$KNODE_HOME` when it is set).
+Then they are stored in the chosen space with `recordings.create`, as a node of kind `meeting`
+titled like `Meeting, 22 November 2026 10:30` (or `In-person meeting, …`), linked to its project,
+and removed only once the stored recording lists every track. Saving cannot be cancelled. A
+recording that could not be saved (a file larger than the 100 MB a space keeps in one attachment,
+a space that cannot be written, a track the space did not keep) stays there: the menu bar lists it
+as **Unsaved recording**, with **Save Again**, **Show in Finder** and **Delete** (which asks first,
+in the row), and the app tries to save it again at launch and whenever Knode Service starts.
+
+A track grows by 8 kB a second, so a recording warns from three hours on and stops by itself at
+95 % of what a space keeps in one file (about 3 h 27 min); it is saved, and **Record Again** goes
+on with the meeting, to the same space and project, while the first part is transcribed. Quitting
+the app while a meeting records stops it, closes its files and waits up to 20 seconds for it to be
+saved; what is not saved by then is saved at the next launch.
+
+Transcribing and summarising are one pipeline, `RecordingsProcessor`, for every recording a space
+says is still to do (`recordings.pending`): the meetings recorded here and recordings the app did
+not make, such as voice memos a connector brings in with one `mixed` track. It looks for work at
+launch, when Knode Service starts again, when the open spaces change and when a space announces a
+change to a node, in the open spaces and the default space, one recording at a time. Each audio
+file is read from the space (`attachment.path`) and transcribed on the Mac with `SpeechAnalyzer`
+(sentences with their times; `Me` and `Others` from the two tracks of an online meeting, `Speaker`
+for one microphone), then stored with `recordings.transcript`. The minutes are written by Apple's
+on-device model (Foundation Models): an overview, the key points, every decision, action item and
+open question, by map-reduce over the transcript so a long meeting fits the model, and stored with
+`recordings.summary`. A transcription error marks the transcript `failed`; minutes the Mac cannot
+write mark the summary `unavailable`, with why. The transcript is always kept. Nothing leaves the
+Mac. Audio the speech analyzer cannot open as it is, such as a QuickTime `.qta` voice memo, is
+decoded through `AVAssetReader` into a temporary file first. The minutes cut the transcript to
+what the model counts as fitting (from macOS 26.4; before, at one character a token for Chinese,
+Japanese or Korean and 2.5 for plain ASCII), and a chunk or a set of key points that still does
+not fit, or whose answer is cut off, is halved and tried again. Because what is left to do is kept in the space, work interrupted by quitting the app goes on
+at the next launch.
+
+The recording is the person's; transcripts, minutes and failures are written by Knode itself:
+`{ "kind": "system", "actor": "recordings", "source": "apple-speech" }` (or
+`apple-foundation-models`). The menu bar shows the recording being worked on and, for a stage
+that failed, **Retry** (`recordings.retry`). The failures come from the spaces
+(`recordings.failed`), read with the pending ones, so they can be retried after a restart too.
+
+The pieces are in `Knode/Recordings`, behind protocols (`MeetingRecording`, `Transcriber`,
+`Summarizer`, `RecordingSink`), and the store calls in `RecordingStore`: through Knode Service when
+it runs, through the core in the app when it does not.
+
+To check transcription against the real model, run the manual test with a Spanish file:
+
+```sh
+say -v Mónica -o /tmp/x.aiff "Hemos decidido lanzar la versión el viernes catorce."
+TEST_RUNNER_KNODE_MANUAL_AUDIO=/tmp/x.aiff xcodebuild -scheme Knode -destination 'platform=macOS' \
+  test -only-testing:KnodeTests/RecordingsManualTests
+```
+
+## Calendar
+
+The Calendar source brings the events of the calendars on this Mac into a space. EventKit is
+only available to the app, so the app runs it while Knode Service lists it in Settings > Sources,
+keeps its settings in the space and decides what is written (`PROTOCOL.md`, "Calendar").
+
+- **Connect** asks for full calendar access (`NSCalendarsFullAccessUsageDescription`, and the
+  hardened runtime's `com.apple.security.personal-information.calendars`), never before. Once
+  allowed, the calendars of the Mac are reported to the service, so the sheet lists them to leave
+  some out; an excluded calendar is never read. If access is denied, the step says to allow it in
+  System Settings > Privacy & Security > Calendars, and the source shows **Needs your attention**.
+- The calendar's card adds **Days back** and **Days ahead** (30 and 14 unless changed; with the
+  history From today, never before the day it was connected) and **Attendees' addresses** (off:
+  attendees are named only).
+- `CalendarSyncer` looks every 30 seconds at the spaces the source is connected to
+  (`sources.status`). It reads a space's calendars again when Knode Service asks (`next_run`,
+  every 15 minutes, at once after **Run now** or a change of days), when a calendar of the Mac
+  changed (`EKEventStoreChanged`) or when the calendars excluded changed, and hands the events to
+  `calendar.sync` only when they differ from what it handed over last, or when the service asked.
+- Recurring events are read one occurrence at a time, each found again by its external id and
+  when it was planned to start.
+
+**Record Meeting…** asks the chosen space for the event happening now (`calendar.current`): an
+event with a call link comes first. The sheet offers **Link to <event>**, on by default: the
+meeting takes the event's title and, once stored, is linked to it (`calendar.link`), and the event
+becomes part of the chosen project when it has none. The event is kept with an unsaved recording.
+
+The pieces are in `Knode/Calendar`: the event store behind a protocol (`CalendarEventStore`,
+`EventKitCalendarStore`), the service calls (`CalendarClient`), the syncer and the access step of
+the Connect sheet (`CalendarAccessSignIn`), and the views. Tests use a fake store and never ask
+for access.
+
+## Photos, recordings and videos
+
+**File > Add Photos…** and **Add Recording or Video…**, or dropping files on the note list, add
+photos (HEIC, JPEG, PNG), audio files and videos to the open space, in its selected project. Each
+file becomes one node with the original attached unchanged, and the same file added again (by its
+SHA-256, `photo.key` or `recording.key`) is found, not copied twice. `MediaImporter` does it:
+
+- A photo is stored with `photos.create`, with the date, place (coordinates), camera and size its
+  file says, read with ImageIO. `PhotosProcessor` then reads every photo a space says is still to
+  read (`photos.pending`), on this Mac, with Vision: the text in it (`VNRecognizeTextRequest`,
+  accurate, the language found by itself) and up to eight labels above 30% confidence
+  (`VNClassifyImageRequest`), stored with `photos.reading` between `<!-- knode:photo-reading -->`
+  markers, so search finds "the whiteboard photo". The place is never named: that needs the
+  network, so photos keep only coordinates. The space setting `photos.location` (`off`, with
+  `knode spaces photo-location <space> off`) keeps coordinates out. Readings are written as
+  `{ "kind": "system", "actor": "photos", "source": "apple-vision" }`; a photo that cannot be
+  read is `failed`, with **Retry** in the menu bar.
+- An audio file or a video is a recording (`recordings.create`, kind `recording`, source `file`),
+  titled after the file, from its creation date and for its length, with the file as its `mixed`
+  track, so `RecordingsProcessor` transcribes it and writes minutes like a meeting. A video is
+  always decoded through `AVAssetReader`, which reads its audio track.
+- A file larger than the 100 MB a space keeps in one attachment is never changed. For audio or
+  video, its audio is extracted on this Mac as mono AAC at 64 kbit/s (about 30 MB an hour) and
+  attached instead, and the recording says the original stays where it was (`recording.original`);
+  audio still over 100 MB, or a photo over 100 MB, is refused with why.
+- Files that would take the space past its size limit (`storage.check`) are added only after
+  **Add Anyway**.
+
+`knode import <file>` (or `--from media <folder>`) adds the same nodes without the app; the app
+reads and transcribes them once it opens the space.
+
+### Photos library
+
+The **Photos library** source (Settings > Sources, `photos-library`) brings in the photos and
+videos of the albums the person picks, and only those: none until they pick one. PhotoKit is
+reached only by the app, so the connector is app-driven (`PROTOCOL.md`, "Photos library"):
+`PhotosLibrarySyncer` reads it and Knode Service writes.
+
+- Connecting it asks for Photos access in the Connect sheet (`PhotosLibraryAccessSignIn`), never
+  before; the albums step then lists the albums of the Mac to switch on (`picks`: switching one
+  on is `sources.include`, off is `sources.exclude`). `NSPhotoLibraryUsageDescription` and the
+  `com.apple.security.personal-information.photos-library` entitlement allow it.
+- Albums are picked per Mac: Knode Service gives each Knode home a library id and names the
+  albums `<library id>/<album id>`, so another Mac's picks are not this Mac's, and the source's
+  options say "No albums picked on this Mac" when only other Macs picked some. Every node the
+  library adds keeps that id (`photos_library.library`), and only this library's nodes are marked.
+- A run, for each space: `photos_library.plan` (this Mac's picks), the assets of the albums picked,
+  which the space has or does not want (`photos_library.known`: held, deleted by the person, or
+  failed for good), then each new one exported with `PHAssetResourceManager`, written and hashed
+  (SHA-256) as it comes, and handed to `photos_library.add` with its hash: a photo's original
+  HEIC or JPEG unchanged; a video, or for a video over 100 MB only its audio as AAC (the video is
+  deleted as soon as its audio is out). The export is deleted after the call. Assets that can
+  never be added (audio still over 100 MB, no original) are reported with `photos_library.sync`
+  and not exported again. `photos_library.sync` ends the run with every identifier still in the
+  albums, so the assets that left them are marked (`photos_library.state`, never in the body),
+  never deleted, and the library's change token; when an album picked is not found, nothing is
+  marked.
+- Nothing is duplicated: each node keeps the asset's `localIdentifier` and its library, a photo is
+  found again by its file's hash and a video by its original's, so a rebuilt library adds nothing
+  twice. A photo the person added themselves is never taken over. A node the person deletes is
+  never brought back. Photos are then read by `PhotosProcessor` and videos transcribed by
+  `RecordingsProcessor`, like any other.
+- It runs every minute, at once when the library changes (`PHPhotoLibraryChangeObserver`), when
+  the albums picked change or when the service asks (Run now). With the same change token as the
+  last run and no request, nothing is read. Once a space was read in full since the app started,
+  later runs read only what changed since the saved token (`fetchPersistentChanges(since:)`); an
+  expired token reads everything again. Listing never reads an asset's resources. The scratch
+  folder is emptied when the syncer starts.
+- An original kept only in iCloud waits until the Mac has it, unless **Download from iCloud** is
+  on for the space (`photos_library.configure`). History From today leaves out what was taken
+  before the day it was connected. Once the space is past its size limit nothing new is added;
+  the source says how many wait.
+
+### Storage
+
+Settings > Spaces shows **Storage** for the space chosen: its total size; by kind (notes, photos,
+videos, audio, other files, and files of deleted nodes that a purge frees); who added how much;
+the largest files with **Show** (opens the node) and **Remove** (after a confirmation; the node
+keeps its text and the history can undo it); the size past which imports ask first and the
+Photos library holds back (10 GB unless changed, or Never). Every size is computed by the core (`storage.summary`, `storage.check`,
+`storage.configure`, or `KnodeSpace.storageSummary` and friends when the app holds the space);
+`SpaceStorageModel` only shows them.
 
 ## Menu bar and the knode command
 
@@ -222,6 +463,17 @@ local builds. Like the core, it is
 rebuilt only when a file in `scripts/knode-cli-inputs.xcfilelist` changes, and the script fails if a
 source file of `knode-cli` or of a crate it uses is missing from that list.
 
+## Service clients in local builds
+
+The Gmail, Telegram and Slack connectors sign in with Knode's own client ids, which cargo embeds
+when it builds the core and the knode command. Both build scripts load them from the environment
+or, for developer builds, from `core/.env.services`: copy `core/.env.services.example` there and
+fill in what you have. The file is ignored by git and never committed. Without it the connectors
+still build and ask for a client id at run time (`KNODE_GOOGLE_CLIENT_ID` and the others, read
+when Knode Service starts, which also override the built-in ones). Xcode does not rerun the build
+scripts when that file changes, so clean the build folder after editing it. Release builds take
+the values from GitHub Actions secrets; see the handbook, chapter 7.
+
 ## Layout
 
 | Path | What it holds |
@@ -231,6 +483,11 @@ source file of `knode-cli` or of a crate it uses is missing from that list.
 | `Knode/CommandLineTool` | Where the `knode` command is, and installing and uninstalling its link |
 | `Knode/Models` | `AppModel` (spaces, list, search), `NoteEditorModel` (one open note) `NoteHistoryModel` (its history, and undoing the last change), `AgentsModel` (agents and their access), `GraphLayout` (the force-directed layout and its Barnes-Hut quadtree), `GraphModel`, `CanvasModel` and `NoteLinksModel` (the map) |
 | `Knode/Markdown` | The block parser behind the preview and `[[links]]` |
+| `Knode/Calendar` | The calendar source: EventKit behind a protocol, the syncer that hands events to Knode Service, calendar access, and the recorder's event suggestion |
+| `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller, its menus, window, Dock badge and the commands they share |
+| `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
+| `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
+| `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |
 | `KnodeTests` | Tests for the stores (against a fake Knode Service), the view models, the command installer and the Markdown preview |
 | `scripts` | The build of the core, of the `knode` command and of the document icon |

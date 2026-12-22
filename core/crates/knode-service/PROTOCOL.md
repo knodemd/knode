@@ -52,6 +52,8 @@ grant takes effect on the next call:
 - With `none` the space is **invisible**: a call that names it fails exactly as for a space that
   does not exist (`not_a_space`, with the same message), it is left out of `service.status`, and
   its changes are not sent to the agent.
+- `grants.mine` lists the spaces it may read, with its level in each, so it can search them all
+  without knowing their paths beforehand.
 - With `read`, `space.open`, `space.set_up`, `settings.get`, `folders.list`, `node.get`, `node.find_by_title`, `links.from`, `links.back`,
   `links.unresolved`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
   `markdown.folder.get`, `doc.open`, `doc.updates` and `subscribe` are allowed; writes fail with
@@ -67,6 +69,11 @@ grant takes effect on the next call:
   `attachment.add` and `attachment.remove`. `attachment.add_file`, `attachment.path`,
   `conversations.import` and `import.run` name files on this machine (or fetch a web page) and
   are for people only.
+- With `read`, `recordings.get`, `recordings.pending` and `recordings.failed` are allowed; the
+  other `recordings.*`
+  methods store files of this machine and what the app made on the device, and are for people
+  only. The same goes for `photos.*`: `photos.get`, `photos.pending` and `photos.failed` with
+  `read`, the others for people only.
 - Creating and renaming spaces, changing settings and folders, managing agents, keys and grants,
   `purge`, `markdown.folder.set`, `doc.peer`, `doc.merge` and every other method are for people
   only and fail with `forbidden`. (The authorship of merged Loro updates comes from their peers,
@@ -130,7 +137,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `onboarding.apply_into` | `space`, `plan` (a reviewed `knode onboard analyze` plan), `by` | The onboarding receipt. Applies the plan into this space instead of a new one, only while `space.set_up` is `false`: the source is checked against the plan, the plan is rehearsed in a throwaway space, then its documents, a `project` node per project with the documents `part-of` it and `onboarding.json` are written into the space, and `capture.enabled` is set to `off`. What the space held stays. Fails with `invalid` when the space is set up, the source changed or a note of the source has the id of a node already in the space, and then writes nothing. People only. |
 | `space.rename` | `space`, `name`, `by` | Space info, with the new name. Changes `name` in `manifest.json`; the package keeps its folder name. People only. |
 | `settings.get` | `space` | Every setting of the space, by key: `{ "space.id": "01K8…", "space.icon": "🌱" }`. A key left out has its default. Agents never get the settings of sources (`source.<id>`), whose exclusions name chats and mailboxes; `changes` and `change` give agents those changes without their values. |
-| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled` is `on` or `off`, both stored as the person's choice (`null` puts back the default, stored as no value); turning it on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
+| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
 | `folders.list` | `space` | The folders that feed the space, oldest first. See below. |
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
@@ -153,6 +160,8 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `undo` | `space`, `change`, `force`? (default `false`), `by` | The new change that undoes it. Fails with `undo_conflict` when later changes touched the same nodes or links, unless `force` is set; confirm with the person before forcing. |
 | `restore` | `space`, `id`, `version` (the `seq` of a row of its history), `by` | The node as it is now. Also recovers a deleted node: restore it to its `delete` version. |
 | `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge. |
+| `project.move` | `space`, `to` (the space it moves to), `project`, `dry_run`? (default `false`), `by` | With `dry_run`, the preview and nothing written: `{ "project", "from", "to", "projects", "notes", "versions", "attachments", "attachment_bytes", "links_kept", "crossing", "folders", "stays", "conflicts" }`. Otherwise `{ "preview", "from_change", "to_change" }`: the project, every project `part-of` it at any depth and every node `part-of` any of them move to `to` with their ids, history (who made each version, and when), tags, properties, attachments, Loro documents, the links among them and the project folders that hold them, in one `project.move` change in each space. Links to nodes that stay do not cross spaces (`crossing` lists them): typed links are removed, `[[links]]` stay as their text. Canvases stay. Fails with `invalid` when `conflicts` is not empty, and with `invalid_params` when `to` is `space`. Sends `changed` for every node in both spaces and `space` (`folders`) for both. People only. |
+| `project.move.undo` | `space`, `change` (the `project.move` change in `space`), `other` (the other space of the move), `by` | `{ "project", "from", "to", "from_change", "to_change", "nodes" }`, with both `undo` changes. Puts the nodes, links, properties and folders back in the space they left and removes them, with what they brought, from the space they went to. Fails with `undo_conflict` when they changed since in either space (move the project back instead) and with `already_undone`. `undo` refuses a `project.move` change, which must be undone in both spaces at once. People only. |
 | `vault.export` | `space`, `dir` (absolute) | `{ "written", "unchanged", "removed", "files" }`. Writes the space to `dir` as Markdown files; see below. |
 | `vault.import` | `space`, `dir` (absolute), `by` | `{ "created", "updated", "unchanged", "skipped", "attachments", "links" }`. Reads every `.md` file under `dir`, written by `vault.export` or from an Obsidian vault. `skipped` lists `{ "path", "reason" }`. |
 | `markdown.folder.get` | `space` | The live Markdown folder: `{ "folder", "path", "warning"? }`. |
@@ -174,6 +183,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `agents.add` | `name`, `kind`, `fingerprint`, `by` | The agent. Adds it with the fingerprint of its new key, or gives an agent of that name the new key and revokes its old ones, in every space it was given. People only. |
 | `agents.revoke` | `agent` (its name), `by` | The agent. Revokes all its keys and sets its level to `none` in every space it was given. People only. |
 | `grants.set` | `agent` (its name), `space`, `level` (`none`, `read` or `write`), `by` | `{ "space", "level" }`. Writes the agent and its key fingerprints into the space, then its level. People only. |
+| `grants.mine` | none | `[{ "space", "name", "level" }]`: the spaces the agent of the connection was given `read` or `write` in, as the service opened them. A space where its level is `none` is never listed. Agents only: `knode mcp` reads every space listed and saves to one of them. |
 
 An agent, as `agents.list`, `agents.add` and `agents.revoke` return it, is:
 
@@ -253,6 +263,101 @@ are changes in the history (`link_kind.set`, `link_kind.remove`, `attachment.add
 `attachment.remove`, `view.set`, `view.remove`). Viewports, positions and groups carry their own
 provenance and add no change.
 
+### Recordings
+
+Meetings recorded on the device, voice memos and audio files added by hand, with their transcript
+and their summary. Transcribing and summarising happen in the app, on the device; these methods
+store what it produces and say what is still to do. A recording is a node of kind `meeting`,
+`voice-memo` or `recording` with its audio files attached, its properties under `recording.`
+(`started_at`, `ended_at`, `duration_ms`, `source`, `key`, `language`, `transcript`, `summary`,
+`error`, `app`, `tracks`, `original`) and a `part-of` link to its project. Its transcript is a node of kind
+`transcript`, `derived-from` it.
+
+Every method returns a recording, or a list of them:
+
+```json
+{
+  "id": "01J…", "kind": "meeting", "title": "Weekly sync",
+  "started_at": 1795343400000, "ended_at": 1795345200000, "duration_ms": 1800000,
+  "source": "recorder", "key": null, "language": "es-ES",
+  "transcript": "done", "summary": "pending", "error": null, "app": "zoom.us",
+  "project": "01J…", "transcript_id": "01J…", "original": null,
+  "tracks": [{ "name": "microphone.m4a", "track": "microphone" }, { "name": "system.m4a", "track": "system" }]
+}
+```
+
+`kind` is `meeting`, `voice-memo` or `recording`; `source` follows it: `recorder`, `voice-memos`
+or `file`. `track` is `microphone` (the person), `system` (the others in an online meeting) or
+`mixed` (everyone in one file). `transcript` is `pending`, `done` or `failed`; `summary` is
+`pending`, `done`, `off`, `unavailable` or `failed`; `error` says why a stage failed or is
+unavailable. Times are Unix milliseconds. An audio file or a video added by hand is a
+`recording` with source `file`, the file attached as its one `mixed` track (a video's audio track
+is what the app transcribes) and `key` `sha256:<hex>` of the file, so the same file added again is
+the same recording. `original` names the file the audio was taken from when that file is not
+attached: a video larger than 100 MB, whose audio the app extracts and attaches instead.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `recordings.create` | `space`, `kind`, `title`, `started_at`, `ended_at`, `project`?, `audio` (`[{ "path" (absolute), "track" }]`), `key`?, `app`?, `summaries`? (bool, `true` when omitted), `original`?, `by` | The recording. Every file is checked first (it must exist, up to 100 MB), then the node is created with a header saying when and for how long (when `ended_at` is `started_at`, only when it was recorded) and, with `original`, a line saying the audio was taken from it and it is not in the space, an `![[name]]` embed per file, the files attached (copied) and a `part-of` link to `project`; `recording.key` is written last, and a node left half made by a failed step is deleted, so a key the space has always names a whole recording. `transcript` is `pending`; `summary` is `pending` with `summaries`, else `off`. A `key` the space already has returns that recording, after attaching (and embedding) each file of `audio` whose `track` it has no attached file for and adding the `part-of` link to `project` if missing; its `tracks` list only what is attached. People only. |
+| `recordings.pending` | `space` | The recordings whose transcript is `pending`, or whose summary is `pending` while the transcript is `done`, oldest first (by `started_at`). A recording that cannot be read is left out (and logged) rather than failing the list. |
+| `recordings.failed` | `space` | The recordings whose transcript is `failed`, or whose summary is `failed` or `unavailable`, newest first (by `started_at`): those the app offers to try again with `recordings.retry`. A recording that cannot be read is left out (and logged). |
+| `recordings.get` | `space`, `id` | The recording. Fails with `not_found` without such a node and `invalid` for a node that is not a recording. |
+| `recordings.find` | `space`, `key` | The recording whose `recording.key` is `key` (`sha256:<hex>` of its file), or `null`. The app asks before taking the audio out of a file too large to attach, so a file added again is not extracted again. People only. |
+| `recordings.transcript` | `space`, `id`, `transcript` (`{ "language"?, "engine", "segments": [{ "start_ms", "end_ms", "speaker", "text" }] }`), `by` | The recording. Creates its transcript node, `Transcript: <title> (<YYYY-MM-DD HH:MM>)` with the local time the recording started (followed by ` 2`, ` 3`... when another node already has that title, so the link finds this transcript), or replaces the one written before (keeping its title while no other node takes it): a line naming the engine, then one paragraph per turn (a run of segments by the same speaker), `**Speaker** (HH:MM:SS): text`. Sets `transcript` to `done` and `language`, removes `error` (unless the summary failed) and adds a `[[Transcript: …]]` line to the recording's body, after its embeds. People only. |
+| `recordings.summary` | `space`, `id`, `summary` (`{ "model", "overview", "key_points", "decisions", "action_items": [{ "task", "owner"? }], "open_questions" }`), `by` | The recording. Writes the minutes into its body between a `<!-- knode:minutes -->` line and a `<!-- /knode:minutes -->` line (HTML comments: hidden in Markdown, kept as they are in Markdown files): `## Summary`, `## Key points`, `## Decisions`, `## Action items` (`- [ ] task — owner`) and `## Open questions`, leaving out empty ones, and a line saying `model` wrote them on this Mac from the transcript. When the body has the two lines once, in order, only what is between them is replaced; otherwise the block is added after the header, embeds and transcript link. Text outside the markers is never changed. Sets `summary` to `done`. People only. |
+| `recordings.fail` | `space`, `id`, `stage` (`transcript` or `summary`), `state` (`failed`, or `unavailable` for a summary), `error`, `by` | The recording, with the stage in that state and `error` set. People only. |
+| `recordings.retry` | `space`, `id`, `stage`, `by` | The recording, with the stage back to `pending` and `error` removed. A transcript done again also loses its `language`, so the app listens for the language spoken again, and minutes already `done` go back to `pending`. A summary fails with `invalid` until the transcript is `done`. People only. |
+
+The writes announce the recording and its transcript as changes. Whether the app summarises
+recordings is the space setting `recordings.summaries` (`on`, the default also when it is not
+set, or `off`; only `off` turns it off), read and
+changed with `settings.get` and `settings.set`; the app passes it as `summaries` when it stores a
+recording. Agents with `read` may call `recordings.get`, `recordings.pending` and
+`recordings.failed`; the other
+methods are for people only.
+
+### Photos
+
+Photos added to a space, with what the device reads in them. Reading happens in the app, on the
+device (Vision on the Mac: the text in the photo and labels for what it shows); these methods
+store what it finds and say what is still to read. A photo is a node of kind `photo` with its
+original file attached unchanged, its properties under `photo.` (`taken_at`, `latitude`,
+`longitude`, `place`, `camera`, `width`, `height`, `key`, `file`, `reading`, `error`) and a
+`part-of` link to its project. Where the space setting `photos.location` is `off`, no
+`latitude`, `longitude` or `place` is stored (`on`, the default also when it is not set; read and
+changed with `settings.get` and `settings.set`). Setting it to `off` also removes them from every
+photo of the space, and the place from each first line still as Knode wrote it; a reading never
+brings them back. The attached original is never changed, so its own EXIF data, location
+included, stays in the file. Coordinates out of range (a bad GPS reading) are dropped, not
+refused.
+
+Every method returns a photo, or a list of them:
+
+```json
+{
+  "id": "01J…", "title": "IMG_0001", "file": "IMG_0001.HEIC", "key": "sha256:…",
+  "metadata": { "taken_at": 1795343400000, "latitude": 40.416775, "longitude": -3.70379,
+                "place": "Madrid", "camera": "Apple iPhone 16 Pro", "width": 4032, "height": 3024 },
+  "reading": "done", "error": null, "project": "01J…"
+}
+```
+
+Every part of `metadata` may be missing. `place` is there only when the device named the place
+without the network. `reading` is `pending`, `done` or `failed`; `error` says why it failed.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `photos.create` | `space`, `path` (absolute), `title`? (the file's name without its extension when empty), `project`?, `metadata`?, `by` | The photo. The file is checked first (it must exist, up to 100 MB), then the node is created with a first line saying when and where it was taken (`Taken on Sunday 22 November 2026 at 10:30, in Madrid, with Apple iPhone 16 Pro.`, or `A photo.`), an `![[name]]` embed, the file attached (copied, unchanged) and a `part-of` link to `project`; `photo.key`, the `sha256:<hex>` of the file, is written last, and a node left half made by a failed step is deleted. `reading` is `pending`. The same file (by hash) the space already holds returns that photo, with the `part-of` link to `project` added. A latitude outside -90..90 or a longitude outside -180..180 is dropped, both coordinates, not refused. People only. |
+| `photos.pending` | `space` | The photos whose `reading` is `pending`, oldest first. A photo that cannot be read is left out (and logged). |
+| `photos.failed` | `space` | The photos whose `reading` is `failed`, newest first. |
+| `photos.get` | `space`, `id` | The photo. Fails with `not_found` without such a node and `invalid` for a node that is not a photo. |
+| `photos.reading` | `space`, `id`, `reading` (`{ "engine", "text", "labels": [..], "description"?, "metadata"? }`), `by` | The photo. Writes what was read into its body between a `<!-- knode:photo-reading -->` line and a `<!-- /knode:photo-reading -->` line: `## Text in the photo` (the lines found, each kept on its own line; a line starting with `#` or `>` is kept as text), `## What it shows` (the labels, once each, comma separated), `## Description`, leaving out empty ones (`Nothing to read in this photo.` when all are), and a line saying `engine` read it on this Mac. When the body has the two lines once, in order, only what is between them is replaced; otherwise the block is added after the embed. `metadata` adds to the photo's properties (no location where `photos.location` is `off`), and the first line is said again when it is still the one Knode wrote. Sets `reading` to `done` and removes `error`. People only. |
+| `photos.fail` | `space`, `id`, `error`, `by` | The photo, with `reading` `failed` and `error` set. People only. |
+| `photos.retry` | `space`, `id`, `by` | The photo, with `reading` back to `pending` and `error` removed. People only. |
+
+The writes announce the photo as a change. The app writes readings as `{ "kind": "system",
+"actor": "photos", "source": "apple-vision" }`.
+
 ### Data exports
 
 | Method | Params | Result |
@@ -285,6 +390,7 @@ file. With `from` `apple-notes` or `bear` and no `path`, the app's own notes on 
 | `telegram` | A Telegram Desktop export in JSON: the folder with `result.json` (one chat, or the whole account), a `.zip` of it, or the `result.json`. One `chat` node per chat, as for `whatsapp`; formatted text becomes Markdown and replies name the message they answer |
 | `slack` | A Slack workspace export: the `.zip` or its folder (`users.json`, `channels.json`, and a folder of day files per conversation). One `chat` node per channel, group or direct message; each thread its own `chat` node, `part-of` its channel; the members who wrote or were mentioned `person` nodes, found again by `slack.user`, mentions `[[links]]` to them and chats `related` to who wrote in them. Files are links, or attached when the export has them in `__uploads/` |
 | `claude-code-memory` | Claude Code's `.claude` folder or its `projects` folder; without `path`, `$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`, of the service. Each `<folder>/memory/*.md` but `MEMORY.md` becomes a note (`markdown.path` `claude-code-memory/<folder>/<file>`), `part-of` the project its folder belongs to; folders that are symbolic links are left out |
+| `media` | A photo (`.heic`, `.heif`, `.jpg`, `.jpeg`, `.png`), an audio file (`.m4a`, `.mp3`, `.wav`, `.aac`, `.aif`, `.aiff`, `.caf`, `.flac`, `.qta`) or a video (`.mov`, `.mp4`, `.m4v`), found by its extension; or, named with `from`, a folder, read three folders deep. Each file becomes a `photo` (`photos.create`, without metadata: the app reads it) or a `recording` with source `file` (`recordings.create`, titled after the file, started when it was last changed, of unknown length), its original attached; `key` `sha256:<hex>` finds the same file again, `unchanged`. A file larger than 100 MB is refused (the Mac app takes larger videos and keeps their audio); in a folder it is `skipped`. `attached` counts the new files |
 
 ```json
 { "source": "kindle", "format": "Kindle clippings", "from": "/Users/ada/Downloads/My Clippings.txt",
@@ -502,12 +608,21 @@ source's id (`whatsapp`, `apple-mail`...).
 | `sources.pause` / `sources.resume` | `space`, `source`, `by` | The source, off or on again |
 | `sources.exclude` | `space`, `source`, `id`, `name`?, `by` | The source. The chat, channel or folder `id` is never read again; what came from it stays |
 | `sources.include` | `space`, `source`, `id`, `by` | The source, reading `id` again from now on |
+| `sources.media` | `space`, `source`, `max_mb`?, `by` | The source. The largest photo or file it downloads in this space from its next run, in megabytes (`0` for none), kept as `setting.media_max_mb`; without `max_mb`, the connector's default (Telegram: 20 MB). Larger ones are named in the text as not downloaded. Only sources whose `media` is `true` read it |
 | `sources.containers` | `space`, `source` | `[{ "id", "name", "excluded" }]`: the chats, channels or folders the connector has now, to choose what to exclude |
-| `sources.run` | `space`, `source` | The source. Runs it now, without waiting for it to finish |
+
+| `sources.run` | `space`, `source` | The source. Runs it now, without waiting for it to finish; for a connector the app runs (`calendar`), sets its `next_run` to now so the app runs it |
 | `sources.disconnect` | `space`, `source`, `by` | `true`. Removes its settings and forgets its state on this machine; what it brought in stays. A connector signed in to an account is signed out, and its session forgotten, once no space the service knows has it connected (a space it cannot read counts as having it) |
 | `sources.account` | `source` | Whether the connector is signed in to the account it reads, on this machine: `{ "state": "signed-out" }`, `{ "state": "code-sent", "via"? }`, `{ "state": "password-needed", "hint"? }`, `{ "state": "open-browser", "url" }` or `{ "state": "signed-in", "account" }`. `unavailable` for a connector with no account |
 | `sources.sign_in` | `source`, `step` | The state after one step of signing in. `step` is `{ "step": "start", "account" }` (a phone number), then `{ "step": "code", "code" }`, then, when the account has one, `{ "step": "password", "password" }`; for `imap` the account (and the server, `you@example.com imap.example.com`) then its app password; for `gmail`, `start` (with the address or `""`) answers `open-browser` and `{ "step": "browser" }` is sent once the person signed in on that page. A wrong step fails with `sign-in`; the session is kept only in the system keychain |
 | `sources.sign_out` | `source` | Whether it was signed in. Ends the session with the service and forgets it |
+| `sources.contact_names` | `names` | How many it kept. `names` is `{ "<phone number or email address>": "<name>" }`, the names from Contacts that connectors showing people by phone number or email address (`imessage`) use from now on, instead of the ones given before; `{}` forgets them all. Phone numbers are compared in E.164 (`+15550100123`); one without a country code matches the end of one with it (7 digits or more) |
+
+A connector whose status has `"picks": true` (`photos-library`) reads only the containers the
+person picks, none until they pick one: its containers show `excluded` `true` unless picked;
+`sources.include` (with `name`?) picks one and `sources.exclude` drops it, and its setting keeps
+them as `include`. The Photos library names its albums `<library id>/<album id>`, so each
+Mac picks its own; picks of another Mac are not listed.
 
 ```json
 { "id": "whatsapp", "name": "WhatsApp", "kind": "connector", "reads": "The chats of WhatsApp for Mac",
@@ -520,6 +635,8 @@ source's id (`whatsapp`, `apple-mail`...).
 
 - `kind` is `importer` or `connector`. `permissions` are among `full-disk-access`, `sign-in`,
   `network`, `calendar`, `contacts`, `microphone` and `photos`.
+  `media`, when `true`, says the connector downloads photos and files up to a size
+  `sources.media` sets (a client shows that choice when connecting it).
 - `state` is `importer`, `off` (not connected), `paused`, `unavailable` (connected, but this
   machine has no such connector), `stopped` (`sources` or `capture` is off in `config.toml`),
   `running`, `idle`, `failing` (its last run failed; it tries again later, waiting twice as long
@@ -528,6 +645,14 @@ source's id (`whatsapp`, `apple-mail`...).
   missing). `last_error` is `{ "kind", "message", "at" }`. `notice`, when there is one, is
   what the connector said after its last run that went well, such as what it could not bring
   in yet.
+- `readiness`, when the connector can tell cheaply (a folder listed or a file opened, never a
+  database read, the network or a system prompt), says whether it could read on this machine
+  now, connected or not: `{ "state": "ready" }` (it may still need to be signed in),
+  `{ "state": "unsupported", "message" }` (this build of Knode cannot use it, such as one built
+  without the Google, Slack or Telegram app id) or `{ "state": "blocked", "kind", "message" }`,
+  with `kind` as in `last_error`: `permission` without Full Disk Access, `unavailable` when there
+  is nothing to read yet (Apple Mail with no account). It is read again at every list, so a
+  permission granted shows at the next one. Apps use it to guide the person before connecting.
 - Times are milliseconds since 1970. With `from-today`, nothing older than `since`, the start of
   the day it was connected, is brought in.
 
@@ -570,8 +695,15 @@ and find the same `chat` nodes by Telegram's chat id. Chats are excluded by that
 `sources.containers` lists them); secret chats never reach the API and are not read. Photos and
 files up to 20 MB are attached; larger ones are named in the text. When Telegram asks to wait
 (a flood wait), the connector waits up to 10 seconds within a run, and otherwise asks nothing
-until the wait is over. A build of Knode without a Telegram app id lists the connector, which
-reports `unavailable`.
+until the wait is over. A build of Knode without a Telegram app id lists the connector with `readiness`
+`unsupported`; signing in fails with `unavailable`.
+
+Knode Service never reads Contacts. The Mac app asks for access when the person wants names in
+Messages and gives them with `sources.contact_names`, again when they change. The service keeps
+them in memory and in `$KNODE_HOME/sources/contact-names.json`, which only its owner can read, so
+they are there after a restart before the app opens; they are never written to a space, except
+as the names of people in what a connector brings in. Nodes already brought in keep the names
+they had.
 
 The `imap` connector reads any mail account over IMAP with TLS (port 993; never plain text or
 `STARTTLS`), signed in with the address and an app password, checked by signing in once. Every
@@ -586,14 +718,177 @@ run lists the messages (from the day it was connected with `from-today`), later 
 `users.history.list`; when Google no longer has the history it lists again what arrived from a
 day before the last good run, at most 2000 messages. Labels are excluded by their id (`INBOX`,
 `Label_12`); spam and trash are never read. A build of Knode without a Google client id
-(`KNODE_GOOGLE_CLIENT_ID` when it is built, or at run time) lists the connector, which reports
-`unavailable`.
+(`KNODE_GOOGLE_CLIENT_ID` when it is built, or at run time) lists the connector with
+`readiness` `unsupported`; signing in or running it fails with `unavailable`.
 
 Both write through the mail importer: one `email` node per thread, and a message already in the
 space from a Google Takeout `.mbox`, Apple Mail or the other connector is found by its
 `Message-ID` and not added again. Their secrets (the app password, the refresh token) are kept
 only in the system keychain, and are forgotten when the connector signs out or is disconnected
 from the last space that had it.
+
+The `calendar` and `photos-library` connectors are run by the Knode app, not by the service
+(see Calendar and Photos library, below).
+
+## Calendar
+
+The calendars of a Mac are reached only through EventKit, which only the app can use. So the
+`calendar` connector is *app-driven*: Knode Service lists it with the other connectors
+(`permissions` `["calendar"]`, `container` `calendar`), keeps its settings in each space
+(`source.calendar`: on, the history, the calendars excluded) and its state on this machine, and
+never runs it itself. Instead it asks the app to run it by setting its `next_run` (after a good
+run, 15 minutes later; at once after `sources.run` or `calendar.configure`). The app asks each
+space what it wants (`calendar.plan`), reads those calendars and days with EventKit, and hands the
+events to `calendar.sync`, which writes them with the provenance
+`{ "kind": "system", "actor": "calendar" }`. Without calendar access the app says so with
+`calendar.fail`, and the source shows `needs-attention`. `sources.containers` lists the calendars
+the app last reported with `calendar.calendars`. All `calendar.*` methods are for people only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `calendar.plan` | `space` | `{ "on", "start", "end", "exclude", "attendee_emails", "next_run"? }`: whether to read anything for the space (off when paused or when `sources` or `capture` is off in `config.toml`), the days to read (Unix milliseconds), the ids of the calendars excluded (never read), whether attendees' addresses are written, and when the service asks for the next run. Fails with `invalid` when the source is not connected. |
+| `calendar.calendars` | `calendars` (`[{ "id", "name" }]`) | `true`. The calendars this Mac has, for `sources.containers`. Kept in memory. |
+| `calendar.sync` | `space`, `calendars`, `start`?, `end`?, `events` | `{ "written": { "created", "updated", "unchanged", "skipped" }, "missing", "source" }`, `source` as `sources.list` shows it. `calendars` are the calendars read for this request (`[{ "id", "name" }]`, never the excluded ones): only their events can be missing. Writes nothing when the source is paused or sources are off. The window is the plan's, narrowed to `start`/`end` when given. `missing` lists the events the space has, of a calendar read and in the window, that are not among `events` (`[{ "key", "external_id", "occurrence"?, "calendar_id" }]`); nothing is marked for them (see below). Records the run (`last_run`, `items`, the cursor `{ "start", "end" }`) and asks for the next one in 15 minutes. |
+| `calendar.remove` | `space`, `keys` | `{ "removed", "source" }`. Marks the events with these keys `removed`: those of `missing` the app found gone from their calendar. Events of excluded calendars, events already removed and unknown keys are left alone; nothing is marked when the source is paused or sources are off. Adds the events marked to the run's `items`. |
+| `calendar.fail` | `space`, `kind` (`permission`, `unavailable` or `failed`), `message` | The source, with the run failed: `permission` and `unavailable` show `needs-attention`. |
+| `calendar.current` | `space`, `at`? (now) | The event happening at `at`, or `null`: a timed event (not all-day, cancelled or removed) that starts at most 10 minutes after `at` and has not ended; one with a call link first, then the one that started closest. `{ "id", "title", "start", "end", "all_day", "calendar"?, "call_link"?, "status", "project"? }`. |
+| `calendar.link` | `space`, `id` (a recording or any node), `event`, `project`?, `by` | The event. Links `id` to it `related` and, when `project` is given and the event is part of no project, the event `part-of` it. Fails with `invalid` for a node that is not an event. |
+| `calendar.options` | `space` | `{ "days_back", "days_ahead", "attendee_emails" }`: 30, 14 and `false` unless changed. Kept in the space setting `calendar.options` (JSON; absent for the defaults). |
+| `calendar.configure` | `space`, `days_back`?, `days_ahead`?, `attendee_emails`?, `by` | The options, after the change. `days_back` is at most 3650, `days_ahead` at most 365. |
+
+An event in `calendar.sync`:
+
+```json
+{ "external_id": "040000008200E00074C5B7101A82E008…", "occurrence": 1795510800000,
+  "calendar_id": "8F2C…", "calendar": "Work", "title": "Weekly sync",
+  "start": 1795510800000, "end": 1795514400000, "all_day": false,
+  "location": "Room 3", "url": "https://zoom.us/j/123", "notes": "Agenda…",
+  "attendees": [{ "name": "Grace Hopper", "email": "grace@example.com" }], "status": "confirmed" }
+```
+
+`external_id` is EventKit's `calendarItemExternalIdentifier`, the same on every device;
+`occurrence`, only for an occurrence of a recurring event, is when it was planned to start (it
+does not move when that occurrence is moved). `status` is `confirmed`, `tentative` or
+`cancelled`.
+
+Each event is one node of kind `event`, found again by its key, `event.key`: `external_id`, then
+`@<occurrence>` for an occurrence. Its title is the event's title and the local day it starts,
+`Weekly sync (2026-11-24)`; its body says when, where, the call link, who and the calendar, then
+the notes, cut at 1500 characters. Its properties: `event.key`, `event.external_id`,
+`event.title`, `event.calendar_id`, `event.calendar`, `event.start`, `event.end`, `event.day`
+(`YYYY-MM-DD`), `event.all_day`, `event.recurring`, `event.status` (`confirmed`, `tentative`,
+`cancelled` or `removed`), `event.location`, `event.call_link` (a Zoom, Google Meet, Teams,
+Webex, Whereby, Jitsi, FaceTime or similar link found in the event's link, place or notes),
+`event.attendees` and, only when the space asks, `event.attendee_emails` (JSON lists). Attendees
+are named; one known only by address is left out unless the space asks for addresses, and one
+named like a `person` node of the space is written as a `[[link]]` to it.
+
+Writing the same events again changes nothing; an event that changed is brought in step. Events
+outside the window, of excluded calendars, or cancelled before they were ever written are left
+out. A cancelled event is marked (`**Cancelled.**` and its status), never deleted. When two events
+would have the same title (same title, same day), the later gets `Weekly sync (2026-11-24) 2`,
+then ` 3`, so a `[[link]]` finds one node. Events of a calendar excluded or not read are never
+changed.
+
+An event the space has, of a calendar read and inside the window, that is no longer among the
+events read is either gone from its calendar or was moved outside the window (the window is
+checked against where the space last saw it). So `calendar.sync` does not mark it: it lists it in
+`missing`, and the app asks EventKit (`calendarItems(withExternalIdentifier:)`, among the
+calendars read) whether the event is still there: an event that does not repeat is gone when
+there is no such item; an occurrence is gone when its series is gone, or when the series is
+there but no occurrence planned at `occurrence` is (neither at its planned time nor detached and
+moved elsewhere). The app sends the keys found gone to `calendar.remove`, which marks them
+`removed` (`**Removed from the calendar.**`); one that comes back is restored. An event that only
+moved is left as it was, and brought in step when the window reaches it again.
+
+The app hands a window over in batches of at most 31 days, each a `calendar.sync` with its own
+`start` and `end`, so a request stays well below the 16 MB a line may have; it sends at most the
+first 1600 characters of an event's notes (the body keeps 1500).
+
+The window: from `days_back` days before the start of today (with the history `from-today`,
+never before the day the source was connected) to `days_ahead` days after the end of today.
+
+## Photos library
+
+The Photos library of a Mac is reached only through PhotoKit, which only the app can use. So the
+`photos-library` connector is *app-driven*, like the calendar: Knode Service lists it with the
+other connectors (`permissions` `["photos"]`, `container` `album`, `picks` `true`), keeps its
+settings in each space (on, the history, the albums picked) and its state on this machine, and
+never runs it itself; it asks the app to run it by setting its `next_run` (15 minutes after a run;
+at once after `sources.run` or a change of `photos_library.configure`). Only the albums the person
+picks are read, none until they pick one. A run of the app, for each space: `photos_library.plan`;
+list the identifiers of every asset in the albums picked; ask `photos_library.known` which the
+space has; export each new one and hand it to `photos_library.add`; end with
+`photos_library.sync`. Everything is written with the provenance
+`{ "kind": "system", "actor": "photos-library" }`. All `photos_library.*` methods are for people
+only.
+
+Asset and album identifiers mean something only in the library of one Mac, while a space (and the
+albums picked in it) can be read on several. So the Knode home of each Mac has a *library id*,
+made once (a ULID in `sources/photos-library/library`): every node the library adds keeps it,
+albums are reported to `sources.containers` as `<library id>/<album id>` so each Mac picks its
+own, and `photos_library.plan` gives only this Mac's picks, by their own identifiers. Only nodes
+of this library are found, known and marked. Next to it, `sources/photos-library/<space id>.json`
+keeps what the library did in each space on this Mac: the node each asset became, the assets whose
+node the person deleted (never added again: tombstones), and the assets that can never be added
+(not exported again). Losing it only means those may be tried again.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `photos_library.plan` | `space` | `{ "on", "library", "albums", "elsewhere", "since"?, "icloud", "room", "token"?, "next_run"? }`: whether to read anything (off when paused or when `sources` or `capture` is off in `config.toml`), this Mac's library id, the albums picked on this Mac (`[{ "id", "name" }]`, by their PhotoKit identifiers), whether albums are picked only on other Macs (this one reads nothing until the person picks some here), with the history `from-today` the start of the day it was connected (Unix milliseconds; older assets are left out), whether assets kept only in iCloud are downloaded, whether the space is under its soft limit (`storage.check`; when not, nothing new is added), the change token saved by the last run, and when the next run is asked for. Fails with `invalid` when the source is not connected. |
+| `photos_library.albums` | `albums` (`[{ "id", "name" }]`) | `true`. The albums this Mac has, for `sources.containers`, named there with the library id. Kept in memory. |
+| `photos_library.known` | `space`, `ids` | The identifiers of `ids` not to export, in order: the ones the space holds for this library, the ones whose node the person deleted, and the ones that failed for good. Nodes deleted since the last run become tombstones first. |
+| `photos_library.add` | `space`, `asset` | `{ "node", "created", "room" }`: the node (`{ "type": "photo", ... }` as `photos.get`, or `{ "type": "recording", ... }` as `recordings.get`), whether it is new, and whether the space is still under its soft limit. An asset the space holds is returned unchanged. Fails with `invalid` when the source is paused, for an asset taken before the day a `from-today` source was connected, or for an asset whose node the person deleted. A file that is there but cannot be added (`invalid`: too large, not supported) is remembered as failed for good. |
+| `photos_library.sync` | `space`, `albums`?, `present`?, `failed`? (`[{ "id", "reason" }]`), `token`?, `added`?, `waiting`?, `held`? | `{ "marked": { "removed", "restored" }, "source" }`. Brings the tombstones up to date and remembers the `failed` assets (exported but never addable: audio still over 100 MB, not supported). With `present` (every identifier in the albums picked now; the app leaves it out unless every album picked was found), marks this library's nodes whose assets are not among them and restores those back. Records the run (`last_items` = `added`, the cursor = `token`) with a notice when assets `waiting` for iCloud, `held` by the soft limit, or failed for good, and asks for the next run in 15 minutes. Marks nothing when the source is paused. |
+| `photos_library.fail` | `space`, `kind` (`permission`, `unavailable` or `failed`), `message` | The source, with the run failed: `permission` and `unavailable` show `needs-attention`. |
+| `photos_library.options` | `space` | `{ "icloud", "elsewhere" }`: `icloud` is `false` unless changed; `elsewhere` as in the plan. Kept in the space setting `photos_library.icloud` (`on`, else absent). |
+| `photos_library.configure` | `space`, `icloud`?, `by` | The options, after the change. |
+
+An asset in `photos_library.add`:
+
+```json
+{ "id": "9F983DBA-EC35-42B8-8773-B597CF782EDD/L0/001", "kind": "photo",
+  "path": "/private/var/folders/…/IMG_0042.HEIC", "title": "IMG_0042",
+  "created_at": 1795510800000, "metadata": { "width": 4032, "height": 3024, "latitude": 40.4, "longitude": -3.7 } }
+```
+
+`id` is the asset's PhotoKit `localIdentifier`, stable for a library on one Mac. `kind` is `photo`
+(`path` is the original, unchanged, with the photo's `metadata` as in `photos.create`) or `video`
+(`path` is the original or, for a video larger than 100 MB, the audio taken from it, with
+`original` naming the original, which stays in the library; `duration_ms` is its length, and
+`content` (`sha256:<hex>`) the hash of the original, computed by the app while exporting). Paths
+are absolute; the app deletes its exports after the call.
+
+A photo becomes a `photo` node (`photos.create`), a video a `recording` node with source `file`
+(`recordings.create` with `key` `photos-library:<library id>/<id>`, and `photos_library.content`);
+both are read or transcribed on the device like any other. Each keeps `photos_library.id` (the
+identifier), `photos_library.library` (the library id) and `photos_library.state` (`present` or
+`removed`). Adding the same asset again finds it by its identifier, so nothing is duplicated; an
+asset with the same content as a node the library made (a photo by its file's hash, a video by
+`content`) is that node, and its identifier is kept as an alias
+(`photos_library.alias.<hash>` = `<library id>/<id>`), so a rebuilt library or the same photo on
+another Mac adds nothing twice. A photo someone else added is never taken over: the library makes
+its own node (the file is stored once). An asset that left the albums read (deleted, taken out of
+the album, or an album no longer picked) is marked `removed` in `photos_library.state` only, so
+the body, which readings and transcripts rewrite, is never changed for it; it is never deleted,
+and one that comes back is restored.
+
+## Storage
+
+How much room a space takes and what fills it, and its limits. Sizes are computed on the device;
+blobs are counted once. All `storage.*` methods are for people only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `storage.summary` | `space`, `top`? (20, at most 200) | `{ "total", "kinds": { "notes", "photos", "videos", "audio", "other", "deleted" }, "nodes", "files", "photos", "recordings", "sources": [{ "actor", "kind", "size", "files" }], "largest": [{ "node", "title", "kind", "name", "size", "media_type", "added_by" }], "limits", "over" }`. `total` is the whole package on disk; `notes` the database (text, history, index) and `sync/`; `photos`, `videos`, `audio` and `other` the attached files by media type; `deleted` the files only deleted nodes use (a purge frees them). `sources` says who attached how much, largest first; `largest` lists the largest files of nodes that are not deleted. `over` is whether `total` is past the soft limit. |
+| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. |
+| `storage.configure` | `space`, `warn_at`?, `by` | The limits after the change. |
+
+The limits: `{ "max_file", "warn_at" }`. One file is at most `max_file` (100 MB). A video larger
+than that keeps only the audio taken from it, with the original left where it was. `warn_at` is the soft
+limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` never warns): past
+it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
+room is `attachment.remove`, which can be undone.
 
 ## Search
 

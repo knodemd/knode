@@ -27,11 +27,14 @@
 //! person changes the settings of a source.
 
 pub mod apple_mail;
+pub mod calendar;
+pub mod contacts;
 pub mod gmail;
 pub mod imap;
 mod mail_live;
 #[cfg(test)]
 mod mail_test_support;
+pub mod photos_library;
 pub(crate) mod runtime;
 pub mod telegram;
 
@@ -46,13 +49,15 @@ use std::time::Duration;
 use knode_format::{Provenance, Space, Timestamp};
 pub use knode_ingest::sources::{
     Batch, Connector, Container, Cursor, FetchRequest, Fetched, FileStamp, History, NoSecrets,
-    Permission, Secrets, SignInState, SignInStep, SourceError, SourceInfo, SourceKind, Trigger,
-    Written, is_source_id, provenance, sqlite, start_of_today,
+    Permission, Readiness, Secrets, SignInState, SignInStep, SourceError, SourceInfo, SourceKind,
+    Trigger, Written, is_source_id, provenance, sqlite, start_of_today,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::import::ImportSource;
 use crate::keys::{KeyStore, default_key_store, write_private};
+
+pub use contacts::{ContactBook, normalize_handle};
 
 pub(crate) use runtime::SourcesTask;
 
@@ -63,12 +68,20 @@ pub const SOURCES_DIR: &str = "sources";
 /// The file in [`SOURCES_DIR`] with the [`RunState`] of every space and source.
 pub const STATE_FILE: &str = "state.json";
 
-/// The connectors built into this version of Knode, for this system.
+/// The connectors built into this version of Knode, for this system, naming no one from
+/// Contacts.
+pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
+    builtin_connectors_with(&Arc::new(ContactBook::new()))
+}
+
+/// The connectors built into this version of Knode, for this system, the ones that show people
+/// by phone number or email address naming them from `contacts`.
 ///
 /// Each connector adds itself here once it implements [`Connector`].
 // Off macOS the connectors of the Mac are left out, and the first push follows `Vec::new()`.
 #[allow(clippy::vec_init_then_push)]
-pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
+pub fn builtin_connectors_with(contacts: &Arc<ContactBook>) -> Vec<Arc<dyn Connector>> {
+    let _ = contacts;
     let mut connectors: Vec<Arc<dyn Connector>> = Vec::new();
     #[cfg(target_os = "macos")]
     if let Some(apple_mail) = apple_mail::AppleMailConnector::local() {
@@ -76,7 +89,11 @@ pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
     }
     #[cfg(target_os = "macos")]
     if let Some(imessage) = knode_ingest::imessage::IMessageConnector::local() {
-        connectors.push(Arc::new(imessage));
+        connectors.push(Arc::new(imessage.with_names(contacts.clone())));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some(voice_memos) = knode_ingest::voice_memos::VoiceMemosConnector::local() {
+        connectors.push(Arc::new(voice_memos));
     }
     // WhatsApp for Mac, in the person's home folder. Listing it reads nothing: it runs only
     // in the spaces it is switched on in.
@@ -88,6 +105,13 @@ pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
             "Me",
         )));
     }
+    // Read by the Knode app through EventKit, and handed to the service with `calendar.sync`.
+    #[cfg(target_os = "macos")]
+    connectors.push(Arc::new(calendar::CalendarConnector));
+    // Read by the Knode app through PhotoKit, and handed to the service with
+    // `photos_library.add`.
+    #[cfg(target_os = "macos")]
+    connectors.push(Arc::new(photos_library::PhotosLibraryConnector));
     connectors.push(Arc::new(telegram::connector()));
     connectors.push(Arc::new(gmail::GmailConnector::new()));
     connectors.push(Arc::new(imap::ImapConnector::new()));
@@ -98,8 +122,13 @@ pub fn builtin_connectors() -> Vec<Arc<dyn Connector>> {
 /// How Knode Service runs connectors.
 #[derive(Clone)]
 pub struct SourcesOptions {
-    /// The connectors it knows. [`builtin_connectors`] by default.
+    /// The connectors it knows. By default [`builtin_connectors_with`] the
+    /// [`contacts`](Self::contacts).
     pub connectors: Vec<Arc<dyn Connector>>,
+    /// The names from Contacts the app gives with `sources.contact_names`, read from the Knode
+    /// home when the service starts. Connectors given here should name people from the same
+    /// book.
+    pub contacts: Arc<ContactBook>,
     /// How often `config.toml` and the settings of the spaces are read again, besides when a
     /// client changes them.
     pub settings_poll: Duration,
@@ -122,8 +151,10 @@ pub struct SourcesOptions {
 
 impl Default for SourcesOptions {
     fn default() -> Self {
+        let contacts = Arc::new(ContactBook::new());
         SourcesOptions {
-            connectors: builtin_connectors(),
+            connectors: builtin_connectors_with(&contacts),
+            contacts,
             settings_poll: Duration::from_secs(5),
             backoff: Duration::from_secs(30),
             max_backoff: Duration::from_secs(3600),
@@ -246,6 +277,11 @@ fn importer_info(source: ImportSource) -> SourceInfo {
             "The memory Claude Code keeps for each folder it works in",
             &[],
         ),
+        ImportSource::Media => (
+            "Photos, videos and audio",
+            "Photos, videos and audio files, read and transcribed on this Mac",
+            &[],
+        ),
     };
     SourceInfo {
         id: source.id().to_string(),
@@ -254,6 +290,8 @@ fn importer_info(source: ImportSource) -> SourceInfo {
         reads: reads.to_string(),
         permissions: permissions.to_vec(),
         container: None,
+        media: false,
+        picks: false,
     }
 }
 
@@ -274,6 +312,21 @@ pub struct SourceSetting {
     /// The chats, channels or folders excluded: never read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<Container>,
+    /// For a source that reads only what the person picks ([`SourceInfo::picks`]), the albums
+    /// picked: only these are read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<Container>,
+    /// The largest photo or file it downloads, in megabytes (`0` for none), for a connector
+    /// with [`SourceInfo::media`]; `None` for the connector's own default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_max_mb: Option<u64>,
+}
+
+impl SourceSetting {
+    /// [`media_max_mb`](Self::media_max_mb) in bytes, as a [`FetchRequest`] takes it.
+    pub fn media_max_bytes(&self) -> Option<u64> {
+        self.media_max_mb.map(|mb| mb.saturating_mul(1024 * 1024))
+    }
 }
 
 /// What a connector did on this machine for one space, kept in [`STATE_FILE`].
@@ -380,6 +433,46 @@ pub struct SourceStatus {
     /// When it runs next, at the latest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_run: Option<Timestamp>,
+    /// Whether the connector could read on this machine now, when it can tell: so an app can
+    /// guide the person before connecting it, and notice a permission being granted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<SourceReadiness>,
+}
+
+/// Whether a connector could read on this machine now: `readiness` in `sources.list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum SourceReadiness {
+    /// It could read now (it may still need to be signed in).
+    Ready,
+    /// This build of Knode cannot use it, such as one built without the app's client id.
+    Unsupported {
+        /// Why, for people.
+        message: String,
+    },
+    /// It could not read now: `kind` is the error it would fail with (`permission` without
+    /// Full Disk Access, `unavailable` when there is nothing to read yet).
+    Blocked {
+        /// A stable name, as in [`LastError::kind`].
+        kind: String,
+        /// What to do, for people.
+        message: String,
+    },
+}
+
+impl SourceReadiness {
+    /// What a connector says, or `None` when it cannot tell.
+    pub fn of(connector: &dyn Connector) -> Option<SourceReadiness> {
+        match connector.readiness() {
+            Readiness::Unknown => None,
+            Readiness::Ready => Some(SourceReadiness::Ready),
+            Readiness::Unsupported(message) => Some(SourceReadiness::Unsupported { message }),
+            Readiness::Blocked(error) => Some(SourceReadiness::Blocked {
+                kind: error.kind().to_string(),
+                message: error.to_string(),
+            }),
+        }
+    }
 }
 
 /// The sources of one space, as `sources.status` returns them.
@@ -430,11 +523,23 @@ pub(crate) struct SourceParams {
     /// The step of signing in, for `sources.sign_in`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<SignInStep>,
+    /// The largest photo or file downloaded, in megabytes, for `sources.media`; none for the
+    /// connector's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mb: Option<u64>,
+    /// Phone numbers and email addresses to names, for `sources.contact_names`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<BTreeMap<String, String>>,
 }
+
+/// The containers the app reported for a connector it runs, with the prefix of this machine's
+/// container ids, if any.
+type Reported = (Option<String>, Vec<Container>);
 
 /// The connectors a service knows, with what they did on this machine.
 pub(crate) struct Registry {
     connectors: Vec<Arc<dyn Connector>>,
+    contacts: Arc<ContactBook>,
     home: PathBuf,
     states: Mutex<StateFile>,
     /// The keys of the sources running now: `<space id>/<source id>`.
@@ -442,21 +547,77 @@ pub(crate) struct Registry {
     /// Whether the runtime runs connectors: false when it is not started, or `sources` or
     /// `capture` is off.
     active: std::sync::atomic::AtomicBool,
+    /// The containers the app last reported for each connector it runs ([`Trigger::App`]), by
+    /// source id, with the prefix every id of this machine's containers starts with, if any
+    /// (the Photos library's id: picks of other Macs are not this machine's). Kept in memory:
+    /// the app reports them again whenever it runs the source.
+    reported: Mutex<BTreeMap<String, Reported>>,
 }
 
 impl Registry {
     pub(crate) fn new(home: &Path, connectors: Vec<Arc<dyn Connector>>) -> Self {
+        Self::with_contacts(home, connectors, Arc::new(ContactBook::new()))
+    }
+
+    /// A registry whose connectors name people from `contacts`, filled with the names kept in
+    /// the Knode home.
+    pub(crate) fn with_contacts(
+        home: &Path,
+        connectors: Vec<Arc<dyn Connector>>,
+        contacts: Arc<ContactBook>,
+    ) -> Self {
+        contacts.load(home);
         Registry {
             connectors,
+            contacts,
             home: home.to_path_buf(),
             states: Mutex::new(StateFile::load(home)),
             running: Mutex::new(Vec::new()),
             active: std::sync::atomic::AtomicBool::new(false),
+            reported: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// Whether the connector `id` is run by the app ([`Trigger::App`]), not by the service.
+    pub(crate) fn is_app_driven(&self, id: &str) -> bool {
+        self.connector(id)
+            .is_some_and(|c| matches!(c.trigger(), Trigger::App))
+    }
+
+    /// Keeps the containers the app has now for a connector it runs: `sources.containers`
+    /// lists them.
+    /// `scope` is the prefix of every id of this machine's containers, when ids are qualified by
+    /// something only this machine has: picked containers of another scope are then not listed.
+    pub(crate) fn report_containers(
+        &self,
+        id: &str,
+        scope: Option<String>,
+        containers: Vec<Container>,
+    ) {
+        self.reported
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(id.to_string(), (scope, containers));
+    }
+
+    /// The name the app last reported for a container of a connector it runs.
+    pub(crate) fn reported_name(&self, id: &str, container: &str) -> Option<String> {
+        self.reported
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)?
+            .1
+            .iter()
+            .find(|c| c.id == container)
+            .map(|c| c.name.clone())
     }
 
     pub(crate) fn connector(&self, id: &str) -> Option<&Arc<dyn Connector>> {
         self.connectors.iter().find(|c| c.info().id == id)
+    }
+
+    pub(crate) fn contacts(&self) -> &ContactBook {
+        &self.contacts
     }
 
     pub(crate) fn connectors(&self) -> &[Arc<dyn Connector>] {
@@ -524,6 +685,7 @@ impl Registry {
             last_error: None,
             notice: None,
             next_run: None,
+            readiness: None,
         }));
         Ok(out)
     }
@@ -553,7 +715,9 @@ impl Registry {
     ) -> SourceStatus {
         let key = state_key(space_id, &info.id);
         let run = self.states().get(&key).cloned().unwrap_or_default();
-        let available = self.connector(&info.id).is_some();
+        let connector = self.connector(&info.id);
+        let available = connector.is_some();
+        let readiness = connector.and_then(|c| SourceReadiness::of(c.as_ref()));
         let state = match &setting {
             None => SourceState::Off,
             Some(_) if !available => SourceState::Unavailable,
@@ -580,6 +744,7 @@ impl Registry {
             last_error: run.last_error,
             notice: run.notice,
             next_run: run.next_run,
+            readiness,
         }
     }
 
@@ -629,12 +794,24 @@ impl Registry {
             excluded: &setting.exclude,
             max_items: 0,
             secrets: &secrets,
+            media_max_bytes: None,
         };
-        let listed = connector
-            .check()
-            .and_then(|()| connector.containers(&request));
+        let listed = connector.check().and_then(|()| {
+            if matches!(connector.trigger(), Trigger::App) {
+                Ok(self
+                    .reported
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_default())
+            } else {
+                Ok((None, connector.containers(&request)?))
+            }
+        });
         connector.finished();
-        let mut out: Vec<ContainerInfo> = listed?
+        let (scope, listed) = listed?;
+        let mut out: Vec<ContainerInfo> = listed
             .into_iter()
             .map(|container| ContainerInfo {
                 excluded: setting.exclude.iter().any(|e| e.id == container.id),
@@ -647,6 +824,23 @@ impl Registry {
                     container: excluded.clone(),
                     excluded: true,
                 });
+            }
+        }
+        if connector.info().picks {
+            // Only the picked ones are read: every other one shows as left out, and a picked one
+            // the source no longer lists is kept, so it can be dropped. Picks of another
+            // machine (another scope) are that machine's to show.
+            for info in &mut out {
+                info.excluded = !setting.include.iter().any(|i| i.id == info.container.id);
+            }
+            let ours = |c: &Container| scope.as_deref().is_none_or(|s| c.id.starts_with(s));
+            for picked in setting.include.iter().filter(|c| ours(c)) {
+                if !out.iter().any(|c| c.container.id == picked.id) {
+                    out.push(ContainerInfo {
+                        container: picked.clone(),
+                        excluded: false,
+                    });
+                }
             }
         }
         Ok(out)
@@ -955,7 +1149,25 @@ pub fn connect_with(
         connected_at: Timestamp::now(),
         since: start_of_today(),
         exclude: Vec::new(),
+        media_max_mb: None,
+        include: Vec::new(),
     };
+    write_setting(space, id, Some(&setting), by)?;
+    Ok(setting)
+}
+
+/// Sets the largest photo or file a connected source downloads, in megabytes (`0` for none), or
+/// `None` for the connector's own default. It counts from its next run; what was brought in
+/// stays as it is. Returns its settings.
+pub fn set_media_limit(
+    space: &mut Space,
+    id: &str,
+    max_mb: Option<u64>,
+    by: &Provenance,
+) -> knode_format::Result<SourceSetting> {
+    person(by)?;
+    let mut setting = source_setting(space, id)?.ok_or_else(|| not_connected(id))?;
+    setting.media_max_mb = max_mb;
     write_setting(space, id, Some(&setting), by)?;
     Ok(setting)
 }
@@ -1018,6 +1230,50 @@ pub fn include(
         )));
     }
     write_setting(space, id, Some(&setting), by)?;
+    Ok(setting)
+}
+
+/// Picks a container (an album) for a source that reads only what the person picks: it is read
+/// from now on. Picking one picked already renames it. Returns the settings.
+pub fn pick(
+    space: &mut Space,
+    id: &str,
+    container: Container,
+    by: &Provenance,
+) -> knode_format::Result<SourceSetting> {
+    person(by)?;
+    let container_id = container.id.trim().to_string();
+    if container_id.is_empty() {
+        return Err(invalid("the id of what to pick is empty"));
+    }
+    let mut setting = source_setting(space, id)?.ok_or_else(|| not_connected(id))?;
+    let name = match container.name.trim() {
+        "" => container_id.clone(),
+        name => name.to_string(),
+    };
+    match setting.include.iter_mut().find(|c| c.id == container_id) {
+        Some(existing) => existing.name = name,
+        None => setting.include.push(Container::new(container_id, name)),
+    }
+    write_setting(space, id, Some(&setting), by)?;
+    Ok(setting)
+}
+
+/// Drops a container picked before: it is not read any more; what came from it stays. Dropping
+/// one that is not picked changes nothing. Returns the settings.
+pub fn unpick(
+    space: &mut Space,
+    id: &str,
+    container_id: &str,
+    by: &Provenance,
+) -> knode_format::Result<SourceSetting> {
+    person(by)?;
+    let mut setting = source_setting(space, id)?.ok_or_else(|| not_connected(id))?;
+    let before = setting.include.len();
+    setting.include.retain(|c| c.id != container_id.trim());
+    if setting.include.len() != before {
+        write_setting(space, id, Some(&setting), by)?;
+    }
     Ok(setting)
 }
 

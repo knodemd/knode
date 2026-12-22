@@ -903,7 +903,7 @@ pub(crate) fn summary(row: &Row<'_>) -> rusqlite::Result<NodeSummary> {
     })
 }
 
-fn tags_of(conn: &Connection, id: &NodeId) -> Result<Vec<String>> {
+pub(crate) fn tags_of(conn: &Connection, id: &NodeId) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached("SELECT tag FROM tags WHERE node_id = ?1 ORDER BY tag")?;
     let rows = stmt.query_map([id.to_string()], |row| row.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1128,7 +1128,7 @@ fn relative_target(tx: &Connection, from: Option<&NodeId>, target: &str) -> Resu
 /// Turns the unresolved links waiting for the file `path` into `mentions` links to `id`:
 /// those written as the path or as any of its endings that still has a `/`, with or without
 /// `.md`. `Work/Projects/Plan.md` takes `[[Work/Projects/Plan]]` and `[[Projects/Plan.md]]`.
-fn resolve_waiting_paths(
+pub(crate) fn resolve_waiting_paths(
     tx: &Transaction<'_>,
     id: &NodeId,
     path: &str,
@@ -1173,14 +1173,7 @@ fn apply_body_links(
         if attached.contains(link.destination.as_str()) {
             continue;
         }
-        let mut found = resolve(tx, Some(id), &link.destination)?;
-        if found.is_none() && link.heading.is_some() {
-            found = resolve(tx, Some(id), &link.target)?;
-        }
-        if found.is_none() {
-            found = resolve_path(tx, Some(id), &link.target)?;
-        }
-        match found {
+        match resolve_body_link(tx, id, link)? {
             Some(target) => {
                 targets.insert(target);
             }
@@ -1222,6 +1215,44 @@ fn apply_body_links(
         )?;
     }
     Ok(())
+}
+
+/// The node a link in the body of `id` points at, if any.
+fn resolve_body_link(
+    conn: &Connection,
+    id: &NodeId,
+    link: &knode_md::WikiLink,
+) -> Result<Option<String>> {
+    let mut found = resolve(conn, Some(id), &link.destination)?;
+    if found.is_none() && link.heading.is_some() {
+        found = resolve(conn, Some(id), &link.target)?;
+    }
+    if found.is_none() {
+        found = resolve_path(conn, Some(id), &link.target)?;
+    }
+    Ok(found)
+}
+
+/// The links in the body of `id` that point at a node: what each would wait for if that node
+/// were not there, which is what the author wrote, and the node.
+pub(crate) fn resolved_body_links(
+    conn: &Connection,
+    id: &NodeId,
+    body: &str,
+) -> Result<Vec<(String, NodeId)>> {
+    let attached = attachments::attachment_names(conn, id)?;
+    let mut out = Vec::new();
+    for link in &knode_md::extract(body).links {
+        if attached.contains(link.destination.as_str()) {
+            continue;
+        }
+        if let Some(to) = resolve_body_link(conn, id, link)? {
+            let text = relative_target(conn, Some(id), &link.target)?
+                .unwrap_or_else(|| link.target.clone());
+            out.push((text, NodeId::parse(&to)?));
+        }
+    }
+    Ok(out)
 }
 
 /// Reads a node's body again for its `[[links]]`, after its attachments changed.
@@ -1299,7 +1330,7 @@ fn resolve_again_near(
 }
 
 /// Turns the unresolved links waiting for `title` into `mentions` links to `id`.
-fn resolve_waiting_links(
+pub(crate) fn resolve_waiting_links(
     tx: &Transaction<'_>,
     id: &NodeId,
     title: &str,
