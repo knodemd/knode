@@ -5,13 +5,13 @@
 //! These functions work on an open space, so the CLI can use them when the service cannot run.
 //! Only a person changes the name, the settings and the folders of a space.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use knode_format::{
     ActorKind, Folder, FolderProject, FolderSpec, NodeId, Provenance, Space, folder_kinds,
-    link_kinds, setting_keys,
+    link_kinds, property_keys, setting_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -719,24 +719,32 @@ pub fn working_space<'a>(spaces: &'a [SpaceFolders], folder: &Path) -> Option<&'
 
 /// Links every conversation held in a project folder of the space `part-of` the project of the
 /// folder nearest to it, by the rule capture routes with, and returns those it linked. One that
-/// is already part of something, or was and no longer is, is left as it is.
+/// is already part of something, or was and no longer is, is left as it is, and so is one whose
+/// session is in `taken_out`: someone took it out of a project in another space. One whose
+/// nearest folder has no project is not given to the project of a folder around it.
 pub(crate) fn link_conversations(
     space: &mut Space,
+    taken_out: &BTreeSet<String>,
     by: &Provenance,
 ) -> knode_format::Result<Vec<NodeId>> {
-    let folders: Vec<(String, NodeId)> = space
+    let folders: Vec<(String, Option<NodeId>)> = space
         .folders_with_projects()?
         .into_iter()
         .filter(|(folder, _)| folder.kind == folder_kinds::PROJECT)
-        .filter_map(|(folder, project)| Some((folder.path, project?.id)))
+        .map(|(folder, project)| (folder.path, project.map(|p| p.id)))
         .collect();
-    if folders.is_empty() {
+    if folders.iter().all(|(_, project)| project.is_none()) {
         return Ok(Vec::new());
     }
     let mut linked = Vec::new();
     for (id, held_in) in space.conversations_without_project()? {
         let recorded = record_path(Path::new(&held_in));
-        if let Some((_, project)) = nearest(&folders, |(path, _)| path, &recorded).first() {
+        let nearest = nearest(&folders, |(path, _)| path, &recorded);
+        let Some(project) = nearest.iter().find_map(|(_, project)| project.as_ref()) else {
+            continue;
+        };
+        let session = space.property(&id, property_keys::CONVERSATION_SESSION)?;
+        if !session.is_some_and(|session| taken_out.contains(&session)) {
             space.link(&id, project, link_kinds::PART_OF, by)?;
             linked.push(id);
         }
@@ -1102,5 +1110,45 @@ mod tests {
         assert_eq!(ids("/code/site"), ["w1", "p1"]);
         assert!(ids("/code/sitemap").is_empty());
         assert!(ids("/other").is_empty());
+    }
+
+    #[test]
+    fn conversations_join_the_project_of_the_nearest_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Work.knode"), "Work").unwrap();
+        let ada = Provenance::person("Ada");
+        let folder = |space: &mut Space, path: &str| {
+            let spec = FolderSpec {
+                id: None,
+                kind: folder_kinds::PROJECT.into(),
+                path: path.into(),
+                capture: true,
+                rules: serde_json::json!({}),
+            };
+            space.add_folder(&spec, &ada).unwrap().project.unwrap().node
+        };
+        let code = folder(&mut space, "/code");
+        let web = folder(&mut space, "/code/web");
+        space.delete_node(&web.id, &ada).unwrap();
+        let conversation = |space: &mut Space, held_in: &str, session: &str| {
+            let node = knode_format::NewNode::note(session, "Hello").with_kind("conversation");
+            let id = space.create_node(node, &ada).unwrap().id;
+            for (key, value) in [
+                (property_keys::CONVERSATION_PROJECT, held_in),
+                (property_keys::CONVERSATION_SESSION, session),
+            ] {
+                space.set_property(&id, key, value, &ada).unwrap();
+            }
+            id
+        };
+        let joins = conversation(&mut space, "/code/api", "joins");
+        // Its folder has no project: it is not given to the one around it.
+        conversation(&mut space, "/code/web/src", "inner");
+        // Someone took the same session out of a project in another space.
+        conversation(&mut space, "/code/api", "out");
+        let out = BTreeSet::from(["out".to_string()]);
+        let linked = link_conversations(&mut space, &out, &Provenance::system()).unwrap();
+        assert_eq!(linked, [joins]);
+        assert_eq!(space.links_from(&joins).unwrap()[0].to, code.id);
     }
 }

@@ -20,7 +20,7 @@
 //! interleave with theirs, and every node it creates or changes is announced with `changed`.
 //! Locks are always taken in the order capture, then space.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -637,16 +637,37 @@ fn start(
 /// Links the conversations of every space capture writes to with their projects, also those
 /// captured before their folder had one, or before Knode made these links.
 fn link_all_to_projects(state: &State, routes: &Routes) {
+    let taken_out = sessions_taken_out(state, routes);
     for target in routes.spaces.values().filter(|t| t.capture) {
-        link_to_projects(state, &target.path);
+        link_to_projects(state, &target.path, &taken_out);
     }
+}
+
+/// The sessions someone took out of a project, in any space: after a project moves to another
+/// space, their conversations are captured there too, and must not join it again.
+fn sessions_taken_out(state: &State, routes: &Routes) -> BTreeSet<String> {
+    let mut sessions = BTreeSet::new();
+    for target in routes.spaces.values() {
+        let Ok(space) = state.space(&target.path) else {
+            continue;
+        };
+        match lock(&space).sessions_taken_out() {
+            Ok(found) => sessions.extend(found),
+            Err(error) => eprintln!(
+                "Knode Service: cannot read the links of {}: {error}",
+                target.path.display()
+            ),
+        }
+    }
+    sessions
 }
 
 /// Links the conversations of a space held in its project folders with their projects, and
 /// announces it.
-fn link_to_projects(state: &State, path: &Path) {
+fn link_to_projects(state: &State, path: &Path, taken_out: &BTreeSet<String>) {
     let linked = state.space(path).map_err(|e| e.message).and_then(|space| {
-        link_conversations(&mut lock(&space), &Provenance::system()).map_err(|e| e.to_string())
+        link_conversations(&mut lock(&space), taken_out, &Provenance::system())
+            .map_err(|e| e.to_string())
     });
     match linked {
         Ok(linked) => {
@@ -684,8 +705,11 @@ fn report(state: &State, router: &Router, result: Result<CaptureReport, CaptureE
                     }
                 }
             }
-            for path in &grown {
-                link_to_projects(state, path);
+            if !grown.is_empty() {
+                let taken_out = sessions_taken_out(state, &router.routes());
+                for path in &grown {
+                    link_to_projects(state, path, &taken_out);
+                }
             }
             for (path, error) in &report.failed {
                 eprintln!(

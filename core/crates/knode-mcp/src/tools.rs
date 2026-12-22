@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use knode_format::{
     ActorKind, Change, ChangeId, HybridHit, Link, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
-    Project, Provenance, SearchMode, actions, link_kinds,
+    Project, Provenance, SearchMode, actions, kinds, link_kinds,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -974,6 +974,9 @@ fn ambiguous_links(backend: &dyn Backend, node: &Node) -> Result<Vec<AmbiguousLi
                     );
                 }
                 let targets = linked.as_deref().unwrap_or_default();
+                // A project goes first, as the space resolves links: the other may be linked
+                // by its id in the same text.
+                named.sort_by_key(|n| n.kind != kinds::PROJECT);
                 // None when the link names an attachment of the node instead.
                 if let Some(at) = named.iter().position(|n| targets.contains(&n.id)) {
                     let linked = named.remove(at);

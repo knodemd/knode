@@ -571,6 +571,11 @@ fn a_new_space_turned_off_stays_off() {
 fn a_captured_conversation_is_part_of_the_project_of_its_folder() {
     let f = Fixture::new();
     let client = f.client();
+    // The folders exist before capture starts: a file written into a folder created a moment
+    // earlier may only be found by the next rescan.
+    let inside = format!("{PROJECT}/web");
+    f.session(&inside, "after");
+    f.session(PRIVATE, "other");
     f.write_config("");
     // Captured before the folder was added: linked once it is.
     append(
@@ -595,7 +600,6 @@ fn a_captured_conversation_is_part_of_the_project_of_its_folder() {
     });
 
     // A new one in a folder inside it, and one held elsewhere.
-    let inside = format!("{PROJECT}/web");
     append(
         &f.session(&inside, "after"),
         &record(&inside, "after", "user", 1, "Held after"),

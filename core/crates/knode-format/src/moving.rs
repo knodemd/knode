@@ -665,12 +665,18 @@ fn copy_into(
     )?;
 
     // The old history of nodes that come back is replaced by the history they bring, which has
-    // every version they had here.
+    // every version they had here. What was taken out of a project here and did not move with it
+    // is only known here: it is kept, so it does not go back in.
+    let ids: Vec<String> = plan.nodes.iter().map(ToString::to_string).collect();
+    let moving_ids = serde_json::json!(ids).to_string();
     for id in &plan.returning {
         let id = id.to_string();
         tx.execute(
-            "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
-            [&id],
+            "DELETE FROM link_history
+             WHERE source_id = ?1
+                OR (target_id = ?1
+                    AND (kind <> ?2 OR source_id IN (SELECT value FROM json_each(?3))))",
+            params![id, link_kinds::PART_OF, moving_ids],
         )?;
         tx.execute("DELETE FROM history WHERE node_id = ?1", [&id])?;
         tx.execute("DELETE FROM attachments WHERE node_id = ?1", [&id])?;
@@ -1142,8 +1148,14 @@ fn later_changes(
         let id = id.to_string();
         for sql in [
             "SELECT change_id FROM history WHERE node_id = ?1 AND change_id > ?2",
-            "SELECT change_id FROM link_history
-             WHERE (source_id = ?1 OR target_id = ?1) AND change_id > ?2",
+            // A conversation Knode itself put in the project (section 15.5) is nobody's work on
+            // the nodes that moved: it only stops being part of it.
+            "SELECT l.change_id FROM link_history l
+             LEFT JOIN changes c ON c.id = l.change_id
+             LEFT JOIN provenance p ON p.id = c.changed_by
+             WHERE (l.source_id = ?1 OR l.target_id = ?1) AND l.change_id > ?2
+               AND NOT (l.target_id = ?1 AND l.kind = 'part-of' AND l.op = 'create'
+                        AND p.actor_kind IS 'system')",
             "SELECT id FROM changes WHERE subject = ?1 AND id > ?2",
         ] {
             let mut stmt = conn.prepare_cached(sql)?;

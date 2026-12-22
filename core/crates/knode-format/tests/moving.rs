@@ -642,3 +642,82 @@ fn a_move_is_undone_in_the_space_it_went_to() {
     assert!(s.personal.get_node(&solo).unwrap().is_none());
     assert!(other.get_node(&solo).unwrap().is_some());
 }
+
+fn conversation(space: &mut Space, title: &str, session: &str) -> NodeId {
+    let id = space
+        .create_node(
+            NewNode {
+                kind: kinds::CONVERSATION.into(),
+                ..NewNode::note(title, "Hello")
+            },
+            &claude(),
+        )
+        .unwrap()
+        .id;
+    for (key, value) in [
+        (property_keys::CONVERSATION_PROJECT, "~/work/acme"),
+        (property_keys::CONVERSATION_SESSION, session),
+    ] {
+        space.set_property(&id, key, value, &claude()).unwrap();
+    }
+    id
+}
+
+#[test]
+fn conversations_knode_put_in_the_project_do_not_stop_an_undo() {
+    let mut s = setup();
+    let moved = s
+        .personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    let new = conversation(&mut s.team, "Held after", "s1");
+    s.team
+        .link(&new, &s.acme, link_kinds::PART_OF, &Provenance::system())
+        .unwrap();
+    s.personal
+        .undo_move(moved.from_change, &mut s.team, &ada())
+        .unwrap();
+    assert!(s.personal.get_node(&s.acme).unwrap().is_some());
+    assert!(s.team.get_node(&new).unwrap().is_some());
+    assert!(s.team.links_from(&new).unwrap().is_empty());
+
+    // One a person put there is their work.
+    let moved = s
+        .personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    s.team
+        .link(&new, &s.acme, link_kinds::PART_OF, &ada())
+        .unwrap();
+    assert!(matches!(
+        s.personal.undo_move(moved.from_change, &mut s.team, &ada()),
+        Err(Error::UndoConflict { .. })
+    ));
+}
+
+#[test]
+fn a_conversation_taken_out_stays_out_when_the_project_comes_back() {
+    let mut s = setup();
+    let out = conversation(&mut s.personal, "Private matters", "s1");
+    let system = Provenance::system();
+    s.personal
+        .link(&out, &s.acme, link_kinds::PART_OF, &system)
+        .unwrap();
+    s.personal
+        .unlink(&out, &s.acme, link_kinds::PART_OF)
+        .unwrap();
+    assert_eq!(s.personal.sessions_taken_out().unwrap(), ["s1"]);
+    s.personal
+        .move_project(&s.acme, &mut s.team, &ada())
+        .unwrap();
+    s.team
+        .move_project(&s.acme, &mut s.personal, &ada())
+        .unwrap();
+    assert!(
+        s.personal
+            .conversations_without_project()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(s.personal.sessions_taken_out().unwrap(), ["s1"]);
+}

@@ -804,6 +804,16 @@ fn a_link_to_a_title_several_nodes_have_says_where_it_went() {
     assert_eq!(links[0]["others"][0]["id"], note.id.to_string());
     assert!(out.text.contains("several nodes"), "{}", out.text);
 
+    // Also when the text links the other one by its id.
+    let body = format!("[[api]], not [[{}|the imported one]]", note.id);
+    let out = run(
+        &backend,
+        "write_node",
+        json!({"title": "Map", "body": body}),
+    );
+    let links = out.structured.unwrap()["ambiguous_links"].clone();
+    assert_eq!(links[0]["linked"]["id"], project.id.to_string());
+
     // Named by its id, nothing is ambiguous.
     let out = run(
         &backend,
