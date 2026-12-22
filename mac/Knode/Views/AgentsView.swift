@@ -361,7 +361,7 @@ struct ConnectAgentsPanel: View {
             if let refusal = connect.refusal {
                 KBanner(.warning, title: "Knode is not in Applications", message: refusal, actions: {
                     KButton("Move to Applications", icon: .folder, kind: .primary, size: .small) {
-                        _ = ApplicationMover().offerToMove(evenIfDeclined: true)
+                        Task { _ = await ApplicationMover().offerToMove(evenIfDeclined: true) }
                     }
                 })
             }

@@ -46,6 +46,11 @@ belongs to, newest first.
   the project of the nearest project folder, those captured before included. One you take out of a
   project stays out.
 - **Warnings about overlapping folders name the project of each folder.**
+- **Move a project to another space from the Mac app**: right-click it and choose **Move to space…**
+  to see what goes with it, what stays and which links are lost before moving it. **Undo** is in the
+  same sheet and, later, in the project's history. **Change parent…** puts a project inside another
+  and **Change project…** does it for a note.
+- **The Mac app asks and warns in its own windows** instead of the system's alerts.
 - **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal
   becomes one conversation per chat, with its title, project, model and date, read from
   `~/.cursor/chats` (or `KNODE_CURSOR_CLI_ROOT`). They are apart from the Cursor editor's

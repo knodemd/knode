@@ -196,8 +196,8 @@ struct GeneralSettingsView: View {
 
             KSettingsSection("Command line tool") {
                 KSettingRow("The knode command", detail: "With it, Claude Code, Codex and your terminal can use Knode.") {
-                    KButton("Uninstall", icon: .delete, kind: .ghost, size: .small) { installer.uninstall() }
-                    KButton("Install", icon: .terminal, size: .small) { installer.install() }
+                    KButton("Uninstall", icon: .delete, kind: .ghost, size: .small) { Task { await installer.uninstall() } }
+                    KButton("Install", icon: .terminal, size: .small) { Task { await installer.install() } }
                 }
             }
 

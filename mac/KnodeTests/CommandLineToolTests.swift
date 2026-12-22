@@ -201,11 +201,11 @@ import Testing
         return (CommandLineToolInstaller(tool: tool(fileSystem), defaults: defaults), defaults)
     }
 
-    @MainActor @Test func readyOnTheFirstRunBeforeAnyoneAsksRunsOnceWhenAsked() throws {
+    @MainActor @Test func readyOnTheFirstRunBeforeAnyoneAsksRunsOnceWhenAsked() async throws {
         let suite = "KnodeTests.firstRunReadyFirst.\(UUID().uuidString)"
         let (installer, defaults) = try installer(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
-        installer.offerOnFirstRun()
+        await installer.offerOnFirstRun()
 
         var runs = 0
         installer.whenReadyOnFirstRun { runs += 1 }
@@ -214,7 +214,7 @@ import Testing
         #expect(runs == 1)
     }
 
-    @MainActor @Test func askingBeforeTheCommandIsReadyRunsOnceItIs() throws {
+    @MainActor @Test func askingBeforeTheCommandIsReadyRunsOnceItIs() async throws {
         let suite = "KnodeTests.firstRunAskFirst.\(UUID().uuidString)"
         let (installer, defaults) = try installer(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -222,21 +222,21 @@ import Testing
         installer.whenReadyOnFirstRun { runs += 1 }
         #expect(runs == 0)
 
-        installer.offerOnFirstRun()
+        await installer.offerOnFirstRun()
         #expect(runs == 1)
-        installer.offerOnFirstRun()
-        installer.offerOnLaunch()
+        await installer.offerOnFirstRun()
+        await installer.offerOnLaunch()
         #expect(runs == 1)
     }
 
-    @MainActor @Test func aLaterRunNeverGoesOnToConnectYourAgents() throws {
+    @MainActor @Test func aLaterRunNeverGoesOnToConnectYourAgents() async throws {
         let suite = "KnodeTests.laterRun.\(UUID().uuidString)"
         let (installer, defaults) = try installer(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(true, forKey: CommandLineToolInstaller.offeredKey)
         var runs = 0
         installer.whenReadyOnFirstRun { runs += 1 }
-        installer.offerOnLaunch()
+        await installer.offerOnLaunch()
         #expect(runs == 0)
     }
 

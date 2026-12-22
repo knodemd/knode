@@ -80,6 +80,15 @@ final class AppModel {
     }
     /// The space the person asked to take off the sidebar, while they confirm.
     var spaceToRemove: SpaceItem?
+    /// The project being moved to another space, while its sheet is open.
+    var projectToMove: ProjectMoveModel?
+    /// The same for its sheet, which stays while the project moves, so its result is seen.
+    var shownProjectMove: ProjectMoveModel? {
+        get { projectToMove }
+        set { if projectToMove?.isBusy != true { projectToMove = newValue } }
+    }
+    /// The project or note whose project is being changed, while its sheet is open.
+    var parentToChange: ParentChoice?
     /// The note the person asked to delete, while they confirm.
     var noteToDelete: NoteDeletion?
     /// The note deleted last in the selected space, which `undoDeleteNote()` brings back.
@@ -118,6 +127,45 @@ final class AppModel {
         projectNotes = []
         if id != nil { await openNode(nil) }
         await reloadProjectNotes()
+    }
+
+    /// Whether projects of the selected space can move: not those of the example space, which is
+    /// kept in memory, and only when there is another space.
+    var canMoveProjects: Bool {
+        guard let space = selectedSpaceID, !exampleSpaceIDs.contains(space) else { return false }
+        return !moveDestinations.isEmpty
+    }
+
+    private var moveDestinations: [SpaceItem] {
+        sidebarSpaces.filter { !$0.isExample && !$0.isMissing && $0.url.standardizedFileURL != selectedSpace?.url?.standardizedFileURL }
+    }
+
+    /// Opens the sheet that moves a project to another space.
+    func askToMove(_ project: ProjectSummary) {
+        guard canMoveProjects, let space = selectedSpace, let url = space.url,
+              let store = store(for: space.id) as? any ProjectMovingStore else { return }
+        let move = ProjectMoveModel(project: project, space: space, url: url, destinations: moveDestinations, store: store)
+        move.didChange = { [weak self] in if self?.selectedSpaceID == space.id { await self?.reload() } }
+        projectToMove = move
+    }
+
+    /// Whether the project a node is part of can be changed.
+    var canChangeParent: Bool {
+        guard let space = selectedSpaceID else { return false }
+        return !projects.isEmpty && !exampleSpaceIDs.contains(space) && mapStore(for: space) != nil
+    }
+
+    /// Opens the sheet that changes the project a project or a note is part of.
+    func askForParent(of node: Node.ID, title: String) async {
+        guard canChangeParent, let space = selectedSpaceID, let store = mapStore(for: space) else { return }
+        let known = Set(projects.map(\.id))
+        let links = (try? await store.links(of: node, in: space)) ?? []
+        let parent = projects.first { $0.id == node }?.parent
+            ?? links.first { $0.outgoing && $0.kind == ParentChoice.partOf && known.contains($0.to) }?.to
+        guard space == selectedSpaceID else { return }
+        let choice = ParentChoice(node: node, title: title, parent: parent, projects: projects, space: space, store: store)
+        choice.didChange = { [weak self] in if self?.selectedSpaceID == space { await self?.reload() } }
+        parentToChange = choice
     }
 
     private func reloadProjectNotes() async {
@@ -428,6 +476,17 @@ final class AppModel {
         let items = sidebarSpaces
         guard items.indices.contains(number - 1) else { return }
         await selectSpace(at: items[number - 1].url)
+    }
+
+    /// Where the space with this id is, among those in the sidebar, open or not.
+    func knownSpaceURL(_ id: Space.ID) -> URL? {
+        if let open = spaces.first(where: { $0.id == id })?.url { return open }
+        return sidebarSpaces.first { item in
+            guard !item.isExample, !item.isMissing,
+                  let data = try? Data(contentsOf: item.url.appending(path: "manifest.json")),
+                  let manifest = try? JSONDecoder().decode(ProjectMoveSpace.self, from: data) else { return false }
+            return manifest.id == id
+        }?.url
     }
 
     /// The open space at a sidebar URL.
@@ -829,6 +888,11 @@ final class AppModel {
         // Unsaved edits are saved first, so the history has them and an undo sees them.
         history.willChange = { [weak editor] in await editor?.save() }
         history.didChange = { [weak self] in await self?.reloadEditor() }
+        history.spaceURL = { [weak self] id in self?.knownSpaceURL(id) }
+        history.didUndoMove = { [weak self] in
+            await self?.openNode(nil)
+            await self?.reload()
+        }
         self.history = history
         if isShowingHistory { Task { await history.load() } }
     }

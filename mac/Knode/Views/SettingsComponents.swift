@@ -246,5 +246,6 @@ extension View {
                 AddProjectSheet(project: project) { overlays.addingProject = nil }
             }
             .kConfirm($overlays.confirmation)
+            .kPromptHost()
     }
 }
