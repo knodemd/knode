@@ -734,6 +734,27 @@ pub trait Connector: Send + Sync {
     /// leaving out excluded containers and what is older than the history chosen.
     fn fetch(&self, request: &FetchRequest<'_>) -> Result<Fetched, SourceError>;
 
+    /// Whether the source can say that something new came in ([`Connector::listen`]). Not
+    /// unless the connector says otherwise.
+    fn listens(&self) -> bool {
+        false
+    }
+
+    /// Waits for the source to say that something new came in, and calls `arrived` each time:
+    /// Knode Service then runs the connector at once, besides running it at its
+    /// [`Trigger`]. It runs in a thread of its own while the source is on in some space, and
+    /// ends soon after `stopped` says so, when the source cannot say (`Ok`), or with an error;
+    /// Knode Service calls it again later. It reads and writes nothing else.
+    fn listen(
+        &self,
+        secrets: &dyn Secrets,
+        arrived: &dyn Fn(),
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), SourceError> {
+        let _ = (secrets, arrived, stopped);
+        Ok(())
+    }
+
     /// Called when a run ends, however it ended, and after the containers are listed: lets go
     /// of what was kept for it, such as the copy of another app's database its batches read
     /// (see [`sqlite::Reused`]), so none stays on disk between runs. Nothing unless the

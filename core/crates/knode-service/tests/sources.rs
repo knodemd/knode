@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use knode_format::{ActorKind, NewNode, Properties, Provenance, Space, Timestamp};
 use knode_service::sources::{
     Batch, Connector, Container, Cursor, FetchRequest, Fetched, History, Permission, Readiness,
-    SourceError, SourceInfo, SourceKind, SourceReadiness, SourceState, SourceStatus,
+    Secrets, SourceError, SourceInfo, SourceKind, SourceReadiness, SourceState, SourceStatus,
     SourcesOptions, Trigger, Written,
 };
 use knode_service::{Client, Config, ServiceHandle, start};
@@ -60,6 +60,11 @@ struct Store {
     access: Option<bool>,
     /// Why this build cannot use it.
     unsupported: Option<String>,
+    /// Whether it says when something arrives, and that something did.
+    listens: bool,
+    arrived: bool,
+    /// How many threads listen to it now.
+    listening: usize,
 }
 
 #[derive(Clone)]
@@ -114,6 +119,27 @@ impl Connector for Fake {
 
     fn waiting(&self, _cursor: &Cursor) -> bool {
         self.store().waiting
+    }
+
+    fn listens(&self) -> bool {
+        self.store().listens
+    }
+
+    fn listen(
+        &self,
+        _secrets: &dyn Secrets,
+        arrived: &dyn Fn(),
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), SourceError> {
+        self.store().listening += 1;
+        while !stopped() {
+            if std::mem::take(&mut self.store().arrived) {
+                arrived();
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.store().listening -= 1;
+        Ok(())
     }
 
     fn finished(&self) {
@@ -968,4 +994,33 @@ fn a_watching_connector_copies_nothing_at_its_interval_when_its_files_did_not_ch
     app.execute("INSERT INTO message (text) VALUES ('Hello')", [])
         .unwrap();
     f.wait_until("a run after the write", |f| f.written().len() == 1);
+}
+
+#[test]
+fn a_source_that_says_something_arrived_runs_at_once() {
+    // Its interval alone would not run it again during the test.
+    let fixture = Fixture::with_trigger(Trigger::Interval(Duration::from_secs(3600)));
+    fixture.fake.store().listens = true;
+    let client = fixture.client();
+    client
+        .sources_connect(fixture.space(), ID, Some(History::FromToday), &me())
+        .unwrap();
+    fixture.wait_until("the first run", |f| f.status().last_success.is_some());
+    fixture.wait_until("a listener", |f| f.fake.store().listening == 1);
+    let first = fixture.status().last_run;
+
+    fixture.fake.add("family", Timestamp::now(), "Dinner?");
+    fixture.fake.store().arrived = true;
+    fixture.wait_until("the message", |f| f.written().len() == 1);
+    assert_ne!(fixture.status().last_run, first);
+
+    // Paused, nobody listens; resumed, one does again.
+    client
+        .sources_set_on(fixture.space(), ID, false, &me())
+        .unwrap();
+    fixture.wait_until("no listener", |f| f.fake.store().listening == 0);
+    client
+        .sources_set_on(fixture.space(), ID, true, &me())
+        .unwrap();
+    fixture.wait_until("a listener again", |f| f.fake.store().listening == 1);
 }

@@ -46,6 +46,9 @@ belongs to, newest first.
   the project of the nearest project folder, those captured before included. One you take out of a
   project stays out.
 - **Warnings about overlapping folders name the project of each folder.**
+- **New mail over IMAP comes in at once**: Knode Service keeps a connection open to the inbox and
+  the server says when mail arrives, instead of only looking every minute. Other mailboxes, and
+  servers without `IDLE`, are still looked at every minute.
 - **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal
   becomes one conversation per chat, with its title, project, model and date, read from
   `~/.cursor/chats` (or `KNODE_CURSOR_CLI_ROOT`). They are apart from the Cursor editor's

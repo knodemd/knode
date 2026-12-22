@@ -31,6 +31,7 @@ pub mod client;
 pub mod wire;
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -55,7 +56,8 @@ pub const ACCOUNT_SECRET: &str = "account";
 /// The secret holding the app password.
 pub const PASSWORD_SECRET: &str = "password";
 
-/// How often mailboxes are looked at for new mail.
+/// How often mailboxes are looked at for new mail. Between two looks, the server says when the
+/// inbox gets some ([`Connector::listen`]).
 pub const POLL_EVERY: Duration = Duration::from_secs(60);
 
 /// The most messages one fetch reads, whatever the service asks: a fetch must end soon.
@@ -64,6 +66,11 @@ const MAX_PER_FETCH: usize = 200;
 const CHUNK: usize = 25;
 /// How long one fetch reads before it stops and says there is more.
 const TIME_BUDGET: Duration = Duration::from_secs(20);
+
+/// The mailbox every account has, where new mail comes in.
+const INBOX: &str = "INBOX";
+/// A wait for new mail that ends sooner than this, with none, was no wait.
+const SHORTEST_WAIT: Duration = Duration::from_secs(1);
 
 /// What a person reads when the connector is not signed in.
 const NOT_SIGNED_IN: &str = "sign in to your mail account first: in the Mac app, Settings > \
@@ -74,6 +81,8 @@ pub struct ImapConnector {
     net: Arc<dyn ImapConnect>,
     /// The account given in the first step of signing in, until its app password comes.
     pending: Mutex<Option<Account>>,
+    /// Grows when the account changes, so a wait for its mail ends.
+    account_changes: AtomicU64,
 }
 
 impl std::fmt::Debug for ImapConnector {
@@ -99,6 +108,7 @@ impl ImapConnector {
         ImapConnector {
             net,
             pending: Mutex::new(None),
+            account_changes: AtomicU64::new(0),
         }
     }
 
@@ -381,6 +391,7 @@ impl Connector for ImapConnector {
                         SourceError::SignIn("give the account first, then its app password".into())
                     })?;
                 self.check_and_keep(&account, &password, secrets)?;
+                self.account_changes.fetch_add(1, Ordering::SeqCst);
                 *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 Ok(SignInState::SignedIn {
                     account: account.describe(),
@@ -396,6 +407,7 @@ impl Connector for ImapConnector {
         *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let password = secrets.delete(PASSWORD_SECRET)?;
         let account = secrets.delete(ACCOUNT_SECRET)?;
+        self.account_changes.fetch_add(1, Ordering::SeqCst);
         Ok(password || account)
     }
 
@@ -405,6 +417,46 @@ impl Connector for ImapConnector {
         session.logout();
         result
     }
+
+    fn listens(&self) -> bool {
+        true
+    }
+
+    /// Waits on the inbox: other mailboxes, and servers without `IDLE`, wait for the next run.
+    fn listen(
+        &self,
+        secrets: &dyn Secrets,
+        arrived: &dyn Fn(),
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<(), SourceError> {
+        let changes = self.account_changes.load(Ordering::SeqCst);
+        let stopped = || stopped() || self.account_changes.load(Ordering::SeqCst) != changes;
+        let (_, mut session) = self.session(secrets)?;
+        let result = wait_for_mail(session.as_mut(), arrived, &stopped);
+        session.logout();
+        result.map_err(failed)
+    }
+}
+
+fn wait_for_mail(
+    session: &mut dyn ImapSession,
+    arrived: &dyn Fn(),
+    stopped: &dyn Fn() -> bool,
+) -> Result<(), ImapError> {
+    if !session.capabilities()?.iter().any(|c| c == "IDLE") {
+        return Ok(());
+    }
+    session.examine(INBOX)?;
+    while !stopped() {
+        let started = Instant::now();
+        if session.idle(stopped)? {
+            arrived();
+        } else if started.elapsed() < SHORTEST_WAIT {
+            // A server that does not really wait must not be asked again and again.
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 fn read(
