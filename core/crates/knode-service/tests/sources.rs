@@ -1012,7 +1012,7 @@ fn a_source_that_says_something_arrived_runs_at_once() {
     fixture.fake.add("family", Timestamp::now(), "Dinner?");
     fixture.fake.store().arrived = true;
     fixture.wait_until("the message", |f| f.written().len() == 1);
-    assert_ne!(fixture.status().last_run, first);
+    fixture.wait_until("the second run", |f| f.status().last_run != first);
 
     // Paused, nobody listens; resumed, one does again.
     client
