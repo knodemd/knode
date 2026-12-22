@@ -14,6 +14,10 @@ final class SpaceFoldersModel {
     private(set) var folders: [SpaceFolder] = []
     /// Whether captured conversations are written to the space at all.
     private(set) var captureEnabled = true
+    /// Whether the space is new and takes nothing until it is set up, although capture is not off.
+    private(set) var captureWaits = false
+    /// Whether conversations are written to the space now, as the toggle shows it.
+    var captures: Bool { captureEnabled && !captureWaits }
     private(set) var isLoaded = false
     /// A change is being made.
     private(set) var isBusy = false
@@ -58,9 +62,11 @@ final class SpaceFoldersModel {
         do {
             async let folders = store.folders(of: spaceID)
             async let capture = store.captureEnabled(in: spaceID)
-            let loaded = try await (folders, capture)
+            async let waits = store.captureWaits(in: spaceID)
+            let loaded = try await (folders, capture, waits)
             self.folders = loaded.0
             captureEnabled = loaded.1
+            captureWaits = loaded.2
             isLoaded = true
         } catch {
             errorMessage = error.localizedDescription

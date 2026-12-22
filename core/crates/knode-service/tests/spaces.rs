@@ -489,6 +489,8 @@ fn overlapping_project_folders_are_reported_with_their_spaces() {
         ]
     );
     assert_eq!(found[0].inner.path, docs.to_string_lossy());
+    assert_eq!(found[0].inner.project.as_deref(), Some("docs"));
+    assert_eq!(found[0].outer.project.as_deref(), Some("site"));
     // One space alone: only its own folders are compared.
     assert!(f.person.folder_overlaps(&[f.space()]).unwrap().is_empty());
 

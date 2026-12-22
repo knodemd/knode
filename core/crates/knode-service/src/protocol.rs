@@ -636,6 +636,10 @@ pub struct SpaceInfo {
     pub created_at: String,
     /// How many nodes it holds.
     pub nodes: u64,
+    /// Whether it is a new space nobody has set up yet, which takes no captured conversations
+    /// until it is, although its `capture.enabled` is not off.
+    #[serde(default)]
+    pub waits_for_setup: bool,
 }
 
 impl SpaceInfo {
@@ -648,6 +652,7 @@ impl SpaceInfo {
             format: manifest.format,
             created_at: manifest.created_at.clone(),
             nodes: space.node_count()?,
+            waits_for_setup: crate::spaces::capture_waits_for_setup(space)?,
         })
     }
 }
@@ -680,6 +685,9 @@ pub struct Status {
     /// The default space while capture runs, where conversations of no folder go, or `None`.
     #[serde(default)]
     pub capture: Option<PathBuf>,
+    /// Whether that space takes nothing yet, because it is new and nobody has set it up.
+    #[serde(default)]
+    pub capture_waits: bool,
     /// Search by meaning: the model and how far each open space is indexed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<IndexStatus>,

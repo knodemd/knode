@@ -758,6 +758,7 @@ mod tests {
             space_name: "x".into(),
             folder: "f".into(),
             path: "~/code/site".into(),
+            project: None,
             capture: true,
             space_capture: true,
         }

@@ -567,6 +567,7 @@ fn agent_status(state: &State, agent: &AgentSession) -> Status {
         && !status.spaces.contains(capture)
     {
         status.capture = None;
+        status.capture_waits = false;
     }
     status
 }

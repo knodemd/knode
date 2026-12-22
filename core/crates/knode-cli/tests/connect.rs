@@ -453,7 +453,10 @@ fn overlapping_project_folders_are_shown_with_their_spaces() {
     assert!(out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(
-        err.contains("~/code/site/docs (\"personal\") is inside ~/code/site (\"work\")"),
+        err.contains(
+            "~/code/site/docs (project \"docs\", \"personal\") is inside ~/code/site \
+             (project \"site\", \"work\")"
+        ),
         "{err}"
     );
     let out = sb.run(&["--space", "personal", "folders", "add", site]);

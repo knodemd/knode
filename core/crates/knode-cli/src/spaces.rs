@@ -553,20 +553,27 @@ pub fn routed_spaces(
         seen.push(path.clone());
         let read = || -> Result<SpaceFolders> {
             Ok(match client {
-                Some(client) => SpaceFolders {
-                    name: Manifest::read(&path)?.name,
-                    folders: client
-                        .folders(&path)?
-                        .into_iter()
-                        .map(|info| info.folder)
-                        .collect(),
-                    // Absent means on, anything but `on` off, as capture reads it.
-                    capture: client
-                        .settings(&path)?
-                        .get(setting_keys::CAPTURE_ENABLED)
-                        .is_none_or(|value| value == "on"),
-                    space: path.clone(),
-                },
+                Some(client) => {
+                    let mut folders = Vec::new();
+                    let mut projects = BTreeMap::new();
+                    for info in client.folders(&path)? {
+                        if let Some(project) = info.project {
+                            projects.insert(info.folder.id.clone(), project.node.title);
+                        }
+                        folders.push(info.folder);
+                    }
+                    SpaceFolders {
+                        name: Manifest::read(&path)?.name,
+                        folders,
+                        projects,
+                        // Absent means on, anything but `on` off, as capture reads it.
+                        capture: client
+                            .settings(&path)?
+                            .get(setting_keys::CAPTURE_ENABLED)
+                            .is_none_or(|value| value == "on"),
+                        space: path.clone(),
+                    }
+                }
                 None => SpaceFolders {
                     space: path.clone(),
                     ..SpaceFolders::of(&Space::open(&path)?)?

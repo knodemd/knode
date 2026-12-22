@@ -31,6 +31,8 @@ final class FakeKnodeService: @unchecked Sendable {
         /// What `projects` answers, and the notes of each project by id.
         var projects: [[String: Any]] = []
         var projectNotes: [String: [String]] = [:]
+        /// A new space nobody has set up yet, until its capture is chosen.
+        var waitsForSetup = false
     }
 
     let socketURL: URL
@@ -127,6 +129,11 @@ final class FakeKnodeService: @unchecked Sendable {
     func otherClientRenames(_ path: String, to name: String) {
         lock.withLock { spaces[path]?.name = name }
         notifySpace(["space": path, "what": "renamed", "name": name])
+    }
+
+    /// Makes a space one nobody has set up yet.
+    func makeWaitForSetup(_ path: String) {
+        lock.withLock { spaces[path]?.waitsForSetup = true }
     }
 
     /// Changes a setting as another client would, and tells the subscribers.
@@ -303,7 +310,7 @@ final class FakeKnodeService: @unchecked Sendable {
             return space
         }
         func info(_ space: Space) -> [String: Any] {
-            ["path": path, "id": space.id, "name": space.name, "format": 0, "created_at": "2026-10-20T09:30:00.000Z", "nodes": space.nodes.count]
+            ["path": path, "id": space.id, "name": space.name, "format": 0, "created_at": "2026-10-20T09:30:00.000Z", "nodes": space.nodes.count, "waits_for_setup": space.waitsForSetup]
         }
         if let result = canned[method] { return (result, nil) }
         switch method {
@@ -347,6 +354,7 @@ final class FakeKnodeService: @unchecked Sendable {
                 guard value == nil || value == "on" || value == "off" else {
                     throw RPCError(code: -32004, kind: "invalid", message: "\(key) is on or off")
                 }
+                if key == "capture.enabled" { spaces[path]?.waitsForSetup = false }
                 if value == "on" { value = nil }
             default: throw RPCError(code: -32004, kind: "invalid", message: "\(key) is not a setting Knode knows")
             }

@@ -848,13 +848,18 @@ impl State {
             let connections = lock_ignoring_poison(&self.connections);
             connections.values().cloned().collect()
         };
+        let capture = lock_ignoring_poison(&self.capturing).clone();
+        let capture_waits = capture
+            .as_deref()
+            .is_some_and(|space| self.routes().waits(space));
         Status {
             version: crate::version().to_string(),
             pid: std::process::id(),
             spaces,
             clients: self.clients.load(Ordering::Relaxed),
             connections,
-            capture: lock_ignoring_poison(&self.capturing).clone(),
+            capture,
+            capture_waits,
             index: Some(self.index.status()),
         }
     }

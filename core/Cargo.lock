@@ -2395,6 +2395,7 @@ dependencies = [
  "base64 0.23.1",
  "knode-embed",
  "knode-format",
+ "knode-md",
  "knode-service",
  "knode-sync",
  "knode-vault",

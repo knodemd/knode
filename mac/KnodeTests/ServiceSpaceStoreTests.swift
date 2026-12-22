@@ -557,6 +557,20 @@ func eventually(isolation: isolated (any Actor)? = #isolation, _ condition: () a
         #expect(service.settings(of: path)["capture.enabled"] == nil)
     }
 
+    @MainActor
+    @Test func aNewSpaceShowsThatCaptureWaitsUntilItIsTurnedOn() async throws {
+        let store = ServiceSpaceStore(socketURL: service.socketURL, person: "Ada")
+        let space = try await store.openSpace(at: url)
+        service.makeWaitForSetup(path)
+        let folders = SpaceFoldersModel(space: space, store: store)
+        defer { folders.stop() }
+        await folders.load()
+        #expect(folders.captureEnabled && folders.captureWaits && !folders.captures)
+
+        await folders.setCaptureEnabled(true)
+        #expect(folders.captures && !folders.captureWaits)
+    }
+
     @Test func whatAnAgentReadsArrivesAsActivity() async throws {
         let store = ServiceSpaceStore(socketURL: service.socketURL, person: "Ada")
         let space = try await store.openSpace(at: url)

@@ -34,9 +34,18 @@ belongs to, newest first.
   nothing when Knode cannot tell which space its folder belongs to.
 - **Connecting an agent again keeps the space it is fixed to.** `knode connect <agent> --space
   <default space>` removes it.
+- **A link to a title that a project and other notes share goes to the project**, not to the oldest
+  note. `write_node` also tells the agent when a title it linked has several nodes, which one the
+  link went to, and how to name another by its id.
+- **A new space says that capture waits until it is set up**, in the app and in `knode service
+  status`, instead of showing capture as on.
 
 #### Added
 
+- **A project lists the conversations held in its folder**: each captured conversation is part of
+  the project of the nearest project folder, those captured before included. One you take out of a
+  project stays out.
+- **Warnings about overlapping folders name the project of each folder.**
 - **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal
   becomes one conversation per chat, with its title, project, model and date, read from
   `~/.cursor/chats` (or `KNODE_CURSOR_CLI_ROOT`). They are apart from the Cursor editor's

@@ -137,6 +137,10 @@ public actor RoutingSpaceStore: SpaceStore {
         try await route(space) { store in try await store.captureEnabled(in: space) }
     }
 
+    public func captureWaits(in space: Space.ID) async throws -> Bool {
+        try await route(space) { store in try await store.captureWaits(in: space) }
+    }
+
     public func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws {
         try await route(space) { store in try await store.setCaptureEnabled(enabled, in: space) }
     }

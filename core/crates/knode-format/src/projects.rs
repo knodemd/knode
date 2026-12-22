@@ -540,6 +540,37 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The conversations held in a folder (their `conversation.project`, given with each) that
+    /// are not part of anything and never were, oldest first. One whose `part-of` link was
+    /// removed is left out: whoever removed it does not want it back.
+    pub fn conversations_without_project(&self) -> Result<Vec<(NodeId, String)>> {
+        let rows: Vec<(String, String)> = self
+            .conn
+            .prepare_cached(
+                "SELECT n.id, p.value FROM nodes n
+                 JOIN properties p ON p.node_id = n.id AND p.key = ?2
+                 WHERE n.kind = ?1
+                   AND NOT EXISTS (SELECT 1 FROM links l
+                                   WHERE l.source_id = n.id AND l.kind = ?3)
+                   AND NOT EXISTS (SELECT 1 FROM link_history h
+                                   WHERE h.source_id = n.id AND h.kind = ?3)
+                 ORDER BY n.seq",
+            )?
+            .query_map(
+                rusqlite::params![
+                    kinds::CONVERSATION,
+                    property_keys::CONVERSATION_PROJECT,
+                    link_kinds::PART_OF
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(id, folder)| Some((NodeId::parse(&id).ok()?, folder)))
+            .collect())
+    }
+
     /// The nodes that are part of a project and are not projects themselves, most recently
     /// changed first, at most `limit`.
     pub fn project_notes(&self, project: &NodeId, limit: usize) -> Result<Vec<NodeSummary>> {

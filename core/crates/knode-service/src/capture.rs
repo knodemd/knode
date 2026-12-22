@@ -29,7 +29,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use knode_format::{ChangeOp, Space, folder_kinds};
+use knode_format::{ChangeOp, Provenance, Space, folder_kinds};
 use knode_ingest::{
     Agent, Capture, CaptureError, CaptureReport, Conversation, Destinations, ProjectFilter,
     WatchOptions, Watcher, discover,
@@ -39,7 +39,8 @@ use crate::markdown::{record_path, resolve_path};
 use crate::protocol::ChangeKind;
 use crate::server::State;
 use crate::spaces::{
-    capture_enabled, capture_since, capture_waits_for_setup, excluded, nearest, rule_patterns,
+    capture_enabled, capture_since, capture_waits_for_setup, excluded, link_conversations, nearest,
+    rule_patterns,
 };
 
 /// The folder in the Knode home where capture keeps its state.
@@ -107,8 +108,10 @@ fn read_settings(home: &Path) -> Result<Settings, String> {
 struct Target {
     /// The space as the service opened it.
     path: PathBuf,
-    /// Its `capture.enabled` setting.
+    /// Its `capture.enabled` setting, and off while the space waits for setup.
     capture: bool,
+    /// Whether it waits for setup ([`capture_waits_for_setup`]).
+    waits: bool,
     /// When the person turned capture on ([`capture_since`]): conversations started before are
     /// not written to it.
     since: Option<DateTime<Utc>>,
@@ -207,13 +210,15 @@ impl Routes {
     fn add(&mut self, space: &Space, id: &str) -> knode_format::Result<()> {
         // A new space nobody has set up yet gets nothing until it is (#293). Routes are read
         // again at every poll, so capture starts, and catches up, once it is.
-        let capture = capture_enabled(space)? && !capture_waits_for_setup(space)?;
+        let waits = capture_waits_for_setup(space)?;
+        let capture = capture_enabled(space)? && !waits;
         let folders = space.folders()?;
         self.spaces.insert(
             id.to_string(),
             Target {
                 path: space.path().to_path_buf(),
                 capture,
+                waits,
                 since: capture_since(space)?,
             },
         );
@@ -270,6 +275,11 @@ impl Routes {
     fn default_path(&self) -> Option<PathBuf> {
         let id = self.default.as_ref()?;
         Some(self.spaces.get(id)?.path.clone())
+    }
+
+    /// Whether the space at `path` waits for setup.
+    pub(crate) fn waits(&self, path: &Path) -> bool {
+        self.spaces.values().any(|t| t.path == path && t.waits)
     }
 
     fn path_of(&self, id: &str) -> Option<&Path> {
@@ -496,6 +506,7 @@ fn supervise(
                         match start(state, home, options, &router, wanted, stopping) {
                             Ok(started) => {
                                 running = started;
+                                link_all_to_projects(state, &routes);
                                 synced = Some(routes.clone());
                                 last_error = None;
                             }
@@ -512,6 +523,7 @@ fn supervise(
                         // Folders or settings changed: what was left out may go somewhere now.
                         let result = lock(&running.capture).sync_all_to(router.as_ref());
                         report(state, &router, result);
+                        link_all_to_projects(state, &routes);
                         synced = Some(routes.clone());
                     }
                 }
@@ -622,10 +634,39 @@ fn start(
     Ok(Some(Running { capture, watcher }))
 }
 
+/// Links the conversations of every space capture writes to with their projects, also those
+/// captured before their folder had one, or before Knode made these links.
+fn link_all_to_projects(state: &State, routes: &Routes) {
+    for target in routes.spaces.values().filter(|t| t.capture) {
+        link_to_projects(state, &target.path);
+    }
+}
+
+/// Links the conversations of a space held in its project folders with their projects, and
+/// announces it.
+fn link_to_projects(state: &State, path: &Path) {
+    let linked = state.space(path).map_err(|e| e.message).and_then(|space| {
+        link_conversations(&mut lock(&space), &Provenance::system()).map_err(|e| e.to_string())
+    });
+    match linked {
+        Ok(linked) => {
+            for id in linked {
+                state.notify_path(path, id, ChangeKind::Update);
+            }
+        }
+        Err(error) => eprintln!(
+            "Knode Service: cannot link the conversations of {} to their projects: {error}",
+            path.display()
+        ),
+    }
+}
+
 /// Announces what a sync wrote, and logs what went wrong.
 fn report(state: &State, router: &Router, result: Result<CaptureReport, CaptureError>) {
     match result {
         Ok(report) => {
+            // The spaces with a new conversation, which may belong to a project of theirs.
+            let mut grown: Vec<PathBuf> = Vec::new();
             for change in &report.changes {
                 let op = match change.op {
                     ChangeOp::Create => ChangeKind::Create,
@@ -638,7 +679,13 @@ fn report(state: &State, router: &Router, result: Result<CaptureReport, CaptureE
                     .map(Path::to_path_buf);
                 if let Some(path) = path {
                     state.notify_path(&path, change.node_id, op);
+                    if op == ChangeKind::Create && !grown.contains(&path) {
+                        grown.push(path);
+                    }
                 }
+            }
+            for path in &grown {
+                link_to_projects(state, path);
             }
             for (path, error) in &report.failed {
                 eprintln!(
@@ -703,6 +750,7 @@ mod tests {
         Target {
             path: PathBuf::from(path),
             capture,
+            waits: false,
             since: None,
         }
     }

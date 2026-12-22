@@ -123,6 +123,11 @@ public actor PreviewSpaceStore: SpaceStore {
         try entry(space).captureEnabled
     }
 
+    public func captureWaits(in space: Space.ID) async throws -> Bool {
+        _ = try entry(space)
+        return false
+    }
+
     public func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws {
         _ = try entry(space)
         spaces[space]?.captureEnabled = enabled

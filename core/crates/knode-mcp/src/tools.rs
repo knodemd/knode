@@ -306,7 +306,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
             description: "Save something worth remembering to the user's Knode memory, where \
                 every agent and the user can find it later: a decision and its reasons, a \
                 finding, a plan, a summary of what was worked out. Write the body in Markdown \
-                (GitHub Flavored), and link other nodes by writing [[Their title]]. With an id, \
+                (GitHub Flavored), and link other nodes by writing [[Their title]]; when several \
+                nodes have that title, the result says which one the link went to, and \
+                [[their id|Their title]] names one exactly. With an id, \
                 edits that node. Without one, edits the node with this exact title if there is \
                 one, or creates it. Fields left out stay as they are; set append to add to the \
                 end of the body instead of replacing it. When you rewrite a body you read, pass \
@@ -333,7 +335,20 @@ pub fn definitions() -> Vec<ToolDefinition> {
                     "result": { "type": "string", "enum": ["created", "updated", "unchanged"] },
                     "node": summary,
                     "merged": { "type": "boolean", "description": "True when others changed the body since the version you read, and your edit was merged with theirs." },
-                    "space": { "type": "string", "description": "The space the node was saved to, by name." }
+                    "space": { "type": "string", "description": "The space the node was saved to, by name." },
+                    "ambiguous_links": {
+                        "type": "array",
+                        "description": "The [[links]] of the body whose title several nodes have, with the one each went to and the others.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "link": { "type": "string" },
+                                "linked": summary,
+                                "others": { "type": "array", "items": summary }
+                            },
+                            "required": ["link", "linked", "others"]
+                        }
+                    }
                 },
                 "required": ["result", "node"]
             }),
@@ -920,6 +935,69 @@ struct WriteArgs {
     version: Option<String>,
 }
 
+/// A `[[link]]` written by title when several nodes have that title.
+struct AmbiguousLink {
+    /// The title as written.
+    written: String,
+    /// The node it went to.
+    linked: NodeSummary,
+    /// The other nodes of that title.
+    others: Vec<NodeSummary>,
+}
+
+/// The links in a node's body whose title several nodes have, each once, with where they went.
+fn ambiguous_links(backend: &dyn Backend, node: &Node) -> Result<Vec<AmbiguousLink>, ToolOutput> {
+    let mut found: Vec<AmbiguousLink> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut linked: Option<Vec<NodeId>> = None;
+    for link in knode_md::wiki_links(&node.body) {
+        // A title may hold a `#`: the whole destination first, then the part before it.
+        for written in [link.destination, link.target] {
+            let key = knode_md::title_key(&written);
+            if NodeId::parse(&written).is_ok() || seen.contains(&key) {
+                break;
+            }
+            let mut named = backend.find_by_title(&written)?;
+            if named.is_empty() {
+                continue;
+            }
+            seen.push(key);
+            if named.len() > 1 {
+                if linked.is_none() {
+                    let links = backend.links_from(&node.id)?;
+                    linked = Some(
+                        links
+                            .into_iter()
+                            .filter(|l| l.kind == link_kinds::MENTIONS)
+                            .map(|l| l.to)
+                            .collect(),
+                    );
+                }
+                let targets = linked.as_deref().unwrap_or_default();
+                // None when the link names an attachment of the node instead.
+                if let Some(at) = named.iter().position(|n| targets.contains(&n.id)) {
+                    let linked = named.remove(at);
+                    found.push(AmbiguousLink {
+                        written,
+                        linked,
+                        others: named,
+                    });
+                }
+            }
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// A node told apart from others of its title: its kind, its file and its id.
+fn described(node: &NodeSummary) -> String {
+    match &node.path {
+        Some(path) => format!("{} from {path} (id `{}`)", node.kind, node.id),
+        None => format!("{} with the id `{}`", node.kind, node.id),
+    }
+}
+
 fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
     let home = reach.home();
     let backend = home.backend;
@@ -1008,11 +1086,39 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
              the result before changing it further.\n",
         );
     }
+    let ambiguous = if result == "unchanged" {
+        Vec::new()
+    } else {
+        ambiguous_links(backend, &node)?
+    };
+    for link in &ambiguous {
+        let others: Vec<String> = link.others.iter().map(described).collect();
+        text.push_str(&format!(
+            "[[{}]] is the title of several nodes. It went to the {}, not to the {}. If you \
+             meant another, write its id in the link: [[id|{}]].\n",
+            link.written,
+            described(&link.linked),
+            others.join(", the "),
+            link.written,
+        ));
+    }
     let mut structured = json!({
         "result": result,
         "node": with_space(summary_json(&summary_of(&node)), home),
         "merged": merged,
     });
+    if !ambiguous.is_empty() {
+        structured["ambiguous_links"] = ambiguous
+            .iter()
+            .map(|link| {
+                json!({
+                    "link": link.written,
+                    "linked": summary_json(&link.linked),
+                    "others": link.others.iter().map(summary_json).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+    }
     if let Some(name) = home.name {
         structured["space"] = json!(name);
     }
