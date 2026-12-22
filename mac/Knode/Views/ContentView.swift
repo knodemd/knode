@@ -61,6 +61,9 @@ struct ContentView: View {
             default: EmptyView()
             }
         }
+        .kSheet(isPresented: Binding(get: { !model.incoming.files.isEmpty }, set: { if !$0 { model.incoming.clear() } }), width: 460) {
+            IncomingFilesSheet(incoming: model.incoming)
+        }
         .kSheet(item: $model.shownProjectMove, width: 500) { move in
             MoveProjectSheet(move: move) { model.shownProjectMove = nil }
         }

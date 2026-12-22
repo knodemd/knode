@@ -80,6 +80,8 @@ final class AppModel {
     }
     /// The space the person asked to take off the sidebar, while they confirm.
     var spaceToRemove: SpaceItem?
+    /// The files other apps gave, waiting for a space.
+    let incoming = IncomingFiles()
     /// The project being moved to another space, while its sheet is open.
     var projectToMove: ProjectMoveModel?
     /// The same for its sheet, which stays while the project moves, so its result is seen.
