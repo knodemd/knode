@@ -58,12 +58,16 @@ pub struct SourceFile {
 /// A reviewable proposal. No source content is modified by analysis or import.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
-    /// Plan schema version.
+    /// Plan schema version: 1 with one `source`, 2 with several `mounts`.
     pub version: u32,
     /// Source mode.
     pub mode: Mode,
-    /// Canonical source folder, absent for an empty start.
+    /// Canonical source folder, absent for an empty start and when there are `mounts`.
     pub source: Option<PathBuf>,
+    /// Several source folders, by the name each has in the plan: the paths below start with it,
+    /// as if the folders were inside one source.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mounts: BTreeMap<String, PathBuf>,
     /// Editable groups, including shared material if present.
     pub groups: Vec<Group>,
     /// Editable assignments and exclusions.
@@ -72,6 +76,47 @@ pub struct Plan {
     pub files: Vec<SourceFile>,
     /// Ignored paths, potential incompatibilities and interpretation limits.
     pub warnings: Vec<String>,
+}
+impl Plan {
+    /// Whether this Knode reads the plan: version 1 has no mounts, version 2 has only mounts.
+    fn is_known(&self) -> bool {
+        match self.version {
+            1 => self.mounts.is_empty(),
+            2 => !self.mounts.is_empty() && self.source.is_none(),
+            _ => false,
+        }
+    }
+
+    /// The canonical source folders.
+    pub fn folders(&self) -> Vec<&Path> {
+        self.source
+            .iter()
+            .chain(self.mounts.values())
+            .map(PathBuf::as_path)
+            .collect()
+    }
+
+    /// Where a path of the plan, a file or a folder, is on disk; `None` when it is in no source.
+    pub fn locate(&self, path: &str) -> Option<PathBuf> {
+        if let Some(source) = &self.source {
+            return Some(source.join(path));
+        }
+        let (mount, rest) = path.split_once('/').unwrap_or((path, ""));
+        let folder = self.mounts.get(mount)?;
+        Some(if rest.is_empty() {
+            folder.clone()
+        } else {
+            folder.join(rest)
+        })
+    }
+
+    /// What analysing the same folders finds now.
+    fn again(&self) -> Result<Plan> {
+        if self.mounts.is_empty() {
+            return analyze(self.source.as_deref(), self.mode);
+        }
+        analyze_mounts(self.mounts.clone(), self.mode)
+    }
 }
 /// Evidence saved in a new onboarding space; also guards its archive action.
 #[derive(Debug, Serialize, Deserialize)]
@@ -499,20 +544,111 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
         (Some(path), m) if m != Mode::Empty => Some(path.canonicalize().map_err(io_error(path))?),
         _ => return Err(invalid("Choose a source folder, or choose an empty start.")),
     };
+    propose(source, BTreeMap::new(), mode)
+}
+/// Analyze several separate folders as one source, each a top-level folder named after it. One
+/// folder is analyzed as [`analyze`] does. A folder given twice counts once; one inside another is
+/// refused, as its notes would come twice.
+pub fn analyze_folders(folders: &[PathBuf], mode: Mode) -> Result<Plan> {
+    if mode == Mode::Empty || folders.len() < 2 {
+        return analyze(folders.first().map(PathBuf::as_path), mode);
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for folder in folders {
+        let folder = folder.canonicalize().map_err(io_error(folder))?;
+        if !folder.is_dir() {
+            return Err(invalid(format!("{} is not a folder.", folder.display())));
+        }
+        if !roots.contains(&folder) {
+            roots.push(folder);
+        }
+    }
+    for outer in &roots {
+        if let Some(inner) = roots.iter().find(|r| *r != outer && r.starts_with(outer)) {
+            return Err(invalid(format!(
+                "{} is inside {}, so its notes would come twice. Choose only one of them.",
+                inner.display(),
+                outer.display()
+            )));
+        }
+    }
+    if let [only] = roots.as_slice() {
+        return analyze(Some(only), mode);
+    }
+    let mut mounts = BTreeMap::new();
+    for folder in roots {
+        let name = folder
+            .file_name()
+            .map(|n| {
+                n.to_string_lossy()
+                    .trim_start_matches('.')
+                    .replace('\\', "-")
+            })
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Folder".into());
+        // Two names that differ only in case would be one folder where the notes are staged.
+        let taken = |n: &str| {
+            mounts
+                .keys()
+                .any(|k: &String| k.to_lowercase() == n.to_lowercase())
+        };
+        let unique = std::iter::once(name.clone())
+            .chain((2..).map(|i| format!("{name} {i}")))
+            .find(|n| !taken(n))
+            .unwrap_or(name);
+        mounts.insert(unique, folder);
+    }
+    analyze_mounts(mounts, mode)
+}
+fn analyze_mounts(mounts: BTreeMap<String, PathBuf>, mode: Mode) -> Result<Plan> {
+    if mode == Mode::Empty || mounts.keys().any(|name| name.contains('/') || !safe(name)) {
+        return Err(invalid("Invalid source folders."));
+    }
+    propose(None, mounts, mode)
+}
+fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mode) -> Result<Plan> {
     let mut plan = Plan {
-        version: 1,
+        version: if mounts.is_empty() { 1 } else { 2 },
         mode,
         source,
+        mounts,
         groups: vec![],
         documents: vec![],
         files: vec![],
         warnings: vec![],
     };
     let mut notices = vec!["Folder-based suggestions only: no AI summaries or inferred decisions. Review assignments. Sources stay unchanged; changes in Knode are not synchronized back. Plugin behavior is not migrated. Review documents for private information before connecting an external agent.".to_owned()];
-    if let Some(root) = &plan.source {
+    if plan.source.is_some() || !plan.mounts.is_empty() {
         let mut found = Inventory::default();
-        inventory(root, "", &mut found)?;
+        if let Some(root) = &plan.source {
+            inventory(root, "", &mut found)?;
+        }
+        for (name, folder) in &plan.mounts {
+            if matches!(git(folder), Git::Repo) {
+                found.repos.insert(name.clone());
+            }
+            inventory(folder, name, &mut found)?;
+        }
         found.files.sort();
+        // Every path found is in one of the folders just walked.
+        let locate = |path: &str| {
+            plan.locate(path)
+                .ok_or_else(|| invalid(format!("{path} is in no source folder.")))
+        };
+        let source_name = plan
+            .source
+            .as_deref()
+            .and_then(Path::file_name)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        // Several folders are several projects, also when each is one project.
+        let grouping = if plan.mounts.is_empty() {
+            mode
+        } else {
+            Mode::Vault
+        };
+        let (mut files, mut documents) = (Vec::new(), Vec::new());
         let umbrellas = umbrellas(&found.repos);
         let (notes, others): (Vec<_>, Vec<_>) =
             found.files.iter().partition(|p| p.ends_with(".md"));
@@ -525,9 +661,9 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
         let mut indexes: BTreeMap<&str, Option<BTreeSet<String>>> = BTreeMap::new();
         let mut unchecked = Vec::new();
         for path in notes {
-            let full = root.join(path);
+            let full = locate(path)?;
             let digest = digest(&full)?;
-            plan.files.push(SourceFile {
+            files.push(SourceFile {
                 path: path.clone(),
                 digest: digest.clone(),
             });
@@ -541,13 +677,9 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
                 }
             };
             let note = crate::import::parse(path, &text);
-            let id = group_for(path, mode, &umbrellas);
+            let id = group_for(path, grouping, &umbrellas);
             let name = match id.as_str() {
-                "project" => root
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
+                "project" => source_name.clone(),
                 "shared" => "Shared context".into(),
                 _ => id.rsplit('/').next().unwrap_or(&id).to_owned(),
             };
@@ -575,7 +707,7 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
                 repo_of(path, &found.repos).filter(|repo| {
                     indexes
                         .entry(repo)
-                        .or_insert_with(|| tracked(&root.join(repo)))
+                        .or_insert_with(|| tracked(&plan.locate(repo)?))
                         .as_ref()
                         .is_some_and(|paths| paths.contains(&path[repo.len() + 1..]))
                 })
@@ -585,7 +717,7 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
             if repository.is_some() {
                 unchecked.push(path.as_str());
             }
-            plan.documents.push(Document {
+            documents.push(Document {
                 path: path.clone(),
                 title: note.title,
                 project: id,
@@ -608,13 +740,15 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
         // referenced name, so a name that is unique in the source stays unique here.
         for path in others {
             if referenced.contains(path.rsplit('/').next().unwrap_or(path)) {
-                plan.files.push(SourceFile {
+                files.push(SourceFile {
                     path: path.to_owned(),
-                    digest: digest(&root.join(path))?,
+                    digest: digest(&locate(path)?)?,
                 });
             }
         }
-        plan.files.sort_by(|a, b| a.path.cmp(&b.path));
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        plan.files = files;
+        plan.documents = documents;
         // A folder of projects is a group too, so its projects have somewhere to belong.
         let nested: BTreeSet<_> = groups
             .keys()
@@ -636,14 +770,10 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
         }
         notices.extend(summarize(&found.excluded));
         plan.groups = unique_names(groups);
-        if mode == Mode::Project && plan.groups.is_empty() {
+        if mode == Mode::Project && plan.groups.is_empty() && plan.mounts.is_empty() {
             plan.groups.push(Group {
                 id: "project".into(),
-                name: root
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
+                name: source_name,
             });
         }
         found.warnings.sort();
@@ -662,17 +792,35 @@ pub fn analyze(source: Option<&Path>, mode: Mode) -> Result<Plan> {
 /// The step-by-step guide an agent follows to bring a person's notes into Knode: `knode onboard
 /// guide`. Agents decide what needs judgment (which notes are the person's, which projects keep
 /// their files); the deterministic parts stay in [`analyze`] and [`apply`].
-pub fn agent_guide(source: Option<&Path>) -> String {
+/// With several `sources`, the commands name each one.
+pub fn agent_guide(sources: &[PathBuf]) -> String {
     let guide = include_str!("onboarding_guide.md");
-    match source {
-        Some(path) => guide.replace("{source}", &path.display().to_string()),
-        None => guide
+    match sources {
+        [path] => guide.replace("{source}", &path.display().to_string()),
+        [_, ..] => guide
+            .replace("Source folder: {source}", "Source folders: {source}")
+            .replace("--source \"{source}\"", &source_flags(sources))
+            .replace("{source}", &list(sources)),
+        [] => guide
             .replace(
                 "Source folder: {source}",
                 "Source folder: not given yet. Ask the person which folder their notes are in, and use it where the commands below say `<source>`.",
             )
             .replace("{source}", "<source>"),
     }
+}
+
+fn source_flags(sources: &[PathBuf]) -> String {
+    let flags: Vec<_> = sources
+        .iter()
+        .map(|s| format!("--source \"{}\"", s.display()))
+        .collect();
+    flags.join(" ")
+}
+
+fn list(sources: &[PathBuf]) -> String {
+    let names: Vec<_> = sources.iter().map(|s| s.display().to_string()).collect();
+    names.join(", ")
 }
 
 /// How many notes made by people a space needs to count as set up, without a receipt or a
@@ -708,15 +856,16 @@ pub fn is_set_up(space: &Space) -> Result<bool> {
 }
 
 /// The short prompt a person pastes into an agent to start: it points the agent at the guide.
-pub fn agent_prompt(source: Option<&Path>) -> String {
+pub fn agent_prompt(sources: &[PathBuf]) -> String {
     // A folder chosen in a panel can end with `/`; the commands read better without it.
-    let source = source.map(|p| p.components().collect::<std::path::PathBuf>());
-    match source.as_deref() {
-        Some(path) => format!(
-            "Bring my notes from {0} into Knode, the local memory my agents share. Run `knode onboard guide --source \"{0}\"` and follow it step by step. Ask me only what the guide says to ask, and answer in my language.",
-            path.display()
+    let sources: Vec<PathBuf> = sources.iter().map(|p| p.components().collect()).collect();
+    match sources.as_slice() {
+        [_, ..] => format!(
+            "Bring my notes from {} into Knode, the local memory my agents share. Run `knode onboard guide {}` and follow it step by step. Ask me only what the guide says to ask, and answer in my language.",
+            list(&sources),
+            source_flags(&sources)
         ),
-        None => "Bring my notes into Knode, the local memory my agents share. Ask me which folder they are in, then run `knode onboard guide --source \"<that folder>\"` and follow it step by step. Ask me only what the guide says to ask, and answer in my language.".to_owned(),
+        [] => "Bring my notes into Knode, the local memory my agents share. Ask me which folder they are in, then run `knode onboard guide --source \"<that folder>\"` and follow it step by step. Ask me only what the guide says to ask, and answer in my language.".to_owned(),
     }
 }
 
@@ -769,12 +918,12 @@ fn unique_names(groups: BTreeMap<String, String>) -> Vec<Group> {
 /// Create an independent space after validating the reviewed plan against the current source.
 /// Existing destinations and destinations inside the source are refused. No agents are connected.
 pub fn apply(plan: &Plan, destination: &Path, name: &str, by: &Provenance) -> Result<Receipt> {
-    if plan.version != 1
+    if !plan.is_known()
         || name.trim().is_empty()
         || destination.extension().and_then(|s| s.to_str()) != Some("knode")
     {
         return Err(invalid(
-            "A version-1 plan, a space name and a new .knode destination are required.",
+            "A plan of version 1 or 2, a space name and a new .knode destination are required.",
         ));
     }
     let parent = destination
@@ -793,9 +942,7 @@ pub fn apply(plan: &Plan, destination: &Path, name: &str, by: &Provenance) -> Re
         ));
     }
     let groups = checked_groups(plan)?;
-    if let Some(source) = &plan.source
-        && parent.starts_with(source)
-    {
+    if plan.folders().iter().any(|f| parent.starts_with(f)) {
         return Err(invalid("Choose a destination outside the source folder."));
     }
     let staging = tempfile::Builder::new()
@@ -847,8 +994,8 @@ pub fn apply(plan: &Plan, destination: &Path, name: &str, by: &Provenance) -> Re
 /// counts as set up afterwards and applying again is refused. Capture is turned off as
 /// [`apply`] leaves a new space.
 pub fn apply_into(plan: &Plan, space: &mut Space, by: &Provenance) -> Result<Receipt> {
-    if plan.version != 1 {
-        return Err(invalid("A version-1 plan is required."));
+    if !plan.is_known() {
+        return Err(invalid("A plan of version 1 or 2 is required."));
     }
     if is_set_up(space)? {
         return Err(invalid(format!(
@@ -865,9 +1012,7 @@ pub fn apply_into(plan: &Plan, space: &mut Space, by: &Provenance) -> Result<Rec
         .ok_or_else(|| invalid("The space has no parent folder."))?
         .to_path_buf();
     let groups = checked_groups(plan)?;
-    if let Some(source) = &plan.source
-        && path.starts_with(source)
-    {
+    if plan.folders().iter().any(|f| path.starts_with(f)) {
         return Err(invalid(
             "This space is inside the source folder. Apply into a space outside it.",
         ));
@@ -970,8 +1115,9 @@ fn checked_groups(plan: &Plan) -> Result<BTreeMap<String, String>> {
 /// Checks the plan against the source as it is now and copies the files it imports into
 /// `staging/input`, checking each copy. Returns the copy, which is what gets imported.
 fn stage(plan: &Plan, staging: &Path) -> Result<PathBuf> {
-    if let Some(source) = &plan.source {
-        let current = analyze(Some(source), plan.mode)?;
+    let has_source = plan.source.is_some() || !plan.mounts.is_empty();
+    if has_source {
+        let current = plan.again()?;
         if current.files != plan.files || current.documents.len() != plan.documents.len() {
             return Err(invalid(
                 "Source changed since analysis. Analyze again before importing.",
@@ -991,7 +1137,7 @@ fn stage(plan: &Plan, staging: &Path) -> Result<PathBuf> {
     }
     let input = staging.join("input");
     fs::create_dir(&input).map_err(io_error(&input))?;
-    if let Some(source) = &plan.source {
+    if has_source {
         let selected: BTreeSet<_> = plan
             .documents
             .iter()
@@ -1005,7 +1151,9 @@ fn stage(plan: &Plan, staging: &Path) -> Result<PathBuf> {
             if file.path.ends_with(".md") && !selected.contains(file.path.as_str()) {
                 continue;
             }
-            let source_file = source.join(&file.path);
+            let source_file = plan
+                .locate(&file.path)
+                .ok_or_else(|| invalid("Unsafe source path."))?;
             if fs::symlink_metadata(&source_file)
                 .map_err(io_error(&source_file))?
                 .file_type()
@@ -1029,9 +1177,7 @@ fn stage(plan: &Plan, staging: &Path) -> Result<PathBuf> {
             }
         }
     }
-    if let Some(source) = &plan.source
-        && analyze(Some(source), plan.mode)?.files != plan.files
-    {
+    if has_source && plan.again()?.files != plan.files {
         return Err(invalid(
             "Source changed while copying. Analyze again; no space was published.",
         ));
@@ -1744,7 +1890,7 @@ mod tests {
 
     #[test]
     fn the_agent_guide_asks_once_covers_an_existing_space_and_reports_tokens() {
-        let guide = agent_guide(Some(Path::new("/Users/ada/Notes")));
+        let guide = agent_guide(&[PathBuf::from("/Users/ada/Notes")]);
         assert!(guide.contains("in one batch"));
         assert!(guide.contains("## If they already have a space"));
         assert!(guide.contains("merge or replace"));
@@ -1776,18 +1922,18 @@ mod tests {
     #[test]
     fn the_agent_guide_and_prompt_name_the_source() {
         let source = Path::new("/Users/ada/Notes");
-        let guide = agent_guide(Some(source));
+        let guide = agent_guide(&[source.to_path_buf()]);
         assert!(guide.contains("Source folder: /Users/ada/Notes"));
         assert!(guide.contains("knode onboard analyze --mode vault --source \"/Users/ada/Notes\""));
         assert!(!guide.contains("{source}"));
-        let prompt = agent_prompt(Some(source));
+        let prompt = agent_prompt(&[source.to_path_buf()]);
         assert!(prompt.contains("knode onboard guide --source \"/Users/ada/Notes\""));
-        assert!(agent_prompt(None).contains("Ask me which folder"));
+        assert!(agent_prompt(&[]).contains("Ask me which folder"));
         assert!(
-            agent_prompt(Some(Path::new("/Users/ada/Notes/")))
+            agent_prompt(&[PathBuf::from("/Users/ada/Notes/")])
                 .contains("--source \"/Users/ada/Notes\"")
         );
-        let unknown = agent_guide(None);
+        let unknown = agent_guide(&[]);
         assert!(
             unknown.contains("Ask the person which folder")
                 && unknown.contains("--source \"<source>\"")
@@ -1804,7 +1950,7 @@ mod tests {
 
     #[test]
     fn starting_from_nothing_sets_up_the_space_the_agent_is_connected_to() {
-        let guide = agent_guide(None);
+        let guide = agent_guide(&[]);
         let section = guide_section(&guide, "## Starting from nothing");
         let first = section
             .split("\n2. ")
@@ -1827,7 +1973,7 @@ mod tests {
 
     #[test]
     fn starting_from_nothing_sets_capture_first_and_from_now_on() {
-        let guide = agent_guide(None);
+        let guide = agent_guide(&[]);
         let section = guide_section(&guide, "## Starting from nothing")
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -2087,5 +2233,91 @@ mod tests {
         )
         .unwrap();
         assert_eq!(receipt.contexts.len(), 1);
+    }
+
+    #[test]
+    fn several_separate_folders_become_one_space() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        for (path, text) in [
+            ("Documents/Client A/Brief.md", "See ![[logo.png]]."),
+            ("dev/app/README.md", "The app."),
+            ("other/app/Notes.md", "Another app, see [[Brief]]."),
+        ] {
+            let path = base.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        fs::write(
+            base.join("Documents/Client A/logo.png"),
+            b"\x89PNG\r\n\x1a\n",
+        )
+        .unwrap();
+        let folders = [
+            base.join("Documents/Client A"),
+            base.join("dev/app"),
+            base.join("other/app"),
+            base.join("dev/app"),
+        ];
+        let plan = analyze_folders(&folders, Mode::Vault).unwrap();
+        assert_eq!(plan.version, 2);
+        assert_eq!(plan.source, None);
+        let mounts: Vec<_> = plan.mounts.keys().map(String::as_str).collect();
+        assert_eq!(mounts, ["Client A", "app", "app 2"]);
+        let paths: Vec<_> = plan.documents.iter().map(|d| d.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            ["Client A/Brief.md", "app 2/Notes.md", "app/README.md"]
+        );
+        assert_eq!(plan.locate("app 2"), Some(base.join("other/app")));
+        assert_eq!(plan.locate("elsewhere/x.md"), None);
+
+        // As the app sends it back.
+        let plan: Plan = serde_json::from_str(&serde_json::to_string(&plan).unwrap()).unwrap();
+        let ada = Provenance::person("Ada");
+        let inside = base.join("dev/app/Work.knode");
+        assert!(apply(&plan, &inside, "Work", &ada).is_err());
+        let dest = base.join("Work.knode");
+        let receipt = apply(&plan, &dest, "Work", &ada).unwrap();
+        assert_eq!(
+            receipt.contexts.keys().collect::<Vec<_>>(),
+            ["Client A", "app", "app 2"]
+        );
+        assert!(receipt.unresolved.is_empty(), "{:?}", receipt.unresolved);
+        assert_eq!(receipt.attachment_links[0].source, "Client A/logo.png");
+        // A change in any of the folders since the analysis stops the import.
+        fs::write(base.join("other/app/Notes.md"), "Changed.").unwrap();
+        let again = apply(&plan, &base.join("Again.knode"), "Again", &ada);
+        assert!(again.unwrap_err().to_string().contains("changed"));
+        // A folder inside another would bring its notes twice.
+        let nested = [base.join("dev"), base.join("dev/app")];
+        let error = analyze_folders(&nested, Mode::Vault).unwrap_err();
+        assert!(error.to_string().contains("is inside"));
+    }
+
+    #[test]
+    fn a_plan_of_one_folder_stays_version_1_and_old_plans_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("notes");
+        fs::create_dir_all(root.join("A")).unwrap();
+        fs::write(root.join("A/Plan.md"), "x").unwrap();
+        let plan = analyze_folders(&[root], Mode::Vault).unwrap();
+        assert_eq!(plan.version, 1);
+        let json = serde_json::to_value(&plan).unwrap();
+        assert!(json.get("mounts").is_none(), "as before: {json}");
+        let old: Plan = serde_json::from_value(json).unwrap();
+        let dest = dir.path().join("Old.knode");
+        apply(&old, &dest, "Old", &Provenance::person("Ada")).unwrap();
+    }
+
+    #[test]
+    fn the_guide_and_the_prompt_name_every_folder() {
+        let folders = [PathBuf::from("/work/a"), PathBuf::from("/work/b c")];
+        let prompt = agent_prompt(&folders);
+        assert!(prompt.contains("knode onboard guide --source \"/work/a\" --source \"/work/b c\""));
+        let guide = agent_guide(&folders);
+        assert!(guide.contains("Source folders: /work/a, /work/b c"));
+        assert!(guide.contains("--mode vault --source \"/work/a\" --source \"/work/b c\""));
+        assert!(!guide.contains("{source}"));
     }
 }

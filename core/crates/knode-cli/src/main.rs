@@ -509,7 +509,7 @@ fn run(cli: Cli) -> Result<()> {
                         connect::Agent::ClaudeCode => instructions::Agent::ClaudeCode,
                         _ => bail!("project instructions are supported for codex and claude-code only"),
                     };
-                    Ok(instructions::Options { agent, project, apply: false, remove: false })
+                    Ok(instructions::Options { agent, project, apply: false, remove: false, json: false })
                 }).transpose()?;
                     if let Some(options) = &options {
                         instructions::run(options.clone())?;

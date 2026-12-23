@@ -140,7 +140,8 @@ struct SpaceFoldersForm: View {
 
     private func confirmProject(at url: URL) {
         overlays?.addingProject = PendingProject(
-            url: url, spaceName: folders.spaceName, spaceCaptureEnabled: folders.captureEnabled
+            url: url, spaceName: folders.spaceName, spaceCaptureEnabled: folders.captureEnabled,
+            overlaps: { [folders] in try await folders.overlapsWhenAdding(url) }
         ) { [folders] capture in Task { await folders.addFolder(.project, at: url, capture: capture) } }
     }
 
@@ -301,6 +302,8 @@ struct PendingProject {
     let url: URL
     let spaceName: String
     let spaceCaptureEnabled: Bool
+    /// What it would overlap in this space and the others, asked before adding it.
+    let overlaps: @MainActor () async throws -> [FolderOverlap]
     let add: (Bool) -> Void
 }
 
@@ -310,6 +313,7 @@ struct AddProjectSheet: View {
     let close: () -> Void
     /// On by default, as for every folder (specification, section 15); the person can turn it off.
     @State private var capture = true
+    @State private var overlaps: Result<[FolderOverlap], any Error>?
 
     var body: some View {
         KSheetSurface(width: 540) {
@@ -317,6 +321,7 @@ struct AddProjectSheet: View {
             Text(project.url.path(percentEncoded: false)).font(KFont.mono(12)).textSelection(.enabled)
             KExplanation("The folder where this project's files live. Knode does not move its files or import its notes.")
             KExplanation(Self.projectExplanation(for: project.url))
+            FolderOverlapsView(overlaps: overlaps, spaceName: project.spaceName)
             KToggle("Capture conversations held in this folder", isOn: $capture)
             KExplanation(capture
                 ? "Conversations agents hold in this folder, or in any folder inside it, are captured into this space while capture is on for the space and for Knode Service."
@@ -333,6 +338,9 @@ struct AddProjectSheet: View {
                 }
                 .keyboardShortcut(.defaultAction)
             }
+        }
+        .task {
+            do { overlaps = .success(try await project.overlaps()) } catch { overlaps = .failure(error) }
         }
     }
 

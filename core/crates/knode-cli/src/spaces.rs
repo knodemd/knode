@@ -118,6 +118,10 @@ pub enum FoldersAction {
     /// spaces (its conversations are captured into both), or a folder inside another (its
     /// conversations go to the inner folder's space only).
     Overlaps {
+        /// Show what this folder would overlap as a project folder of the space, before adding
+        /// it. Nothing is written.
+        #[arg(long, value_name = "PATH")]
+        adding: Option<PathBuf>,
         /// Print the overlaps as JSON.
         #[arg(long)]
         json: bool,
@@ -569,10 +573,22 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
             );
             Ok(())
         }
-        FoldersAction::Overlaps { json } => {
-            let overlaps = overlaps(paths, client.as_ref(), Some(space))?;
+        FoldersAction::Overlaps { adding, json } => {
+            let overlaps = match &adding {
+                Some(folder) => spaces::overlaps_when_adding(
+                    &routed_spaces(paths, client.as_ref(), Some(space))?,
+                    &canonical(space),
+                    &crate::absolute(folder)?,
+                    true,
+                ),
+                None => overlaps(paths, client.as_ref(), Some(space))?,
+            };
             if json {
                 println!("{}", serde_json::to_string_pretty(&overlaps)?);
+                return Ok(());
+            }
+            if overlaps.is_empty() && adding.is_some() {
+                println!("It overlaps no project folder.");
                 return Ok(());
             }
             if overlaps.is_empty() {
