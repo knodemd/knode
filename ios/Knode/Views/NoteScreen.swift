@@ -1,0 +1,388 @@
+import KnodeCore
+import PhotosUI
+import SwiftUI
+
+/// One note, to read or to write.
+struct NoteScreen: View {
+    let route: NoteRoute
+    @State private var note: NoteModel
+    @State private var showsTags = false
+    @State private var showsHistory = false
+    @State private var editor = EditorController()
+    /// The title goes up to the bar once its own line has scrolled away.
+    @State private var titleIsAway = false
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
+
+    init(route: NoteRoute, model: AppModel) {
+        self.route = route
+        _note = State(initialValue: NoteModel(route: route, app: model))
+    }
+
+    var body: some View {
+        content
+            .background(Color.kBackground)
+            .navigationTitle(note.isEditing || !titleIsAway ? "" : note.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .toolbarTitleDisplayMode(.inline)
+            .environment(\.openURL, OpenURLAction { url in
+                guard let title = InlineMarkdown.linkedTitle(url) else { return .systemAction }
+                Task { await note.save(); await model.follow(title: title) }
+                return .handled
+            })
+            .task(id: model.revision) { await note.load() }
+            .onAppear {
+                model.saveOpenNote = { [note] in await note.finish() }
+                model.toggleEditing = { [note] in toggle(note) }
+            }
+            .onDisappear {
+                model.toggleEditing = nil
+                Task { await note.finish() }
+            }
+            .sheet(isPresented: $showsTags) { TagsView(note: note).knodeStyle() }
+            .sheet(isPresented: $showsHistory) { HistoryView(note: note).environment(model).knodeStyle() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if note.isMissing {
+            EmptyState(glyph: .delete, title: "This note is gone", message: "It was deleted. You can bring it back from Recently Deleted.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if note.isEditing {
+            NoteEditor(note: note, editor: editor)
+        } else {
+            NoteReader(note: note, titleIsAway: $titleIsAway)
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button { showsTags = true } label: { KLabel("Tags", glyph: .tag) }.disabled(note.node == nil)
+                Button { showsHistory = true } label: { KLabel("History", glyph: .history) }.disabled(note.node == nil)
+                Button { UIPasteboard.general.string = "[[\(note.title)]]" } label: { KLabel("Copy Link", glyph: .link) }
+                ShareLink(item: "# \(note.title)\n\n\(note.body)", preview: SharePreview(note.title)) { KLabel("Share Text", glyph: .export) }
+                Divider()
+                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.disabled(note.node == nil)
+            } label: { Image(glyph: .more) }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("note-menu")
+                .disabled(note.isMissing)
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItem(placement: .topBarTrailing) {
+            if note.isEditing {
+                Button { toggle(note) } label: { Text("Done").font(KFont.text(.body, .semibold)) }
+                    .accessibilityIdentifier("done")
+            } else {
+                Button { toggle(note) } label: { Image(glyph: .edit) }
+                    .accessibilityLabel("Edit")
+                    .accessibilityIdentifier("edit")
+                    .disabled(note.isMissing)
+            }
+        }
+    }
+
+    private func toggle(_ note: NoteModel) {
+        if note.isEditing {
+            editor.endEditing()
+            note.isEditing = false
+            Task { await note.finish() }
+        } else {
+            note.isEditing = true
+        }
+    }
+
+    private func delete() {
+        guard let node = note.node else { return }
+        Task {
+            await note.finish()
+            await model.delete(node.id, title: note.title)
+        }
+    }
+}
+
+/// The note as it reads.
+struct NoteReader: View {
+    var note: NoteModel
+    @Binding var titleIsAway: Bool
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(note.title)
+                    .font(KFont.text(.title, .semibold))
+                    .tracking(-0.4)
+                    .textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
+                if let node = note.node { details(node).padding(.top, 12) }
+                MarkdownView(markdown: note.body, note: note).padding(.top, 24)
+                if !note.looseAttachments.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Attachments").kLabel().foregroundStyle(Color.kMuted)
+                        ForEach(note.looseAttachments) { AttachmentView(attachment: $0, store: note.store) }
+                    }
+                    .padding(.top, 32)
+                }
+                LinksSection(links: note.links).padding(.top, 36)
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            .padding(.bottom, 60)
+            .frame(maxWidth: .infinity)
+        }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 48 } action: { _, away in titleIsAway = away }
+        .accessibilityIdentifier("reader")
+    }
+
+    private func changed(_ node: Node) -> LocalizedStringKey {
+        let ago = Date(unixMilliseconds: node.updatedAt).ago
+        return node.updatedBy.isUnnamed ? "\(ago) by you" : "\(ago) by \(node.updatedBy.actor)"
+    }
+
+    private func details(_ node: Node) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(glyph: .kind(node.kind), points: 14).accessibilityHidden(true)
+                Text(changed(node))
+            }
+            .kLabel(13)
+            .foregroundStyle(Color.kMuted)
+            if !node.tags.isEmpty {
+                FlowLayout(spacing: 8) {
+                    ForEach(node.tags, id: \.self) { tag in
+                        Button { model.section = .tag(tag); model.route = nil } label: {
+                            Text(verbatim: "#\(tag)").font(KFont.text(.footnote, .medium))
+                                .padding(.horizontal, 12).padding(.vertical, 7)
+                                .background(Color.kHighlight, in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The notes this one links to and those that link to it.
+private struct LinksSection: View {
+    var links: [NodeLink]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            group("Linked from", links.filter { !$0.outgoing })
+            group("Links to", links.filter(\.outgoing))
+        }
+    }
+
+    @ViewBuilder private func group(_ title: LocalizedStringKey, _ links: [NodeLink]) -> some View {
+        if !links.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).kLabel().foregroundStyle(Color.kMuted).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                ForEach(links) { link in LinkRow(link: link) }
+            }
+        }
+    }
+}
+
+private struct LinkRow: View {
+    @Environment(AppModel.self) private var model
+    var link: NodeLink
+
+    var body: some View {
+        Button { model.path.append(.note(link.node)) } label: {
+            HStack(spacing: 12) {
+                Image(glyph: .connect, points: 17.5).foregroundStyle(Color.kIndigo).accessibilityHidden(true)
+                Text(link.title).font(KFont.text(.callout, .medium)).multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if link.kind != "mentions" { Text(link.label).kLabel(12).foregroundStyle(Color.kMuted) }
+                Image(glyph: .forward, points: 12).foregroundStyle(Color.kMuted).accessibilityHidden(true)
+            }
+            .frame(minHeight: 48)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.kLine).frame(height: 0.5) }
+    }
+}
+
+/// Lays its children out in lines, like words.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(in: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let placed = place(in: bounds.width, subviews)
+        for (subview, origin) in zip(subviews, placed.origins) {
+            subview.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .init(width: bounds.width, height: nil))
+        }
+    }
+
+    private func place(in width: CGFloat, _ subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
+        var origins: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.init(width: width, height: nil))
+            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            origins.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            widest = max(widest, x - spacing)
+            line = max(line, size.height)
+        }
+        return (CGSize(width: widest, height: y + line), origins)
+    }
+}
+
+/// The tags of a note.
+struct TagsView: View {
+    var note: NoteModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var tags: [String] = []
+    @State private var typed = ""
+    @State private var used: [TagCount] = []
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        TextField("Add a tag", text: $typed)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focused).submitLabel(.done).onSubmit(add)
+                            .accessibilityIdentifier("tag-field")
+                        Button("Add", action: add).disabled(clean(typed).isEmpty)
+                    }
+                    ForEach(tags, id: \.self) { tag in
+                        Label { Text(tag) } icon: { Image(glyph: .tag, points: 17.5) }
+                    }
+                    .onDelete { tags.remove(atOffsets: $0) }
+                }
+                let more = used.filter { !tags.contains($0.tag) && (typed.isEmpty || $0.tag.hasPrefix(clean(typed))) }
+                if !more.isEmpty {
+                    Section("In this space") {
+                        ForEach(more) { tag in
+                            Button { tags.append(tag.tag); typed = "" } label: {
+                                Label { Text(tag.tag) } icon: { Image(glyph: .add, points: 14) }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        add()
+                        Task { await note.setTags(tags); dismiss() }
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            tags = note.node?.tags ?? []
+            used = (try? await note.store.tags()) ?? []
+            focused = tags.isEmpty
+        }
+    }
+
+    /// A tag is one word: spaces become hyphens.
+    private func clean(_ text: String) -> String {
+        String(text.lowercased().split { $0.isWhitespace || $0 == "#" }.joined(separator: "-").prefix(64))
+    }
+
+    private func add() {
+        let tag = clean(typed)
+        if !tag.isEmpty, !tags.contains(tag) { tags.append(tag) }
+        typed = ""
+    }
+}
+
+/// Every version of a note, with who wrote it and when.
+struct HistoryView: View {
+    var note: NoteModel
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var versions: [NoteVersion]?
+
+    var body: some View {
+        NavigationStack {
+            List(versions ?? []) { version in
+                NavigationLink {
+                    VersionView(version: version, isCurrent: version.seq == versions?.first?.seq) {
+                        await note.restore(version)
+                        dismiss()
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verb(version)).font(KFont.text(.body, .medium))
+                        Text(Date(unixMilliseconds: version.changedAt), format: .dateTime.day().month().hour().minute())
+                            .kLabel(12).foregroundStyle(Color.kMuted)
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listRowBackground(Color.clear)
+            }
+            .listStyle(.plain)
+            .overlay { if versions == nil { ProgressView() } }
+            .navigationTitle("History")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .task {
+            await note.save()
+            guard let id = note.node?.id else { return }
+            do { versions = try await note.store.history(of: id) } catch { model.show(error); dismiss() }
+        }
+    }
+
+    private func verb(_ version: NoteVersion) -> String {
+        if version.changedBy.isUnnamed {
+            if version.restoredFrom != nil { return String(localized: "You brought back an earlier version") }
+            return switch version.op {
+            case .create: String(localized: "You wrote it")
+            case .update: String(localized: "You changed it")
+            case .delete: String(localized: "You deleted it")
+            }
+        }
+        let who = version.changedBy.actor
+        if version.restoredFrom != nil { return String(localized: "\(who) brought back an earlier version") }
+        return switch version.op {
+        case .create: String(localized: "\(who) wrote it")
+        case .update: String(localized: "\(who) changed it")
+        case .delete: String(localized: "\(who) deleted it")
+        }
+    }
+}
+
+private struct VersionView: View {
+    var version: NoteVersion
+    var isCurrent: Bool
+    var restore: () async -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text(version.title).font(KFont.text(.title2, .semibold))
+                MarkdownView(markdown: version.body, note: nil)
+            }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(20)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(Date(unixMilliseconds: version.changedAt).formatted(.dateTime.day().month().hour().minute()))
+        .toolbar {
+            if !isCurrent, version.op != .delete {
+                ToolbarItem(placement: .confirmationAction) { Button("Bring Back") { Task { await restore() } } }
+            }
+        }
+    }
+}

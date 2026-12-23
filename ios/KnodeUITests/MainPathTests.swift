@@ -1,0 +1,93 @@
+import XCTest
+
+/// The path everyone takes: write a note, find it, change it, delete it and take that back.
+final class MainPathTests: XCTestCase {
+    @MainActor private func launch(_ arguments: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_GB", "-knode-test-library", UUID().uuidString] + arguments
+        app.launch()
+        return app
+    }
+
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor func testWriteFindChangeDeleteAndTakeBack() {
+        let app = launch("-knode-welcomed")
+        app.buttons["new-note"].firstMatch.tap()
+
+        let title = app.textViews["title"].exists ? app.textViews["title"] : app.textFields["title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.typeText("Loom\n")
+        let body = app.textViews["body"]
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        body.typeText("It weaves flowers")
+        app.buttons["done"].tap()
+        XCTAssertTrue(app.staticTexts["It weaves flowers"].waitForExistence(timeout: 5))
+
+        app.buttons["edit"].tap()
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        body.tap()
+        body.typeText(" and leaves")
+        app.buttons["done"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'leaves'")).firstMatch.waitForExistence(timeout: 5))
+        goBack(app)
+
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("leav")
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Loom'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+
+        app.buttons["note-menu"].firstMatch.tap()
+        app.buttons["Delete"].firstMatch.tap()
+        let undo = app.buttons["toast-undo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testTheFirstLaunchWelcomes() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 10))
+        app.buttons["start"].tap()
+        XCTAssertTrue(app.staticTexts["Your memory starts here"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testRecordingAsksForConsentFirst() {
+        let app = launch("-knode-welcomed")
+        app.buttons["record"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["I Understand"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["start-recording"].exists)
+        app.buttons["I Understand"].tap()
+        XCTAssertTrue(app.buttons["start-recording"].waitForExistence(timeout: 5))
+    }
+
+    /// On an iPad, held the wide way, the three columns show together.
+    @MainActor func testTheColumnsOfAnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let app = launch("-knode-welcomed", "-knode-demo")
+        let sidebar = app.staticTexts["All Notes"].firstMatch
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 10))
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Note G'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Linked from"].firstMatch.waitForExistence(timeout: 10) || app.scrollViews["reader"].exists)
+        XCTAssertTrue(app.buttons["new-note"].firstMatch.exists)
+        XCTAssertTrue(sidebar.exists)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "ipad-columns"
+        shot.lifetime = .keepAlways
+        add(shot)
+        // Command-N starts a note from anywhere.
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertTrue(app.textViews["body"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func goBack(_ app: XCUIApplication) {
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if UIDevice.current.userInterfaceIdiom == .phone, back.exists { back.tap() }
+    }
+}

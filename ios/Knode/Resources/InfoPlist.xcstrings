@@ -1,0 +1,57 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode graba con el micrófono solo cuando empiezas una nota de voz o una reunión. El audio se pasa a texto en este dispositivo y nunca se envía a ningún sitio."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode turns your recordings into text on this device. The audio is never sent anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode pasa tus grabaciones a texto en este dispositivo. El audio nunca se envía a ningún sitio."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode takes a photo only when you choose to add one to a note. It stays in your space."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Knode hace una foto solo cuando decides añadirla a una nota. Se queda en tu espacio."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

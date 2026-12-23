@@ -1,0 +1,108 @@
+import Foundation
+import KnodeCore
+import SwiftUI
+
+// The records of the Rust core are the models of the app: these are the names and the small
+// conveniences the screens use.
+
+// The core has a `View` and a `Link` of its own: here those names are SwiftUI's.
+typealias View = SwiftUI.View
+typealias Link = SwiftUI.Link
+
+typealias Node = KnodeCore.Node
+typealias NoteRow = KnodeCore.RecentNode
+typealias Project = KnodeCore.Project
+typealias NodeLink = KnodeCore.NodeLink
+typealias Attachment = KnodeCore.Attachment
+typealias NoteVersion = KnodeCore.HistoryEntry
+typealias DeletedNote = KnodeCore.DeletedNode
+typealias TagCount = KnodeCore.TagCount
+
+extension KnodeCore.Node: @retroactive Identifiable {}
+extension KnodeCore.DeletedNode: @retroactive Identifiable {}
+
+extension KnodeCore.RecentNode: @retroactive Identifiable {
+    public var id: String { node.id }
+}
+
+extension KnodeCore.Project: @retroactive Identifiable {
+    public var id: String { node.id }
+}
+
+extension KnodeCore.HistoryEntry: @retroactive Identifiable {
+    public var id: Int64 { seq }
+}
+
+extension KnodeCore.TagCount: @retroactive Identifiable {
+    public var id: String { tag }
+}
+
+extension KnodeCore.Attachment: @retroactive Identifiable {
+    public var id: String { name }
+}
+
+extension KnodeCore.NodeLink: @retroactive Identifiable {
+    public var id: String { "\(kind)|\(outgoing)|\(node)" }
+}
+
+extension Date {
+    /// A date from Unix milliseconds, as the core stores them.
+    init(unixMilliseconds: Int64) {
+        self.init(timeIntervalSince1970: Double(unixMilliseconds) / 1000)
+    }
+
+    /// How long ago it was, in words. Seconds are noise: under a minute it is now.
+    var ago: String {
+        if abs(timeIntervalSinceNow) < 60 { return String(localized: "Now") }
+        return formatted(.relative(presentation: .named))
+    }
+
+    var unixMilliseconds: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
+}
+
+/// What a node is, for its icon and for the few kinds that read differently.
+enum NodeKind {
+    static let note = "note"
+    static let project = "project"
+    static let photo = "photo"
+    static let conversation = "conversation"
+    static let meeting = "meeting"
+    static let voiceMemo = "voice-memo"
+    static let recording = "recording"
+    static let transcript = "transcript"
+}
+
+/// Everything that can go wrong, said for a person.
+enum StoreError: Error, LocalizedError, Equatable {
+    case noContainer
+    case notFound
+    case newerFormat
+    case alreadyExists(String)
+    case tooLarge(String)
+    /// Undoing would also undo later changes: ask before doing it again with `force`.
+    case undoConflict(change: Int64)
+    case other(String)
+
+    init(_ error: KnodeError) {
+        self = switch error {
+        case .NotFound, .NotASpace, .ChangeNotFound: .notFound
+        case .Unsupported: .newerFormat
+        case .AlreadyExists(let path): .alreadyExists(URL(filePath: path).deletingPathExtension().lastPathComponent)
+        case .UndoConflict(let change, _, _): .undoConflict(change: change)
+        case .Invalid(let message), .Storage(let message), .CannotUndo(let message),
+             .PersonOnly(let message), .Config(let message): .other(message)
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .noContainer: String(localized: "Knode can't reach its storage on this device.")
+        case .notFound: String(localized: "This note is no longer in the space.")
+        case .newerFormat: String(localized: "This space was made by a newer version of Knode. Update the app to open it.")
+        case .alreadyExists(let name): String(localized: "There is already a space called “\(name)”.")
+        case .tooLarge(let name): String(localized: "“\(name)” is larger than 100 MB, the most a space keeps.")
+        case .undoConflict: String(localized: "This note changed again afterwards. Undoing would also undo those later changes.")
+        case .other(let message): String(localized: "The space couldn't be read or saved: \(message)")
+        }
+    }
+}

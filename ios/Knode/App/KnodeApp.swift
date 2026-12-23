@@ -1,0 +1,103 @@
+import KnodeCore
+import SwiftUI
+
+@main
+struct KnodeApp: App {
+    @State private var launch = Launch()
+    @Environment(\.scenePhase) private var phase
+
+    init() { Appearance.apply() }
+
+    var body: some Scene {
+        WindowGroup {
+            Group {
+                if let model = launch.model {
+                    RootView().environment(model)
+                } else if let message = launch.error {
+                    ContentUnavailableView {
+                        KLabel("Knode can't open", glyph: .warning, points: 42)
+                    } description: { Text(message) } actions: {
+                        Button("Try Again") { Task { await launch.start() } }
+                    }
+                } else {
+                    Color.kBackground.ignoresSafeArea()
+                }
+            }
+            .knodeStyle()
+            .task { await launch.start() }
+            .onOpenURL { url in Task { await launch.model?.open(url) } }
+        }
+        .onChange(of: phase) { _, phase in
+            guard let model = launch.model else { return }
+            switch phase {
+            case .background: model.enterBackground()
+            case .active: Task { await model.becomeActive() }
+            default: break
+            }
+        }
+        .commands { KnodeCommands(model: launch.model) }
+    }
+}
+
+/// Opens the library when the app starts.
+@MainActor
+@Observable
+final class Launch {
+    var model: AppModel?
+    var error: String?
+
+    func start() async {
+        guard model == nil else { return }
+        error = nil
+        do {
+            #if DEBUG
+            let library = try DebugLibrary.make() ?? SpaceLibrary.shared()
+            #else
+            let library = try SpaceLibrary.shared()
+            #endif
+            let model = try await AppModel.start(library: library)
+            #if DEBUG
+            await DebugLibrary.arrange(model)
+            #endif
+            self.model = model
+            await model.becomeActive()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// The fonts of the bars UIKit draws.
+enum Appearance {
+    @MainActor static func apply() {
+        let bar = UINavigationBar.appearance()
+        bar.largeTitleTextAttributes = [.font: KFont.ui("KnodeBlock-Regular", 30, .largeTitle), .foregroundColor: UIColor(Color.kText)]
+        bar.titleTextAttributes = [.font: KFont.ui("Geist-SemiBold", 17, .headline), .foregroundColor: UIColor(Color.kText)]
+        UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = KFont.ui("Geist-Regular", 17, .body)
+    }
+}
+
+/// The menu bar of an iPad with a keyboard: every shortcut is listed there and by holding Command.
+struct KnodeCommands: Commands {
+    var model: AppModel?
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Note") { model?.newNote() }.keyboardShortcut("n")
+            Button("New Space…") { model?.sheet = .newSpace }.keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("Record…") { model?.sheet = .record }.keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { model?.sheet = .settings }.keyboardShortcut(",")
+        }
+        CommandGroup(after: .textEditing) {
+            Button("Search") { model?.isSearching = true }.keyboardShortcut("f")
+            Button("Read or Edit") { model?.toggleEditing?() }.keyboardShortcut("e").disabled(model?.toggleEditing == nil)
+        }
+        CommandMenu("Go") {
+            Button("Recent") { model?.section = .recent }.keyboardShortcut("1")
+            Button("All Notes") { model?.section = .all }.keyboardShortcut("2")
+            Button("Recently Deleted") { model?.section = .deleted }.keyboardShortcut("3")
+        }
+    }
+}

@@ -1,0 +1,184 @@
+import KnodeCore
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The note as it is written: its title, its Markdown and the bar with what is hard to type.
+struct NoteEditor: View {
+    @Bindable var note: NoteModel
+    var editor: EditorController
+    @FocusState private var titleFocused: Bool
+    @State private var picking = false
+    @State private var importing = false
+    @State private var photographing = false
+    @State private var photos: [PhotosPickerItem] = []
+    @State private var suggestions: [SearchHit] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Title", text: $note.title, axis: .vertical)
+                .font(KFont.text(.title, .semibold))
+                .tracking(-0.4)
+                .focused($titleFocused)
+                .submitLabel(.next)
+                .accessibilityIdentifier("title")
+                .onChange(of: note.title) { _, title in
+                    // Return goes on to the text.
+                    if title.contains("\n") {
+                        note.title = title.replacing("\n", with: "")
+                        titleFocused = false
+                        // Once the title has let go of the keyboard, not while it does.
+                        Task { editor.focus() }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+            MarkdownTextView(text: $note.body, controller: editor) { files in attach(files) }
+                .overlay(alignment: .topLeading) {
+                    if note.body.isEmpty {
+                        Text("Write in Markdown…").foregroundStyle(Color.kMuted).padding(.top, 8).padding(.leading, 20).allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
+        .safeAreaInset(edge: .bottom) { bar.padding(.horizontal, 12).padding(.bottom, 8) }
+        .photosPicker(isPresented: $picking, selection: $photos, matching: .any(of: [.images, .videos]))
+        .onChange(of: photos) { _, items in
+            guard !items.isEmpty else { return }
+            photos = []
+            Task {
+                var files: [URL] = []
+                for item in items { if let file = try? await item.loadTransferable(type: PickedFile.self) { files.append(file.url) } }
+                attach(files)
+            }
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            attach(urls.compactMap(PickedFile.copy))
+        }
+        .fullScreenCover(isPresented: $photographing) {
+            CameraView { file in photographing = false; if let file { attach([file]) } }.ignoresSafeArea()
+        }
+        .task {
+            // A new note starts at its title; one that has it, at its text.
+            if note.title.isEmpty { titleFocused = true } else { editor.focus() }
+        }
+        .task(id: editor.linkQuery) {
+            guard let query = editor.linkQuery, !query.isEmpty else { suggestions = []; return }
+            let found = (try? await note.store.search(query, limit: 8)) ?? []
+            if !Task.isCancelled { suggestions = found.filter { $0.node.id != note.node?.id } }
+        }
+    }
+
+    @ViewBuilder private var bar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                if editor.linkQuery != nil {
+                    ForEach(suggestions, id: \.node.id) { hit in
+                        Button { editor.completeLink(hit.node.title) } label: {
+                            Label { Text(hit.node.title).font(KFont.text(.subheadline, .medium)).lineLimit(1) } icon: { Image(glyph: .link, points: 14) }
+                                .padding(.horizontal, 14).frame(height: 44)
+                        }
+                    }
+                    if suggestions.isEmpty {
+                        Text("Type the title of a note to link it").font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).padding(.horizontal, 14).frame(height: 44)
+                    }
+                } else {
+                    button("Heading", .heading) { editor.line("## ") }
+                    button("Bold", .bold) { editor.wrap("**") }
+                    button("List", .list) { editor.line("- ") }
+                    button("Task", .tasks) { editor.line("- [ ] ") }
+                    button("Link to a note", .link) { editor.focus(); editor.insert("[[") }
+                    Menu {
+                        Button { picking = true } label: { KLabel("Photo or Video", glyph: .image) }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button { photographing = true } label: { KLabel("Take Photo", glyph: .focus) }
+                        }
+                        Button { importing = true } label: { KLabel("File", glyph: .file) }
+                    } label: { Image(glyph: .attach).frame(width: 48, height: 44).contentShape(.rect) }
+                        .accessibilityLabel("Attach")
+                    if editor.isFocused || titleFocused {
+                        button("Hide keyboard", .down) { titleFocused = false; editor.endEditing() }
+                    }
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .fixedSize(horizontal: false, vertical: true)
+        .glassEffect(.regular, in: .capsule)
+        .clipShape(.capsule)
+        .frame(maxWidth: 460)
+        .buttonStyle(.plain)
+    }
+
+    private func button(_ title: LocalizedStringKey, _ glyph: KGlyph, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(glyph: glyph).frame(width: 48, height: 44).contentShape(.rect) }
+            .accessibilityLabel(title)
+    }
+
+    private func attach(_ files: [URL]) {
+        guard !files.isEmpty else { return }
+        Task { editor.insertBlock(await note.attach(files)) }
+    }
+}
+
+/// A file from the photo library or from Files, copied where the app can read it for as long as it
+/// needs.
+struct PickedFile: Transferable {
+    var url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try received($0) }
+        FileRepresentation(importedContentType: .image) { try received($0) }
+    }
+
+    private static func received(_ file: ReceivedTransferredFile) throws -> PickedFile {
+        guard let copy = copy(file.file) else { throw StoreError.other(file.file.lastPathComponent) }
+        return PickedFile(url: copy)
+    }
+
+    static func copy(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Picked/\(UUID().uuidString)", directoryHint: .isDirectory)
+        let copy = folder.appending(path: url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: copy)
+            return copy
+        } catch { return nil }
+    }
+}
+
+/// The camera of the system, for one photo.
+private struct CameraView: UIViewControllerRepresentable {
+    var done: (URL?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let done: (URL?) -> Void
+        init(done: @escaping (URL?) -> Void) { self.done = done }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil) }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            guard let data = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.9) else { return done(nil) }
+            let name = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current))
+            let file = FileManager.default.temporaryDirectory.appending(path: "Photo \(name).jpg")
+            done((try? data.write(to: file)) == nil ? nil : file)
+        }
+    }
+}
