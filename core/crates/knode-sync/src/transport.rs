@@ -1,0 +1,195 @@
+//! What carries sealed updates between devices, and what the engine asks of it.
+
+use std::time::Duration;
+
+/// Why a carrier did not do what was asked.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum TransportError {
+    /// It cannot be reached now. Trying again later is enough.
+    #[error("it cannot be reached: {0}")]
+    Unreachable(String),
+    /// Another update with this device's number is already there.
+    #[error("this device already sent another update with the same number")]
+    Conflict,
+    /// It has no such space, or this account has no part in it.
+    #[error("the space is not there")]
+    NotFound,
+    /// This account must join the server first.
+    #[error("the server does not know this account")]
+    UnknownAccount,
+    /// It said no: trying the same again does not help.
+    #[error("{message}")]
+    Refused {
+        /// A short code, as the carrier gives it.
+        code: String,
+        /// Why, for a person.
+        message: String,
+    },
+}
+
+impl TransportError {
+    pub(crate) fn refused(code: &str, message: impl Into<String>) -> Self {
+        TransportError::Refused {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
+/// The result of asking a carrier.
+pub type TransportResult<T> = std::result::Result<T, TransportError>;
+
+/// An encrypted, signed update as carriers hold it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedUpdate {
+    /// The account that signed it.
+    pub account: String,
+    /// The device that made it.
+    pub device: String,
+    /// Its number in the device and space, from 1.
+    pub seq: u64,
+    /// The epoch of the key it is encrypted with.
+    pub epoch: u32,
+    /// The nonce and the ciphertext.
+    pub ct: Vec<u8>,
+    /// The signature of the header and the hash of `ct`.
+    pub signature: Vec<u8>,
+}
+
+/// Some updates, in the order the carrier has them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Page {
+    /// The updates. Those of one device come in order.
+    pub updates: Vec<SealedUpdate>,
+    /// Where to go on from.
+    pub cursor: String,
+    /// Whether there are more now.
+    pub more: bool,
+    /// Whether updates before the next ones were removed: a snapshot has them.
+    pub gap: bool,
+}
+
+/// What a member may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    /// Reads.
+    Reader,
+    /// Reads and writes.
+    Editor,
+    /// Also adds and removes people.
+    Admin,
+    /// Also deletes the space.
+    Owner,
+}
+
+impl Role {
+    /// Reads a role by its name.
+    pub fn parse(text: &str) -> Option<Role> {
+        match text {
+            "reader" => Some(Role::Reader),
+            "editor" => Some(Role::Editor),
+            "admin" => Some(Role::Admin),
+            "owner" => Some(Role::Owner),
+            _ => None,
+        }
+    }
+
+    /// The name of the role.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Reader => "reader",
+            Role::Editor => "editor",
+            Role::Admin => "admin",
+            Role::Owner => "owner",
+        }
+    }
+}
+
+/// A space the account takes part in, as the carrier knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteSpace {
+    /// Its id.
+    pub id: String,
+    /// Its name, encrypted.
+    pub name_ct: Vec<u8>,
+    /// What this account may do in it.
+    pub role: Role,
+    /// Its keys sealed to this account, by epoch.
+    pub keys: Vec<(u32, Vec<u8>)>,
+}
+
+/// Someone who takes part in a space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// The account.
+    pub account: String,
+    /// The public key that checks what they sign.
+    pub sign_key: [u8; 32],
+    /// What they may do.
+    pub role: Role,
+}
+
+/// Everything in a space up to a point, sealed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SealedSnapshot {
+    /// The account that signed it.
+    pub account: String,
+    /// The updates it covers.
+    pub cursor: String,
+    /// The signature and the ciphertext.
+    pub bytes: Vec<u8>,
+}
+
+/// Something that carries encrypted updates and files: a folder, a server, iCloud. It never
+/// needs to read them, and the engine never trusts what it says about them.
+pub trait Transport: Send + Sync {
+    /// What it is, for a person: a path or an address.
+    fn describe(&self) -> String;
+
+    /// The spaces of the account.
+    fn spaces(&self) -> TransportResult<Vec<RemoteSpace>>;
+
+    /// Adds a space, with its encrypted name and its key sealed to the account. Adding one that
+    /// is already there is refused.
+    fn create_space(&self, id: &str, name_ct: &[u8], wrapped_key: &[u8]) -> TransportResult<()>;
+
+    /// Everyone who takes part in a space.
+    fn members(&self, space: &str) -> TransportResult<Vec<Member>>;
+
+    /// Takes updates of one device, in order. One that is already there with the same bytes is
+    /// accepted.
+    fn push(&self, space: &str, updates: &[SealedUpdate]) -> TransportResult<()>;
+
+    /// The updates after a cursor. The empty cursor is the start.
+    fn pull(&self, space: &str, cursor: &str, limit: usize) -> TransportResult<Page>;
+
+    /// A cursor that covers what both cover, or either of them.
+    fn join_cursors(&self, _one: &str, other: &str) -> String {
+        other.to_owned()
+    }
+
+    /// Whether it has a file.
+    fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool>;
+
+    /// Keeps an encrypted file.
+    fn put_blob(&self, space: &str, id: &str, bytes: &[u8]) -> TransportResult<()>;
+
+    /// An encrypted file, or `None` when it is not there.
+    fn get_blob(&self, space: &str, id: &str) -> TransportResult<Option<Vec<u8>>>;
+
+    /// Keeps a snapshot made by a device in place of its last one, and may drop the updates it
+    /// covers.
+    fn put_snapshot(
+        &self,
+        space: &str,
+        device: &str,
+        epoch: u32,
+        snapshot: &SealedSnapshot,
+    ) -> TransportResult<()>;
+
+    /// The snapshots there are.
+    fn snapshots(&self, space: &str) -> TransportResult<Vec<SealedSnapshot>>;
+
+    /// Waits until something may have changed, at most this long. Returns whether it did.
+    fn listen(&self, at_most: Duration) -> TransportResult<bool>;
+}

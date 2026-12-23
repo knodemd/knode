@@ -587,7 +587,11 @@ pub(crate) fn put_version(
 }
 
 /// Erases a node, its history and everything it left in the space. Returns the blobs to remove.
-pub(crate) fn purge_in(tx: &Transaction<'_>, id: &NodeId, node: Option<&Node>) -> Result<Vec<String>> {
+pub(crate) fn purge_in(
+    tx: &Transaction<'_>,
+    id: &NodeId,
+    node: Option<&Node>,
+) -> Result<Vec<String>> {
     if let Some(node) = node {
         tx.execute(
             "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)

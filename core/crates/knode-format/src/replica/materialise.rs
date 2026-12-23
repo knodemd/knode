@@ -46,6 +46,14 @@ impl Replica<'_> {
         if !self.base {
             self.mark_seen()?;
         }
+        for (device, seq) in &update.covers {
+            if let Some(device) = update.devices.get(*device as usize)
+                && *device != self.device
+                && NodeId::parse(device).is_ok()
+            {
+                self.set_applied(&device.clone(), *seq)?;
+            }
+        }
         Ok(())
     }
 
@@ -637,7 +645,8 @@ impl Replica<'_> {
                 match other {
                     Some(other) if other.as_str() < id => return Ok(()),
                     Some(other) => {
-                        self.tx.execute("DELETE FROM views WHERE id = ?1", [other])?;
+                        self.tx
+                            .execute("DELETE FROM views WHERE id = ?1", [other])?;
                     }
                     None => {}
                 }

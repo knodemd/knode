@@ -574,6 +574,19 @@ impl Space {
             .optional()?)
     }
 
+    /// Puts the file of a blob in its place, when it arrives after its row. Fails when the bytes
+    /// are not the ones the blob is named by.
+    pub fn fill_blob(&mut self, hash: &str, bytes: &[u8]) -> Result<()> {
+        check_hash(hash)?;
+        if hex(&Sha256::digest(bytes)) != hash {
+            return Err(Error::Invalid(format!(
+                "the file that came for blob {hash} does not match its hash"
+            )));
+        }
+        store(&self.path().to_path_buf(), &mut self.ids, bytes, hash)?;
+        Ok(())
+    }
+
     /// The path of a blob's file, to open or show it, or `None` when the file is missing (for
     /// example, not synced yet). The file never changes; never write to it.
     pub fn blob_path(&self, hash: &str) -> Result<Option<PathBuf>> {

@@ -40,7 +40,12 @@ const PURGED: &str = "SELECT 1 FROM sync_fields
 const BY: &str = "p.actor_kind, p.actor, p.session, p.source";
 
 fn who(row: &Row<'_>, at: usize) -> rusqlite::Result<Who> {
-    Ok(Who(row.get(at)?, row.get(at + 1)?, row.get(at + 2)?, row.get(at + 3)?))
+    Ok(Who(
+        row.get(at)?,
+        row.get(at + 1)?,
+        row.get(at + 2)?,
+        row.get(at + 3)?,
+    ))
 }
 
 /// A number exactly as it is: JSON numbers may lose the last bit when read back.
@@ -122,7 +127,11 @@ pub(super) fn in_tables(
             ))?;
             let mut rows = stmt.query([id])?;
             while let Some(r) = rows.next()? {
-                let v = json!([r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?]);
+                let v = json!([
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?
+                ]);
                 out.fields.insert(
                     format!("a:{}", r.get::<_, String>(0)?),
                     held(v, r.get(4)?, who(r, 5)?),
@@ -131,10 +140,8 @@ pub(super) fn in_tables(
             let mut stmt = conn.prepare_cached("SELECT tag FROM tags WHERE node_id = ?1")?;
             let mut rows = stmt.query([id])?;
             while let Some(r) = rows.next()? {
-                out.members.insert(
-                    r.get(0)?,
-                    held(Value::Null, updated.0, updated.1.clone()),
-                );
+                out.members
+                    .insert(r.get(0)?, held(Value::Null, updated.0, updated.1.clone()));
             }
         }
         Entity::Link => {
@@ -226,10 +233,8 @@ pub(super) fn in_tables(
                 ("capture", capture),
                 ("rules", rules),
             ] {
-                out.fields.insert(
-                    field.into(),
-                    held(v.into(), updated.0, updated.1.clone()),
-                );
+                out.fields
+                    .insert(field.into(), held(v.into(), updated.0, updated.1.clone()));
             }
             out.fields.insert(
                 "created".into(),
@@ -454,10 +459,7 @@ fn valid(op: &Op) -> bool {
 impl Replica<'_> {
     /// Whether a node was erased for good: nothing about it comes back.
     pub(super) fn is_purged(&self, id: &str) -> Result<bool> {
-        Ok(self
-            .tx
-            .prepare_cached(PURGED)?
-            .exists([id])?)
+        Ok(self.tx.prepare_cached(PURGED)?.exists([id])?)
     }
 
     /// Merges a piece. Returns what it changed, if anything.
@@ -493,16 +495,25 @@ impl Replica<'_> {
                 if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? && !purge {
                     return Ok(None);
                 }
-                let changed = self.tx.prepare_cached(
-                    "INSERT INTO sync_fields (entity, id, field, value, clock, device)
+                let changed = self
+                    .tx
+                    .prepare_cached(
+                        "INSERT INTO sync_fields (entity, id, field, value, clock, device)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                      ON CONFLICT (entity, id, field) DO UPDATE SET
                          value = excluded.value, clock = excluded.clock, device = excluded.device
                      WHERE excluded.clock > clock OR (excluded.clock = clock AND
                          (SELECT device FROM sync_devices WHERE id = excluded.device)
                          > (SELECT device FROM sync_devices WHERE id = sync_fields.device))",
-                )?
-                .execute(params![entity.as_str(), id, field, value, *clock as i64, row])?;
+                    )?
+                    .execute(params![
+                        entity.as_str(),
+                        id,
+                        field,
+                        value,
+                        *clock as i64,
+                        row
+                    ])?;
                 if purge {
                     self.tx.execute(
                         "DELETE FROM sync_fields
@@ -608,7 +619,7 @@ impl Replica<'_> {
         let mut update = Update::default();
         for (device, seq) in self.applied()? {
             let index = update.index(&device);
-            update.after.push((index, seq));
+            update.covers.push((index, seq));
         }
         let mut ops: BTreeMap<(Entity, String), Vec<Op>> = BTreeMap::new();
         {
@@ -622,14 +633,16 @@ impl Replica<'_> {
                     continue;
                 };
                 let id: String = r.get(1)?;
-                ops.entry((entity, id.clone())).or_default().push(Op::Field {
-                    entity,
-                    id,
-                    field: r.get(2)?,
-                    value: r.get(3)?,
-                    clock: r.get::<_, i64>(4)? as u64,
-                    device: update.index(&r.get::<_, String>(5)?),
-                });
+                ops.entry((entity, id.clone()))
+                    .or_default()
+                    .push(Op::Field {
+                        entity,
+                        id,
+                        field: r.get(2)?,
+                        value: r.get(3)?,
+                        clock: r.get::<_, i64>(4)? as u64,
+                        device: update.index(&r.get::<_, String>(5)?),
+                    });
             }
             let mut stmt = self.tx.prepare(
                 "SELECT m.entity, m.id, m.member, m.added, m.removed, m.value, d.device
@@ -641,15 +654,17 @@ impl Replica<'_> {
                     continue;
                 };
                 let id: String = r.get(1)?;
-                ops.entry((entity, id.clone())).or_default().push(Op::Member {
-                    entity,
-                    id,
-                    member: r.get(2)?,
-                    added: r.get::<_, i64>(3)? as u64,
-                    removed: r.get::<_, i64>(4)? as u64,
-                    value: r.get(5)?,
-                    device: update.index(&r.get::<_, String>(6)?),
-                });
+                ops.entry((entity, id.clone()))
+                    .or_default()
+                    .push(Op::Member {
+                        entity,
+                        id,
+                        member: r.get(2)?,
+                        added: r.get::<_, i64>(3)? as u64,
+                        removed: r.get::<_, i64>(4)? as u64,
+                        value: r.get(5)?,
+                        device: update.index(&r.get::<_, String>(6)?),
+                    });
             }
             let mut stmt = self.tx.prepare(
                 "SELECT s.node_id, s.clock, s.doc, d.device
@@ -658,12 +673,14 @@ impl Replica<'_> {
             let mut rows = stmt.query([])?;
             while let Some(r) = rows.next()? {
                 let node: String = r.get(0)?;
-                ops.entry((Entity::Node, node.clone())).or_default().push(Op::Body {
-                    node,
-                    clock: r.get::<_, i64>(1)? as u64,
-                    data: r.get(2)?,
-                    device: update.index(&r.get::<_, String>(3)?),
-                });
+                ops.entry((Entity::Node, node.clone()))
+                    .or_default()
+                    .push(Op::Body {
+                        node,
+                        clock: r.get::<_, i64>(1)? as u64,
+                        data: r.get(2)?,
+                        device: update.index(&r.get::<_, String>(3)?),
+                    });
             }
         }
         update.groups.push(super::Group {

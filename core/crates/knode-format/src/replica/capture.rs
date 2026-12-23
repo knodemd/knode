@@ -211,7 +211,9 @@ impl Replica<'_> {
                         by: version.by.clone(),
                     };
                     let stamp = held(json!([version.at, version.by]));
-                    shown.fields.insert("kind".into(), held(version.kind.into()));
+                    shown
+                        .fields
+                        .insert("kind".into(), held(version.kind.into()));
                     shown
                         .fields
                         .insert("title".into(), held(version.title.into()));
@@ -310,9 +312,11 @@ impl Replica<'_> {
                     && twin.text("path") == state.text("path")
                 {
                     let gone = Shown::default();
-                    ops.extend(self.difference(
-                        update, entity, &other, &gone, &twin, reading, None, bodies,
-                    )?);
+                    ops.extend(
+                        self.difference(
+                            update, entity, &other, &gone, &twin, reading, None, bodies,
+                        )?,
+                    );
                 }
             }
         }
@@ -433,7 +437,11 @@ impl Replica<'_> {
             }
         }
         if reading == Reading::Edited {
-            for name in state.fields.keys().filter(|f| !shown.fields.contains_key(*f)) {
+            for name in state
+                .fields
+                .keys()
+                .filter(|f| !shown.fields.contains_key(*f))
+            {
                 ops.push(field(name, None));
             }
             for member in state.members.keys() {
@@ -554,9 +562,11 @@ impl Replica<'_> {
     /// Captures the content the space had before sync, merged with whatever other devices
     /// already sent.
     fn capture_base(&mut self, update: &mut Update, bodies: &mut dyn Bodies) -> Result<()> {
-        let joining: bool = self
-            .tx
-            .query_row("SELECT EXISTS (SELECT 1 FROM sync_fields)", [], |r| r.get(0))?;
+        let joining: bool =
+            self.tx
+                .query_row("SELECT EXISTS (SELECT 1 FROM sync_fields)", [], |r| {
+                    r.get(0)
+                })?;
         self.take_dirty()?;
         let mut things: Vec<(Entity, String)> = vec![(Entity::Space, String::new())];
         for (entity, sql) in [
@@ -608,12 +618,7 @@ impl Replica<'_> {
     }
 
     /// Whether, of a node both this space and the other devices have, the copy here is newer.
-    fn joins(
-        &mut self,
-        entity: Entity,
-        id: &str,
-        bodies: &mut dyn Bodies,
-    ) -> Result<bool> {
+    fn joins(&mut self, entity: Entity, id: &str, bodies: &mut dyn Bodies) -> Result<bool> {
         if entity != Entity::Node {
             return Ok(false);
         }

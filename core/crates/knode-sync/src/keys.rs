@@ -83,6 +83,32 @@ pub fn account_id(sign_key: &[u8; 32]) -> String {
     base32(&Sha256::digest(sign_key)[..16])
 }
 
+fn account_message(sign_key: &[u8; 32], box_key: &[u8; 32], name: &str, host: &str) -> Vec<u8> {
+    let mut out = ACCOUNT_LABEL.to_vec();
+    out.extend_from_slice(sign_key);
+    out.extend_from_slice(box_key);
+    put(&mut out, name.as_bytes());
+    put(&mut out, host.as_bytes());
+    out
+}
+
+/// Checks that a box key belongs to an account, by the signature the account was made with.
+/// Before a space key is sealed to anyone: else a dishonest server could give its own box key.
+pub fn verify_account(
+    account: &str,
+    sign_key: &[u8; 32],
+    box_key: &[u8; 32],
+    name: &str,
+    host: &str,
+    signature: &[u8],
+) -> Result<()> {
+    if account_id(sign_key) != account {
+        return Err(KeyError::Key);
+    }
+    let message = account_message(sign_key, box_key, name, host);
+    verify(sign_key, &message, signature)
+}
+
 /// A person: the secret their recovery phrase stands for, and the keys made from it.
 pub struct Person {
     secret: Zeroizing<[u8; 32]>,
@@ -176,12 +202,8 @@ impl Person {
 
     /// Signs the request that opens an account on a server.
     pub fn sign_account(&self, name: &str, host: &str) -> [u8; 64] {
-        let mut out = ACCOUNT_LABEL.to_vec();
-        out.extend_from_slice(&self.sign_key());
-        out.extend_from_slice(&self.box_key());
-        put(&mut out, name.as_bytes());
-        put(&mut out, host.as_bytes());
-        self.sign.sign(&out).to_bytes()
+        let message = account_message(&self.sign_key(), &self.box_key(), name, host);
+        self.sign.sign(&message).to_bytes()
     }
 
     /// Signs the answer to a server's challenge.
@@ -459,6 +481,67 @@ mod tests {
         assert_eq!(found, expected);
     }
 
+    /// The vectors Knode Cloud publishes, copied from its repository.
+    #[test]
+    fn matches_the_server() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/knode-cloud-v1.json")).unwrap();
+        let text = |v: &serde_json::Value| v.as_str().unwrap().to_owned();
+        let raw = |v: &serde_json::Value| -> Vec<u8> {
+            let hex = text(v);
+            (0..hex.len() / 2)
+                .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
+                .collect()
+        };
+        let key = |v: &serde_json::Value| -> [u8; 32] { raw(v).try_into().unwrap() };
+        let account = &all["account"];
+        let person = Person {
+            secret: Zeroizing::new([0; 32]),
+            sign: SigningKey::from_bytes(&key(&account["sign_secret"])),
+            open: crypto_box::SecretKey::from_bytes(key(&account["box_secret"])),
+        };
+        let (name, host) = (text(&account["name"]), text(&account["host"]));
+        assert_eq!(person.account_id(), text(&account["account_id"]));
+        assert_eq!(person.box_key(), key(&account["box_key"]));
+        let signature = person.sign_account(&name, &host);
+        assert_eq!(signature.to_vec(), raw(&account["signature"]));
+        let check = |box_key: &[u8; 32]| {
+            let id = person.account_id();
+            verify_account(&id, &person.sign_key(), box_key, &name, &host, &signature)
+        };
+        assert!(check(&person.box_key()).is_ok());
+        assert!(check(&[9; 32]).is_err());
+
+        let session = &all["session"];
+        let device = text(&session["device_id"]);
+        let signature = person.sign_session(&raw(&session["nonce"]), &device, &host);
+        assert_eq!(signature.to_vec(), raw(&session["signature"]));
+
+        let update = &all["update"];
+        let (space, device) = (text(&update["space_id"]), text(&update["device_id"]));
+        let header = Header {
+            space: &space,
+            device: &device,
+            seq: update["seq"].as_u64().unwrap(),
+            epoch: update["epoch"].as_u64().unwrap() as u32,
+        };
+        assert_eq!(header.bytes(), raw(&update["header"]));
+        let ct = raw(&update["ct"]);
+        assert_eq!(header.message(&ct), raw(&update["message"]));
+        let signature = person.sign_update(&header, &ct);
+        assert_eq!(signature.to_vec(), raw(&update["signature"]));
+        let space_key = SpaceKey::from_bytes(key(&update["space_key"]));
+        let nonce = raw(&update["nonce"]).try_into().unwrap();
+        let plain = raw(&update["plaintext"]);
+        assert_eq!(space_key.encrypt(&plain, &header.bytes(), nonce), ct);
+        assert_eq!(space_key.open_update(&header, &ct).unwrap(), plain);
+
+        let blob = &all["blob"];
+        let first = SpaceKey::from_bytes(key(&blob["space_key_of_epoch_1"]));
+        let content = Sha256::digest(raw(&blob["content"])).into();
+        assert_eq!(first.blob_id(&content), text(&blob["blob_id"]));
+    }
+
     #[test]
     fn the_phrase_brings_the_person_back() {
         let person = Person::generate();
@@ -500,8 +583,14 @@ mod tests {
         for other in [
             Header { seq: 8, ..HEADER },
             Header { epoch: 1, ..HEADER },
-            Header { space: HEADER.device, ..HEADER },
-            Header { device: HEADER.space, ..HEADER },
+            Header {
+                space: HEADER.device,
+                ..HEADER
+            },
+            Header {
+                device: HEADER.space,
+                ..HEADER
+            },
         ] {
             assert!(other.verify(&ada.sign_key(), &ct, &signature).is_err());
             assert!(key.open_update(&other, &ct).is_err());
@@ -523,8 +612,14 @@ mod tests {
         assert!(keys.open_blob("A", "b", &name).is_err());
         let ada = ada();
         let snapshot = keys.seal_snapshot("A", &ada, b"all").unwrap();
-        assert_eq!(keys.open_snapshot("A", &ada.sign_key(), &snapshot).unwrap(), b"all");
+        assert_eq!(
+            keys.open_snapshot("A", &ada.sign_key(), &snapshot).unwrap(),
+            b"all"
+        );
         let grace = Person::generate();
-        assert!(keys.open_snapshot("A", &grace.sign_key(), &snapshot).is_err());
+        assert!(
+            keys.open_snapshot("A", &grace.sign_key(), &snapshot)
+                .is_err()
+        );
     }
 }

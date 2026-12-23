@@ -39,13 +39,28 @@ struct Device {
 }
 
 const WORDS: &[&str] = &[
-    "tomato", "[[Plan]]", "basil", "[[Notes]]", "café", "🌱", "[[Garden]]", "[[Old#Part]]",
-    "water", "[[Projects/Plan]]", "line\n", "soil",
+    "tomato",
+    "[[Plan]]",
+    "basil",
+    "[[Notes]]",
+    "café",
+    "🌱",
+    "[[Garden]]",
+    "[[Old#Part]]",
+    "water",
+    "[[Projects/Plan]]",
+    "line\n",
+    "soil",
 ];
 const TITLES: &[&str] = &["Plan", "Notes", "Garden", "Old", "Work"];
 
 fn nodes(space: &Space) -> Vec<NodeId> {
-    space.recent(1000).unwrap().into_iter().map(|n| n.id).collect()
+    space
+        .recent(1000)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.id)
+        .collect()
 }
 
 /// One random operation of any kind.
@@ -172,9 +187,7 @@ fn act(space: &mut Space, by: &Provenance, dice: &mut Dice) {
                 .filter(|v| v.kind == "canvas")
                 .collect();
             let Some(view) = dice.pick(&canvases) else {
-                space
-                    .create_canvas(NewNode::note("Board", ""), by)
-                    .unwrap();
+                space.create_canvas(NewNode::note("Board", ""), by).unwrap();
                 return;
             };
             let groups = space.groups(&view.id).unwrap();
@@ -233,16 +246,31 @@ fn state(space: &Space) -> BTreeMap<String, Vec<String>> {
             ),
         ),
         ("tags", "SELECT node_id, tag FROM tags".into()),
-        ("properties", "SELECT node_id, key, value FROM properties".into()),
-        ("links", "SELECT source_id, kind, target_id FROM links".into()),
-        ("waiting", "SELECT source_id, target_key FROM unresolved_links".into()),
+        (
+            "properties",
+            "SELECT node_id, key, value FROM properties".into(),
+        ),
+        (
+            "links",
+            "SELECT source_id, kind, target_id FROM links".into(),
+        ),
+        (
+            "waiting",
+            "SELECT source_id, target_key FROM unresolved_links".into(),
+        ),
         (
             "attachments",
             "SELECT node_id, name, hash FROM attachments WHERE node_id IN (SELECT id FROM nodes)"
                 .into(),
         ),
-        ("folders", "SELECT id, kind, path, capture, rules FROM folders".into()),
-        ("settings", "SELECT key, value FROM settings WHERE key <> 'space.id'".into()),
+        (
+            "folders",
+            "SELECT id, kind, path, capture, rules FROM folders".into(),
+        ),
+        (
+            "settings",
+            "SELECT key, value FROM settings WHERE key <> 'space.id'".into(),
+        ),
         (
             "link_kinds",
             "SELECT kind, label, inverse_label, direction, description FROM link_kinds".into(),
@@ -317,7 +345,11 @@ fn same(seed: u64, what: &str, left: &Space, right: &Space) {
             out.push_str(&format!("{table} + {row}\n"));
         }
         if rows.len() != theirs.len() {
-            out.push_str(&format!("{table}: {} and {} rows\n", rows.len(), theirs.len()));
+            out.push_str(&format!(
+                "{table}: {} and {} rows\n",
+                rows.len(),
+                theirs.len()
+            ));
         }
     }
     assert!(out.is_empty(), "seed {seed}: {what} differs\n{out}");
@@ -395,7 +427,10 @@ fn deliver(devices: &mut [Device], to: usize) {
             device
                 .space
                 .replicate(|r| -> knode_format::Result<_> {
-                    assert!(r.capture(bodies)?.is_empty(), "nothing new was written here");
+                    assert!(
+                        r.capture(bodies)?.is_empty(),
+                        "nothing new was written here"
+                    );
                     r.apply(&update, bodies)?;
                     r.set_applied(&id, seq)
                 })
@@ -455,7 +490,10 @@ fn run(seed: u64, count: usize, steps: usize) {
         }
         let before = devices[to].sent.len();
         deliver(&mut devices, to);
-        assert!(devices[to].inbox.is_empty(), "seed {seed}: updates left waiting");
+        assert!(
+            devices[to].inbox.is_empty(),
+            "seed {seed}: updates left waiting"
+        );
         assert_eq!(devices[to].sent.len(), before);
     }
     for n in 1..count {
@@ -486,7 +524,12 @@ fn run(seed: u64, count: usize, steps: usize) {
             Ok(())
         })
         .unwrap();
-    same(seed, "a device from the snapshot", &devices[0].space, &late.space);
+    same(
+        seed,
+        "a device from the snapshot",
+        &devices[0].space,
+        &late.space,
+    );
 }
 
 #[test]

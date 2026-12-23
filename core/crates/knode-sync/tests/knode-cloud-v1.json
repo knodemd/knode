@@ -1,0 +1,95 @@
+{
+  "about": "Test vectors for PROTOCOL.md, version 1. Bytes are in hexadecimal, except in `request`, which is the JSON to send. The secrets are for tests only.",
+  "account": {
+    "account_id": "cc5gqlek2e2rhfy6rnliqgvlrm",
+    "box_key": "0faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f20",
+    "box_secret": "2222222222222222222222222222222222222222222222222222222222222222",
+    "host": "knode.example.com",
+    "message": "6b6e6f64652d6163636f756e742d7631d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c97787370faa684ed28867b97f4a6a2dee5df8ce974e76b7018e3f22a1c4cf2678570f200000000741646120e29ca6000000116b6e6f64652e6578616d706c652e636f6d",
+    "name": "Ada ✦",
+    "request": {
+      "box_key": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA",
+      "invite": null,
+      "name": "Ada ✦",
+      "sign_key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "signature": "Acu7Fc2IXkONdHioQK37rE0QadFwjBaMfXOtDeD2j8hFmwD26FzTXXddIh-9azQw7BDAdFfZ_BdwJww_OBuJDw"
+    },
+    "sign_key": "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737",
+    "sign_secret": "1111111111111111111111111111111111111111111111111111111111111111",
+    "signature": "01cbbb15cd885e438d7478a840adfbac4d1069d1708c168c7d73ad0de0f68fc8459b00f6e85cd35d775d221fbd6b3430ec10c07457d9fc1770270c3f381b890f"
+  },
+  "blob": {
+    "blob_id": "62637fb746c8cf6e83e41325effaac3dfafa973cf83e8daadddff8a882144394",
+    "content": "612070686f746f",
+    "space_key_of_epoch_1": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "hosts": [
+    {
+      "host": "knode.example.com",
+      "url": "https://Knode.Example.com/"
+    },
+    {
+      "host": "knode.example.com",
+      "url": "https://knode.example.com:443"
+    },
+    {
+      "host": "knode.example.com:8443",
+      "url": "https://knode.example.com:8443"
+    },
+    {
+      "host": "127.0.0.1:4747",
+      "url": "http://127.0.0.1:4747"
+    },
+    {
+      "host": "[::1]:4747",
+      "url": "http://[::1]:4747"
+    }
+  ],
+  "link": {
+    "ct": "666666666666666666666666449fd03d11795a6bfa326b27c5c79a1b0d0e49005815c5684da1f00a4cb6553e1b2651b28d4eeecb75c35feffc84371327cbac07cdd88ea39426753258d076693584a0713685d5422872ff",
+    "id": "AAAAAAAAAAAAAAAAAAAAAA",
+    "iv": "666666666666666666666666",
+    "key": "5555555555555555555555555555555555555555555555555555555555555555",
+    "plaintext": "{\"nodes\":[{\"body\":\"Read **only**.\",\"title\":\"Hello\"}],\"v\":1}",
+    "url": "https://knode.example.com/s/AAAAAAAAAAAAAAAAAAAAAA#VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVU"
+  },
+  "session": {
+    "account_id": "cc5gqlek2e2rhfy6rnliqgvlrm",
+    "device_id": "01JFDEV1CE000000000000000B",
+    "host": "knode.example.com",
+    "message": "6b6e6f64652d73657373696f6e2d763100000038000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30313233343536370000001a30314a4644455631434530303030303030303030303030303042000000116b6e6f64652e6578616d706c652e636f6d",
+    "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f3031323334353637",
+    "request": {
+      "account_id": "cc5gqlek2e2rhfy6rnliqgvlrm",
+      "device_id": "01JFDEV1CE000000000000000B",
+      "device_name": "Laptop",
+      "nonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc",
+      "signature": "F2HPboZyBFpFmfsI0wXRsXzGvG05vvC0-JkHkgBOlW473bkONsm2bBXz6Xk7DCPRRKWwjopbbHhhLNNGFLNUCA"
+    },
+    "signature": "1761cf6e8672045a4599fb08d305d1b17cc6bc6d39bef0b4f8990792004e956e3bddb90e36c9b66c15f3e9793b0c23d144a5b08e8a5b6c78612cd34614b35408"
+  },
+  "update": {
+    "ct": "44444444444444444444444444444444444444444444444479c850a1408656f7f75c6b7f63f7b6cf5b22875647bb292425c7a53cc662666aa0781a90face04c94a91e9b18d07eaa4a0",
+    "device_id": "01JFDEV1CE000000000000000B",
+    "epoch": 3,
+    "header": "6b6e6f64652d7570646174652d76310000001a30314a46535041434530303030303030303030303030303030410000001a30314a4644455631434530303030303030303030303030303042000000000000010200000003",
+    "message": "6b6e6f64652d7570646174652d76310000001a30314a46535041434530303030303030303030303030303030410000001a30314a4644455631434530303030303030303030303030303042000000000000010200000003abdeccd08a771873a97d2abfbdc58f7eb7485783d9868058346377a2f87c4c54",
+    "nonce": "444444444444444444444444444444444444444444444444",
+    "plaintext": "616e207570646174652c2061732074686520656e67696e652077726f7465206974",
+    "request": {
+      "updates": [
+        {
+          "ct": "REREREREREREREREREREREREREREREREechQoUCGVvf3XGt_Y_e2z1sih1ZHuykkJcelPMZiZmqgeBqQ-s4EyUqR6bGNB-qkoA",
+          "device_id": "01JFDEV1CE000000000000000B",
+          "epoch": 3,
+          "seq": 258,
+          "signature": "nwMRCY2yuUqLY_mPDF4njZbAXeoaiJayyF7JByFzz_UcN1BfVGk-YYw_lC0QxoSB1iubANyzTz8GwFA3SzA3Dw"
+        }
+      ]
+    },
+    "seq": 258,
+    "signature": "9f0311098db2b94a8b63f98f0c5e278d96c05dea1a8896b2c85ec9072173cff51c37505f54693e618c3f942d10c68481d62b9b00dcb34f3f06c050374b30370f",
+    "space_id": "01JFSPACE0000000000000000A",
+    "space_key": "3333333333333333333333333333333333333333333333333333333333333333"
+  }
+}

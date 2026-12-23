@@ -108,8 +108,10 @@ impl Space {
 
     /// Notes that the carrier has a blob.
     pub fn blob_sent(&mut self, hash: &str) -> Result<()> {
-        self.conn
-            .execute("INSERT OR IGNORE INTO sync_blobs (hash) VALUES (?1)", [hash])?;
+        self.conn.execute(
+            "INSERT OR IGNORE INTO sync_blobs (hash) VALUES (?1)",
+            [hash],
+        )?;
         Ok(())
     }
 

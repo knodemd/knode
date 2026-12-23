@@ -81,14 +81,26 @@ impl Who {
             "agent" => ActorKind::Agent,
             _ => ActorKind::System,
         };
-        let mut by = Provenance::new(kind, if self.1.trim().is_empty() { "unknown" } else { &self.1 });
+        let mut by = Provenance::new(
+            kind,
+            if self.1.trim().is_empty() {
+                "unknown"
+            } else {
+                &self.1
+            },
+        );
         by.session = Some(self.2.clone()).filter(|s| !s.is_empty());
         by.source = Some(self.3.clone()).filter(|s| !s.is_empty());
         by
     }
 
     pub(crate) fn knode() -> Who {
-        Who("system".into(), "knode".into(), String::new(), String::new())
+        Who(
+            "system".into(),
+            "knode".into(),
+            String::new(),
+            String::new(),
+        )
     }
 }
 
@@ -189,6 +201,9 @@ pub struct Update {
     /// The updates of other devices this device had applied: the last `seq` of each. Whoever
     /// receives this update waits until it has them too.
     pub after: Vec<(u32, u64)>,
+    /// The updates whose whole effect is in this one, by device: whoever applies it does not
+    /// need them any more. Only when it holds the full state.
+    pub covers: Vec<(u32, u64)>,
     /// The changes, in order.
     pub groups: Vec<Group>,
 }
@@ -227,22 +242,38 @@ impl Update {
         self.groups.is_empty()
     }
 
+    /// Roughly how many bytes a piece takes.
+    pub fn weight_of(op: &Op) -> usize {
+        let text = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+        match op {
+            Op::Field {
+                id, field, value, ..
+            } => 40 + id.len() + field.len() + text(value),
+            Op::Member {
+                id, member, value, ..
+            } => 40 + id.len() + member.len() + text(value),
+            Op::Body { data, .. } => 60 + data.len(),
+        }
+    }
+
     /// Roughly how many bytes a change takes.
     pub fn weight(group: &Group) -> usize {
-        group
-            .ops
-            .iter()
-            .map(|op| match op {
-                Op::Field { id, field, value, .. } => {
-                    40 + id.len() + field.len() + value.as_ref().map_or(0, String::len)
-                }
-                Op::Member { id, member, value, .. } => {
-                    40 + id.len() + member.len() + value.as_ref().map_or(0, String::len)
-                }
-                Op::Body { data, .. } => 60 + data.len(),
-            })
-            .sum::<usize>()
-            + 200
-            + group.detail.len()
+        200 + group.detail.len() + group.ops.iter().map(Self::weight_of).sum::<usize>()
+    }
+}
+
+impl Group {
+    /// The change without what it wrote.
+    pub fn clone_head(&self) -> Group {
+        Group {
+            uid: self.uid.clone(),
+            at: self.at,
+            by: self.by.clone(),
+            action: self.action.clone(),
+            subject: self.subject.clone(),
+            undoes: self.undoes.clone(),
+            detail: self.detail.clone(),
+            ops: Vec::new(),
+        }
     }
 }

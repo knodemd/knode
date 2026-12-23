@@ -2657,6 +2657,7 @@ dependencies = [
 name = "knode-sync"
 version = "0.0.0"
 dependencies = [
+ "base64 0.23.1",
  "bip39",
  "chacha20poly1305",
  "crypto_box",
@@ -2671,6 +2672,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "ulid",
+ "ureq",
  "zeroize",
 ]
 

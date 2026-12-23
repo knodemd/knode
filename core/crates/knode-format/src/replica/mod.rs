@@ -98,7 +98,9 @@ impl Space {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if store::get(&tx, keys::DEVICE)?.is_some() {
-            return Err(Error::Invalid("sync is already set up for this space".into()));
+            return Err(Error::Invalid(
+                "sync is already set up for this space".into(),
+            ));
         }
         store::set(&tx, keys::DEVICE, Some(&device))?;
         store::set(&tx, keys::BASE, Some("1"))?;
@@ -249,7 +251,9 @@ impl<'a> Replica<'a> {
     fn take_dirty(&mut self) -> Result<BTreeSet<(Entity, String)>> {
         let mut dirty = BTreeSet::new();
         {
-            let mut stmt = self.tx.prepare_cached("SELECT entity, id FROM sync_dirty")?;
+            let mut stmt = self
+                .tx
+                .prepare_cached("SELECT entity, id FROM sync_dirty")?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 let (entity, id): (String, String) = (row.get(0)?, row.get(1)?);
