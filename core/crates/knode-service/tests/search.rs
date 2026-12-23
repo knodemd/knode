@@ -106,6 +106,70 @@ const NOTES: &[(&str, &str)] = &[
 
 #[cfg(semantic)]
 #[test]
+fn agent_service_status_keeps_indexed_spaces_within_its_grants() {
+    use knode_format::GrantLevel;
+    use knode_service::keys::{fingerprint, generate_key};
+
+    let fixture = Fixture::indexing(true, "");
+    let person = fixture.client();
+    let work = fixture.space(&person, NOTES);
+    let personal = fixture.dir.path().join("Personal.knode");
+    person.create_space(&personal, "Personal").unwrap();
+    let personal = std::fs::canonicalize(personal).unwrap();
+    let by = Provenance::person("Ada");
+    person
+        .create_node(&personal, NewNode::note("Private", "Private content"), &by)
+        .unwrap();
+    indexed(&person, &work);
+    indexed(&person, &personal);
+    assert_eq!(person.status().unwrap().index.unwrap().spaces.len(), 2);
+
+    let key = generate_key().unwrap();
+    person
+        .add_agent("work-agent", "codex", &fingerprint(&key), &by)
+        .unwrap();
+    person
+        .set_grant("work-agent", &work, GrantLevel::Read, &by)
+        .unwrap();
+    let agent =
+        Client::connect_as_agent(fixture.dir.path().join("home/service.sock"), &key).unwrap();
+    let status = agent.status().unwrap();
+    let encoded = serde_json::to_string(&status).unwrap();
+    assert!(
+        !encoded.contains(personal.to_str().unwrap()),
+        "a hidden space was disclosed"
+    );
+    assert_eq!(
+        status
+            .index
+            .unwrap()
+            .spaces
+            .iter()
+            .map(|s| &s.space)
+            .collect::<Vec<_>>(),
+        [&work]
+    );
+
+    // Access changes must apply on the same connection, including index metadata.
+    person
+        .set_grant("work-agent", &personal, GrantLevel::Read, &by)
+        .unwrap();
+    assert_eq!(agent.status().unwrap().index.unwrap().spaces.len(), 2);
+    person
+        .set_grant("work-agent", &personal, GrantLevel::None, &by)
+        .unwrap();
+    assert_eq!(agent.status().unwrap().index.unwrap().spaces.len(), 1);
+    person
+        .set_grant("work-agent", &work, GrantLevel::None, &by)
+        .unwrap();
+    let status = agent.status().unwrap();
+    assert!(status.spaces.is_empty());
+    assert!(status.index.unwrap().spaces.is_empty());
+    assert_eq!(person.status().unwrap().index.unwrap().spaces.len(), 2);
+}
+
+#[cfg(semantic)]
+#[test]
 fn writes_are_indexed_and_searched_by_meaning() {
     use knode_service::ModelState;
 
