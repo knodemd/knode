@@ -42,6 +42,23 @@ belongs to, newest first.
 
 #### Added
 
+- **Go to the moment in the audio**: a click on a time in a transcript plays the recording from
+  there, and a link such as `[[Title#00:12:30]]` opens the note at that moment. (#229)
+- **Pause, retry and choose the language of a transcription**, and give Knode the names and terms
+  it should know in Settings > Recordings. (#229)
+- **An optional Whisper model for languages Apple's transcription does not know.** It downloads only
+  when asked, says its size first, is verified, and can be removed. It runs on the Mac. (#229)
+- **Choose what a space keeps of its media**: the original, a smaller copy or only the text, for one
+  file or for everything from a source. What goes can be restored for 30 days. (#241)
+- **`knode spaces storage`** lists the sizes of a space and its largest files, and `knode import`
+  asks before an import that would take the space past its size limit (`--yes` skips it). (#241)
+- **Bring several unrelated folders into one space**, in the app or by repeating `--source` in
+  `knode onboard`. The review says which spaces already have each folder. (#219)
+- **See what a project folder overlaps before adding it**, in the app and with `knode folders
+  overlaps --adding <path>`. (#187)
+- **Read the text Knode adds to an agent's file before installing it**, for Codex or Claude Code, in
+  the app and with `knode instructions --json`; after connecting Codex in Get started the app checks
+  that it reaches the new space. (#189)
 - **A project lists the conversations held in its folder**: each captured conversation is part of
   the project of the nearest project folder, those captured before included. One you take out of a
   project stays out.
