@@ -1193,7 +1193,7 @@ final class AppModel {
             let space = try await openedSpace(at: url)
             let store = store(for: space.id)
             guard let storage = store as? any SpaceStorage else { return nil }
-            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore) { [weak self] node in
+            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore, media: store as? any SpaceMediaStore) { [weak self] node in
                 await self?.selectSpace(at: url)
                 await self?.openNode(node)
             }

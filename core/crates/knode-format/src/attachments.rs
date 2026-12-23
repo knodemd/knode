@@ -680,6 +680,29 @@ impl Space {
         remove_blob_files(self.path(), &purged);
         Ok(purged)
     }
+
+    /// Removes those of these blobs that nothing uses, files and rows, and returns their hashes:
+    /// files a person discarded, once the time to restore them is over. Unlike
+    /// [`purge_blobs`](Self::purge_blobs) it leaves every other blob alone. Recorded as a
+    /// `blobs.purge` change.
+    pub fn drop_unused_blobs(
+        &mut self,
+        hashes: BTreeSet<String>,
+        by: &Provenance,
+    ) -> Result<Vec<String>> {
+        let now = Timestamp::now();
+        let tx = self.conn.transaction()?;
+        let dropped = drop_unused(&tx, hashes)?;
+        if dropped.is_empty() {
+            return Ok(dropped);
+        }
+        let prov = provenance_id(&tx, by)?;
+        let detail = serde_json::json!({ "hashes": dropped }).to_string();
+        add_change_with_detail(&tx, now, prov, actions::BLOBS_PURGE, "", None, &detail)?;
+        tx.commit()?;
+        remove_blob_files(self.path(), &dropped);
+        Ok(dropped)
+    }
 }
 
 /// Adds an attachment row and points the node's `[[links]]` to the name at it.

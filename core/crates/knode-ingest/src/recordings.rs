@@ -900,6 +900,13 @@ pub fn retry(space: &mut Space, id: &NodeId, stage: Stage, by: &Provenance) -> R
     let recording = get(space, id)?;
     match stage {
         Stage::Transcript => {
+            // Without its audio the transcript it has would only be marked failed.
+            if recording.transcript_id.is_some() && space.attachments(id)?.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "{}: its audio was not kept, so it cannot be transcribed again",
+                    recording.title
+                )));
+            }
             space.set_property(id, keys::TRANSCRIPT, TranscriptState::Pending.as_str(), by)?;
             space.remove_property(id, keys::LANGUAGE)?;
             if recording.summary == SummaryState::Done {

@@ -133,6 +133,9 @@ enum Command {
         /// Mail: attach the files of the messages to their threads.
         #[arg(long)]
         attachments: bool,
+        /// Import even when it would take the space past its size limit (`knode spaces storage`).
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
     /// Show the links of a node, going out and coming in, each as it reads from the node.
     Links {
@@ -389,6 +392,7 @@ fn run(cli: Cli) -> Result<()> {
             since,
             until,
             attachments,
+            yes,
         } => {
             if preview {
                 return import::preview(target.as_deref(), from.as_deref(), json);
@@ -405,6 +409,7 @@ fn run(cli: Cli) -> Result<()> {
                 mail,
                 report: report.as_deref(),
                 include_deleted,
+                yes,
             };
             import::run(&space, request, &person())
         }

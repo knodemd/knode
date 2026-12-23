@@ -8,6 +8,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
 use knode_config::{Config, Paths};
 use knode_format::{FolderProject, Manifest, Provenance, Space, setting_keys};
+use knode_ingest::storage as sizes;
+use knode_service::protocol::methods;
 use knode_service::spaces::{FolderOverlap, SpaceFolders};
 use knode_service::{Client, FolderInfo, FolderInput, spaces};
 
@@ -58,6 +60,21 @@ pub enum SpacesAction {
         target: String,
         /// on or off.
         state: Switch,
+    },
+    /// Show how much room a space takes: by kind, by who added it, and its largest files.
+    Storage {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// How many of the largest files to list.
+        #[arg(long, value_name = "N", default_value_t = 10)]
+        top: usize,
+        /// Ask before imports take the space past this many GB; 0 never asks.
+        #[arg(long, value_name = "GB")]
+        warn_at: Option<u64>,
+        /// Print the sizes as JSON, in bytes.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -253,6 +270,12 @@ pub fn run(paths: &Paths, action: Option<SpacesAction>, json: bool) -> Result<()
             }
             Ok(())
         }
+        Some(SpacesAction::Storage {
+            target,
+            top,
+            warn_at,
+            json,
+        }) => storage(&find(paths, &target)?, top, warn_at, json, &by),
         Some(SpacesAction::PhotoLocation { target, state }) => {
             let path = find(paths, &target)?;
             let value = match state {
@@ -275,6 +298,78 @@ pub fn run(paths: &Paths, action: Option<SpacesAction>, json: bool) -> Result<()
             Ok(())
         }
     }
+}
+
+/// Prints what a space takes, after changing its limit if asked.
+fn storage(
+    path: &Path,
+    top: usize,
+    warn_at: Option<u64>,
+    json: bool,
+    by: &Provenance,
+) -> Result<()> {
+    let warn_at = warn_at.map(|gb| gb.saturating_mul(1024 * 1024 * 1024));
+    let summary: sizes::Summary = match service::client() {
+        Some(client) => {
+            if let Some(warn_at) = warn_at {
+                let params = serde_json::json!({ "space": path, "warn_at": warn_at, "by": by });
+                client.call(methods::STORAGE_CONFIGURE, params)?;
+            }
+            let params = serde_json::json!({ "space": path, "top": top });
+            serde_json::from_value(client.call(methods::STORAGE_SUMMARY, params)?)?
+        }
+        None => {
+            let mut space = Space::open(path)?;
+            if warn_at.is_some() {
+                sizes::set_limits(&mut space, warn_at, by)?;
+            }
+            sizes::summary(&space, top)?
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string_pretty(&summary)?);
+        return Ok(());
+    }
+    println!("{} takes {}.", name_of(path), sizes::human(summary.total));
+    let k = summary.kinds;
+    for (name, size) in [
+        ("Notes", k.notes),
+        ("Photos", k.photos),
+        ("Videos", k.videos),
+        ("Audio", k.audio),
+        ("Other files", k.other),
+        ("Not used by any note", k.deleted),
+    ] {
+        if size > 0 {
+            println!("  {name:<22}{:>10}", sizes::human(size));
+        }
+    }
+    if !summary.sources.is_empty() {
+        println!("Added by:");
+        for source in &summary.sources {
+            println!("  {:<22}{:>10}", source.actor, sizes::human(source.size));
+        }
+    }
+    if !summary.largest.is_empty() {
+        println!("Largest files:");
+        for file in &summary.largest {
+            println!(
+                "  {:>10}  {} ({})",
+                sizes::human(file.size),
+                file.name,
+                file.title
+            );
+        }
+    }
+    match summary.limits.warn_at {
+        0 => println!("Imports never ask about its size."),
+        limit if summary.over => println!(
+            "It is past its limit of {}: imports ask first.",
+            sizes::human(limit)
+        ),
+        limit => println!("Imports ask first past {}.", sizes::human(limit)),
+    }
+    Ok(())
 }
 
 fn name_of(path: &Path) -> String {

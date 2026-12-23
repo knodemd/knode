@@ -1,7 +1,8 @@
 //! How much room a space takes, what fills it and its limits ([`knode_ingest::storage`]). The
 //! same rules as Knode Service's `storage.*` methods, for when the app writes the space itself.
 
-use knode_ingest::storage as st;
+use knode_format::{NodeId, Timestamp};
+use knode_ingest::{keep as kp, storage as st};
 
 use crate::{KnodeSpace, Provenance, Result};
 
@@ -156,11 +157,133 @@ impl From<st::Summary> for StorageSummary {
     }
 }
 
+/// What to keep of a media file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StorageKeep {
+    /// A smaller copy in its place.
+    Smaller,
+    /// Only the text read in it.
+    Text,
+}
+
+/// A photo, video or audio file of the space and what can be done to it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StorageMediaFile {
+    /// Its node.
+    pub node: String,
+    /// The node's title.
+    pub title: String,
+    /// Its name in the node.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Its media type.
+    pub media_type: String,
+    /// Who attached it.
+    pub added_by: String,
+    /// Whether it was read or transcribed.
+    pub has_text: bool,
+    /// Whether it is a smaller copy already.
+    pub is_smaller: bool,
+}
+
+/// A file that was not kept and can still be put back.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StorageDiscardedFile {
+    /// Its node.
+    pub node: String,
+    /// The node's title.
+    pub title: String,
+    /// Its name in the node.
+    pub name: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it is freed, in Unix milliseconds.
+    pub until: i64,
+}
+
 #[uniffi::export]
 impl KnodeSpace {
-    /// How much room the space takes, by kind and by source, with its `top` largest files.
+    /// How much room the space takes, by kind and by source, with its `top` largest files. Files
+    /// discarded too long ago to be put back are freed first.
     pub fn storage_summary(&self, top: u32) -> Result<StorageSummary> {
-        Ok(st::summary(&self.lock(), top as usize)?.into())
+        let mut space = self.lock();
+        kp::free_expired(
+            &mut space,
+            Timestamp::now(),
+            &knode_format::Provenance::system(),
+        )?;
+        Ok(st::summary(&space, top as usize)?.into())
+    }
+
+    /// The photos, videos and audio of the space, or those `source` added, largest first.
+    pub fn storage_files(&self, source: Option<String>) -> Result<Vec<StorageMediaFile>> {
+        let files = kp::files(&self.lock(), source.as_deref())?;
+        Ok(files
+            .into_iter()
+            .map(|f| StorageMediaFile {
+                node: f.node.to_string(),
+                title: f.title,
+                name: f.name,
+                size: f.size,
+                media_type: f.media_type,
+                added_by: f.added_by,
+                has_text: f.has_text,
+                is_smaller: f.is_smaller,
+            })
+            .collect())
+    }
+
+    /// Keeps a smaller copy of a file (`copy`, a path) or only its text. Returns the bytes that
+    /// will be freed.
+    pub fn storage_keep(
+        &self,
+        node: String,
+        name: String,
+        keep: StorageKeep,
+        copy: Option<String>,
+        by: Provenance,
+    ) -> Result<u64> {
+        let keep = match keep {
+            StorageKeep::Smaller => kp::Keep::Smaller,
+            StorageKeep::Text => kp::Keep::Text,
+        };
+        let copy = copy.as_deref().map(std::path::Path::new);
+        let node = NodeId::parse(&node)?;
+        Ok(kp::keep(
+            &mut self.lock(),
+            &node,
+            &name,
+            keep,
+            copy,
+            &by.into(),
+        )?)
+    }
+
+    /// Puts back a file that was not kept.
+    pub fn storage_restore(&self, node: String, name: String, by: Provenance) -> Result<()> {
+        let node = NodeId::parse(&node)?;
+        Ok(kp::restore(&mut self.lock(), &node, &name, &by.into())?)
+    }
+
+    /// The files that can still be put back, the last discarded first.
+    pub fn storage_discarded(&self) -> Result<Vec<StorageDiscardedFile>> {
+        let files = kp::discarded(&self.lock())?;
+        Ok(files
+            .into_iter()
+            .map(|f| StorageDiscardedFile {
+                node: f.node.to_string(),
+                title: f.title,
+                name: f.file.name,
+                size: f.file.size,
+                until: f.until,
+            })
+            .collect())
+    }
+
+    /// Frees every discarded or removed file at once. Returns the bytes freed.
+    pub fn storage_free(&self, by: Provenance) -> Result<u64> {
+        Ok(kp::free(&mut self.lock(), &by.into())?)
     }
 
     /// What the space would take after adding `size` bytes, and whether to ask first.
