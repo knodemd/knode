@@ -172,6 +172,10 @@ pub trait ImapSession: Send {
     /// The bytes of these messages of the selected mailbox, without marking them read
     /// (`UID FETCH ... BODY.PEEK[]`): only the ones that are brought in are asked for.
     fn fetch_bodies(&mut self, uids: &[u32]) -> Result<Vec<(u32, Vec<u8>)>, ImapError>;
+    /// Waits until the server says that the selected mailbox has new messages (`IDLE`), and
+    /// returns whether it did: not when `stopped` says to stop, after a few minutes, or when
+    /// the server ended the wait. The connection can be used again after it.
+    fn idle(&mut self, stopped: &dyn Fn() -> bool) -> Result<bool, ImapError>;
     /// Says goodbye; errors are ignored.
     fn logout(&mut self);
 }

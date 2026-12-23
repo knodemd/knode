@@ -114,6 +114,9 @@ belongs to, newest first.
   (or `sources.media`) sets another limit for a space, `0` for none, and the ones left out are
   named in the text as *not downloaded*, saying why. Secret chats are not read. It needs a build
   of Knode with its Telegram app id.
+- **New mail over IMAP comes in at once**: Knode Service keeps a connection open to the inbox and
+  the server says when mail arrives, instead of only looking every minute. Other mailboxes, and
+  servers without `IDLE`, are still looked at every minute.
 - **Gmail and mail over IMAP, live**: two connectors bring new mail into a space as it arrives,
   as threads with their people, like a mail import. **Gmail** signs in with Google in your
   browser and only asks to read mail; mail goes from Google straight to your machine. **Mail

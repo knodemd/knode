@@ -45,6 +45,8 @@ pub(crate) enum Wake {
     Run(String),
     /// Files a connector watches changed.
     Files(String),
+    /// A source said that something new came in ([`Connector::listen`]).
+    Arrived(String),
     /// Stop.
     Stop,
 }
@@ -80,7 +82,9 @@ impl SourcesTask {
                         stopping,
                         wake,
                         watchers: BTreeMap::new(),
+                        listeners: BTreeMap::new(),
                         files_changed: BTreeMap::new(),
+                        arrived: BTreeSet::new(),
                         forced: BTreeSet::new(),
                         stamps: BTreeMap::new(),
                         read_all: BTreeSet::new(),
@@ -133,6 +137,51 @@ impl Entry {
     }
 }
 
+/// How long to wait before listening again to a source that could not be listened to. It runs
+/// at its interval meanwhile, and its errors are reported by those runs.
+const LISTEN_AGAIN: Duration = Duration::from_secs(60);
+
+/// A thread that waits for a source to say that something new came in. Dropping it tells the
+/// thread to end, without waiting for it: it may be reading from the network.
+struct Listener {
+    stopped: Arc<AtomicBool>,
+}
+
+impl Listener {
+    fn start(
+        id: &str,
+        connector: Arc<dyn Connector>,
+        home: &Path,
+        wake: mpsc::Sender<Wake>,
+    ) -> std::io::Result<Self> {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (id, home, flag) = (id.to_string(), home.to_path_buf(), stopped.clone());
+        thread::Builder::new()
+            .name("knode-listen".into())
+            .spawn(move || {
+                let secrets = SourceSecrets::new(&home, &id);
+                let stopped = || flag.load(Ordering::SeqCst);
+                let arrived = || {
+                    let _ = wake.send(Wake::Arrived(id.clone()));
+                };
+                while !stopped() {
+                    let _ = connector.listen(&secrets, &arrived, &stopped);
+                    let ended = Instant::now();
+                    while !stopped() && ended.elapsed() < LISTEN_AGAIN {
+                        thread::sleep(Duration::from_millis(500));
+                    }
+                }
+            })?;
+        Ok(Listener { stopped })
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+    }
+}
+
 struct Runtime {
     state: Arc<State>,
     home: PathBuf,
@@ -141,6 +190,10 @@ struct Runtime {
     wake: mpsc::Sender<Wake>,
     /// The file watchers, by source id, with the paths they watch.
     watchers: BTreeMap<String, (Vec<PathBuf>, notify::RecommendedWatcher)>,
+    /// The threads waiting for a source to say that something new came in, by source id.
+    listeners: BTreeMap<String, Listener>,
+    /// The sources that said so since the last look, by source id.
+    arrived: BTreeSet<String>,
     /// When the files of each source last changed, by source id: it runs once they are quiet.
     files_changed: BTreeMap<String, Instant>,
     /// Sources asked to run now.
@@ -163,6 +216,8 @@ impl Runtime {
             }
             let entries = self.entries();
             self.watch(&entries);
+            self.listen(&entries);
+            let arrived = std::mem::take(&mut self.arrived);
             // Sources whose files changed and have been quiet long enough.
             let quiet = self.options.quiet;
             let files: BTreeSet<String> = self
@@ -188,7 +243,7 @@ impl Runtime {
                         (Some(now), Some(last)) => now != last,
                         _ => true,
                     }
-                };
+                } || arrived.contains(&entry.source_id);
                 if self.due(entry, changed) {
                     let key = entry.key();
                     let forced = self.forced.remove(&key);
@@ -235,6 +290,9 @@ impl Runtime {
             }
             Wake::Files(id) => {
                 self.files_changed.insert(id, Instant::now());
+            }
+            Wake::Arrived(id) => {
+                self.arrived.insert(id);
             }
             Wake::Stop => self.stopping.store(true, Ordering::SeqCst),
         }
@@ -332,6 +390,29 @@ impl Runtime {
                     self.watchers.insert(id, (paths, watcher));
                 }
                 Err(e) => eprintln!("Knode Service: cannot watch the files of {id}: {e}"),
+            }
+        }
+    }
+
+    /// Listens to the connectors that say when something new comes in, while they run in some
+    /// space, and stops listening to the others.
+    fn listen(&mut self, entries: &[Entry]) {
+        let wanted: BTreeMap<&str, &Arc<dyn Connector>> = entries
+            .iter()
+            .filter(|entry| entry.connector.listens())
+            .map(|entry| (entry.source_id.as_str(), &entry.connector))
+            .collect();
+        self.listeners
+            .retain(|id, _| wanted.contains_key(id.as_str()));
+        for (id, connector) in wanted {
+            if self.listeners.contains_key(id) {
+                continue;
+            }
+            match Listener::start(id, connector.clone(), &self.home, self.wake.clone()) {
+                Ok(listener) => {
+                    self.listeners.insert(id.to_string(), listener);
+                }
+                Err(e) => eprintln!("Knode Service: cannot listen to {id}: {e}"),
             }
         }
     }

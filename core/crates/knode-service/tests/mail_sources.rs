@@ -75,6 +75,9 @@ impl ImapSession for Session {
             .filter_map(|uid| Some((*uid, inbox.messages.get(*uid as usize - 1)?.clone())))
             .collect())
     }
+    fn idle(&mut self, _stopped: &dyn Fn() -> bool) -> Result<bool, ImapError> {
+        Ok(false)
+    }
     fn logout(&mut self) {}
 }
 

@@ -1,5 +1,5 @@
 //! IMAP over TLS (RFC 9051 and RFC 3501), only what the connector needs: sign in, list the
-//! mailboxes, `STATUS`, `EXAMINE`, `UID SEARCH` and `UID FETCH`. Always TLS from the first
+//! mailboxes, `STATUS`, `EXAMINE`, `UID SEARCH`, `UID FETCH` and `IDLE`. Always TLS from the first
 //! byte (port 993), with the system-independent Mozilla roots of `webpki-roots`; never
 //! plain text and never `STARTTLS`. Every read and write has a timeout, so a run of the
 //! connector always ends.
@@ -7,7 +7,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, NaiveDate};
 use knode_format::Timestamp;
@@ -24,6 +24,10 @@ const IO_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_MESSAGE: u64 = 40 * 1024 * 1024;
 /// The largest literal read for anything else.
 const MAX_LITERAL: usize = 64 * 1024 * 1024;
+
+/// How long one `IDLE` lasts before it is asked for again: servers end one after 29 minutes,
+/// and a connection lost while the machine slept is only noticed when something is sent.
+const IDLE_FOR: Duration = Duration::from_secs(9 * 60);
 
 /// The real network: IMAP over TLS.
 #[derive(Debug, Clone, Copy, Default)]
@@ -639,9 +643,80 @@ impl<S: Read + Write + Send> ImapSession for Session<S> {
             .collect())
     }
 
+    fn idle(&mut self, stopped: &dyn Fn() -> bool) -> Result<bool, ImapError> {
+        self.tag += 1;
+        let tag = format!("k{}", self.tag);
+        self.send(format!("{tag} IDLE\r\n").as_bytes())?;
+        let mut arrived = false;
+        loop {
+            match Parser::new(&mut self.stream).read()? {
+                Response::Continue => break,
+                Response::Status {
+                    tag: t,
+                    status,
+                    text,
+                    ..
+                } if t == tag => return Err(protocol(format!("{status} {text}"))),
+                Response::Status { status, text, .. } if status == "BYE" => {
+                    return Err(net(format!("the server closed the connection: {text}")));
+                }
+                Response::Data(tokens) => arrived |= says_more(&tokens),
+                Response::Status { .. } => {}
+            }
+        }
+        let started = Instant::now();
+        // What came of a line when the read timed out is kept for the next read.
+        let mut line = Vec::new();
+        while !arrived {
+            if stopped() || (line.is_empty() && started.elapsed() >= IDLE_FOR) {
+                break;
+            }
+            match self.stream.read_until(b'\n', &mut line) {
+                Ok(0) => return Err(net("the server closed the connection")),
+                Ok(_) => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(net(e)),
+            }
+            match Parser::new(&mut line.as_slice()).read()? {
+                Response::Status { tag: t, .. } if t == tag => return Ok(false),
+                Response::Status { status, text, .. } if status == "BYE" => {
+                    return Err(net(format!("the server closed the connection: {text}")));
+                }
+                Response::Data(tokens) => arrived = says_more(&tokens),
+                _ => {}
+            }
+            line.clear();
+        }
+        self.send(b"DONE\r\n")?;
+        loop {
+            match Parser::new(&mut self.stream).read()? {
+                Response::Status { tag: t, .. } if t == tag => return Ok(arrived),
+                Response::Status { status, text, .. } if status == "BYE" => {
+                    return Err(net(format!("the server closed the connection: {text}")));
+                }
+                Response::Data(tokens) => arrived |= says_more(&tokens),
+                _ => {}
+            }
+        }
+    }
+
     fn logout(&mut self) {
         let _ = self.command(&[Arg::Raw("LOGOUT")]);
     }
+}
+
+/// Whether an untagged response says the mailbox has more messages: `* 23 EXISTS`.
+fn says_more(tokens: &[Tok]) -> bool {
+    matches!(tokens, [_, word, ..] if word.is("EXISTS"))
 }
 
 /// A UID set: `5,9,12`.
@@ -719,6 +794,44 @@ mod tests {
         let caps = s.capabilities().unwrap();
         assert!(caps.contains(&"X-GM-EXT-1".to_string()));
         assert!(sent(&mut s).starts_with("k1 LOGIN \"ana@example.com\" \"pa\\\"ss\"\r\n"));
+    }
+
+    #[test]
+    fn waits_for_new_mail_and_can_go_on() {
+        let mut s = session(
+            "+ idling\n\
+             * OK Still here\n\
+             * 4 EXPUNGE\n\
+             * 23 EXISTS\n\
+             * 1 RECENT\n\
+             k1 OK done\n\
+             * CAPABILITY IMAP4rev1 IDLE\n\
+             k2 OK done\n",
+        );
+        assert!(s.idle(&|| false).unwrap());
+        assert_eq!(sent(&mut s), "k1 IDLE\r\nDONE\r\n");
+        assert!(s.capabilities().unwrap().contains(&"IDLE".to_string()));
+    }
+
+    #[test]
+    fn a_wait_ends_when_stopped_refused_or_ended_by_the_server() {
+        let mut s = session("+ idling\nk1 OK done\n");
+        assert!(!s.idle(&|| true).unwrap());
+        assert_eq!(sent(&mut s), "k1 IDLE\r\nDONE\r\n");
+
+        // Mail that came between stopping and the server's answer still counts.
+        let mut s = session("+ idling\n* 5 EXISTS\nk1 OK done\n");
+        assert!(s.idle(&|| true).unwrap());
+
+        let mut s = session("k1 BAD unknown command\n");
+        assert!(matches!(s.idle(&|| false), Err(ImapError::Protocol(_))));
+
+        let mut s = session("+ idling\nk1 OK done\n");
+        assert!(!s.idle(&|| false).unwrap());
+        assert_eq!(sent(&mut s), "k1 IDLE\r\n");
+
+        let mut s = session("+ idling\n* BYE shutting down\n");
+        assert!(matches!(s.idle(&|| false), Err(ImapError::Network(_))));
     }
 
     #[test]

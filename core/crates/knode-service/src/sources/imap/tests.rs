@@ -132,7 +132,7 @@ impl ImapConnect for Net {
 
 impl ImapSession for MemSession {
     fn capabilities(&mut self) -> Result<Vec<String>, ImapError> {
-        let mut caps = vec!["IMAP4REV1".to_string()];
+        let mut caps = vec!["IMAP4REV1".to_string(), "IDLE".to_string()];
         if self.server.lock().unwrap().gmail {
             caps.push("X-GM-EXT-1".into());
         }
@@ -245,6 +245,19 @@ impl ImapSession for MemSession {
         Ok(out)
     }
 
+    fn idle(&mut self, stopped: &dyn Fn() -> bool) -> Result<bool, ImapError> {
+        let name = self.selected.clone().expect("a mailbox is selected");
+        let next = |session: &mut Self| session.status(&name).map(|s| s.uid_next);
+        let before = next(self)?;
+        while !stopped() {
+            if next(self)? != before {
+                return Ok(true);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        Ok(false)
+    }
+
     fn logout(&mut self) {}
 }
 
@@ -313,6 +326,51 @@ fn run(
             return (cursor.unwrap(), added);
         }
     }
+}
+
+#[test]
+fn says_when_mail_arrives_until_stopped_or_signed_out() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let net = generic();
+    let (connector, secrets) = signed_in(&net, "imap.example.com");
+    let (arrived, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let until = |done: &dyn Fn() -> bool| {
+        let started = std::time::Instant::now();
+        while !done() {
+            assert!(started.elapsed().as_secs() < 20, "timed out");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let deliver = |n: usize| {
+        net.0.lock().unwrap().deliver(
+            "INBOX",
+            &message(&format!("m{n}@example.com"), "Hello", 1, "Hi"),
+            day(1),
+            &[],
+        );
+    };
+    std::thread::scope(|scope| {
+        let listen = || {
+            connector.listen(
+                &secrets,
+                &|| {
+                    arrived.fetch_add(1, Ordering::SeqCst);
+                },
+                &|| stop.load(Ordering::SeqCst),
+            )
+        };
+        let listening = scope.spawn(listen);
+        until(&|| net.0.lock().unwrap().examined == 1);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        deliver(1);
+        until(&|| arrived.load(Ordering::SeqCst) == 1);
+        // Signing out ends the wait: the connection is the old account's.
+        connector.sign_out(&secrets).unwrap();
+        listening.join().unwrap().unwrap();
+        assert!(matches!(listen(), Err(SourceError::SignIn(_))));
+        stop.store(true, Ordering::SeqCst);
+    });
 }
 
 #[test]
