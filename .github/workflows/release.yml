@@ -221,7 +221,7 @@ jobs:
         run: |
           app="mac/build/ReleaseData/Build/Products/Release/Knode.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          for code in "$app" "$app/Contents/Helpers/knode"; do
+          for code in "$app" "$app/Contents/Helpers/knode" "$app/Contents/PlugIns/KnodeShare.appex"; do
             details="$(codesign -dv --verbose=4 "$code" 2>&1)"
             echo "$details" | grep -q '^Authority=Developer ID Application:' \
               || { echo "::error::$code is not signed with Developer ID Application"; exit 1; }

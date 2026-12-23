@@ -51,6 +51,9 @@ belongs to, newest first.
   same sheet and, later, in the project's history. **Change parent…** puts a project inside another
   and **Change project…** does it for a note.
 - **The Mac app asks and warns in its own windows** instead of the system's alerts.
+- **Add photos, videos and audio from other apps**: choose Knode in the Share menu of Finder,
+  Photos and others, use **Open With > Knode**, or drop files on Knode's Dock icon. Knode asks which
+  space they go into.
 - **Cursor CLI chats are captured**: what you talk about with `cursor-agent` in the terminal
   becomes one conversation per chat, with its title, project, model and date, read from
   `~/.cursor/chats` (or `KNODE_CURSOR_CLI_ROOT`). They are apart from the Cursor editor's

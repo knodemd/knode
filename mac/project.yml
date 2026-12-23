@@ -46,9 +46,17 @@ targets:
       - package: KnodeBrand
       - target: KnodeCore
       - target: KnodeCLI
+      - target: KnodeShare
     info:
       path: Knode/Info.plist
       properties:
+        # Open With and the Dock icon: photos, videos and audio files go into a space.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Photo, video or audio
+            CFBundleTypeRole: Viewer
+            # Knode never becomes the app that opens them.
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.heic, public.heif, public.jpeg, public.png, public.movie, public.audio]
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -100,6 +108,48 @@ targets:
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/knode"
         script: |
           "$SCRIPT_INPUT_FILE_0" "$SCRIPT_INPUT_FILE_1" "$SCRIPT_OUTPUT_FILE_0"
+  # Knode in the Share menu of other apps: it hands what is shared to the app.
+  KnodeShare:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: KnodeShare
+        excludes:
+          - Info.plist
+          - KnodeShare.entitlements
+    info:
+      path: KnodeShare/Info.plist
+      properties:
+        CFBundleDisplayName: Knode
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            # Shown only when everything shared is a photo, a video or an audio file.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $item, $item.attachments.@count >= 1 AND
+              SUBQUERY($item.attachments, $file,
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heic" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.heif" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.jpeg" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.png" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie" OR
+              ANY $file.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio"
+              ).@count == $item.attachments.@count).@count >= 1
+    entitlements:
+      path: KnodeShare/KnodeShare.entitlements
+      properties:
+        # macOS runs only sandboxed extensions.
+        com.apple.security.app-sandbox: true
+        com.apple.security.files.user-selected.read-only: true
+    settings:
+      base:
+        PRODUCT_NAME: KnodeShare
+        PRODUCT_BUNDLE_IDENTIFIER: md.knode.Knode.Share
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_HARDENED_RUNTIME: YES
   # The Swift bindings of the Rust core (core/crates/knode-ffi). Before it builds,
   # scripts/build-xcframework.sh builds the core and generates KnodeCore.swift; both live in the
   # ignored build/ folder and are never committed.

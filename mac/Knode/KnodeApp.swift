@@ -151,7 +151,7 @@ struct KnodeApp: App {
                     appDelegate.installer.whenReadyOnFirstRun { [model] in model.showConnectAgents() }
                 }
                 .onOpenURL { url in
-                    Task { await model.openSpace(at: url) }
+                    if !model.incoming.take(url) { Task { await model.openSpace(at: url) } }
                 }
                 // Back from the terminal or an agent: list the spaces made meanwhile.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
