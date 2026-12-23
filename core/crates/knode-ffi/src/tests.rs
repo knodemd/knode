@@ -442,6 +442,7 @@ fn turns_search_by_meaning_on_and_off() {
 }
 
 #[test]
+#[cfg(feature = "desktop")]
 fn lists_and_keeps_notes_deleted_from_the_markdown_folder() {
     let dir = tempfile::tempdir().unwrap();
     let space = new_space(&dir);
@@ -509,4 +510,50 @@ fn lists_projects_and_their_notes() {
     let notes = space.project_notes(project.to_string(), 10).unwrap();
     assert_eq!(notes[0].node.id, note.to_string());
     assert_eq!(notes[0].excerpt, "Deployed.");
+}
+
+#[test]
+fn tags_titles_and_deleted_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let space = new_space(&dir);
+    let note = space
+        .create_node("Lisbon".into(), "# Trip\n\nBook".into(), me())
+        .unwrap();
+    let tagged = space
+        .set_tags(note.id.clone(), vec!["#Travel".into()], me())
+        .unwrap();
+    assert_eq!(tagged.tags, ["travel"]);
+    assert_eq!(
+        space.tags().unwrap(),
+        [TagCount {
+            tag: "travel".into(),
+            nodes: 1
+        }]
+    );
+    assert_eq!(space.tagged("travel".into(), 5).unwrap()[0].excerpt, "Trip");
+    assert_eq!(space.find_by_title("lisbon".into()).unwrap()[0].id, note.id);
+
+    space.delete_node(note.id.clone(), me()).unwrap();
+    let deleted = space.deleted_nodes(5).unwrap();
+    assert_eq!(deleted[0].title, "Lisbon");
+    space.undo(deleted[0].change, me(), false).unwrap();
+    assert_eq!(space.get_node(note.id).unwrap().unwrap().tags, ["travel"]);
+    assert!(space.deleted_nodes(5).unwrap().is_empty());
+}
+
+#[test]
+fn creates_a_project_that_takes_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let space = new_space(&dir);
+    let project = space.create_project("Engine".into(), me()).unwrap();
+    let note = space
+        .create_node("Note G".into(), String::new(), me())
+        .unwrap();
+    space
+        .link(note.id, project.id.clone(), "part-of".into(), me())
+        .unwrap();
+    let projects = space.projects().unwrap();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0].node.id, project.id);
+    assert_eq!(projects[0].notes, 1);
 }

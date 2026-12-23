@@ -391,6 +391,21 @@ impl ChangeOp {
     }
 }
 
+/// A node that was deleted and can be brought back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletedNode {
+    /// The node id.
+    pub id: NodeId,
+    /// Its title when it was deleted.
+    pub title: String,
+    /// What it was, such as `note`.
+    pub kind: String,
+    /// When it was deleted.
+    pub deleted_at: Timestamp,
+    /// The change that deleted it, which [`Space::undo`](crate::Space::undo) takes.
+    pub change: i64,
+}
+
 /// One version of a node in its history: the node as it was right after the change (or, for a
 /// delete, right before it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

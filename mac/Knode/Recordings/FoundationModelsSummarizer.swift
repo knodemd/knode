@@ -41,7 +41,7 @@ struct FoundationModelsMinutesModel: MinutesModel {
     func inputBudget(for text: String) async -> Int {
         let tokens = max(SystemLanguageModel.default.contextSize - Self.reservedTokens, 800)
         var perToken = TokenEstimate.charactersPerToken(text)
-        if #available(macOS 26.4, *) {
+        if #available(macOS 26.4, iOS 26.4, *) {
             let sample = String(text.prefix(4_000))
             if !sample.isEmpty, let counted = try? await SystemLanguageModel.default.tokenCount(for: sample), counted > 0 {
                 perToken = min(Double(sample.count) / Double(counted) * 0.8, 4)
@@ -125,7 +125,7 @@ struct FoundationModelsMinutesModel: MinutesModel {
         } catch LanguageModelSession.GenerationError.decodingFailure {
             throw MinutesModelError.answerTooLong
         } catch {
-            if #available(macOS 27.0, *) {
+            if #available(macOS 27.0, iOS 27.0, *) {
                 if let error = error as? LanguageModelError, case .contextSizeExceeded = error {
                     throw MinutesModelError.contextTooLarge
                 }

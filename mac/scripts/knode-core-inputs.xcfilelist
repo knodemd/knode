@@ -10,6 +10,7 @@ $(SRCROOT)/../core/crates/knode-ffi/src/attachments.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/bin/uniffi-bindgen.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/calendar.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/lib.rs
+$(SRCROOT)/../core/crates/knode-ffi/src/library.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/maps.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/maps_tests.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/photos.rs

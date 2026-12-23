@@ -9,10 +9,10 @@ use ulid::{Generator, Ulid};
 
 use crate::types::{ActorKind, ChangeOp};
 use crate::{
-    BLOBS_DIR, ChangeId, DATABASE_FILE, EXTENSION, Error, FORMAT_VERSION, HistoryEntry,
-    ImportedNode, Link, Manifest, NewNode, Node, NodeId, NodeSummary, NodeUpdate, Properties,
-    Provenance, Result, SYNC_DIR, SearchHit, Timestamp, actions, kinds, link_kinds, property_keys,
-    schema,
+    BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION,
+    HistoryEntry, ImportedNode, Link, Manifest, NewNode, Node, NodeId, NodeSummary, NodeUpdate,
+    Properties, Provenance, Result, SYNC_DIR, SearchHit, Timestamp, actions, kinds, link_kinds,
+    property_keys, schema,
 };
 use crate::{LinkDirection, attachments, links};
 
@@ -637,6 +637,53 @@ impl Space {
             "ORDER BY n.updated_at DESC, n.seq DESC LIMIT ?1",
             [limit_param(limit)],
         )
+    }
+
+    /// Every tag in use and how many nodes have it, by name.
+    pub fn tags(&self) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT t.tag, COUNT(*) FROM tags t JOIN nodes n ON n.id = t.node_id \
+             GROUP BY t.tag ORDER BY t.tag",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The nodes with this tag, most recently changed first. The tag is read as when it is
+    /// written: `#Idea` is `idea`.
+    pub fn tagged(&self, tag: &str, limit: usize) -> Result<Vec<NodeSummary>> {
+        let Some(tag) = clean_tags(&[tag.to_string()])?.pop() else {
+            return Ok(Vec::new());
+        };
+        self.query_summaries(
+            "JOIN tags t ON t.node_id = n.id WHERE t.tag = ?1 \
+             ORDER BY n.updated_at DESC, n.seq DESC LIMIT ?2",
+            params![tag, limit_param(limit)],
+        )
+    }
+
+    /// The nodes that were deleted and are still deleted, with the change that deleted each,
+    /// most recently deleted first. Undoing that change brings the node back. Purged nodes are
+    /// left out: nothing is kept of them.
+    pub fn deleted_nodes(&self, limit: usize) -> Result<Vec<DeletedNode>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT h.node_id, h.title, h.kind, h.changed_at, h.change_id
+             FROM history h
+             WHERE h.op = 'delete' AND h.change_id IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = h.node_id)
+               AND h.seq = (SELECT MAX(l.seq) FROM history l WHERE l.node_id = h.node_id)
+             ORDER BY h.changed_at DESC, h.seq DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([limit_param(limit)], |row| {
+            Ok(DeletedNode {
+                id: node_id(row, 0)?,
+                title: row.get(1)?,
+                kind: row.get(2)?,
+                deleted_at: Timestamp(row.get(3)?),
+                change: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The nodes created by a person, an agent or Knode itself, as `actor` says, newest first.
