@@ -62,6 +62,7 @@ pub mod search;
 mod server;
 pub mod sources;
 pub mod spaces;
+pub mod sync;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, SpaceGrant};
 pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE};
@@ -91,6 +92,9 @@ pub use search::{IndexOptions, IndexStatus, ModelState, ModelStatus, SearchResul
 pub use server::{Config, ServiceHandle, run, start};
 pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
+pub use sync::{
+    CarriedSpace, Carrier, SYNC_FILE, SyncOptions, SyncSetUp, SyncState, SyncStatus, SyncedSpace,
+};
 
 /// The version of this crate.
 pub fn version() -> &'static str {

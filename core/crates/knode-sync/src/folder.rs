@@ -108,7 +108,7 @@ fn part(id: &str) -> TransportResult<&str> {
 }
 
 impl FolderTransport {
-    /// Sync through the folder at `root`, made if it does not exist, as this person.
+    /// Sync through the folder at `root`, which must exist, as this person.
     pub fn new(root: impl Into<PathBuf>, person: &Person) -> Self {
         FolderTransport {
             root: root.into(),
@@ -125,7 +125,20 @@ impl FolderTransport {
         self
     }
 
+    /// The folder is never made: at the path of a disk that is not plugged in, a new one would
+    /// look like an empty carrier.
+    fn present(&self) -> TransportResult<()> {
+        if self.root.is_dir() {
+            return Ok(());
+        }
+        Err(TransportError::Unreachable(format!(
+            "the folder {} is not there",
+            self.root.display()
+        )))
+    }
+
     fn space(&self, id: &str) -> TransportResult<PathBuf> {
+        self.present()?;
         Ok(self.root.join("spaces").join(part(id)?))
     }
 
@@ -180,12 +193,7 @@ impl Transport for FolderTransport {
     }
 
     fn spaces(&self) -> TransportResult<Vec<RemoteSpace>> {
-        if !self.root.is_dir() {
-            return Err(TransportError::Unreachable(format!(
-                "the folder {} is not there",
-                self.root.display()
-            )));
-        }
+        self.present()?;
         let mut out = Vec::new();
         for id in names(&self.root.join("spaces"))? {
             let Some(info) = self.info(&id)? else {

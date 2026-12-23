@@ -583,7 +583,8 @@ impl Space {
                 "the file that came for blob {hash} does not match its hash"
             )));
         }
-        store(&self.path().to_path_buf(), &mut self.ids, bytes, hash)?;
+        let package = self.path().to_path_buf();
+        store(&package, &mut self.ids, bytes, hash)?;
         Ok(())
     }
 

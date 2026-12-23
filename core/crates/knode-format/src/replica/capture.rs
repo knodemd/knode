@@ -232,7 +232,7 @@ impl Replica<'_> {
                     &shown,
                     &state,
                     Reading::Edited,
-                    Some(&version.body).filter(|_| shown.alive),
+                    shown.alive.then_some(&version.body),
                     bodies,
                 )?;
                 group.ops.extend(ops);

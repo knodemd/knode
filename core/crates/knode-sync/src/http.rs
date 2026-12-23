@@ -77,7 +77,7 @@ fn address(url: &str) -> TransportResult<(String, String)> {
     if host.is_empty() || !["https", "http"].contains(&scheme.as_str()) {
         return Err(bad("write it as https://example.com"));
     }
-    if uri.path().trim_end_matches('/') != ""
+    if !uri.path().trim_end_matches('/').is_empty()
         || uri.authority().is_some_and(|a| a.as_str().contains('@'))
     {
         return Err(bad("write only the server, without a path or a user"));

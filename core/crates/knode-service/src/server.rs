@@ -33,6 +33,7 @@ use crate::protocol::*;
 use crate::search::{Index, IndexOptions};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
+use crate::sync::{SyncOptions, SyncRuntime, SyncTask};
 
 mod calendar;
 mod import;
@@ -43,6 +44,7 @@ mod photos_library;
 mod recordings;
 mod sources;
 mod storage;
+mod sync;
 
 /// How many changes a subscribed connection may fall behind before it gets `lagged`.
 const CHANGE_BUFFER: usize = 1024;
@@ -71,6 +73,9 @@ pub struct Config {
     /// Running the connectors switched on in the spaces, or `None` for none. `sources.*`
     /// answers either way.
     pub sources: Option<SourcesOptions>,
+    /// Sync of the spaces the person chose, or `None` for none. Nothing syncs until they set it
+    /// up.
+    pub sync: Option<SyncOptions>,
 }
 
 impl Config {
@@ -81,6 +86,7 @@ impl Config {
             capture: None,
             index: None,
             sources: None,
+            sync: None,
         }
     }
 
@@ -91,7 +97,14 @@ impl Config {
         Ok(Config::new(knode_home()?)
             .with_capture(CaptureOptions::default())
             .with_index(IndexOptions::default())
-            .with_sources(SourcesOptions::default()))
+            .with_sources(SourcesOptions::default())
+            .with_sync(SyncOptions::default()))
+    }
+
+    /// The same service, syncing the spaces the person chose with these options.
+    pub fn with_sync(mut self, options: SyncOptions) -> Self {
+        self.sync = Some(options);
+        self
     }
 
     /// The same service, running the connectors switched on in the spaces with these options,
@@ -231,6 +244,7 @@ struct Bound {
     capture: Option<CaptureOptions>,
     index: Option<IndexOptions>,
     sources: Option<SourcesOptions>,
+    sync: Option<SyncOptions>,
     auth: Auth,
 }
 
@@ -263,6 +277,7 @@ impl Bound {
             capture: config.capture.clone(),
             index: config.index.clone(),
             sources: config.sources.clone(),
+            sync: config.sync.clone(),
             auth,
         })
     }
@@ -279,6 +294,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         capture,
         index,
         sources,
+        sync,
         auth,
     } = bound;
     let listener = UnixListener::from_std(listener)?;
@@ -294,6 +310,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     let index = index.and_then(|options| state.index.start(state.clone(), &home, options));
     let sources = match sources {
         Some(options) => Some(SourcesTask::start(state.clone(), home.clone(), options)?),
+        None => None,
+    };
+    let sync = match sync {
+        Some(options) => Some(SyncTask::start(state.clone(), home.clone(), options)?),
         None => None,
     };
     let capture = match capture {
@@ -347,6 +367,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     if let Some(sources) = sources {
         tokio::task::spawn_blocking(move || sources.stop()).await?;
     }
+    if let Some(sync) = sync {
+        tokio::task::spawn_blocking(move || sync.stop()).await?;
+    }
+    state.set_sync(None);
     if let Some(flushing) = flushing {
         let _ = flushing.await;
     }
@@ -427,6 +451,8 @@ pub(crate) struct State {
     sources: Arc<Registry>,
     /// Wakes the runtime of the sources up, while it runs.
     sources_wake: Mutex<Option<std::sync::mpsc::Sender<crate::sources::runtime::Wake>>>,
+    /// Sync, while it runs.
+    sync: Mutex<Option<Arc<SyncRuntime>>>,
 }
 
 impl State {
@@ -434,6 +460,7 @@ impl State {
         State {
             sources,
             sources_wake: Mutex::new(None),
+            sync: Mutex::new(None),
             auth,
             spaces: Mutex::new(HashMap::new()),
             folder_ids: Mutex::new(HashMap::new()),
@@ -491,7 +518,6 @@ impl State {
     }
 
     /// The space open at `path` (canonical), without opening it.
-    #[cfg_attr(not(semantic), allow(dead_code))]
     pub(crate) fn open_space(&self, path: &Path) -> Option<Arc<Mutex<Space>>> {
         self.open_spaces().ok()?.get(path).cloned()
     }
@@ -696,7 +722,7 @@ impl State {
 
     /// Announces that a space was renamed, or that its settings or folders changed. Capture
     /// reads the folders and settings again.
-    fn notify_space(
+    pub(crate) fn notify_space(
         &self,
         space: &Space,
         what: SpaceEventKind,
@@ -764,6 +790,15 @@ impl State {
     /// Where [`State::wake_capture`] sends its wake-ups, or `None` when capture stops.
     pub(crate) fn set_capture_wake(&self, wake: Option<std::sync::mpsc::Sender<()>>) {
         *lock_ignoring_poison(&self.capture_wake) = wake;
+    }
+
+    /// Sync, while it runs.
+    pub(crate) fn sync(&self) -> Option<Arc<SyncRuntime>> {
+        lock_ignoring_poison(&self.sync).clone()
+    }
+
+    pub(crate) fn set_sync(&self, sync: Option<Arc<SyncRuntime>>) {
+        *lock_ignoring_poison(&self.sync) = sync;
     }
 
     /// The connectors, and what they did on this machine.
@@ -1276,6 +1311,7 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         m if m.starts_with(methods::RECORDINGS_PREFIX) => recordings::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_PREFIX) => photos::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
+        m if m.starts_with(methods::SYNC_PREFIX) => sync::call(state, m, raw),
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
         _ => maps::call(state, method, raw).unwrap_or_else(|| {
             Err(RpcError::new(

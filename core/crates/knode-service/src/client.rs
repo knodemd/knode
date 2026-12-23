@@ -36,6 +36,7 @@ mod maps;
 mod photos;
 mod recordings;
 mod sources;
+mod sync;
 
 /// How long [`connect_or_spawn`] waits for a new service to listen.
 pub const SPAWN_TIMEOUT: Duration = Duration::from_secs(10);

@@ -1003,7 +1003,7 @@ impl Secrets for SourceSecrets {
 /// The store of the secrets of connectors for the Knode home `home`: as agent keys', but with
 /// no file to fall back to where Linux has no Secret Service, unless `config.toml` asks for
 /// one.
-fn source_key_store(home: &Path) -> Box<dyn KeyStore> {
+pub(crate) fn source_key_store(home: &Path) -> Box<dyn KeyStore> {
     if std::env::var(crate::keys::KEY_STORE_VAR).is_ok_and(|v| v == "file") {
         return default_key_store(home);
     }

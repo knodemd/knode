@@ -293,6 +293,33 @@ pub mod methods {
     /// Changes the limits of a space.
     pub const STORAGE_CONFIGURE: &str = "storage.configure";
 
+    // Sync between a person's devices, people only.
+
+    /// What every `sync.*` method starts with.
+    pub const SYNC_PREFIX: &str = "sync.";
+    /// How sync is set up on this device, and how each space is doing.
+    pub const SYNC_STATUS: &str = "sync.status";
+    /// Sets sync up with a new account, and gives its recovery phrase.
+    pub const SYNC_SET_UP: &str = "sync.set_up";
+    /// Sets sync up with the account of a recovery phrase.
+    pub const SYNC_JOIN: &str = "sync.join";
+    /// The recovery phrase.
+    pub const SYNC_PHRASE: &str = "sync.phrase";
+    /// The spaces of the person that the carrier has.
+    pub const SYNC_SPACES: &str = "sync.spaces";
+    /// Starts syncing a space of this device.
+    pub const SYNC_ADD: &str = "sync.add";
+    /// Makes a package for a space the carrier has, and starts syncing it.
+    pub const SYNC_BRING: &str = "sync.bring";
+    /// Stops syncing a space on this device.
+    pub const SYNC_REMOVE: &str = "sync.remove";
+    /// Tries every space now.
+    pub const SYNC_NOW: &str = "sync.now";
+    /// Brings the file of an attachment that is not on this device yet.
+    pub const SYNC_FETCH: &str = "sync.fetch";
+    /// Stops sync on this device and forgets its secret.
+    pub const SYNC_STOP: &str = "sync.stop";
+
     // Sources: importers and connectors, people only.
 
     /// What every `sources.*` method starts with.
@@ -376,6 +403,9 @@ pub mod codes {
     /// Loro updates depend on edits the document does not have yet: send them from an earlier
     /// version.
     pub const MISSING_HISTORY: i64 = -32031;
+    /// Sync is not set up, or the folder or the server that carries it said no; `data.kind`
+    /// says which.
+    pub const SYNC: i64 = -32040;
 }
 
 /// An error answered by the service: a JSON-RPC error object.
