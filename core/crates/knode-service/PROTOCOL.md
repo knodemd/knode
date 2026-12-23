@@ -901,7 +901,7 @@ system's credential store, like the keys of [sources](#sources). A carrier is
 | `sync.bring` | `id`, `space` | The status, after making a package at the path `space`. Its content comes after. |
 | `sync.remove` | `space` | The status. The content stays here and on the carrier. |
 | `sync.now` | none | The status. Tries every space without waiting. |
-| `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachments.read` says the file is missing. |
+| `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachment.read` fails and `missing_files` counts them. |
 | `sync.stop` | none | The status, after stopping every space and forgetting the secret. |
 
 What arrives is told like any other change: `changed` for nodes and `space` for the name, settings,
