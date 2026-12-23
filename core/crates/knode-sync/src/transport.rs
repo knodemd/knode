@@ -11,6 +11,9 @@ pub enum TransportError {
     /// Another update with this device's number is already there.
     #[error("this device already sent another update with the same number")]
     Conflict,
+    /// Someone else added to the log of the space first.
+    #[error("someone else changed who is in the space at the same moment")]
+    LogConflict,
     /// It has no such space, or this account has no part in it.
     #[error("the space is not there")]
     NotFound,
@@ -112,21 +115,8 @@ pub struct RemoteSpace {
     pub id: String,
     /// Its name, encrypted.
     pub name_ct: Vec<u8>,
-    /// What this account may do in it.
-    pub role: Role,
     /// Its keys sealed to this account, by epoch.
     pub keys: Vec<(u32, Vec<u8>)>,
-}
-
-/// Someone who takes part in a space.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Member {
-    /// The account.
-    pub account: String,
-    /// The public key that checks what they sign.
-    pub sign_key: [u8; 32],
-    /// What they may do.
-    pub role: Role,
 }
 
 /// Everything in a space up to a point, sealed.
@@ -140,6 +130,15 @@ pub struct SealedSnapshot {
     pub bytes: Vec<u8>,
 }
 
+/// The key of a new epoch, sealed to everyone who is in the space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpochKeys {
+    /// The epoch.
+    pub epoch: u32,
+    /// The sealed key of each account.
+    pub keys: Vec<(String, Vec<u8>)>,
+}
+
 /// Something that carries encrypted updates and files: a folder, a server, iCloud. It never
 /// needs to read them, and the engine never trusts what it says about them.
 pub trait Transport: Send + Sync {
@@ -149,12 +148,30 @@ pub trait Transport: Send + Sync {
     /// The spaces of the account.
     fn spaces(&self) -> TransportResult<Vec<RemoteSpace>>;
 
-    /// Adds a space, with its encrypted name and its key sealed to the account. Adding one that
-    /// is already there is refused.
-    fn create_space(&self, id: &str, name_ct: &[u8], wrapped_key: &[u8]) -> TransportResult<()>;
+    /// Adds a space, with its encrypted name, its key sealed to the account and the first entry
+    /// of its log. Adding one that is already there is refused.
+    fn create_space(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+    ) -> TransportResult<()>;
 
-    /// Everyone who takes part in a space.
-    fn members(&self, space: &str) -> TransportResult<Vec<Member>>;
+    /// The entries of the log of a space after the first `after`, in order.
+    fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>>;
+
+    /// Adds entries to a log that has `after` of them, or none when it has more or fewer:
+    /// [`TransportError::LogConflict`]. `keys` are the key of a new epoch sealed to each
+    /// account, when the entries have one. A carrier may give several keys of one epoch: the log
+    /// says which is good.
+    fn append_log(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: Option<&EpochKeys>,
+    ) -> TransportResult<()>;
 
     /// Takes updates of one device, in order. One that is already there with the same bytes is
     /// accepted.

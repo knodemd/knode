@@ -84,7 +84,7 @@ fn two_devices_sync_through_the_server() {
 
     let (mut phone_engine, phone_carrier) = client("Phone");
     let remote = phone_carrier.spaces().unwrap().remove(0);
-    let name = phone_engine.name_of(&remote).unwrap();
+    let name = phone_engine.look(&remote, &phone_carrier).unwrap().name;
     assert_eq!(name, "Garden");
     let path = dir.path().join("Phone.knode");
     let mut phone = Space::create_with_id(path, &name, &remote.id).unwrap();

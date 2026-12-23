@@ -10,6 +10,27 @@ No version is released yet. Everything below is on `main`, so the first release 
 It is grouped by the version of the [roadmap](https://knode.md/handbook/roadmap) each change
 belongs to, newest first.
 
+### v0.5 - Sync (in progress)
+
+#### Added
+
+- **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
+  another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
+  add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.
+  Knode Service keeps them the same, also after days offline: edits of the same note on two devices
+  are both kept, and the history says who made each one, everywhere.
+- **What carries your spaces can read nothing**: everything is encrypted and signed on your device,
+  and a signed log says who is in a space and with which keys, so a carrier cannot add anyone or
+  choose a key. Agents cannot set sync up, stop it or see the recovery phrase.
+- Attached files come when they are asked for: `knode sync fetch`.
+- `sync.*` in the protocol of Knode Service, and `KnodeSync` in the library of the apps, with a
+  carrier the app gives, such as iCloud.
+
+#### Changed
+
+- Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
+  after that.
+
 ### v0.4 - Capture life (in progress)
 
 #### Fixed

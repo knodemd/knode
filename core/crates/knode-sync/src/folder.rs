@@ -2,7 +2,10 @@
 //! For one person's own devices. Whoever can see the folder sees sizes and times, not content.
 //!
 //! ```text
-//! spaces/<space id>/space.json            who it belongs to, its encrypted name and sealed key
+//! spaces/<space id>/space.json            who it belongs to, its encrypted name, its sealed key and
+//!                                         the first entry of its log
+//! spaces/<space id>/log/<n>               the other entries, one file each, never written again
+//! spaces/<space id>/keys/<epoch>-<id>     the sealed keys of later epochs
 //! spaces/<space id>/updates/<device>/     one file per update, named by its number
 //! spaces/<space id>/snapshots/<device>    everything up to a point, by the device that made it
 //! spaces/<space id>/blobs/<ab>/<id>       encrypted files
@@ -21,7 +24,7 @@ use serde_json::{Value, json};
 
 use crate::keys::Person;
 use crate::transport::{
-    Member, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
+    EpochKeys, Page, RemoteSpace, SealedSnapshot, SealedUpdate, Transport, TransportError,
     TransportResult,
 };
 
@@ -34,7 +37,6 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 pub struct FolderTransport {
     root: PathBuf,
     account: String,
-    sign_key: [u8; 32],
     keep: Duration,
     seen: AtomicU64,
 }
@@ -66,6 +68,33 @@ fn write(path: &Path, bytes: &[u8]) -> TransportResult<()> {
         let _ = fs::remove_file(&temporary);
     }
     written.map_err(unreachable)
+}
+
+/// Writes a whole file that nobody wrote before. Returns whether it did.
+fn write_new(path: &Path, bytes: &[u8]) -> TransportResult<bool> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let temporary = folder.join(format!(".{}.new", ulid::Ulid::generate()));
+    write(&temporary, bytes)?;
+    let done = match fs::hard_link(&temporary, path) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            // A disk without links, such as exFAT: still made by one device only.
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .and_then(|mut file| {
+                    file.write_all(bytes)?;
+                    file.sync_all()
+                })
+        }
+        done => done,
+    };
+    let _ = fs::remove_file(&temporary);
+    match done {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(unreachable(e)),
+    }
 }
 
 fn names(folder: &Path) -> TransportResult<Vec<String>> {
@@ -113,7 +142,6 @@ impl FolderTransport {
         FolderTransport {
             root: root.into(),
             account: person.account_id(),
-            sign_key: person.sign_key(),
             keep: KEEP,
             seen: AtomicU64::new(0),
         }
@@ -157,6 +185,10 @@ impl FolderTransport {
             .join(format!("{seq:020}")))
     }
 
+    fn log_file(&self, space: &str, n: u64) -> TransportResult<PathBuf> {
+        Ok(self.space(space)?.join("log").join(format!("{n:020}")))
+    }
+
     fn numbers(&self, space: &str, device: &str) -> TransportResult<Vec<u64>> {
         let folder = self.space(space)?.join("updates").join(part(device)?);
         Ok(names(&folder)?
@@ -176,6 +208,8 @@ impl FolderTransport {
         let spaces = self.root.join("spaces");
         for space in names(&spaces).unwrap_or_default() {
             mix(&space);
+            let log = names(&spaces.join(&space).join("log")).unwrap_or_default();
+            mix(&log.len().to_string());
             let updates = spaces.join(&space).join("updates");
             for device in names(&updates).unwrap_or_default() {
                 mix(&device);
@@ -204,40 +238,83 @@ impl Transport for FolderTransport {
                 continue;
             }
             if let (Some(name_ct), Some(key)) = (bytes("name"), bytes("key")) {
-                out.push(RemoteSpace {
-                    id,
-                    name_ct,
-                    role: Role::Owner,
-                    keys: vec![(1, key)],
-                });
+                let mut keys = vec![(1, key)];
+                let folder = self.space(&id)?.join("keys");
+                for name in names(&folder)? {
+                    let epoch = name.split('-').next().and_then(|e| e.parse().ok());
+                    if let (Some(epoch), Some(key)) = (epoch, read(&folder.join(&name))?) {
+                        keys.push((epoch, key));
+                    }
+                }
+                out.push(RemoteSpace { id, name_ct, keys });
             }
         }
         Ok(out)
     }
 
-    fn create_space(&self, id: &str, name_ct: &[u8], wrapped_key: &[u8]) -> TransportResult<()> {
-        let file = self.space(id)?.join("space.json");
-        if file.exists() {
-            return Err(TransportError::refused(
-                "space_exists",
-                "the space is already in this folder",
-            ));
-        }
+    fn create_space(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+    ) -> TransportResult<()> {
         let info = json!({
             "version": 1,
             "account": self.account,
             "name": BASE64.encode(name_ct),
             "key": BASE64.encode(wrapped_key),
+            "entry": BASE64.encode(entry),
         });
-        write(&file, info.to_string().as_bytes())
+        // One file, made once: the key and the entry that names it never come from two devices.
+        let file = self.space(id)?.join("space.json");
+        if write_new(&file, info.to_string().as_bytes())? {
+            Ok(())
+        } else {
+            Err(TransportError::refused(
+                "space_exists",
+                "the space is already in this folder",
+            ))
+        }
     }
 
-    fn members(&self, _space: &str) -> TransportResult<Vec<Member>> {
-        Ok(vec![Member {
-            account: self.account.clone(),
-            sign_key: self.sign_key,
-            role: Role::Owner,
-        }])
+    fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {
+        let info = self.info(space)?.ok_or(TransportError::NotFound)?;
+        let first = BASE64
+            .decode(info["entry"].as_str().unwrap_or_default())
+            .unwrap_or_default();
+        let mut out = vec![first];
+        while let Some(entry) = read(&self.log_file(space, out.len() as u64 + 1)?)? {
+            out.push(entry);
+        }
+        Ok(out.split_off(out.len().min(usize::try_from(after).unwrap_or(usize::MAX))))
+    }
+
+    fn append_log(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: Option<&EpochKeys>,
+    ) -> TransportResult<()> {
+        let there = self.log(space, 0)?;
+        if there.len() as u64 != after {
+            return Err(TransportError::LogConflict);
+        }
+        // The key goes first: an epoch nobody has the key of would stop every device.
+        if let Some(EpochKeys { epoch, keys }) = keys
+            && let Some((_, key)) = keys.iter().find(|(account, _)| *account == self.account)
+        {
+            // Two devices may try the same epoch: the log says whose key is the good one.
+            let name = format!("{epoch}-{}", ulid::Ulid::generate());
+            write(&self.space(space)?.join("keys").join(name), key)?;
+        }
+        for (n, entry) in (after + 1..).zip(entries) {
+            if !write_new(&self.log_file(space, n)?, entry)? {
+                return Err(TransportError::LogConflict);
+            }
+        }
+        Ok(())
     }
 
     fn push(&self, space: &str, updates: &[SealedUpdate]) -> TransportResult<()> {

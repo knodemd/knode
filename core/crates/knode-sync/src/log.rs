@@ -1,0 +1,702 @@
+//! The log of a space: a chain of small signed entries that says who is in it, what each one may
+//! do and which keys are valid. It is the only thing the engine believes about that. A carrier
+//! can keep entries back, but cannot add, change or drop one unnoticed.
+//!
+//! ```text
+//! "knode-log-v1" | lp(space id) | n u64 | previous 32 | lp(actor) | kind u8 | body | signature 64
+//!
+//! 1 create   signing key 32 | box key 32 | commit of the key of epoch 1, 32
+//! 2 join     signing key 32 | box key 32 | hash of entry 1, 32
+//! 3 member   lp(account) | role u8 | signing key 32 | box key 32
+//! 4 remove   lp(account)
+//! 5 epoch    epoch u32 | commit 32
+//! ```
+//!
+//! `lp` is a big-endian u32 length and the bytes; numbers are big-endian. `previous` is the
+//! SHA-256 of the whole entry before, zeros for the first. The role is 1 reader, 2 editor,
+//! 3 admin, 4 owner. The signature is the actor's, over everything before it.
+
+use std::collections::BTreeMap;
+
+use sha2::{Digest, Sha256};
+
+use crate::keys::{Person, SpaceKey, account_id, put, verify};
+use crate::transport::Role;
+
+const LABEL: &[u8] = b"knode-log-v1";
+/// More than any entry takes.
+const MAX_ENTRY: usize = 1024;
+
+/// Why the log of a space cannot be believed. The space stops syncing until a person looks.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum LogError {
+    /// An entry is broken, does not follow the one before or is not signed by its actor.
+    #[error("entry {0} of the log of the space is not genuine")]
+    Broken(u64),
+    /// An entry does something its actor may not.
+    #[error("entry {0} of the log of the space breaks a rule: {1}")]
+    Rule(u64, &'static str),
+    /// The space was not made by this person, and nothing here vouches for who made it.
+    #[error("nothing shows who made this space: join it with an invitation")]
+    Root,
+    /// The log is not the one this device saw before.
+    #[error("the log of the space is not the one this device knows: it was changed or replaced")]
+    Changed,
+    /// The person is not in the space.
+    #[error("you are not in this space any more")]
+    NotIn,
+    /// A key is not the one the log commits to.
+    #[error("the key of the space is not the one its log names")]
+    Key,
+}
+
+type Result<T> = std::result::Result<T, LogError>;
+
+/// What an entry does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Entry {
+    /// Makes the space, with its actor as owner.
+    Create {
+        /// The actor's signing key.
+        sign_key: [u8; 32],
+        /// The key the space key is sealed to for them.
+        box_key: [u8; 32],
+        /// [`commit`] of the key of epoch 1.
+        commit: [u8; 32],
+    },
+    /// Its actor accepts an invitation. It gives them nothing until someone lets them in.
+    Join {
+        /// The actor's signing key.
+        sign_key: [u8; 32],
+        /// Their box key.
+        box_key: [u8; 32],
+        /// The hash of entry 1, which came with the invitation.
+        root: [u8; 32],
+    },
+    /// Lets someone in, or changes what they may do.
+    Member {
+        /// Who.
+        account: String,
+        /// What they may do.
+        role: Role,
+        /// Their signing key.
+        sign_key: [u8; 32],
+        /// Their box key.
+        box_key: [u8; 32],
+    },
+    /// Takes someone out, or its actor leaves.
+    Remove {
+        /// Who.
+        account: String,
+    },
+    /// Changes the key of the space.
+    Epoch {
+        /// The one before, plus one.
+        epoch: u32,
+        /// [`commit`] of its key.
+        commit: [u8; 32],
+    },
+}
+
+/// Names a space key without telling it.
+pub fn commit(space: &str, epoch: u32, key: &SpaceKey) -> [u8; 32] {
+    let mut out = b"knode-key-commit-v1".to_vec();
+    put(&mut out, space.as_bytes());
+    out.extend_from_slice(&epoch.to_be_bytes());
+    out.extend_from_slice(key.bytes());
+    Sha256::digest(&out).into()
+}
+
+/// A place in a log: how many entries there were, and the hash of the last one. An author puts
+/// theirs in what they write, so whoever reads it learns of entries a carrier keeps back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    /// The number of the entry.
+    pub n: u64,
+    /// The SHA-256 of the whole entry.
+    pub hash: [u8; 32],
+}
+
+impl Position {
+    /// Puts the position before some bytes.
+    pub fn before(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut out = self.n.to_be_bytes().to_vec();
+        out.extend_from_slice(&self.hash);
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    /// Takes the position from the start of some bytes.
+    pub fn split(bytes: &[u8]) -> Option<(Position, &[u8])> {
+        let (n, rest) = bytes.split_first_chunk::<8>()?;
+        let (hash, rest) = rest.split_first_chunk::<32>()?;
+        let n = u64::from_be_bytes(*n);
+        Some((Position { n, hash: *hash }, rest))
+    }
+}
+
+/// Someone in the space.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// What they may do.
+    pub role: Role,
+    /// Their signing key.
+    pub sign_key: [u8; 32],
+    /// The key a space key is sealed to for them.
+    pub box_key: [u8; 32],
+}
+
+/// A log that was checked from its first entry.
+#[derive(Debug, Clone)]
+pub struct Log {
+    space: String,
+    entries: Vec<Vec<u8>>,
+    hashes: Vec<[u8; 32]>,
+    members: BTreeMap<String, Member>,
+    /// Who accepted an invitation and waits.
+    joined: BTreeMap<String, ([u8; 32], [u8; 32])>,
+    /// Signing keys of everyone who was ever in it.
+    signers: BTreeMap<String, [u8; 32]>,
+    /// Every change of a role, by entry.
+    roles: Vec<(u64, String, Option<Role>)>,
+    /// The commits, by epoch, with the entry each one is in.
+    epochs: Vec<(u64, [u8; 32])>,
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.0.split_at_checked(count)?;
+        self.0 = rest;
+        Some(head)
+    }
+
+    fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
+        self.take(N)?.try_into().ok()
+    }
+
+    fn text(&mut self) -> Option<String> {
+        let len = u32::from_be_bytes(self.array()?) as usize;
+        String::from_utf8(self.take(len)?.to_vec()).ok()
+    }
+}
+
+fn role_number(role: Role) -> u8 {
+    match role {
+        Role::Reader => 1,
+        Role::Editor => 2,
+        Role::Admin => 3,
+        Role::Owner => 4,
+    }
+}
+
+fn role_of(number: u8) -> Option<Role> {
+    [Role::Reader, Role::Editor, Role::Admin, Role::Owner]
+        .into_iter()
+        .find(|r| role_number(*r) == number)
+}
+
+/// The number, the hash of the one before, the actor and what it does.
+type Parsed = (u64, [u8; 32], String, Entry);
+
+fn parse(space: &str, message: &[u8]) -> Option<Parsed> {
+    let mut r = Reader(message);
+    if r.take(LABEL.len())? != LABEL || r.text()? != space {
+        return None;
+    }
+    let n = u64::from_be_bytes(r.array()?);
+    let previous = r.array()?;
+    let actor = r.text()?;
+    let [kind] = r.array()?;
+    let entry = match kind {
+        1 => Entry::Create {
+            sign_key: r.array()?,
+            box_key: r.array()?,
+            commit: r.array()?,
+        },
+        2 => Entry::Join {
+            sign_key: r.array()?,
+            box_key: r.array()?,
+            root: r.array()?,
+        },
+        3 => Entry::Member {
+            account: r.text()?,
+            role: role_of(r.array::<1>()?[0])?,
+            sign_key: r.array()?,
+            box_key: r.array()?,
+        },
+        4 => Entry::Remove { account: r.text()? },
+        5 => Entry::Epoch {
+            epoch: u32::from_be_bytes(r.array()?),
+            commit: r.array()?,
+        },
+        _ => return None,
+    };
+    r.0.is_empty().then_some((n, previous, actor, entry))
+}
+
+fn write(space: &str, at: Position, person: &Person, entry: &Entry) -> Vec<u8> {
+    let mut out = LABEL.to_vec();
+    put(&mut out, space.as_bytes());
+    out.extend_from_slice(&(at.n + 1).to_be_bytes());
+    out.extend_from_slice(&at.hash);
+    put(&mut out, person.account_id().as_bytes());
+    let mut fixed = |kind: u8, parts: [&[u8; 32]; 3]| {
+        out.push(kind);
+        for part in parts {
+            out.extend_from_slice(part);
+        }
+    };
+    match entry {
+        Entry::Create {
+            sign_key,
+            box_key,
+            commit,
+        } => fixed(1, [sign_key, box_key, commit]),
+        Entry::Join {
+            sign_key,
+            box_key,
+            root,
+        } => fixed(2, [sign_key, box_key, root]),
+        Entry::Member {
+            account,
+            role,
+            sign_key,
+            box_key,
+        } => {
+            out.push(3);
+            put(&mut out, account.as_bytes());
+            out.push(role_number(*role));
+            out.extend_from_slice(sign_key);
+            out.extend_from_slice(box_key);
+        }
+        Entry::Remove { account } => {
+            out.push(4);
+            put(&mut out, account.as_bytes());
+        }
+        Entry::Epoch { epoch, commit } => {
+            out.push(5);
+            out.extend_from_slice(&epoch.to_be_bytes());
+            out.extend_from_slice(commit);
+        }
+    }
+    let signature = person.sign_entry(&out);
+    out.extend_from_slice(&signature);
+    out
+}
+
+impl Log {
+    /// The first entry of a new space.
+    pub fn create(space: &str, person: &Person, key: &SpaceKey) -> Vec<u8> {
+        let entry = Entry::Create {
+            sign_key: person.sign_key(),
+            box_key: person.box_key(),
+            commit: commit(space, 1, key),
+        };
+        let start = Position {
+            n: 0,
+            hash: [0; 32],
+        };
+        write(space, start, person, &entry)
+    }
+
+    /// Checks a whole log.
+    pub fn read<B: AsRef<[u8]>>(space: &str, entries: impl IntoIterator<Item = B>) -> Result<Log> {
+        let mut log = Log {
+            space: space.to_owned(),
+            entries: Vec::new(),
+            hashes: Vec::new(),
+            members: BTreeMap::new(),
+            joined: BTreeMap::new(),
+            signers: BTreeMap::new(),
+            roles: Vec::new(),
+            epochs: Vec::new(),
+        };
+        for entry in entries {
+            log.push(entry.as_ref())?;
+        }
+        if log.entries.is_empty() {
+            return Err(LogError::Broken(1));
+        }
+        Ok(log)
+    }
+
+    /// Checks that this person has a reason to believe who made the space: they did, or they
+    /// joined it with the hash of its first entry from an invitation.
+    pub fn trusted_by(&self, person: &Person) -> Result<()> {
+        let me = person.account_id();
+        let vouched = self.entries.iter().any(|entry| {
+            let message = &entry[..entry.len() - 64];
+            matches!(
+                parse(&self.space, message),
+                Some((_, _, actor, Entry::Create { .. } | Entry::Join { .. })) if actor == me
+            )
+        });
+        if !vouched {
+            return Err(LogError::Root);
+        }
+        self.member(&me).map(|_| ()).ok_or(LogError::NotIn)
+    }
+
+    /// Checks the next entry and adds it. One that is not right changes nothing.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<()> {
+        let n = self.entries.len() as u64 + 1;
+        let broken = LogError::Broken(n);
+        if bytes.len() > MAX_ENTRY {
+            return Err(broken);
+        }
+        let (message, signature) = bytes
+            .len()
+            .checked_sub(64)
+            .map(|at| bytes.split_at(at))
+            .ok_or_else(|| broken.clone())?;
+        let (number, previous, actor, entry) =
+            parse(&self.space, message).ok_or_else(|| broken.clone())?;
+        if number != n || previous != self.head().hash {
+            return Err(broken);
+        }
+        let sign_key = match &entry {
+            Entry::Create { sign_key, .. } | Entry::Join { sign_key, .. } => *sign_key,
+            _ => {
+                self.member(&actor)
+                    .ok_or(LogError::Rule(n, "its author is not in the space"))?
+                    .sign_key
+            }
+        };
+        if account_id(&sign_key) != actor || verify(&sign_key, message, signature).is_err() {
+            return Err(broken);
+        }
+        self.apply(n, &actor, entry)?;
+        self.entries.push(bytes.to_vec());
+        self.hashes.push(Sha256::digest(bytes).into());
+        Ok(())
+    }
+
+    fn owners(&self) -> usize {
+        let owner = |m: &&Member| m.role == Role::Owner;
+        self.members.values().filter(owner).count()
+    }
+
+    fn apply(&mut self, n: u64, actor: &str, entry: Entry) -> Result<()> {
+        let rule = |why| Err(LogError::Rule(n, why));
+        if matches!(entry, Entry::Create { .. }) != (n == 1) {
+            return rule("a space is made once, by the first entry");
+        }
+        let mine = self.member(actor).map(|m| m.role);
+        let theirs = |account: &str| self.member(account).map(|m| m.role);
+        let manages = mine.is_some_and(|r| r >= Role::Admin);
+        // An admin leaves owners and other admins alone.
+        let below = |role: Option<Role>| mine == Some(Role::Owner) || role < Some(Role::Admin);
+        match entry {
+            Entry::Create {
+                sign_key,
+                box_key,
+                commit,
+            } => {
+                self.epochs.push((n, commit));
+                self.set(n, actor, Role::Owner, sign_key, box_key);
+            }
+            Entry::Join {
+                sign_key,
+                box_key,
+                root,
+            } => {
+                if root != self.hashes[0] {
+                    return rule("it joins another space");
+                }
+                if mine.is_some() {
+                    return rule("its author is already in the space");
+                }
+                self.joined.insert(actor.to_owned(), (sign_key, box_key));
+            }
+            Entry::Member {
+                account,
+                role,
+                sign_key,
+                box_key,
+            } => {
+                let before = theirs(&account);
+                if !manages || !below(before) || (role == Role::Owner && mine != Some(Role::Owner))
+                {
+                    return rule("its author may not do that");
+                }
+                if account_id(&sign_key) != account {
+                    return Err(LogError::Broken(n));
+                }
+                let known = self
+                    .member(&account)
+                    .map(|m| (m.sign_key, m.box_key))
+                    .or_else(|| self.joined.get(&account).copied());
+                if known.is_some_and(|k| k != (sign_key, box_key)) {
+                    return rule("it gives someone another key");
+                }
+                if before == Some(Role::Owner) && role != Role::Owner && self.owners() == 1 {
+                    return rule("the last owner stays");
+                }
+                self.joined.remove(&account);
+                self.set(n, &account, role, sign_key, box_key);
+            }
+            Entry::Remove { account } => {
+                let Some(before) = theirs(&account) else {
+                    return rule("who it removes is not in the space");
+                };
+                if account != actor && !(manages && below(Some(before))) {
+                    return rule("its author may not do that");
+                }
+                if before == Role::Owner && self.owners() == 1 {
+                    return rule("the last owner stays");
+                }
+                self.members.remove(&account);
+                self.roles.push((n, account, None));
+            }
+            Entry::Epoch { epoch, commit } => {
+                if !manages {
+                    return rule("its author may not do that");
+                }
+                if epoch != self.epoch() + 1 {
+                    return rule("an epoch follows the one before");
+                }
+                self.epochs.push((n, commit));
+            }
+        }
+        Ok(())
+    }
+
+    fn set(&mut self, n: u64, account: &str, role: Role, sign_key: [u8; 32], box_key: [u8; 32]) {
+        self.signers.insert(account.to_owned(), sign_key);
+        self.roles.push((n, account.to_owned(), Some(role)));
+        self.members.insert(
+            account.to_owned(),
+            Member {
+                role,
+                sign_key,
+                box_key,
+            },
+        );
+    }
+
+    /// Makes the next entry, checks it as anyone would and adds it. Returns it, to append it to
+    /// the log of the carrier.
+    pub fn add(&mut self, person: &Person, entry: &Entry) -> Result<Vec<u8>> {
+        let bytes = write(&self.space, self.head(), person, entry);
+        self.push(&bytes)?;
+        Ok(bytes)
+    }
+
+    /// Where the log ends.
+    pub fn head(&self) -> Position {
+        Position {
+            n: self.hashes.len() as u64,
+            hash: self.hashes.last().copied().unwrap_or_default(),
+        }
+    }
+
+    /// The hash of the first entry: what an invitation carries, out of sight of the carrier.
+    pub fn root(&self) -> [u8; 32] {
+        self.hashes[0]
+    }
+
+    /// The entries, whole.
+    pub fn entries(&self) -> &[Vec<u8>] {
+        &self.entries
+    }
+
+    /// Whether a position is one of this log, or `None` when it is past its end.
+    pub fn has(&self, at: &Position) -> Option<bool> {
+        if at.n > self.head().n {
+            return None;
+        }
+        let index = usize::try_from(at.n).ok()?.checked_sub(1);
+        Some(index.is_some_and(|i| self.hashes[i] == at.hash))
+    }
+
+    /// Who is in the space now.
+    pub fn members(&self) -> &BTreeMap<String, Member> {
+        &self.members
+    }
+
+    /// Someone in the space now.
+    pub fn member(&self, account: &str) -> Option<&Member> {
+        self.members.get(account)
+    }
+
+    /// The signing key of someone who is or was in the space.
+    pub fn sign_key(&self, account: &str) -> Option<&[u8; 32]> {
+        self.signers.get(account)
+    }
+
+    /// What someone could do when the log had `n` entries.
+    pub fn role_at(&self, account: &str, n: u64) -> Option<Role> {
+        self.roles
+            .iter()
+            .rev()
+            .find(|(at, who, _)| *at <= n && who == account)
+            .and_then(|(_, _, role)| *role)
+    }
+
+    /// The epoch new content is encrypted with.
+    pub fn epoch(&self) -> u32 {
+        self.epochs.len() as u32
+    }
+
+    /// The epoch when the log had `n` entries.
+    pub fn epoch_at(&self, n: u64) -> u32 {
+        self.epochs.iter().filter(|(at, _)| *at <= n).count() as u32
+    }
+
+    /// Checks that a key is the one of an epoch.
+    pub fn check_key(&self, epoch: u32, key: &SpaceKey) -> Result<()> {
+        let named = (epoch as usize)
+            .checked_sub(1)
+            .and_then(|i| self.epochs.get(i));
+        if named.is_some_and(|(_, c)| *c == commit(&self.space, epoch, key)) {
+            Ok(())
+        } else {
+            Err(LogError::Key)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SPACE: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+
+    fn person(first: u8) -> Person {
+        Person::from_secret(std::array::from_fn(|i| first + i as u8))
+    }
+
+    fn key() -> SpaceKey {
+        SpaceKey::from_bytes(std::array::from_fn(|i| 0x20 + i as u8))
+    }
+
+    fn started(owner: &Person) -> Log {
+        Log::read(SPACE, [Log::create(SPACE, owner, &key())]).unwrap()
+    }
+
+    fn member(who: &Person, role: Role) -> Entry {
+        Entry::Member {
+            account: who.account_id(),
+            role,
+            sign_key: who.sign_key(),
+            box_key: who.box_key(),
+        }
+    }
+
+    fn remove(who: &Person) -> Entry {
+        Entry::Remove {
+            account: who.account_id(),
+        }
+    }
+
+    /// Two entries other implementations must make, byte for byte: the hashes say it all.
+    #[test]
+    fn vectors() {
+        let (ada, grace) = (person(0), person(64));
+        let mut log = started(&ada);
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+        let expected = include_str!("../tests/log-vectors.txt");
+        let found = format!(
+            "commit {}\nentry1 {}\nhash1 {}\nentry2 {}\nhash2 {}\n",
+            hex(&commit(SPACE, 1, &key())),
+            hex(&log.entries()[0]),
+            hex(&log.root()),
+            hex(&log.entries()[1]),
+            hex(&log.head().hash)
+        );
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn roles_decide_who_changes_what() {
+        let (ada, grace, hal, ida) = (person(0), person(64), person(96), person(128));
+        let mut log = started(&ada);
+        let no = |log: &mut Log, by: &Person, entry: Entry| {
+            let before = log.head();
+            assert!(matches!(log.add(by, &entry), Err(LogError::Rule(..))));
+            assert_eq!(log.head(), before);
+        };
+        no(&mut log, &grace, member(&grace, Role::Owner));
+        no(&mut log, &ada, remove(&ada));
+        no(&mut log, &ada, member(&ada, Role::Reader));
+        log.add(&ada, &member(&grace, Role::Admin)).unwrap();
+        log.add(&ada, &member(&hal, Role::Editor)).unwrap();
+        no(&mut log, &hal, member(&ida, Role::Reader));
+        no(&mut log, &grace, member(&ida, Role::Owner));
+        no(&mut log, &grace, remove(&ada));
+        no(&mut log, &grace, member(&ada, Role::Reader));
+        log.add(&grace, &member(&ida, Role::Admin)).unwrap();
+        no(&mut log, &grace, remove(&ida));
+        let epoch = |epoch| Entry::Epoch {
+            epoch,
+            commit: [7; 32],
+        };
+        no(&mut log, &hal, epoch(2));
+        no(&mut log, &grace, epoch(3));
+        no(&mut log, &grace, epoch(1));
+        let before = log.head().n;
+        log.add(&grace, &remove(&hal)).unwrap();
+        log.add(&grace, &epoch(2)).unwrap();
+        assert_eq!(log.role_at(&hal.account_id(), before), Some(Role::Editor));
+        assert_eq!(log.role_at(&hal.account_id(), before + 1), None);
+        assert_eq!((log.epoch_at(before), log.epoch()), (1, 2));
+        assert_eq!(log.check_key(2, &key()), Err(LogError::Key));
+        assert_eq!(log.check_key(1, &key()), Ok(()));
+        log.add(&ida, &remove(&ida)).unwrap();
+        assert_eq!(Log::read(SPACE, log.entries()).unwrap().head(), log.head());
+    }
+
+    #[test]
+    fn a_guest_needs_the_root_of_the_invitation() {
+        let (ada, grace) = (person(0), person(64));
+        let mut log = started(&ada);
+        let mut join = Entry::Join {
+            sign_key: grace.sign_key(),
+            box_key: grace.box_key(),
+            root: [1; 32],
+        };
+        assert!(matches!(log.add(&grace, &join), Err(LogError::Rule(..))));
+        if let Entry::Join { root, .. } = &mut join {
+            *root = log.root();
+        }
+        // Let in without having joined: she cannot know who made it.
+        let mut planted = log.clone();
+        planted.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        assert_eq!(planted.trusted_by(&grace), Err(LogError::Root));
+
+        log.add(&grace, &join).unwrap();
+        assert_eq!(log.member(&grace.account_id()), None);
+        assert_eq!(log.trusted_by(&grace), Err(LogError::NotIn));
+        let other = Entry::Member {
+            account: grace.account_id(),
+            role: Role::Editor,
+            sign_key: grace.sign_key(),
+            box_key: [9; 32],
+        };
+        assert!(matches!(log.add(&ada, &other), Err(LogError::Rule(..))));
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        assert_eq!(log.trusted_by(&grace), Ok(()));
+        assert_eq!(log.trusted_by(&ada), Ok(()));
+    }
+
+    #[test]
+    fn a_changed_entry_breaks_the_chain() {
+        let (ada, grace) = (person(0), person(64));
+        let mut log = started(&ada);
+        log.add(&ada, &member(&grace, Role::Reader)).unwrap();
+        let good = log.entries().to_vec();
+        for (entry, bytes) in good.iter().enumerate() {
+            for at in 0..bytes.len() {
+                let mut bad = good.clone();
+                bad[entry][at] ^= 1;
+                assert!(Log::read(SPACE, &bad).is_err(), "byte {at} of {entry}");
+            }
+        }
+        assert!(Log::read(SPACE, &good[1..]).is_err());
+        assert!(Log::read(SPACE, [&good[0], &good[0]]).is_err());
+        assert!(Log::read("01BX5ZZKBKACTAV9WEVGEMMVRZ", &good).is_err());
+    }
+}

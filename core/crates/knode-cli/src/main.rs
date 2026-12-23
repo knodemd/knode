@@ -15,6 +15,7 @@ mod service;
 mod sign_in;
 mod sources;
 mod spaces;
+mod sync;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -285,6 +286,12 @@ enum Command {
         #[command(subcommand)]
         action: sources::Action,
     },
+    /// Keep spaces the same on all your devices, through a folder or a server that can read
+    /// nothing.
+    Sync {
+        #[command(subcommand)]
+        action: sync::Action,
+    },
     /// Keep or forget the Readwise access token `knode import --from readwise-api` uses.
     Readwise {
         #[command(subcommand)]
@@ -526,6 +533,7 @@ fn run(cli: Cli) -> Result<()> {
             let space = existing_space(&paths, cli.space.as_deref())?;
             sources::run(&paths, &space, action, &person())
         }
+        Command::Sync { action } => sync::run(&paths, action),
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),
         Command::Spaces { action, json } => spaces::run(&paths, action, json),

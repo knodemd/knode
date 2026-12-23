@@ -2549,9 +2549,11 @@ dependencies = [
  "knode-format",
  "knode-ingest",
  "knode-service",
+ "knode-sync",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "ulid",
  "uniffi",
 ]
 

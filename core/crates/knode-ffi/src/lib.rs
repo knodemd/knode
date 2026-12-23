@@ -20,12 +20,14 @@ mod photos;
 mod recordings;
 mod spaces;
 mod storage;
+mod sync;
 
 pub use attachments::*;
 pub use maps::*;
 pub use photos::*;
 pub use recordings::*;
 pub use spaces::*;
+pub use sync::*;
 
 uniffi::setup_scaffolding!();
 
@@ -102,6 +104,19 @@ pub enum KnodeError {
     #[error("{message}")]
     PersonOnly {
         /// What was refused, written for people.
+        message: String,
+    },
+    /// What carries sync cannot be reached now: changes wait, and trying again later is enough.
+    #[error("{message}")]
+    SyncOffline {
+        /// What went wrong.
+        message: String,
+    },
+    /// Sync of the space stopped: a wrong recovery phrase, a carrier that said no, or a log or a
+    /// key that cannot be believed.
+    #[error("{message}")]
+    Sync {
+        /// What went wrong, written for people.
         message: String,
     },
     /// The Knode settings (`config.toml`) could not be found, read or written.

@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use knode_format::{LinkKindSpec, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space};
 use knode_sync::keys::{Header, Person, SpaceKey};
+use knode_sync::log::{Entry, Log, LogError, Position};
 use knode_sync::{
-    Engine, FolderTransport, Member, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate,
-    Transport, TransportResult,
+    Engine, EpochKeys, FolderTransport, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate,
+    SyncError, Transport, TransportResult,
 };
 use ulid::Ulid;
 
@@ -69,7 +70,7 @@ impl World {
     fn join(&self, name: &str) -> Device {
         let engine = self.engine();
         let remote = self.carrier().spaces().unwrap().remove(0);
-        let title = engine.name_of(&remote).unwrap();
+        let title = engine.look(&remote, &self.carrier()).unwrap().name;
         let path = self.dir.path().join(format!("{}.knode", Ulid::generate()));
         self.with(
             Space::create_with_id(path, &title, &remote.id).unwrap(),
@@ -422,11 +423,20 @@ fn a_damaged_or_replayed_update_is_refused_and_can_come_back_whole() {
     assert_eq!(phone.space.history(&one).unwrap().len(), 1);
 }
 
-/// A carrier for a team: a folder that also holds updates of other people.
+/// A carrier that is not honest: it changes what it has of the folder.
+#[derive(Default)]
+struct Lies {
+    /// Updates of others.
+    extra: Vec<SealedUpdate>,
+    /// Another log, or one with less.
+    log: Option<Vec<Vec<u8>>>,
+    /// Other spaces.
+    spaces: Option<Vec<RemoteSpace>>,
+}
+
 struct Team {
     folder: FolderTransport,
-    members: Vec<Member>,
-    extra: Vec<SealedUpdate>,
+    lies: Lies,
 }
 
 impl Transport for Team {
@@ -434,20 +444,35 @@ impl Transport for Team {
         "team".into()
     }
     fn spaces(&self) -> TransportResult<Vec<RemoteSpace>> {
-        self.folder.spaces()
+        match &self.lies.spaces {
+            Some(spaces) => Ok(spaces.clone()),
+            None => self.folder.spaces(),
+        }
     }
-    fn create_space(&self, id: &str, name: &[u8], key: &[u8]) -> TransportResult<()> {
-        self.folder.create_space(id, name, key)
+    fn create_space(&self, id: &str, name: &[u8], key: &[u8], entry: &[u8]) -> TransportResult<()> {
+        self.folder.create_space(id, name, key, entry)
     }
-    fn members(&self, _: &str) -> TransportResult<Vec<Member>> {
-        Ok(self.members.clone())
+    fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {
+        match &self.lies.log {
+            Some(log) => Ok(log.iter().skip(after as usize).cloned().collect()),
+            None => self.folder.log(space, after),
+        }
+    }
+    fn append_log(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: Option<&EpochKeys>,
+    ) -> TransportResult<()> {
+        self.folder.append_log(space, after, entries, keys)
     }
     fn push(&self, space: &str, updates: &[SealedUpdate]) -> TransportResult<()> {
         self.folder.push(space, updates)
     }
     fn pull(&self, space: &str, cursor: &str, limit: usize) -> TransportResult<Page> {
         let mut page = self.folder.pull(space, cursor, limit)?;
-        page.updates.extend(self.extra.clone());
+        page.updates.extend(self.lies.extra.clone());
         Ok(page)
     }
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool> {
@@ -477,7 +502,7 @@ impl Transport for Team {
 }
 
 /// What someone who has the key of a space writes in a space of theirs with the same id.
-fn forged(id: &str, key: &SpaceKey, by: &Person) -> SealedUpdate {
+fn forged(id: &str, key: &SpaceKey, epoch: u32, by: &Person, at: Position) -> SealedUpdate {
     let dir = tempfile::tempdir().unwrap();
     let mut space = Space::create_with_id(dir.path().join("a.knode"), "A", id).unwrap();
     let device = Ulid::generate().to_string();
@@ -493,16 +518,57 @@ fn forged(id: &str, key: &SpaceKey, by: &Person) -> SealedUpdate {
         space: id,
         device: &device,
         seq: 1,
-        epoch: 1,
+        epoch,
     };
-    let ct = key.seal_update(&header, &update.encode().unwrap());
+    let ct = key.seal_update(&header, &at.before(&update.encode().unwrap()));
     SealedUpdate {
         account: by.account_id(),
         signature: by.sign_update(&header, &ct).to_vec(),
-        epoch: 1,
+        epoch,
         seq: 1,
         ct,
         device,
+    }
+}
+
+fn member(who: &Person, role: Role) -> Entry {
+    Entry::Member {
+        account: who.account_id(),
+        role,
+        sign_key: who.sign_key(),
+        box_key: who.box_key(),
+    }
+}
+
+impl World {
+    fn team(&self, lies: Lies) -> Team {
+        Team {
+            folder: self.carrier(),
+            lies,
+        }
+    }
+
+    fn log(&self, id: &str) -> Log {
+        Log::read(id, self.carrier().log(id, 0).unwrap()).unwrap()
+    }
+
+    /// The newest key of the only space.
+    fn key(&self, epoch: u32) -> SpaceKey {
+        let remote = self.carrier().spaces().unwrap().remove(0);
+        let sealed = remote.keys.iter().find(|(e, _)| *e == epoch).unwrap();
+        self.person().unwrap(&sealed.1).unwrap()
+    }
+}
+
+impl Device {
+    fn members(&mut self, carrier: &dyn Transport, changes: &[Entry]) {
+        self.engine
+            .change_members(&mut self.space, carrier, changes)
+            .unwrap();
+    }
+
+    fn fails(&mut self, carrier: &dyn Transport) -> SyncError {
+        self.engine.sync(&mut self.space, carrier).unwrap_err()
     }
 }
 
@@ -511,66 +577,247 @@ fn only_editors_of_the_space_can_change_it() {
     let world = World::new();
     let mut mac = world.first("Ada");
     let id = mac.space.manifest().id.clone();
-    let remote = world.carrier().spaces().unwrap().remove(0);
-    let key = world.person().unwrap(&remote.keys[0].1).unwrap();
-    let grace = Person::generate();
-    let member = |role: Role, sign_key: [u8; 32]| Member {
-        account: grace.account_id(),
-        sign_key,
-        role,
-    };
-    let update = forged(&id, &key, &grace);
-    let mut team = Team {
-        folder: world.carrier(),
-        members: vec![],
-        extra: vec![update.clone()],
-    };
-    let mut refused = |team: &Team, why: &str| {
-        let report = mac.sync(team);
+    let (key, grace) = (world.key(1), Person::generate());
+    let mut refused = |updates: Vec<SealedUpdate>, why: &str| {
+        let team = world.team(Lies {
+            extra: updates,
+            ..Lies::default()
+        });
+        let report = mac.sync(&team);
         assert!(
             report.refused[0].reason.contains(why),
-            "{:?}",
+            "{why}: {:?}",
             report.refused
         );
         assert_eq!(mac.space.node_count().unwrap(), 0);
     };
-    refused(&team, "not in the space");
-    // The carrier says her account has a key that is not the one its id is made from.
-    team.members = vec![member(Role::Editor, Person::generate().sign_key())];
-    refused(&team, "not in the space");
-    team.members = vec![member(Role::Reader, grace.sign_key())];
-    refused(&team, "can only read");
+    let alone = world.log(&id).head();
+    let stranger = forged(&id, &key, 1, &grace, alone);
+    refused(vec![stranger.clone()], "not in the space");
     // Signed by her, but said to be Ada's.
-    let mut lie = update.clone();
+    let mut lie = stranger;
     lie.account = world.person().account_id();
-    team.extra = vec![lie];
-    refused(&team, "signature");
-    // Without the key of the space.
-    team.extra = vec![forged(&id, &SpaceKey::generate(), &grace)];
-    team.members = vec![member(Role::Editor, grace.sign_key())];
-    let report = mac.sync(&team);
-    assert!(!report.refused.is_empty());
-    assert_eq!(mac.space.node_count().unwrap(), 0);
+    refused(vec![lie], "signature");
+
+    world
+        .join("Ada 2")
+        .members(&world.carrier(), &[member(&grace, Role::Reader)]);
+    let reads = world.log(&id).head();
+    refused(vec![forged(&id, &key, 1, &grace, reads)], "can only read");
+    world
+        .join("Ada 3")
+        .members(&world.carrier(), &[member(&grace, Role::Editor)]);
+    let writes = world.log(&id).head();
+    // Before she could write, in another log, and without the key of the space.
+    refused(vec![forged(&id, &key, 1, &grace, reads)], "can only read");
+    refused(vec![forged(&id, &key, 1, &grace, alone)], "was not in");
+    let other = Position {
+        n: writes.n,
+        hash: [1; 32],
+    };
+    refused(vec![forged(&id, &key, 1, &grace, other)], "another log");
+    let locked = forged(&id, &SpaceKey::generate(), 1, &grace, writes);
+    refused(vec![locked], "");
+
+    let team = world.team(Lies {
+        extra: vec![forged(&id, &key, 1, &grace, writes)],
+        ..Lies::default()
+    });
+    mac.engine.start_over(&mut mac.space).unwrap();
+    assert_eq!(mac.sync(&team).refused, []);
+    assert_eq!(mac.space.node_count().unwrap(), 1);
 }
 
 #[test]
-fn an_editor_of_the_space_can_change_it() {
+fn a_planted_member_stops_the_space() {
     let world = World::new();
     let mut mac = world.first("Ada");
-    let remote = world.carrier().spaces().unwrap().remove(0);
-    let key = world.person().unwrap(&remote.keys[0].1).unwrap();
-    let grace = Person::generate();
-    let team = Team {
-        folder: world.carrier(),
-        members: vec![Member {
-            account: grace.account_id(),
-            sign_key: grace.sign_key(),
-            role: Role::Editor,
-        }],
-        extra: vec![forged(&mac.space.manifest().id.clone(), &key, &grace)],
-    };
-    assert_eq!(mac.sync(&team).refused, []);
+    mac.note("Mine", "x");
+    mac.sync(&world.carrier());
+    let id = mac.space.manifest().id.clone();
+    let mallory = Person::generate();
+    // The carrier makes a log of its own that lets Mallory in, and plays the good one after it.
+    let mut own = Log::read(&id, [Log::create(&id, &mallory, &SpaceKey::generate())]).unwrap();
+    own.add(&mallory, &member(&world.person(), Role::Owner))
+        .unwrap();
+    let mut spliced = world.log(&id).entries().to_vec();
+    spliced.push(own.entries()[1].clone());
+    let mut lies = world.team(Lies {
+        log: Some(spliced),
+        extra: vec![forged(&id, &world.key(1), 1, &mallory, own.head())],
+        ..Lies::default()
+    });
+    assert!(matches!(
+        mac.fails(&lies),
+        SyncError::Log(LogError::Rule(2, _) | LogError::Broken(2))
+    ));
+    lies.lies.log = Some(own.entries().to_vec());
+    assert!(matches!(
+        mac.fails(&lies),
+        SyncError::Log(LogError::Changed)
+    ));
     assert_eq!(mac.space.node_count().unwrap(), 1);
+    // A device that starts now does not believe who made it either.
+    let remote = world.carrier().spaces().unwrap().remove(0);
+    assert!(matches!(
+        mac.engine.look(&remote, &lies),
+        Err(SyncError::Log(LogError::Root))
+    ));
+    assert_eq!(mac.sync(&world.carrier()).refused, []);
+}
+
+#[test]
+fn a_planted_key_is_refused() {
+    let world = World::new();
+    let mut mac = world.first("Ada");
+    let id = mac.space.manifest().id.clone();
+    let mut remote = world.carrier().spaces().unwrap().remove(0);
+    let planted = SpaceKey::generate();
+    remote.keys = vec![(1, planted.wrap(&world.person().box_key()).unwrap())];
+    let lies = world.team(Lies {
+        spaces: Some(vec![remote.clone()]),
+        ..Lies::default()
+    });
+    let path = world.dir.path().join("planted.knode");
+    let mut space = Space::create_with_id(path, "A", &id).unwrap();
+    assert!(matches!(
+        world.engine().set_up(&mut space, &lies),
+        Err(SyncError::Log(LogError::Key))
+    ));
+    assert_eq!(space.sync_device().unwrap(), None);
+
+    // The same for the key of a new epoch.
+    let grace = Person::generate();
+    mac.members(&world.carrier(), &[member(&grace, Role::Editor)]);
+    let mut late = world.join("Ada 2");
+    let out = Entry::Remove {
+        account: grace.account_id(),
+    };
+    mac.members(&world.carrier(), &[out]);
+    remote.keys = world.carrier().spaces().unwrap().remove(0).keys;
+    remote.keys[1] = (2, planted.wrap(&world.person().box_key()).unwrap());
+    let lies = world.team(Lies {
+        spaces: Some(vec![remote]),
+        ..Lies::default()
+    });
+    assert!(matches!(late.fails(&lies), SyncError::Log(LogError::Key)));
+    late.sync(&world.carrier());
+}
+
+#[test]
+fn whoever_leaves_reads_and_writes_nothing_new() {
+    let world = World::new();
+    let (mut mac, grace) = (world.first("Ada"), Person::generate());
+    let mut laptop = world.join("Ada 2");
+    let id = mac.space.manifest().id.clone();
+    mac.members(&world.carrier(), &[member(&grace, Role::Editor)]);
+    let inside = world.log(&id).head();
+    laptop.sync(&world.carrier());
+    laptop.note("Written offline", "before knowing");
+    laptop.engine.capture(&mut laptop.space).unwrap();
+    let out = Entry::Remove {
+        account: grace.account_id(),
+    };
+    mac.members(&world.carrier(), &[out]);
+    let log = world.log(&id);
+    assert_eq!(log.epoch(), 2);
+    let (old, new) = (world.key(1), world.key(2));
+    assert_ne!(old, new);
+
+    mac.note("After she left", "secret");
+    mac.sync(&world.carrier());
+    round(&world.carrier(), &mut [&mut laptop, &mut mac]);
+    for device in [&laptop, &mac] {
+        assert_eq!(device.space.node_count().unwrap(), 2);
+    }
+    let newest = files(&world.folder())
+        .into_iter()
+        .filter(|f| f.to_string_lossy().contains("/updates/"))
+        .count();
+    assert!(newest >= 2);
+    // What she wrote before is taken; anything that says it is later is not.
+    let team = world.team(Lies {
+        extra: vec![
+            forged(&id, &old, 1, &grace, inside),
+            forged(&id, &old, 1, &grace, log.head()),
+            forged(&id, &old, 1, &world.person(), log.head()),
+        ],
+        ..Lies::default()
+    });
+    let report = mac.sync(&team);
+    let reasons: Vec<&str> = report.refused.iter().map(|r| r.reason.as_str()).collect();
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert!(reasons[0].contains("was not in the space"));
+    assert!(reasons[1].contains("a key that was not in use"));
+    assert_eq!(mac.space.node_count().unwrap(), 3);
+}
+
+#[test]
+fn a_log_that_goes_back_is_noticed_and_given_back() {
+    let world = World::new();
+    let (mut mac, grace) = (world.first("Ada"), Person::generate());
+    let id = mac.space.manifest().id.clone();
+    mac.members(&world.carrier(), &[member(&grace, Role::Editor)]);
+    let mut fork = world.log(&id);
+    let out = Entry::Remove {
+        account: grace.account_id(),
+    };
+    mac.members(&world.carrier(), std::slice::from_ref(&out));
+    let good = world.log(&id);
+
+    // The carrier shows the log from before she left, and will not take the rest.
+    let lies = world.team(Lies {
+        log: Some(fork.entries().to_vec()),
+        ..Lies::default()
+    });
+    assert!(mac.engine.sync(&mut mac.space, &lies).is_err());
+    // It has another end.
+    fork.add(&world.person(), &member(&grace, Role::Reader))
+        .unwrap();
+    let lies = world.team(Lies {
+        log: Some(fork.entries().to_vec()),
+        ..Lies::default()
+    });
+    assert!(mac.engine.sync(&mut mac.space, &lies).is_err());
+
+    // A folder put back from a copy gets what it lost.
+    let space = world.folder().join("spaces").join(&id);
+    let mut last: Vec<PathBuf> = files(&space.join("log"));
+    last.sort();
+    for file in &last[1..] {
+        fs::remove_file(file).unwrap();
+    }
+    fs::remove_dir_all(space.join("keys")).unwrap();
+    assert!(mac.sync(&world.carrier()).log_restored);
+    assert_eq!(world.log(&id).entries(), good.entries());
+    let mut late = world.join("Ada 2");
+    late.note("Still works", "");
+    round(&world.carrier(), &mut [&mut late, &mut mac]);
+    assert_eq!(mac.space.node_count().unwrap(), 1);
+}
+
+#[test]
+fn a_withheld_entry_is_noticed() {
+    let world = World::new();
+    let (mut mac, mut laptop) = (world.first("Ada"), world.join("Ada 2"));
+    let id = mac.space.manifest().id.clone();
+    let old = world.log(&id).entries().to_vec();
+    mac.members(
+        &world.carrier(),
+        &[member(&Person::generate(), Role::Reader)],
+    );
+    mac.note("After the change", "x");
+    mac.sync(&world.carrier());
+    let lies = world.team(Lies {
+        log: Some(old),
+        ..Lies::default()
+    });
+    let report = laptop.sync(&lies);
+    assert!(report.refused[0].reason.contains("kept back"));
+    assert_eq!(laptop.space.node_count().unwrap(), 0);
+    assert!(laptop.engine.start_over(&mut laptop.space).unwrap());
+    assert_eq!(laptop.sync(&world.carrier()).refused, []);
+    assert_eq!(laptop.space.node_count().unwrap(), 1);
 }
 
 fn copy(from: &Path, to: &Path) {

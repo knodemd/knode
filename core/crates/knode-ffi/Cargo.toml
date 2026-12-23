@@ -27,8 +27,10 @@ knode-format = { path = "../knode-format", version = "=0.0.0" }
 knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
 # Only the rules of spaces: search by meaning stays in Knode Service.
 knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
+knode-sync = { path = "../knode-sync", version = "=0.0.0" }
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"
+ulid = "=3.0.0"
 uniffi = "=0.32.2"
 
 [dev-dependencies]

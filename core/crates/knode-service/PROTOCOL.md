@@ -878,6 +878,35 @@ the album, or an album no longer picked) is marked `removed` in `photos_library.
 the body, which readings and transcripts rewrite, is never changed for it; it is never deleted,
 and one that comes back is restored.
 
+## Sync
+
+Keeps spaces the same on every device of a person, through a carrier that can read nothing. The
+service does it in the background: when something changes here, when the carrier has something new,
+and again after an error, further apart each time (5 seconds to 5 minutes). Nothing syncs until the
+person sets it up, and then only the spaces they add. All `sync.*` methods are for people only.
+
+`sync.json` in the Knode home says the carrier and the spaces. The person's secret is only in the
+system's credential store, like the keys of [sources](#sources). A carrier is
+`{ "kind": "folder", "path" }`, an existing folder all the devices reach, or
+`{ "kind": "cloud", "url" }`, a Knode Cloud server, which this version refuses.
+
+| Method | Params | Result |
+|---|---|---|
+| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "synced_at"?, "to_send", "waiting", "missing_files", "refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. |
+| `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase", "status" }`: a new account and its recovery phrase, 24 words. Show it once and never keep it in a file. |
+| `sync.join` | `carrier`, `phrase` | The status, with the account of the phrase. |
+| `sync.phrase` | none | The recovery phrase. |
+| `sync.spaces` | none | `[{ "id", "name", "role", "space"?, "error"? }]`: what the carrier has, and where it is on this device. |
+| `sync.add` | `space` | The status. When the carrier has the space, both are merged. |
+| `sync.bring` | `id`, `space` | The status, after making a package at the path `space`. Its content comes after. |
+| `sync.remove` | `space` | The status. The content stays here and on the carrier. |
+| `sync.now` | none | The status. Tries every space without waiting. |
+| `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachments.read` says the file is missing. |
+| `sync.stop` | none | The status, after stopping every space and forgetting the secret. |
+
+What arrives is told like any other change: `changed` for nodes and `space` for the name, settings,
+folders, kinds of link and views, with the author who made it on the other device.
+
 ## Storage
 
 How much room a space takes and what fills it, and its limits. Sizes are computed on the device;
@@ -974,6 +1003,7 @@ match on.
 | -32025 | `no_access` | macOS keeps Knode Service from reading another app's notes (Apple Notes, Bear). The message says how to turn on Full Disk Access for the app that runs Knode, or to import an export instead. |
 | -32030 | `unknown_version` | An edit was based on a version of a document the service does not have. Open it again with `doc.open`. |
 | -32031 | `missing_history` | Loro updates depend on edits the document does not have yet. Send them from an earlier version. |
+| -32040 | `sync`, `sync_unreachable`, `sync_unknown_account`, `sync_key`, `sync_log` | Sync is not set up, or its carrier cannot be reached or said no; the recovery phrase or a key is wrong; or the log that says who is in the space cannot be believed. |
 
 ```json
 {"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"node 01K83N6V4W5D2XQJ0Y7RZ9T1AB not found","data":{"kind":"not_found"}}}

@@ -178,8 +178,11 @@ pub struct CarriedSpace {
     pub id: String,
     /// Its name when it was added.
     pub name: String,
-    /// What the person may do in it: `owner`, `writer` or `reader`.
+    /// What the person may do in it: `owner`, `admin`, `editor` or `reader`.
     pub role: String,
+    /// Why it cannot be believed or opened; then it has no name and no role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     /// Where it is on this device, when it syncs here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<PathBuf>,
@@ -311,6 +314,7 @@ impl From<SyncError> for RpcError {
             SyncError::Transport(TransportError::Unreachable(_)) => "sync_unreachable",
             SyncError::Transport(TransportError::UnknownAccount) => "sync_unknown_account",
             SyncError::Key(_) => "sync_key",
+            SyncError::Log(_) => "sync_log",
             _ => "sync",
         };
         RpcError::new(codes::SYNC, e.to_string()).with_kind(kind)
@@ -341,7 +345,12 @@ fn check_carrier(carrier: &Carrier) -> Result<(), RpcError> {
         Carrier::Folder { path } if !path.is_dir() => {
             Err(failure(format!("there is no folder at {}", path.display())))
         }
-        _ => Ok(()),
+        // The calls for the log of a space are not in `HttpTransport` yet: an account opened now
+        // would be of no use.
+        Carrier::Cloud { .. } => Err(failure(
+            "this version of Knode cannot sync through a server yet: use a folder",
+        )),
+        Carrier::Folder { .. } => Ok(()),
     }
 }
 
@@ -615,9 +624,15 @@ impl SyncRuntime {
             .unwrap_or_default();
         let mut out = Vec::new();
         for remote in account.transport.spaces()? {
+            let (name, role, error) = match engine.look(&remote, &*account.transport) {
+                Ok(space) => (space.name, space.role.as_str().to_owned(), None),
+                Err(e) if e.is_temporary() => return Err(e.into()),
+                Err(e) => (String::new(), String::new(), Some(e.to_string())),
+            };
             out.push(CarriedSpace {
-                name: engine.name_of(&remote)?,
-                role: remote.role.as_str().to_owned(),
+                name,
+                role,
+                error,
                 space: here
                     .iter()
                     .find(|e| e.id == remote.id)
@@ -702,7 +717,7 @@ impl SyncRuntime {
             .into_iter()
             .find(|s| s.id == id)
             .ok_or(TransportError::NotFound)?;
-        let name = account.engine()?.name_of(&remote)?;
+        let name = account.engine()?.look(&remote, &*account.transport)?.name;
         drop(Space::create_with_id(path, &name, id)?);
         self.add(path).inspect_err(|_| {
             // Made just now, and empty.

@@ -49,6 +49,7 @@ mod files;
 mod folder;
 mod http;
 pub mod keys;
+pub mod log;
 mod transport;
 mod version;
 
@@ -60,7 +61,7 @@ use knode_format::{Node, NodeId, Provenance, Space};
 use loro::{ExportMode, LoroDoc, LoroText, UpdateOptions};
 
 pub use bodies::LoroBodies;
-pub use engine::{Engine, Refusal, Report, SyncError};
+pub use engine::{Carried, Engine, Refusal, Report, SyncError};
 pub use error::{Error, Result};
 pub use files::{EXTENSION, SNAPSHOT_FILE, UPDATES_DIR};
 pub use folder::FolderTransport;
@@ -68,7 +69,7 @@ pub use http::HttpTransport;
 /// The Loro crate this one uses, for editors that keep their own copy of a document.
 pub use loro;
 pub use transport::{
-    Member, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
+    EpochKeys, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
     TransportResult,
 };
 pub use version::Version;

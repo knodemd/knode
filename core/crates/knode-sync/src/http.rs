@@ -13,7 +13,7 @@ use ureq::{Agent, Body, SendBody};
 
 use crate::keys::Person;
 use crate::transport::{
-    Member, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
+    EpochKeys, Page, RemoteSpace, SealedSnapshot, SealedUpdate, Transport, TransportError,
     TransportResult,
 };
 
@@ -325,6 +325,14 @@ fn query(text: &str) -> String {
     out
 }
 
+/// The calls for the log of a space are still to be written against the server's next protocol.
+fn no_log() -> TransportError {
+    TransportError::refused(
+        "no_log",
+        "this version of Knode cannot sync through a server yet: use a shared folder",
+    )
+}
+
 impl Transport for HttpTransport {
     fn describe(&self) -> String {
         self.url.clone()
@@ -340,15 +348,11 @@ impl Transport for HttpTransport {
                 let epoch = number(&key["epoch"], "an epoch")? as u32;
                 keys.push((epoch, bytes(&key["key"], "a key")?));
             }
-            let role = text(&space["role"], "a role")?;
-            // A role made after this version can at least read.
-            let role = Role::parse(&role).unwrap_or(Role::Reader);
             // Someone who waits for the key of the space has nothing to open yet.
             if !keys.is_empty() {
                 out.push(RemoteSpace {
                     id: text(&space["space_id"], "an id")?,
                     name_ct: bytes(&space["name_ct"], "a name")?,
-                    role,
                     keys,
                 });
             }
@@ -356,33 +360,22 @@ impl Transport for HttpTransport {
         Ok(out)
     }
 
-    fn create_space(&self, id: &str, name_ct: &[u8], wrapped_key: &[u8]) -> TransportResult<()> {
-        let body = json!({
-            "space_id": id,
-            "name_ct": BASE64.encode(name_ct),
-            "wrapped_key": BASE64.encode(wrapped_key),
-        });
-        self.signed_in(&self.device, |token| {
-            let body = Sent::Json(body.clone());
-            self.send(Method::POST, "/v1/spaces", &body, Some(token))
-        })?;
-        Ok(())
+    fn create_space(&self, _: &str, _: &[u8], _: &[u8], _: &[u8]) -> TransportResult<()> {
+        Err(no_log())
     }
 
-    fn members(&self, space: &str) -> TransportResult<Vec<Member>> {
-        let answer = self.get(&format!("/v1/spaces/{space}/members"))?;
-        let list = answer.as_array().ok_or_else(|| odd("the members"))?;
-        let mut out = Vec::new();
-        for member in list {
-            let role = Role::parse(member["role"].as_str().unwrap_or_default());
-            let key = bytes(&member["sign_key"], "a key")?;
-            out.push(Member {
-                account: text(&member["account_id"], "an account")?,
-                sign_key: key.try_into().map_err(|_| odd("a signing key"))?,
-                role: role.unwrap_or(Role::Reader),
-            });
-        }
-        Ok(out)
+    fn log(&self, _: &str, _: u64) -> TransportResult<Vec<Vec<u8>>> {
+        Err(no_log())
+    }
+
+    fn append_log(
+        &self,
+        _: &str,
+        _: u64,
+        _: &[Vec<u8>],
+        _: Option<&EpochKeys>,
+    ) -> TransportResult<()> {
+        Err(no_log())
     }
 
     fn push(&self, space: &str, updates: &[SealedUpdate]) -> TransportResult<()> {

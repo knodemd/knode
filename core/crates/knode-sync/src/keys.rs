@@ -55,7 +55,7 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 /// A length as four bytes, big endian, then the bytes.
-fn put(out: &mut Vec<u8>, bytes: &[u8]) {
+pub(crate) fn put(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
     out.extend_from_slice(bytes);
 }
@@ -200,6 +200,10 @@ impl Person {
         self.sign.sign(&header.message(ct)).to_bytes()
     }
 
+    pub(crate) fn sign_entry(&self, message: &[u8]) -> [u8; 64] {
+        self.sign.sign(message).to_bytes()
+    }
+
     /// Signs the request that opens an account on a server.
     pub fn sign_account(&self, name: &str, host: &str) -> [u8; 64] {
         let message = account_message(&self.sign_key(), &self.box_key(), name, host);
@@ -263,7 +267,7 @@ fn signed(mut header: Vec<u8>, ct: &[u8]) -> Vec<u8> {
     header
 }
 
-fn verify(sign_key: &[u8; 32], message: &[u8], signature: &[u8]) -> Result<()> {
+pub(crate) fn verify(sign_key: &[u8; 32], message: &[u8], signature: &[u8]) -> Result<()> {
     let key = VerifyingKey::from_bytes(sign_key).map_err(|_| KeyError::Key)?;
     let signature = Signature::from_slice(signature).map_err(|_| KeyError::Signature)?;
     key.verify_strict(message, &signature)
@@ -289,6 +293,10 @@ impl SpaceKey {
     /// The key with these bytes.
     pub fn from_bytes(bytes: [u8; 32]) -> SpaceKey {
         SpaceKey(Zeroizing::new(bytes))
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8; 32] {
+        &self.0
     }
 
     /// Seals the key to the person with this public key. Nobody can tell who sealed it.
@@ -419,7 +427,7 @@ impl SpaceKeys {
     /// Encrypts and signs a snapshot: the signature, the epoch, the nonce and the ciphertext.
     pub fn seal_snapshot(&self, space: &str, person: &Person, plain: &[u8]) -> Result<Vec<u8>> {
         let ct = self.seal(SNAPSHOT_LABEL, &[space], plain)?;
-        let message = signed(bound(SNAPSHOT_LABEL, &[space], 0), &ct);
+        let message = snapshot_message(space, &ct).ok_or(KeyError::Key)?;
         let mut out = person.sign.sign(&message).to_bytes().to_vec();
         out.extend_from_slice(&ct);
         Ok(out)
@@ -428,10 +436,17 @@ impl SpaceKeys {
     /// Checks that an account signed a snapshot, and decrypts it.
     pub fn open_snapshot(&self, space: &str, sign_key: &[u8; 32], bytes: &[u8]) -> Result<Vec<u8>> {
         let (signature, ct) = bytes.split_at_checked(64).ok_or(KeyError::Locked)?;
-        let message = signed(bound(SNAPSHOT_LABEL, &[space], 0), ct);
+        let message = snapshot_message(space, ct).ok_or(KeyError::Locked)?;
         verify(sign_key, &message, signature)?;
         self.open(SNAPSHOT_LABEL, &[space], ct)
     }
+}
+
+/// What the author of a snapshot signs: the space, the epoch and the hash of the rest.
+fn snapshot_message(space: &str, ct: &[u8]) -> Option<Vec<u8>> {
+    let (epoch, ct) = ct.split_first_chunk::<4>()?;
+    let header = bound(SNAPSHOT_LABEL, &[space], u32::from_be_bytes(*epoch));
+    Some(signed(header, ct))
 }
 
 fn bound(label: &[u8], names: &[&str], epoch: u32) -> Vec<u8> {
