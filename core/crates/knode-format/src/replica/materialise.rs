@@ -1,0 +1,873 @@
+//! Changes of other devices, written to the tables every reader reads.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{OptionalExtension, params};
+use serde_json::Value;
+
+use super::state::{LINK_SEPARATOR, Shown, in_state, in_tables, shared_view_settings};
+use super::wire::Held;
+use super::{Bodies, Entity, Group, Replica, Update, Who};
+use crate::history::purge_in;
+use crate::space::{
+    Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
+    insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
+    resolve_waiting_links, set_tags,
+};
+use crate::types::ChangeOp;
+use crate::{ChangeId, Error, NodeId, Result, Timestamp, actions, link_kinds, property_keys};
+
+/// The row in `changes` for what is being applied, made when something is first written.
+struct Log<'g> {
+    group: Option<&'g Group>,
+    change: Option<ChangeId>,
+}
+
+impl Replica<'_> {
+    /// Merges an update of another device and writes the result, with history rows by its
+    /// authors. Local changes must have been captured first, in the same transaction.
+    pub fn apply(&mut self, update: &Update, bodies: &mut dyn Bodies) -> Result<()> {
+        if !self.captured && !self.base {
+            return Err(Error::Invalid(
+                "the changes made here must be captured before others are applied".into(),
+            ));
+        }
+        for group in &update.groups {
+            let mut touched = BTreeSet::new();
+            for op in &group.ops {
+                touched.extend(self.merge(op, &update.devices, bodies)?);
+            }
+            // Before the content of this space is captured, the state only gathers what others
+            // have: the capture merges both.
+            if !self.base {
+                self.materialise(&touched, Some(group), bodies)?;
+            }
+        }
+        if !self.base {
+            self.mark_seen()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn materialise(
+        &mut self,
+        touched: &BTreeSet<(Entity, String)>,
+        group: Option<&Group>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<()> {
+        let mut log = Log {
+            group: group.filter(|g| !g.action.is_empty()),
+            change: None,
+        };
+        let of = |wanted: Entity| {
+            touched
+                .iter()
+                .filter(move |(entity, _)| *entity == wanted)
+                .map(|(_, id)| id)
+        };
+        for kind in of(Entity::LinkKind) {
+            self.write_link_kind(kind, &mut log)?;
+        }
+        let mut sources: BTreeSet<String> = of(Entity::Link).cloned().collect();
+        for id in of(Entity::Node) {
+            if self.write_node(id, &mut log, bodies)? {
+                // Links to and from it could not be there before.
+                sources.extend(self.linked_with(id)?);
+            }
+        }
+        for source in &sources {
+            self.write_links(source, &mut log, true)?;
+        }
+        for id in of(Entity::View) {
+            self.write_view(id, &mut log)?;
+        }
+        if of(Entity::Folder).next().is_some() {
+            self.write_folders(&mut log)?;
+        }
+        for key in of(Entity::Setting) {
+            self.write_setting(key, &mut log)?;
+        }
+        if of(Entity::Space).next().is_some()
+            && let Some(name) = in_state(&self.tx, Entity::Space, "")?.text("name")
+            && name != self.name
+        {
+            self.name.clone_from(&name);
+            self.renamed = Some(name);
+        }
+        Ok(())
+    }
+
+    fn author(&self, by: &Who) -> Result<i64> {
+        provenance_id(&self.tx, &by.provenance())
+    }
+
+    /// The change to record under: the one of the group, made once, or `None` when the group
+    /// has none of its own.
+    fn change(&self, log: &mut Log<'_>) -> Result<Option<Write>> {
+        let Some(group) = log.group else {
+            return Ok(None);
+        };
+        let prov = self.author(&group.by)?;
+        let now = Timestamp(group.at);
+        if let Some(change) = log.change {
+            return Ok(Some(Write { prov, now, change }));
+        }
+        // A change too big for one update comes in several: they are the same change.
+        let known: Option<ChangeId> = self
+            .tx
+            .prepare_cached(
+                "SELECT s.change_id FROM sync_changes s JOIN changes c ON c.id = s.change_id
+                 WHERE s.uid = ?1",
+            )?
+            .query_row([&group.uid], |r| r.get(0))
+            .optional()?;
+        let change = match known {
+            Some(change) => change,
+            None => {
+                let undoes = self.change_named(&group.undoes)?;
+                let detail = if group.detail.is_empty() {
+                    "{}"
+                } else {
+                    &group.detail
+                };
+                let change = add_change_with_detail(
+                    &self.tx,
+                    now,
+                    prov,
+                    &group.action,
+                    &group.subject,
+                    undoes,
+                    detail,
+                )?;
+                self.tx.execute(
+                    "INSERT OR REPLACE INTO sync_changes (uid, change_id) VALUES (?1, ?2)",
+                    params![group.uid, change],
+                )?;
+                change
+            }
+        };
+        log.change = Some(change);
+        Ok(Some(Write { prov, now, change }))
+    }
+
+    /// The change here that every device knows by a name.
+    fn change_named(&self, uid: &str) -> Result<Option<ChangeId>> {
+        let Some((device, number)) = uid.split_once(':') else {
+            return Ok(None);
+        };
+        let found: Option<ChangeId> = self
+            .tx
+            .query_row(
+                "SELECT change_id FROM sync_changes WHERE uid = ?1",
+                [uid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match found {
+            Some(id) => Some(id),
+            None if device == self.device => number.parse().ok(),
+            None => None,
+        };
+        let Some(id) = id else { return Ok(None) };
+        Ok(self
+            .tx
+            .prepare_cached("SELECT 1 FROM changes WHERE id = ?1")?
+            .exists([id])?
+            .then_some(id))
+    }
+
+    /// The change to record a node's version under.
+    fn node_change(
+        &self,
+        log: &mut Log<'_>,
+        action: &str,
+        id: &str,
+        shown: &Shown,
+    ) -> Result<Write> {
+        if let Some(write) = self.change(log)? {
+            return Ok(write);
+        }
+        let (at, by) = shown
+            .fields
+            .get("updated")
+            .map_or((0, Who::knode()), |h| (h.at, h.by.clone()));
+        let prov = self.author(&by)?;
+        let now = Timestamp(at);
+        let change = add_change_with_detail(&self.tx, now, prov, action, id, None, "{}")?;
+        Ok(Write { prov, now, change })
+    }
+
+    /// Writes a node as the state has it. Returns whether it is new in the tables.
+    fn write_node(
+        &mut self,
+        key: &str,
+        log: &mut Log<'_>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
+        let id = NodeId::parse(key)?;
+        let current = read_node(&self.tx, &id)?;
+        if self.is_purged(key)? {
+            let blobs = purge_in(&self.tx, &id, current.as_ref())?;
+            self.purged_blobs.extend(blobs);
+            self.purged_nodes.push(id);
+            // The record that it was erased stays, as on the device that did it.
+            self.change(log)?;
+            return Ok(false);
+        }
+        let shown = in_state(&self.tx, Entity::Node, key)?;
+        if !shown.alive {
+            if let Some(node) = current {
+                let write = self.node_change(log, actions::NODE_DELETE, key, &shown)?;
+                delete_in(&self.tx, &id, &node.title, &write)?;
+            }
+            return Ok(false);
+        }
+        let (Some(kind), Some(title)) = (shown.text("kind"), shown.text("title")) else {
+            return Ok(false);
+        };
+        let body = match self.doc(key)? {
+            Some((_, _, doc)) => bodies.text(&doc)?,
+            None => String::new(),
+        };
+        let content = Content {
+            kind,
+            title,
+            body,
+            tags: shown.members.keys().cloned().collect(),
+        };
+        let stamp = |field: &str| {
+            shown
+                .fields
+                .get(field)
+                .map_or((0, Who::knode()), |h| (h.at, h.by.clone()))
+        };
+        let (created_at, created_by) = stamp("created");
+        let (updated_at, updated_by) = stamp("updated");
+        let created_by = self.author(&created_by)?;
+        let updated_by = self.author(&updated_by)?;
+        let new = current.is_none();
+        match current {
+            None => {
+                insert_node(
+                    &self.tx,
+                    &id,
+                    &content,
+                    (Timestamp(created_at), created_by),
+                    updated_by,
+                    Timestamp(updated_at),
+                )?;
+                let write = self.node_change(log, actions::NODE_CREATE, key, &shown)?;
+                record(
+                    &self.tx,
+                    &id,
+                    ChangeOp::Create,
+                    write.prov,
+                    write.now,
+                    write.change,
+                    None,
+                )?;
+            }
+            Some(node) => {
+                let fields = Fields::to(&node, &content);
+                if !fields.is_empty() {
+                    let write = self.node_change(log, actions::NODE_UPDATE, key, &shown)?;
+                    apply_fields(&self.tx, &id, &fields, &write)?;
+                    if node.title != content.title {
+                        resolve_waiting_links(
+                            &self.tx,
+                            &id,
+                            &content.title,
+                            write.prov,
+                            write.now,
+                        )?;
+                    }
+                    record(
+                        &self.tx,
+                        &id,
+                        ChangeOp::Update,
+                        write.prov,
+                        write.now,
+                        write.change,
+                        None,
+                    )?;
+                }
+            }
+        }
+        self.tx.execute(
+            "UPDATE nodes SET created_at = ?2, created_by = ?3, updated_at = ?4, updated_by = ?5
+             WHERE id = ?1",
+            params![key, created_at, created_by, updated_at, updated_by],
+        )?;
+        // Two devices that tagged it at once: the set is the same whatever the history says.
+        set_tags(&self.tx, &id, &content.tags)?;
+        self.write_properties(key, &shown)?;
+        self.write_attachments(key, &shown, log)?;
+        Ok(new)
+    }
+
+    fn write_properties(&self, id: &str, shown: &Shown) -> Result<()> {
+        let now = in_tables(&self.tx, Entity::Node, id, "")?.unwrap_or_default();
+        for (field, held) in &shown.fields {
+            let (Some(key), Some(value)) = (field.strip_prefix("p:"), held.v.as_str()) else {
+                continue;
+            };
+            if now.fields.get(field).is_some_and(|h| h.v == held.v) {
+                continue;
+            }
+            self.tx
+                .prepare_cached(
+                    "INSERT INTO properties (node_id, key, value, updated_at, updated_by)
+                     VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (node_id, key) DO UPDATE SET value = excluded.value,
+                         updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                )?
+                .execute(params![id, key, value, held.at, self.author(&held.by)?])?;
+        }
+        for field in now.fields.keys() {
+            if let Some(key) = field.strip_prefix("p:")
+                && !shown.fields.contains_key(field)
+            {
+                self.tx.execute(
+                    "DELETE FROM properties WHERE node_id = ?1 AND key = ?2",
+                    [id, key],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_attachments(&self, id: &str, shown: &Shown, log: &mut Log<'_>) -> Result<()> {
+        let now = in_tables(&self.tx, Entity::Node, id, "")?.unwrap_or_default();
+        for field in now.fields.keys() {
+            if let Some(name) = field.strip_prefix("a:")
+                && shown.fields.get(field).map(|h| &h.v) != now.fields.get(field).map(|h| &h.v)
+            {
+                self.change(log)?;
+                self.tx.execute(
+                    "DELETE FROM attachments WHERE node_id = ?1 AND name = ?2",
+                    [id, name],
+                )?;
+            }
+        }
+        for (field, held) in &shown.fields {
+            let Some(name) = field.strip_prefix("a:") else {
+                continue;
+            };
+            if now.fields.get(field).is_some_and(|h| h.v == held.v) {
+                continue;
+            }
+            let (Some(hash), Some(size), Some(media)) = (
+                held.v.get(0).and_then(Value::as_str),
+                held.v.get(1).and_then(Value::as_i64),
+                held.v.get(2).and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            let hex = hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            if !hex || size < 0 || name.is_empty() || name.chars().count() > 255 {
+                continue;
+            }
+            self.change(log)?;
+            let prov = self.author(&held.by)?;
+            self.tx.execute(
+                "INSERT OR IGNORE INTO blobs (hash, size, media_type, created_at, created_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![hash, size, media, held.at, prov],
+            )?;
+            self.tx.execute(
+                "INSERT INTO attachments (node_id, name, hash, created_at, created_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, name, hash, held.at, prov],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A node and the nodes with a link to it, as the state has them.
+    fn linked_with(&self, id: &str) -> Result<Vec<String>> {
+        let mut stmt = self.tx.prepare_cached(
+            "SELECT DISTINCT id FROM sync_members
+             WHERE entity = 'link' AND substr(member, -26) = ?1
+             UNION SELECT ?1",
+        )?;
+        let rows = stmt.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Puts back the links of the nodes that came back here. Deleting a node does not remove its
+    /// links from the state, so every device shows them again with the node.
+    pub(super) fn restore_links(&mut self) -> Result<()> {
+        let mut log = Log {
+            group: None,
+            change: None,
+        };
+        for id in std::mem::take(&mut self.revived) {
+            for source in self.linked_with(&id)? {
+                self.write_links(&source, &mut log, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the links made by hand from a node, as far as both ends exist. With `exactly`, the
+    /// ones the state does not have go.
+    fn write_links(&self, source: &str, log: &mut Log<'_>, exactly: bool) -> Result<()> {
+        let from = NodeId::parse(source)?;
+        let exists = |id: &str| {
+            self.tx
+                .prepare_cached("SELECT 1 FROM nodes WHERE id = ?1")?
+                .exists([id])
+        };
+        if !exists(source)? {
+            return Ok(());
+        }
+        let shown = in_state(&self.tx, Entity::Link, source)?;
+        let now = in_tables(&self.tx, Entity::Link, source, "")?.unwrap_or_default();
+        for member in now
+            .members
+            .keys()
+            .filter(|m| exactly && !shown.members.contains_key(*m))
+        {
+            let Some((kind, target)) = member.split_once(LINK_SEPARATOR) else {
+                continue;
+            };
+            match self.change(log)? {
+                Some(write) => {
+                    remove_link(&self.tx, &from, kind, &NodeId::parse(target)?, write.change)?;
+                }
+                None => {
+                    self.tx.execute(
+                        "DELETE FROM links WHERE source_id = ?1 AND kind = ?2 AND target_id = ?3",
+                        [source, kind, target],
+                    )?;
+                }
+            }
+        }
+        for (member, held) in &shown.members {
+            let Some((kind, target)) = member.split_once(LINK_SEPARATOR) else {
+                continue;
+            };
+            if now.members.contains_key(member) || !exists(target)? {
+                continue;
+            }
+            let prov = self.author(&held.by)?;
+            match self.change(log)? {
+                Some(write) => {
+                    insert_link(&self.tx, &from, kind, &NodeId::parse(target)?, &write)?;
+                    self.tx.execute(
+                        "UPDATE links SET created_at = ?4, created_by = ?5
+                         WHERE source_id = ?1 AND kind = ?2 AND target_id = ?3",
+                        params![source, kind, target, held.at, prov],
+                    )?;
+                }
+                None => {
+                    self.tx.execute(
+                        "INSERT INTO links (source_id, kind, target_id, created_at, created_by)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![source, kind, target, held.at, prov],
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write_link_kind(&self, kind: &str, log: &mut Log<'_>) -> Result<()> {
+        let shown = in_state(&self.tx, Entity::LinkKind, kind)?;
+        let now = in_tables(&self.tx, Entity::LinkKind, kind, "")?.unwrap_or_default();
+        let row = shown.fields.get("row");
+        if row.map(|h| &h.v) == now.fields.get("row").map(|h| &h.v) {
+            return Ok(());
+        }
+        self.change(log)?;
+        let Some(held) = row else {
+            self.tx
+                .execute("DELETE FROM link_kinds WHERE kind = ?1", [kind])?;
+            return Ok(());
+        };
+        let text = |i: usize| held.v.get(i).and_then(Value::as_str).unwrap_or_default();
+        let fits = |t: &str, least: usize| (least..=64).contains(&t.chars().count());
+        if !fits(text(0), 1) || !fits(text(1), 0) || !["directed", "symmetric"].contains(&text(2)) {
+            return Ok(());
+        }
+        self.tx.execute(
+            "INSERT INTO link_kinds (kind, label, inverse_label, direction, description,
+                                     created_at, created_by, updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6, ?7)
+             ON CONFLICT (kind) DO UPDATE SET label = excluded.label,
+                 inverse_label = excluded.inverse_label, direction = excluded.direction,
+                 description = excluded.description, updated_at = excluded.updated_at,
+                 updated_by = excluded.updated_by",
+            params![
+                kind,
+                text(0),
+                text(1),
+                text(2),
+                text(3),
+                held.at,
+                self.author(&held.by)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn write_setting(&self, key: &str, log: &mut Log<'_>) -> Result<()> {
+        let shown = in_state(&self.tx, Entity::Setting, key)?.text("v");
+        let now = in_tables(&self.tx, Entity::Setting, key, "")?
+            .unwrap_or_default()
+            .text("v");
+        if shown == now {
+            return Ok(());
+        }
+        self.change(log)?;
+        match shown {
+            Some(value) => self.tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, &value],
+            )?,
+            None => self
+                .tx
+                .execute("DELETE FROM settings WHERE key = ?1", [key])?,
+        };
+        Ok(())
+    }
+
+    /// Writes the project folders. When two devices added the same one, the oldest id is the
+    /// folder everywhere.
+    fn write_folders(&self, log: &mut Log<'_>) -> Result<()> {
+        let mut wanted: BTreeMap<(String, String), (String, Shown)> = BTreeMap::new();
+        for (id, shown) in self.folders_in_state()? {
+            if let (Some(kind), Some(path)) = (shown.text("kind"), shown.text("path"))
+                && super::state::folder_travels(&kind, &path)
+            {
+                wanted.entry((kind, path)).or_insert((id, shown));
+            }
+        }
+        let rows: Vec<(String, String, String)> = {
+            let mut stmt = self
+                .tx
+                .prepare_cached("SELECT id, kind, path FROM folders")?;
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (id, kind, path) in rows {
+            let keep = !super::state::folder_travels(&kind, &path)
+                || wanted.get(&(kind, path)).is_some_and(|(w, _)| *w == id);
+            if !keep {
+                self.change(log)?;
+                self.tx
+                    .execute("DELETE FROM folders WHERE id = ?1", [&id])?;
+            }
+        }
+        for ((kind, path), (id, shown)) in wanted {
+            let now = in_tables(&self.tx, Entity::Folder, &id, "")?.unwrap_or_default();
+            let (capture, rules) = (shown.text("capture"), shown.text("rules"));
+            if now.alive && now.text("capture") == capture && now.text("rules") == rules {
+                continue;
+            }
+            self.change(log)?;
+            let stamp = |field: &str| -> Result<(i64, i64)> {
+                match shown.fields.get(field) {
+                    Some(held) => Ok((held.at, self.author(&held.by)?)),
+                    None => Ok((0, self.author(&Who::knode())?)),
+                }
+            };
+            let created = stamp("created")?;
+            let updated = stamp("rules")?.max(stamp("capture")?);
+            let capture = if capture.as_deref() == Some("off") {
+                "off"
+            } else {
+                "on"
+            };
+            self.tx.execute(
+                "INSERT INTO folders (id, kind, path, capture, rules, created_at, created_by,
+                                      updated_at, updated_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (id) DO UPDATE SET capture = excluded.capture,
+                     rules = excluded.rules, updated_at = excluded.updated_at,
+                     updated_by = excluded.updated_by",
+                params![
+                    id,
+                    kind,
+                    path,
+                    capture,
+                    rules.unwrap_or_else(|| "{}".into()),
+                    created.0,
+                    created.1,
+                    updated.0,
+                    updated.1
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn write_view(&self, id: &str, log: &mut Log<'_>) -> Result<()> {
+        let shown = in_state(&self.tx, Entity::View, id)?;
+        let now = in_tables(&self.tx, Entity::View, id, "")?.unwrap_or_default();
+        if !shown.alive {
+            if now.alive {
+                self.change(log)?;
+                self.tx.execute("DELETE FROM views WHERE id = ?1", [id])?;
+            }
+            return Ok(());
+        }
+        let same = |field: &str| {
+            now.fields.get(field).map(|h| &h.v) == shown.fields.get(field).map(|h| &h.v)
+        };
+        if !(now.alive && ["kind", "name", "node", "settings"].into_iter().all(same)) {
+            let Some(kind) = shown.text("kind") else {
+                return Ok(());
+            };
+            let node = shown.text("node");
+            // A node has one canvas: of two made at once, the oldest id is it everywhere.
+            if let Some(node) = &node {
+                let other: Option<String> = self
+                    .tx
+                    .query_row(
+                        "SELECT id FROM views WHERE node_id = ?1 AND id <> ?2",
+                        [node.as_str(), id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                match other {
+                    Some(other) if other.as_str() < id => return Ok(()),
+                    Some(other) => {
+                        self.tx.execute("DELETE FROM views WHERE id = ?1", [other])?;
+                    }
+                    None => {}
+                }
+            }
+            self.change(log)?;
+            let old: Option<String> = self
+                .tx
+                .query_row("SELECT settings FROM views WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            // Where this device was looking stays its own.
+            let viewport = old
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .and_then(|v| v.get("viewport").cloned());
+            let mut settings: Value = serde_json::from_str(&shared_view_settings(
+                &shown.text("settings").unwrap_or_default(),
+            ))
+            .unwrap_or_default();
+            if let (Some(object), Some(viewport)) = (settings.as_object_mut(), viewport) {
+                object.insert("viewport".into(), viewport);
+            }
+            let stamp = |field: &str| -> Result<(i64, i64)> {
+                match shown.fields.get(field) {
+                    Some(held) => Ok((held.at, self.author(&held.by)?)),
+                    None => Ok((0, self.author(&Who::knode())?)),
+                }
+            };
+            let created = stamp("created")?;
+            let updated = stamp("settings")?.max(stamp("name")?);
+            self.tx.execute(
+                "INSERT INTO views (id, kind, name, node_id, settings, created_at, created_by,
+                                    updated_at, updated_by)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name,
+                     node_id = excluded.node_id, settings = excluded.settings,
+                     updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+                params![
+                    id,
+                    kind,
+                    shown.text("name").unwrap_or_default(),
+                    node,
+                    settings.to_string(),
+                    created.0,
+                    created.1,
+                    updated.0,
+                    updated.1
+                ],
+            )?;
+        }
+        for field in now.fields.keys().filter(|f| !shown.fields.contains_key(*f)) {
+            if let Some(group) = field.strip_prefix("g:") {
+                self.tx
+                    .execute("DELETE FROM view_groups WHERE id = ?1", [group])?;
+            } else if let Some(node) = field.strip_prefix("p:") {
+                self.tx.execute(
+                    "DELETE FROM positions WHERE view_id = ?1 AND node_id = ?2",
+                    [id, node],
+                )?;
+            }
+        }
+        for (field, held) in &shown.fields {
+            if let Some(group) = field.strip_prefix("g:")
+                && !same(field)
+            {
+                self.write_group(id, group, held)?;
+            }
+        }
+        for (field, held) in &shown.fields {
+            if let Some(node) = field.strip_prefix("p:")
+                && !same(field)
+            {
+                self.write_position(id, node, held)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_group(&self, view: &str, group: &str, held: &Held) -> Result<()> {
+        let at = |i| number(&held.v, i);
+        let (Some(x), Some(y), Some(width), Some(height)) = (at(1), at(2), at(3), at(4)) else {
+            return Ok(());
+        };
+        if group.len() != 26 || width <= 0.0 || height <= 0.0 {
+            return Ok(());
+        }
+        self.tx.execute(
+            "INSERT INTO view_groups (id, view_id, label, x, y, width, height, display,
+                                      updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (id) DO UPDATE SET label = excluded.label, x = excluded.x,
+                 y = excluded.y, width = excluded.width, height = excluded.height,
+                 display = excluded.display, updated_at = excluded.updated_at,
+                 updated_by = excluded.updated_by",
+            params![
+                group,
+                view,
+                held.v.get(0).and_then(Value::as_str).unwrap_or_default(),
+                x,
+                y,
+                width,
+                height,
+                display(&held.v, 5),
+                held.at,
+                self.author(&held.by)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    fn write_position(&self, view: &str, node: &str, held: &Held) -> Result<()> {
+        let at = |i| number(&held.v, i);
+        let (Some(x), Some(y)) = (at(0), at(1)) else {
+            return Ok(());
+        };
+        let size = match (at(2), at(3)) {
+            (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
+            _ => None,
+        };
+        if NodeId::parse(node).is_err() {
+            return Ok(());
+        }
+        self.tx.execute(
+            "INSERT INTO positions (view_id, node_id, x, y, width, height, z, display, group_id,
+                                    updated_at, updated_by)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                     (SELECT id FROM view_groups WHERE id = ?9), ?10, ?11)
+             ON CONFLICT (view_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y,
+                 width = excluded.width, height = excluded.height, z = excluded.z,
+                 display = excluded.display, group_id = excluded.group_id,
+                 updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+            params![
+                view,
+                node,
+                x,
+                y,
+                size.map(|s| s.0),
+                size.map(|s| s.1),
+                held.v.get(4).and_then(Value::as_i64).unwrap_or(0),
+                display(&held.v, 5),
+                held.v.get(6).and_then(Value::as_str),
+                held.at,
+                self.author(&held.by)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Works out again where the `[[links]]` that a change of names, paths or bodies may have
+    /// moved point to. The result depends only on the content, so every device gets the same.
+    pub(super) fn refresh_links(&mut self) -> Result<()> {
+        let stale = std::mem::take(&mut self.stale);
+        let mut sources = stale.nodes;
+        let mut add = |sql: &str, value: &str| -> Result<()> {
+            let mut stmt = self.tx.prepare_cached(sql)?;
+            let rows = stmt.query_map(params![value, link_kinds::MENTIONS], |r| r.get(0))?;
+            for id in rows {
+                sources.insert(id?);
+            }
+            Ok(())
+        };
+        for id in &stale.names {
+            add(
+                "SELECT source_id FROM links WHERE target_id = ?1 AND kind = ?2",
+                id,
+            )?;
+        }
+        const BY_KEY: &str = "SELECT l.source_id FROM links l JOIN nodes t ON t.id = l.target_id
+             WHERE t.title_key = ?1 AND l.kind = ?2";
+        const WAITING: &str =
+            "SELECT source_id FROM unresolved_links WHERE target_key = ?1 AND ?2 <> ''";
+        for key in &stale.keys {
+            add(BY_KEY, key)?;
+            add(WAITING, key)?;
+        }
+        for path in &stale.paths {
+            // Whoever links to a file of the same name, by any path, may mean this one now.
+            let key = knode_md::title_key(path);
+            let name = key.rsplit('/').next().unwrap_or(&key);
+            let name = name.strip_suffix(".md").unwrap_or(name);
+            add(
+                "SELECT source_id FROM unresolved_links WHERE instr(target_key, ?1) > 0 AND ?2 <> ''",
+                name,
+            )?;
+            let same_name: Vec<String> = {
+                let mut stmt = self
+                    .tx
+                    .prepare_cached("SELECT node_id, value FROM properties WHERE key = ?1")?;
+                let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+                let mut out = Vec::new();
+                while let Some(r) = rows.next()? {
+                    if knode_md::title_key(&r.get::<_, String>(1)?).contains(name) {
+                        out.push(r.get(0)?);
+                    }
+                }
+                out
+            };
+            for id in same_name {
+                add(
+                    "SELECT source_id FROM links WHERE target_id = ?1 AND kind = ?2",
+                    &id,
+                )?;
+            }
+        }
+        for source in sources {
+            let written: Option<(i64, i64)> = self
+                .tx
+                .prepare_cached("SELECT updated_by, updated_at FROM nodes WHERE id = ?1")?
+                .query_row([&source], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            if let Some((prov, at)) = written {
+                refresh_body_links(&self.tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn number(value: &Value, index: usize) -> Option<f64> {
+    value
+        .get(index)?
+        .as_str()?
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+}
+
+fn display(value: &Value, index: usize) -> &'static str {
+    match value.get(index).and_then(Value::as_str) {
+        Some("collapsed") => "collapsed",
+        _ => "open",
+    }
+}

@@ -1,0 +1,248 @@
+//! What travels between devices, before it is encrypted.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{ActorKind, Error, Provenance, Result};
+
+/// The first byte of an update: the version of what follows.
+const VERSION: u8 = 1;
+
+/// The highest clock a device accepts, in the year 2200: a clock past it could never be passed
+/// by an honest edit.
+pub(crate) const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
+
+/// The kinds of things that are replicated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Entity {
+    /// A node: its kind, title, tags, properties and attachments.
+    Node,
+    /// The links made by hand from a node, by the id of the node.
+    Link,
+    /// A kind of link.
+    LinkKind,
+    /// A graph view or a canvas, with its positions and groups.
+    View,
+    /// A project folder.
+    Folder,
+    /// A setting of the space.
+    Setting,
+    /// The space itself: its name.
+    Space,
+}
+
+impl Entity {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Entity::Node => "node",
+            Entity::Link => "link",
+            Entity::LinkKind => "link_kind",
+            Entity::View => "view",
+            Entity::Folder => "folder",
+            Entity::Setting => "setting",
+            Entity::Space => "space",
+        }
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Entity> {
+        [
+            Entity::Node,
+            Entity::Link,
+            Entity::LinkKind,
+            Entity::View,
+            Entity::Folder,
+            Entity::Setting,
+            Entity::Space,
+        ]
+        .into_iter()
+        .find(|e| e.as_str() == text)
+    }
+}
+
+/// Who made a change: a [`Provenance`] in a form that does not name its fields.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Who(pub String, pub String, pub String, pub String);
+
+impl Who {
+    /// The author as recorded in a space.
+    pub fn of(by: &Provenance) -> Who {
+        Who(
+            by.kind.as_str().into(),
+            by.actor.clone(),
+            by.session.clone().unwrap_or_default(),
+            by.source.clone().unwrap_or_default(),
+        )
+    }
+
+    /// The author, to record it in a space.
+    pub fn provenance(&self) -> Provenance {
+        let kind = match self.0.as_str() {
+            "person" => ActorKind::Person,
+            "agent" => ActorKind::Agent,
+            _ => ActorKind::System,
+        };
+        let mut by = Provenance::new(kind, if self.1.trim().is_empty() { "unknown" } else { &self.1 });
+        by.session = Some(self.2.clone()).filter(|s| !s.is_empty());
+        by.source = Some(self.3.clone()).filter(|s| !s.is_empty());
+        by
+    }
+
+    pub(crate) fn knode() -> Who {
+        Who("system".into(), "knode".into(), String::new(), String::new())
+    }
+}
+
+/// A value with when and by whom it was written.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Held {
+    pub v: Value,
+    pub at: i64,
+    pub by: Who,
+}
+
+impl Held {
+    pub(crate) fn text(&self) -> String {
+        serde_json::json!([self.v, self.at, self.by]).to_string()
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Held> {
+        let (v, at, by) = serde_json::from_str(text).ok()?;
+        Some(Held { v, at, by })
+    }
+}
+
+/// One piece of replicated state. Merging the same piece twice, or pieces of different devices
+/// in any order, gives the same state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Op {
+    /// A last-writer-wins value: the highest `(clock, device)` stays.
+    Field {
+        /// What it belongs to.
+        entity: Entity,
+        /// Which one.
+        id: String,
+        /// The name of the value.
+        field: String,
+        /// The value as JSON, or `None` when it was removed.
+        value: Option<String>,
+        /// When it was written, in the hybrid clock.
+        clock: u64,
+        /// Who wrote it, as an index in [`Update::devices`].
+        device: u32,
+    },
+    /// The last add of a member of a set by one device, and the last of them a removal saw.
+    Member {
+        /// What it belongs to.
+        entity: Entity,
+        /// Which one.
+        id: String,
+        /// The member. Empty for the existence of the thing itself.
+        member: String,
+        /// The device that added it, as an index in [`Update::devices`].
+        device: u32,
+        /// The clock of the add, or 0.
+        added: u64,
+        /// The clock of the last add removed, or 0.
+        removed: u64,
+        /// When, by whom, and what goes with the member, as JSON.
+        value: Option<String>,
+    },
+    /// Changes to the text of a node, as Loro updates.
+    Body {
+        /// The node.
+        node: String,
+        /// The clock of the document they belong to.
+        clock: u64,
+        /// The device that started the document, as an index in [`Update::devices`].
+        device: u32,
+        /// The Loro updates.
+        data: Vec<u8>,
+    },
+}
+
+/// What one change did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    /// The name every device knows the change by, or empty.
+    pub uid: String,
+    /// When it was made, ms UTC.
+    pub at: i64,
+    /// Who made it.
+    pub by: Who,
+    /// The action of the change, or empty when it has none of its own.
+    pub action: String,
+    /// The subject of the change.
+    pub subject: String,
+    /// The `uid` of the change it undoes, or empty.
+    pub undoes: String,
+    /// The details of the change, a JSON object.
+    pub detail: String,
+    /// The state it wrote.
+    pub ops: Vec<Op>,
+}
+
+/// What a device changed since its last update.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Update {
+    /// The devices the update names, by index.
+    pub devices: Vec<String>,
+    /// The updates of other devices this device had applied: the last `seq` of each. Whoever
+    /// receives this update waits until it has them too.
+    pub after: Vec<(u32, u64)>,
+    /// The changes, in order.
+    pub groups: Vec<Group>,
+}
+
+impl Update {
+    /// The update as bytes, ready to encrypt.
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        postcard::to_extend(self, vec![VERSION])
+            .map_err(|e| Error::Invalid(format!("the update could not be written: {e}")))
+    }
+
+    /// Reads an update.
+    pub fn decode(bytes: &[u8]) -> Result<Update> {
+        match bytes.split_first() {
+            Some((&VERSION, rest)) => postcard::from_bytes(rest)
+                .map_err(|e| Error::Invalid(format!("the update could not be read: {e}"))),
+            _ => Err(Error::Invalid(
+                "the update was written by a newer Knode; update Knode to read it".into(),
+            )),
+        }
+    }
+
+    /// The position of a device in the list, added if it is not there.
+    pub fn index(&mut self, device: &str) -> u32 {
+        match self.devices.iter().position(|d| d == device) {
+            Some(found) => found as u32,
+            None => {
+                self.devices.push(device.to_owned());
+                (self.devices.len() - 1) as u32
+            }
+        }
+    }
+
+    /// Whether there is nothing in it to send.
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
+    /// Roughly how many bytes a change takes.
+    pub fn weight(group: &Group) -> usize {
+        group
+            .ops
+            .iter()
+            .map(|op| match op {
+                Op::Field { id, field, value, .. } => {
+                    40 + id.len() + field.len() + value.as_ref().map_or(0, String::len)
+                }
+                Op::Member { id, member, value, .. } => {
+                    40 + id.len() + member.len() + value.as_ref().map_or(0, String::len)
+                }
+                Op::Body { data, .. } => 60 + data.len(),
+            })
+            .sum::<usize>()
+            + 200
+            + group.detail.len()
+    }
+}

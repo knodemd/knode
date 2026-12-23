@@ -10,11 +10,21 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+# The recovery phrase: BIP39 words, English only.
+bip39 = { version = "=2.2.2", default-features = false, features = ["alloc"] }
+chacha20poly1305 = "=0.10.1"
+crypto_box = { version = "=0.9.1", features = ["seal"] }
+ed25519-dalek = "=2.2.0"
+hkdf = "=0.12.4"
+hmac = "=0.12.1"
 knode-format = { path = "../knode-format", version = "=0.0.0" }
 loro = { version = "=1.16.2", default-features = false }
 serde_json = "=1.0.154"
+sha2 = "=0.10.9"
 thiserror = "=2.0.21"
 ulid = "=3.0.0"
+zeroize = "=1.9.2"
 
 [dev-dependencies]
+rusqlite = { version = "=0.40.2", features = ["bundled"] }
 tempfile = "=3.27.0"

@@ -241,30 +241,7 @@ impl Space {
         let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_PURGE, &id.to_string(), None)?;
-        if let Some(node) = node {
-            tx.execute(
-                "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
-                 SELECT source_id, ?2, ?3 FROM links
-                 WHERE target_id = ?1 AND kind = ?4 AND source_id <> ?1",
-                params![
-                    id.to_string(),
-                    knode_md::title_key(&node.title),
-                    node.title,
-                    link_kinds::MENTIONS
-                ],
-            )?;
-            tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
-        }
-        tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
-        forget_deleted_properties(&tx, id)?;
-        tx.execute(
-            "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
-            [id.to_string()],
-        )?;
-        // Whatever was purged must not stay in the package: its canvas, its positions, its
-        // attachments and the files no other node uses.
-        purge_node_views(&tx, id)?;
-        let blobs = purge_node_attachments(&tx, id)?;
+        let blobs = purge_in(&tx, id, node.as_ref())?;
         if !blobs.is_empty() {
             tx.execute(
                 "UPDATE changes SET detail = ?2 WHERE id = ?1",
@@ -607,6 +584,34 @@ pub(crate) fn put_version(
         }
     }
     Ok(())
+}
+
+/// Erases a node, its history and everything it left in the space. Returns the blobs to remove.
+pub(crate) fn purge_in(tx: &Transaction<'_>, id: &NodeId, node: Option<&Node>) -> Result<Vec<String>> {
+    if let Some(node) = node {
+        tx.execute(
+            "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
+             SELECT source_id, ?2, ?3 FROM links
+             WHERE target_id = ?1 AND kind = ?4 AND source_id <> ?1",
+            params![
+                id.to_string(),
+                knode_md::title_key(&node.title),
+                node.title,
+                link_kinds::MENTIONS
+            ],
+        )?;
+        tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
+    }
+    tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
+    forget_deleted_properties(tx, id)?;
+    tx.execute(
+        "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
+        [id.to_string()],
+    )?;
+    // Whatever was purged must not stay in the package: its canvas, its positions, its
+    // attachments and the files no other node uses.
+    purge_node_views(tx, id)?;
+    purge_node_attachments(tx, id)
 }
 
 /// Removes the properties of a purged node from the `detail` of the changes that deleted it.

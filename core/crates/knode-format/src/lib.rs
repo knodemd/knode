@@ -61,6 +61,7 @@ mod loro;
 mod manifest;
 mod moving;
 mod projects;
+pub mod replica;
 mod schema;
 mod space;
 mod storage;

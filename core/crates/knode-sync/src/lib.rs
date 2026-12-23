@@ -42,8 +42,10 @@
 
 #![warn(missing_docs)]
 
+mod bodies;
 mod error;
 mod files;
+pub mod keys;
 mod version;
 
 use std::collections::{BTreeSet, HashMap};
@@ -53,6 +55,7 @@ use std::io;
 use knode_format::{Node, NodeId, Provenance, Space};
 use loro::{ExportMode, LoroDoc, LoroText, UpdateOptions};
 
+pub use bodies::LoroBodies;
 pub use error::{Error, Result};
 pub use files::{EXTENSION, SNAPSHOT_FILE, UPDATES_DIR};
 /// The Loro crate this one uses, for editors that keep their own copy of a document.

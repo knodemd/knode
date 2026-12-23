@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0003-v02.sql"),
     include_str!("sql/0004-v03.sql"),
     include_str!("sql/0005-search-path.sql"),
+    include_str!("sql/0006-sync.sql"),
 ];
 
 /// The schema version this library writes: the `user_version` of an up to date `knode.db`.
@@ -113,7 +114,7 @@ mod tests {
     fn a_fresh_database_has_every_table_of_the_latest_version() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
-        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(SCHEMA_VERSION, 6);
         for table in [
             "settings",
             "provenance",

@@ -46,6 +46,16 @@ impl Space {
     /// Makes the package folder, `manifest.json`, `knode.db` in WAL mode with the full schema,
     /// and the reserved `blobs/` and `sync/` folders.
     pub fn create(path: impl AsRef<Path>, name: &str) -> Result<Space> {
+        Self::create_as(path, name, None)
+    }
+
+    /// Creates an empty space that has the id of one on another device, to fill it by sync.
+    pub fn create_with_id(path: impl AsRef<Path>, name: &str, id: &str) -> Result<Space> {
+        let id = NodeId::parse(id)?.to_string();
+        Self::create_as(path, name, Some(id))
+    }
+
+    fn create_as(path: impl AsRef<Path>, name: &str, id: Option<String>) -> Result<Space> {
         let path = path.as_ref().to_path_buf();
         if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
             return Err(Error::Invalid(format!(
@@ -64,7 +74,7 @@ impl Space {
             fs::create_dir_all(parent)?;
         }
         fs::create_dir(&path)?;
-        match Self::init(&path, name) {
+        match Self::init(&path, name, id) {
             Ok(space) => Ok(space),
             Err(e) => {
                 let _ = fs::remove_dir_all(&path);
@@ -73,14 +83,14 @@ impl Space {
         }
     }
 
-    fn init(path: &Path, name: &str) -> Result<Space> {
+    fn init(path: &Path, name: &str, given: Option<String>) -> Result<Space> {
         fs::create_dir(path.join(BLOBS_DIR))?;
         fs::create_dir(path.join(SYNC_DIR))?;
         let mut ids = Generator::new();
         let id = next_ulid(&mut ids);
         let manifest = Manifest {
             format: FORMAT_VERSION,
-            id: id.to_string(),
+            id: given.unwrap_or_else(|| id.to_string()),
             name: name.to_string(),
             created_at: Timestamp(id.timestamp_ms() as i64).to_string(),
             generator: Some(generator()),
@@ -966,7 +976,7 @@ pub(crate) fn provenance_id(tx: &Transaction<'_>, by: &Provenance) -> Result<i64
     )?)
 }
 
-fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
+pub(crate) fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
     tx.execute("DELETE FROM tags WHERE node_id = ?1", [id.to_string()])?;
     for tag in tags {
         tx.execute(
@@ -980,7 +990,8 @@ fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
 /// The node a `[[link]]` target names: a node id, or else the node with that title. When several
 /// nodes have it, a `project` goes before the rest: a project's name is what people and agents
 /// mean by it. Among those left, the one whose `markdown.path` is nearest to that of `from`, the
-/// linking node, as Obsidian resolves notes of the same name; else the oldest.
+/// linking node, as Obsidian resolves notes of the same name; else the oldest. In a synced space
+/// the oldest goes by when it was created, which every device agrees on.
 pub(crate) fn resolve(
     tx: &Connection,
     from: Option<&NodeId>,
@@ -1001,7 +1012,9 @@ pub(crate) fn resolve(
     let mut stmt = tx.prepare_cached(
         "SELECT n.id, p.value, n.kind = ?3 FROM nodes n
          LEFT JOIN properties p ON p.node_id = n.id AND p.key = ?2
-         WHERE n.title_key = ?1 ORDER BY n.seq",
+         WHERE n.title_key = ?1
+         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
+                  THEN n.created_at ELSE n.seq END, n.id",
     )?;
     let candidates = stmt
         .query_map(
@@ -1118,7 +1131,9 @@ pub(crate) fn resolve_path(
     };
     let mut stmt = tx.prepare_cached(
         "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
-         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY n.seq",
+         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\'
+         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
+                  THEN n.created_at ELSE n.seq END, n.id",
     )?;
     let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like])?;
     let mut candidates = Vec::new();
