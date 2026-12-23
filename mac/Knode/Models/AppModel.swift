@@ -675,6 +675,26 @@ final class AppModel {
         exampleSpaceIDs.contains(space) ? exampleStore : store
     }
 
+    /// The audio of a note: its own when it is a recording, that of the recording it was made from
+    /// when it is a transcript.
+    func recordingAudio(of node: Node.ID, kind: String, in space: Space.ID) async -> PlayableAudio? {
+        guard let backend = store(for: space) as? any RecordingsBackend else { return nil }
+        var recording = node
+        if kind == PlayableAudio.transcriptKind {
+            let links = (try? await mapStore(for: space)?.links(of: node, in: space)) ?? []
+            guard let source = links.first(where: { $0.outgoing && $0.kind == "derived-from" })?.to else { return nil }
+            recording = source
+        } else if StoredRecording.Kind(rawValue: kind) == nil {
+            return nil
+        }
+        guard let stored = try? await backend.recording(recording, in: space) else { return nil }
+        var tracks: [(name: String, url: URL)] = []
+        for track in stored.tracks {
+            if let url = try? await backend.attachmentURL(named: track.name, of: recording, in: space) { tracks.append((track.name, url)) }
+        }
+        return tracks.isEmpty ? nil : PlayableAudio(tracks: tracks)
+    }
+
     // MARK: Nodes
 
     /// Reloads the list: every node, or the results for the current search.
@@ -769,6 +789,9 @@ final class AppModel {
     /// Opens the note a `[[Title]]` link points to, if there is one.
     func openLinkedNode(titled title: String) async {
         guard let space = selectedSpaceID else { return }
+        // `[[Transcript#00:12:03]]` opens the transcript at that moment of the audio.
+        let (title, moment) = Moment.split(title)
+        requestedMoment = moment
         do {
             let all = try await store(for: space).listNodes(in: space)
             if let exact = all.first(where: { $0.id == title }) {
@@ -992,6 +1015,9 @@ final class AppModel {
     func toggleLinks() {
         isShowingLinks.toggle()
     }
+
+    /// The moment of its audio a link asked the note being opened for, until its player takes it.
+    var requestedMoment: Int?
 
     // MARK: Attachments
 
