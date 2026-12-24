@@ -48,6 +48,9 @@ struct RemotePlan: Hashable, Sendable, Decodable {
     var publicUrl: String?
     var command: String?
 
+    /// What to do about it, in the app's language.
+    var adviceText: String? { advice.map { CoreText.text("remote.\(readiness)", fallback: $0) } }
+
     var isReady: Bool { readiness == "ready" && publicUrl != nil }
 }
 
@@ -64,14 +67,14 @@ struct RemoteRequest: Hashable, Sendable, Decodable, Identifiable {
     var expiresAt: Int64
 
     /// Who asks, as far as Knode can tell.
-    var who: String { "\(RemoteClaim.text(name, site: site)) The browser goes back to \(returnsTo)." }
+    var who: String { RemoteClaim.text(name, site: site) + " " + String(localized: "The browser goes back to \(returnsTo).") }
 }
 
 /// What an app says of itself: always shown as that, never as a fact.
 enum RemoteClaim {
     static func text(_ name: String, site: String?) -> String {
-        let origin = site.map { "It is an app of \($0)." } ?? "Knode cannot check that."
-        return "It calls itself “\(name)”. \(origin)"
+        let origin = site.map { String(localized: "It is an app of \($0).") } ?? String(localized: "Knode cannot check that.")
+        return String(localized: "It calls itself “\(name)”.") + " " + origin
     }
 }
 
@@ -99,9 +102,9 @@ struct RemoteConnection: Hashable, Sendable, Decodable, Identifiable {
     /// When it was last used, for people.
     var lastUse: String {
         if let lastUsedAt {
-            return "Last used \(Date(unixMilliseconds: lastUsedAt).formatted(.relative(presentation: .named)))"
+            return String(localized: "Last used \(Date(unixMilliseconds: lastUsedAt).formatted(.relative(presentation: .named)))")
         }
-        return finished ? "Not used yet" : "Has not finished signing in"
+        return finished ? String(localized: "Not used yet") : String(localized: "Has not finished signing in")
     }
 
     /// The spaces it may use, for people: `Work: Read, Home: Read and Write`.
@@ -111,7 +114,7 @@ struct RemoteConnection: Hashable, Sendable, Decodable, Identifiable {
             let name = URL(filePath: grant.space).deletingPathExtension().lastPathComponent
             return "\(name): \(level.title)"
         }
-        return open.isEmpty ? "No access to any space" : open.joined(separator: ", ")
+        return open.isEmpty ? String(localized: "No access to any space") : open.joined(separator: ", ")
     }
 }
 

@@ -18,11 +18,11 @@ struct ConnectSourcesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: "Sources", title: showsGmailWays ? "Connect Gmail" : "Connect your things",
-                        message: showsGmailWays ? nil : "Knode brings in what is new from your apps as it happens, on this Mac. Nothing is sent anywhere. Pick one to connect it; you can change everything later in Settings > Sources.",
+            KSheetTitle(kicker: String(localized: "Sources"), title: showsGmailWays ? String(localized: "Connect Gmail") : String(localized: "Connect your things"),
+                        message: showsGmailWays ? nil : String(localized: "Knode brings in what is new from your apps as it happens, on this Mac. Nothing is sent anywhere. Pick one to connect it; you can change everything later in Settings > Sources."),
                         close: { model.sheet = nil })
             if spaces.isEmpty {
-                KEmptyState(icon: .import, title: "No spaces yet", message: "Create or open a space first: sources bring things into a space.")
+                KEmptyState(icon: .import, title: String(localized: "No spaces yet"), message: String(localized: "Create or open a space first: sources bring things into a space."))
             } else if showsGmailWays, let ways = ConnectSources.gmailWays(in: sources.sources) {
                 GmailWaysView(ways: ways, connect: { connect($0, preset: $1) }, back: { showsGmailWays = false })
             } else {
@@ -39,7 +39,7 @@ struct ConnectSourcesSheet: View {
                 }
                 .buttonStyle(KLinkButtonStyle(muted: true))
                 Spacer()
-                KButton("Done", icon: .done, kind: .primary) { model.sheet = nil }
+                KButton(String(localized: "Done"), icon: .done, kind: .primary) { model.sheet = nil }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -52,7 +52,7 @@ struct ConnectSourcesSheet: View {
     }
 
     private var spaceRow: some View {
-        KSettingRow("Into", detail: "What you connect comes into this space. Each space has its own sources.") {
+        KSettingRow(String(localized: "Into"), detail: String(localized: "What you connect comes into this space. Each space has its own sources.")) {
             KDropdown(selection: $space, options: spaces.map { item in
                 KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name)
             })
@@ -63,14 +63,14 @@ struct ConnectSourcesSheet: View {
     @ViewBuilder private var content: some View {
         switch sources.state {
         case .loading:
-            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Asking Knode Service") }
+            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Asking Knode Service")) }
                 .frame(maxWidth: .infinity, minHeight: 120)
         case .serviceStopped:
             SourcesServiceStoppedNotice()
         case .loaded:
             let tiles = ConnectSources.tiles(sources.sources)
             if tiles.isEmpty {
-                KExplanation("This version of Knode has no connectors yet.")
+                KExplanation(String(localized: "This version of Knode has no connectors yet."))
             } else {
                 KScrollView {
                     SourceTilesGrid(tiles: tiles, open: open)
@@ -163,8 +163,8 @@ private struct SourceTile: View {
 
     private var detail: String {
         switch state {
-        case .comingSoon: "Coming soon. Not available in this build of Knode."
-        case .needsAccess where !source.isConnected: "\(source.reads). Knode asks for access first."
+        case .comingSoon: String(localized: "Coming soon. Not available in this build of Knode.")
+        case .needsAccess where !source.isConnected: String(localized: "\(source.reads). Knode asks for access first.")
         default: source.reads
         }
     }
@@ -172,9 +172,9 @@ private struct SourceTile: View {
     private var tooltip: String {
         switch state {
         case .comingSoon(let reason): SourceText.sentence(reason)
-        case .otherWays: "Read Gmail through Apple Mail, or with an app password"
-        case .connected: "Choose what it reads"
-        default: "Connect \(source.name)"
+        case .otherWays: String(localized: "Read Gmail through Apple Mail, or with an app password")
+        case .connected: String(localized: "Choose what it reads")
+        default: String(localized: "Connect \(source.name)")
         }
     }
 
@@ -200,27 +200,27 @@ private struct GmailWaysView: View {
         VStack(alignment: .leading, spacing: KSpace.x4) {
             HStack(spacing: KSpace.x3) {
                 SourceIcon(sourceID: ConnectSources.gmail, size: 36)
-                KExplanation("This build of Knode cannot sign in with Google yet. These read the same mail, on this Mac:")
+                KExplanation(String(localized: "This build of Knode cannot sign in with Google yet. These read the same mail, on this Mac:"))
             }
             if let appleMail = ways.appleMail {
-                way(number: 1, title: "Use Apple Mail", glyph: .mail) {
+                way(number: 1, title: String(localized: "Use Apple Mail"), glyph: .mail) {
                     switch appleMail {
                     case .connect:
-                        KExplanation("If your Gmail account is in Mail, Knode reads it from there. Recommended.")
-                        KButton("Connect Apple Mail", icon: .connect, kind: .primary, size: .small) { connectSource(ConnectSources.appleMail) }
+                        KExplanation(String(localized: "If your Gmail account is in Mail, Knode reads it from there. Recommended."))
+                        KButton(String(localized: "Connect Apple Mail"), icon: .connect, kind: .primary, size: .small) { connectSource(ConnectSources.appleMail) }
                     case .addAccount:
-                        KExplanation("Mail has no account yet. In Mail, choose Mail > Add Account > Google and sign in, then come back and connect Apple Mail.")
+                        KExplanation(String(localized: "Mail has no account yet. In Mail, choose Mail > Add Account > Google and sign in, then come back and connect Apple Mail."))
                         HStack(spacing: KSpace.x2) {
-                            KButton("Open Mail", icon: .mail, kind: .primary, size: .small) { openMail() }
-                            KButton("Connect Apple Mail", icon: .connect, size: .small) { connectSource(ConnectSources.appleMail) }
+                            KButton(String(localized: "Open Mail"), icon: .mail, kind: .primary, size: .small) { openMail() }
+                            KButton(String(localized: "Connect Apple Mail"), icon: .connect, size: .small) { connectSource(ConnectSources.appleMail) }
                         }
                     }
                 }
             }
             if ways.appPassword {
-                way(number: ways.appleMail == nil ? 1 : 2, title: "Use an app password", glyph: .key) {
-                    KExplanation("Knode signs in to Gmail over IMAP with a password Google makes for Knode alone. It takes a minute; the next sheet walks you through it.")
-                    KButton("Use an app password", icon: .key, size: .small) {
+                way(number: ways.appleMail == nil ? 1 : 2, title: String(localized: "Use an app password"), glyph: .key) {
+                    KExplanation(String(localized: "Knode signs in to Gmail over IMAP with a password Google makes for Knode alone. It takes a minute; the next sheet walks you through it."))
+                    KButton(String(localized: "Use an app password"), icon: .key, size: .small) {
                         connectSource(ConnectSources.imap, preset: .gmailAppPassword)
                     }
                 }
@@ -267,12 +267,12 @@ struct ConnectSourcesButton: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        KButton("Connect…", icon: .connect, kind: .primary, size: .small) {
+        KButton(String(localized: "Connect…"), icon: .connect, kind: .primary, size: .small) {
             model.showConnectSources()
             openWindow(id: "main")
             NSApp.activate()
         }
         .disabled(!model.canShowConnectSources)
-        .kTooltip("Connect your mail, chats and other apps, as big tiles")
+        .kTooltip(String(localized: "Connect your mail, chats and other apps, as big tiles"))
     }
 }

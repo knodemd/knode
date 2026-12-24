@@ -110,8 +110,8 @@ actor PhotosLibrarySyncer {
         guard library.access == .authorized else {
             for space in spaces where !deniedReported.contains(space) {
                 let message = library.access == .restricted
-                    ? "Photos access is restricted on this Mac"
-                    : "Knode may not read your Photos library: allow it in System Settings > Privacy & Security > Photos"
+                    ? String(localized: "Photos access is restricted on this Mac")
+                    : String(localized: "Knode may not read your Photos library: allow it in System Settings > Privacy & Security > Photos")
                 if (try? await client.fail(kind: "permission", message: message, in: space)) != nil {
                     deniedReported.insert(space)
                 }
@@ -256,7 +256,7 @@ struct PhotosLibraryAccessSignIn: SourceSignIn {
         case denied
 
         var errorDescription: String? {
-            "Knode may not read your Photos library. Allow it in System Settings > Privacy & Security > Photos, then check again."
+            String(localized: "Knode may not read your Photos library. Allow it in System Settings > Privacy & Security > Photos, then check again.")
         }
     }
 
@@ -274,9 +274,9 @@ struct PhotosLibraryAccessSignIn: SourceSignIn {
             return nil
         case .notDetermined:
             return SourceSignInStep(
-                id: "photos-access", title: "Allow Photos access",
-                message: "Knode reads only the albums you pick, on this Mac, and keeps each photo and video in this space with what it finds in it. It never changes your library and sends nothing anywhere.",
-                continueTitle: "Allow Access"
+                id: "photos-access", title: String(localized: "Allow Photos access"),
+                message: String(localized: "Knode reads only the albums you pick, on this Mac, and keeps each photo and video in this space with what it finds in it. It never changes your library and sends nothing anywhere."),
+                continueTitle: String(localized: "Allow Access")
             )
         case .denied, .restricted:
             return deniedStep
@@ -297,9 +297,9 @@ struct PhotosLibraryAccessSignIn: SourceSignIn {
 
     private var deniedStep: SourceSignInStep {
         SourceSignInStep(
-            id: "photos-denied", title: "Photos access is off",
-            message: "Allow Knode in System Settings > Privacy & Security > Photos, then check again.",
-            continueTitle: "Check Again"
+            id: "photos-denied", title: String(localized: "Photos access is off"),
+            message: String(localized: "Allow Knode in System Settings > Privacy & Security > Photos, then check again."),
+            continueTitle: String(localized: "Check Again")
         )
     }
 

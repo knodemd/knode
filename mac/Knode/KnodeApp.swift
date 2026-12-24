@@ -229,11 +229,11 @@ struct KnodeApp: App {
             if recording.isRecording {
                 // Always visible while recording: a dot and the time, beside the icon.
                 Image(systemName: recording.isPaused ? "pause.circle.fill" : "record.circle.fill")
-                    .accessibilityLabel(recording.isPaused ? "Recording paused" : "Recording")
+                    .accessibilityLabel(recording.isPaused ? String(localized: "Recording paused") : String(localized: "Recording"))
                 Text(RecordingText.elapsed(recording.elapsedSeconds))
             } else {
                 KnodeMenuBarIcon.image(paused: !service.isRunning)
-                    .accessibilityLabel(service.isRunning ? "Knode Service, running" : "Knode Service, stopped")
+                    .accessibilityLabel(service.isRunning ? String(localized: "Knode Service, running") : String(localized: "Knode Service, stopped"))
             }
         }
         .menuBarExtraStyle(.window)
@@ -334,7 +334,7 @@ struct RecordingCommands: Commands {
             }
             .disabled(!Self.isRecording(model.editor?.kind))
 
-            Button(processor.isPaused ? "Resume Transcribing" : "Pause Transcribing") {
+            Button(processor.isPaused ? String(localized: "Resume Transcribing") : String(localized: "Pause Transcribing")) {
                 processor.isPaused ? processor.resume() : processor.pause()
             }
         }
@@ -439,7 +439,7 @@ struct SpaceCommands: Commands {
             .keyboardShortcut("z", modifiers: [.command, .option, .shift])
             .disabled(model.editor == nil)
 
-            Button(model.lastDeletedNote.map { "Undo Delete of “\($0.title)”" } ?? "Undo Delete Note") {
+            Button(model.lastDeletedNote.map { String(localized: "Undo Delete of “\($0.title)”") } ?? String(localized: "Undo Delete Note")) {
                 Task { await model.undoDeleteNote() }
             }
             .disabled(model.lastDeletedNote == nil)
@@ -453,25 +453,25 @@ struct SpaceCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
-            Button(model.mode == .graph ? "Show Notes" : "Show Graph") {
+            Button(model.mode == .graph ? String(localized: "Show Notes") : String(localized: "Show Graph")) {
                 model.toggleGraph()
             }
             .keyboardShortcut("m", modifiers: [.command, .shift])
             .disabled(!model.hasMap)
 
-            Button(model.isShowingLinks ? "Hide Links" : "Show Links") {
+            Button(model.isShowingLinks ? String(localized: "Hide Links") : String(localized: "Show Links")) {
                 model.toggleLinks()
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(model.editor == nil || model.links == nil)
 
-            Button(model.isShowingAttachments ? "Hide Attachments" : "Show Attachments") {
+            Button(model.isShowingAttachments ? String(localized: "Hide Attachments") : String(localized: "Show Attachments")) {
                 model.isShowingAttachments.toggle()
             }
             .keyboardShortcut("a", modifiers: [.command, .shift])
             .disabled(model.editor == nil || !model.canAttach)
 
-            Button(model.isShowingHistory ? "Hide History" : "Show History") {
+            Button(model.isShowingHistory ? String(localized: "Hide History") : String(localized: "Show History")) {
                 model.toggleHistory()
             }
             .keyboardShortcut("y")

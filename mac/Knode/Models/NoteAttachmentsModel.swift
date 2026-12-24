@@ -64,7 +64,7 @@ final class NoteAttachmentsModel {
             do {
                 added.append(try await store.attachFile(at: url, to: nodeID, in: spaceID))
             } catch {
-                failure = "\(url.lastPathComponent) could not be attached: \(error.localizedDescription)"
+                failure = String(localized: "\(url.lastPathComponent) could not be attached: \(error.localizedDescription)")
             }
         }
         await load()
@@ -99,7 +99,7 @@ final class NoteAttachmentsModel {
     /// Opens the file with the app the Mac uses for it.
     func open(_ attachment: AttachmentInfo) {
         guard let url = files[attachment.name] else {
-            errorMessage = "The file of \(attachment.name) is not on this Mac yet."
+            errorMessage = String(localized: "The file of \(attachment.name) is not on this Mac yet.")
             return
         }
         NSWorkspace.shared.open(url)
@@ -108,7 +108,7 @@ final class NoteAttachmentsModel {
     /// Shows the file in the Finder, inside the space.
     func reveal(_ attachment: AttachmentInfo) {
         guard let url = files[attachment.name] else {
-            errorMessage = "The file of \(attachment.name) is not on this Mac yet."
+            errorMessage = String(localized: "The file of \(attachment.name) is not on this Mac yet.")
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -123,9 +123,9 @@ final class NoteAttachmentsModel {
         for url in urls where url.isFileURL {
             let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
             if values?.isDirectory == true {
-                refused.append("\(url.lastPathComponent) is a folder: attach the files in it instead.")
+                refused.append(String(localized: "\(url.lastPathComponent) is a folder: attach the files in it instead."))
             } else if let size = values?.fileSize, Int64(size) > AttachmentInfo.maxSize {
-                refused.append("\(url.lastPathComponent) is larger than 100 MB, the most Knode attaches.")
+                refused.append(String(localized: "\(url.lastPathComponent) is larger than 100 MB, the most Knode attaches."))
             } else {
                 files.append(url)
             }
@@ -156,7 +156,7 @@ final class NoteAttachmentsModel {
         let day = date.formatted(.iso8601.year().month().day())
         let time = date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
             .replacing(":", with: ".")
-        return "Pasted image \(day) at \(time).png"
+        return String(localized: "Pasted image \(day) at \(time).png")
     }
 
     /// The file URLs on a pasteboard, such as files copied in the Finder.

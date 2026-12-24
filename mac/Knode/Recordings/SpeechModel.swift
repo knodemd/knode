@@ -31,8 +31,8 @@ enum SpeechModelError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .badResponse(let status): "The server answered with an error (\(status)). Try again later."
-        case .wrongFile: "The file that came is not the expected one, so it was deleted. Try again."
+        case .badResponse(let status): String(localized: "The server answered with an error (\(status)). Try again later.")
+        case .wrongFile: String(localized: "The file that came is not the expected one, so it was deleted. Try again.")
         }
     }
 }

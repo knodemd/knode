@@ -19,7 +19,7 @@ struct NoteAttachmentsPanel: View {
         VStack(spacing: 0) {
             KScrollView {
                 VStack(alignment: .leading, spacing: KSpace.x3) {
-                    KSectionLabel("Attachments") {
+                    KSectionLabel(String(localized: "Attachments")) {
                         if !attachments.attachments.isEmpty {
                             Text("\(attachments.attachments.count)").kLineStyle(10).foregroundStyle(theme.muted).monospacedDigit()
                         }
@@ -59,7 +59,7 @@ struct NoteAttachmentsPanel: View {
                 }
                 .buttonStyle(KButtonStyle(kind: .secondary))
                 .disabled(attachments.isAttaching)
-                .kTooltip("Attach files to this note; each shows where the note ends")
+                .kTooltip(String(localized: "Attach files to this note; each shows where the note ends"))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -115,17 +115,17 @@ private struct AttachmentCard: View {
         .contentShape(shape)
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { attachments.open(attachment) }
-        .kTooltip("\(attachment.name), attached by \(attachment.author.name) \(attachment.createdAt.formatted(date: .abbreviated, time: .shortened))")
+        .kTooltip(String(localized: "\(attachment.name), attached by \(attachment.author.name) \(attachment.createdAt.formatted(date: .abbreviated, time: .shortened))"))
         .kContextMenu {
             [
-                .action("Open", icon: .expand) { attachments.open(attachment) },
-                .action("Show in Finder", icon: .folder) { attachments.reveal(attachment) },
-                .action("Copy embed", icon: .copy) {
+                .action(String(localized: "Open"), icon: .expand) { attachments.open(attachment) },
+                .action(String(localized: "Show in Finder"), icon: .folder) { attachments.reveal(attachment) },
+                .action(String(localized: "Copy embed"), icon: .copy) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(attachment.embed, forType: .string)
                 },
                 .divider,
-                .action("Remove attachment", icon: .delete, isDestructive: true) {
+                .action(String(localized: "Remove attachment"), icon: .delete, isDestructive: true) {
                     Task { await attachments.remove(attachment) }
                 },
             ]
@@ -182,7 +182,7 @@ enum FileGlyph {
 
     static func extensionLabel(_ name: String) -> String {
         let ext = (name as NSString).pathExtension
-        return ext.isEmpty ? "File" : ext
+        return ext.isEmpty ? String(localized: "File") : ext
     }
 }
 
@@ -209,7 +209,7 @@ struct AttachmentEmbed: View {
                 Text(name).font(KFont.ui(13))
             }
             .foregroundStyle(theme.muted)
-            .kTooltip(attachments?.isLoaded == false ? "Loading" : "This note has no attachment called \(name)")
+            .kTooltip(attachments?.isLoaded == false ? String(localized: "Loading") : String(localized: "This note has no attachment called \(name)"))
         }
     }
 }
@@ -241,8 +241,8 @@ private struct EmbeddedImage: View {
         .accessibilityLabel(Text(name))
         .kContextMenu {
             [
-                .action("Open", icon: .expand) { NSWorkspace.shared.open(url) },
-                .action("Show in Finder", icon: .folder) { NSWorkspace.shared.activateFileViewerSelecting([url]) },
+                .action(String(localized: "Open"), icon: .expand) { NSWorkspace.shared.open(url) },
+                .action(String(localized: "Show in Finder"), icon: .folder) { NSWorkspace.shared.activateFileViewerSelecting([url]) },
             ]
         }
         .task(id: url) {
@@ -279,11 +279,11 @@ private struct EmbeddedPDF: View {
             .onTapGesture(count: 2) { attachments.open(attachment) }
             VStack(alignment: .leading, spacing: KSpace.x2) {
                 Text(attachment.name).font(KFont.ui(14, .semibold)).foregroundStyle(theme.fg).lineLimit(2)
-                Text(pages == 1 ? "PDF, 1 page" : pages > 1 ? "PDF, \(pages) pages" : "PDF")
+                Text(pages >= 1 ? String(localized: "PDF, \(pages) pages") : "PDF")
                     .kLineStyle(10)
                     .foregroundStyle(theme.muted)
-                KButton("Open", icon: .expand, size: .small) { attachments.open(attachment) }
-                    .kTooltip("Open \(attachment.name) in the app the Mac uses for PDFs")
+                KButton(String(localized: "Open"), icon: .expand, size: .small) { attachments.open(attachment) }
+                    .kTooltip(String(localized: "Open \(attachment.name) in the app the Mac uses for PDFs"))
                     .padding(.top, KSpace.x1)
             }
         }
@@ -321,7 +321,7 @@ private struct EmbeddedFile: View {
                     .foregroundStyle(theme.muted)
             }
             Spacer(minLength: KSpace.x3)
-            KButton("Open", icon: .expand, size: .small) { attachments.open(attachment) }
+            KButton(String(localized: "Open"), icon: .expand, size: .small) { attachments.open(attachment) }
         }
         .padding(KSpace.x3)
         .frame(maxWidth: 420)

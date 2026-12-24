@@ -14,7 +14,7 @@ struct CanvasScreen: View {
             CanvasBar(canvas: canvas, editor: editor)
             Rectangle().fill(theme.line).frame(height: 1)
             if canvas.isMissing {
-                KEmptyState(icon: .canvas, title: "No board", message: "This node is a canvas without a board.")
+                KEmptyState(icon: .canvas, title: String(localized: "No board"), message: String(localized: "This node is a canvas without a board."))
             } else {
                 CanvasBoardView(canvas: canvas)
                     .overlay(alignment: .bottomTrailing) {
@@ -29,7 +29,7 @@ struct CanvasScreen: View {
         }
         .overlay(alignment: .top) {
             if let error = canvas.errorMessage {
-                KBanner(.error, title: "Something went wrong", message: error, onClose: { canvas.errorMessage = nil })
+                KBanner(.error, title: String(localized: "Something went wrong"), message: error, onClose: { canvas.errorMessage = nil })
                     .frame(maxWidth: 520)
                     .padding(.top, 56)
                     .padding(.horizontal, KSpace.x3)
@@ -69,17 +69,17 @@ struct CanvasBar: View {
                 .frame(minWidth: 120)
                 .accessibilityLabel("Canvas name")
             Spacer(minLength: KSpace.x2)
-            KButton("Add notes", icon: .add, size: .small) { isAdding = true }
-                .kTooltip("Put notes on the canvas; you can also drag them from the list")
+            KButton(String(localized: "Add notes"), icon: .add, size: .small) { isAdding = true }
+                .kTooltip(String(localized: "Put notes on the canvas; you can also drag them from the list"))
                 .kPopover(isPresented: $isAdding) {
                     AddToCanvasList(canvas: canvas, notes: model.nodes.filter { $0.id != canvas.nodeID }) { isAdding = false }
                 }
-            KButton("New group", icon: .group, size: .small) { Task { await canvas.addGroup() } }
-                .kTooltip(canvas.selection.isEmpty ? "Add a group" : "Group the selected notes")
+            KButton(String(localized: "New group"), icon: .group, size: .small) { Task { await canvas.addGroup() } }
+                .kTooltip(canvas.selection.isEmpty ? String(localized: "Add a group") : String(localized: "Group the selected notes"))
             Rectangle().fill(theme.line).frame(width: 1, height: 18).padding(.horizontal, 2)
-            KIconButton(.undo, title: "Undo (Command-Z)", size: .small) { undoManager?.undo() }
+            KIconButton(.undo, title: String(localized: "Undo (Command-Z)"), size: .small) { undoManager?.undo() }
                 .disabled(!canvas.canUndo)
-            KIconButton(.redo, title: "Redo (Shift-Command-Z)", size: .small) { undoManager?.redo() }
+            KIconButton(.redo, title: String(localized: "Redo (Shift-Command-Z)"), size: .small) { undoManager?.redo() }
                 .disabled(!canvas.canRedo)
         }
         .padding(.horizontal, KSpace.x3)
@@ -106,8 +106,8 @@ struct AddToCanvasList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Add notes")
-            KSearchField(placeholder: "Search notes", text: $query, size: .small)
+            KSectionLabel(String(localized: "Add notes"))
+            KSearchField(placeholder: String(localized: "Search notes"), text: $query, size: .small)
             KScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(shown) { note in
@@ -117,18 +117,18 @@ struct AddToCanvasList: View {
                         }) {
                             KCheckmark(isOn: on, side: 14)
                             NodeGlyphView(kind: note.kind)
-                            Text(note.title.isEmpty ? "Untitled" : note.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
+                            Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
                         }
                     }
                     if shown.isEmpty {
-                        Text(query.isEmpty ? "Every note is on the canvas." : "No note matches.")
+                        Text(query.isEmpty ? String(localized: "Every note is on the canvas.") : String(localized: "No note matches."))
                             .font(KFont.ui(12)).foregroundStyle(theme.muted).padding(KSpace.x3)
                     }
                 }
             }
             .frame(height: 260)
             HStack {
-                Text(chosen.isEmpty ? "" : "\(chosen.count) chosen").kLineStyle(10).foregroundStyle(theme.muted)
+                Text(chosen.isEmpty ? "" : String(localized: "\(chosen.count) chosen")).kLineStyle(10).foregroundStyle(theme.muted)
                 Spacer()
                 Button {
                     let picked = notes.filter { chosen.contains($0.id) }
@@ -337,7 +337,7 @@ struct CanvasCard: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 NodeGlyphView(kind: item.kind, size: 9)
-                Text(item.title.isEmpty ? "Untitled" : item.title)
+                Text(item.title.isEmpty ? String(localized: "Untitled") : item.title)
                     .font(KFont.ui(13, .semibold))
                     .foregroundStyle(theme.fg)
                     .lineLimit(item.position.collapsed ? 1 : 2)
@@ -374,16 +374,16 @@ struct CanvasCard: View {
 
     private func menu() -> [KMenuEntry] {
         var entries: [KMenuEntry] = [
-            .action("Open", icon: .note) { canvas.onOpen?(item.id) },
-            .action(item.position.collapsed ? "Show content" : "Show title only", icon: item.position.collapsed ? .expand : .text) {
+            .action(String(localized: "Open"), icon: .note) { canvas.onOpen?(item.id) },
+            .action(item.position.collapsed ? String(localized: "Show content") : String(localized: "Show title only"), icon: item.position.collapsed ? .expand : .text) {
                 Task { await canvas.toggleCollapsed(item.id) }
             },
         ]
         if canvas.items.contains(where: { $0.id != item.id }) {
-            entries.append(.action("Link to", icon: .link) { isLinking = true })
+            entries.append(.action(String(localized: "Link to"), icon: .link) { isLinking = true })
         }
         entries.append(.divider)
-        entries.append(.action("Remove from canvas", icon: .delete, isDestructive: true) {
+        entries.append(.action(String(localized: "Remove from canvas"), icon: .delete, isDestructive: true) {
             let ids = canvas.selection.contains(item.id) ? canvas.selection : [item.id]
             Task { await canvas.remove(ids) }
         })
@@ -402,19 +402,19 @@ struct CanvasLinkPicker: View {
     var body: some View {
         let others = canvas.items.filter { $0.id != item.id }
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Link to")
+            KSectionLabel(String(localized: "Link to"))
             KScrollView {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(others) { other in
                         KRow(isSelected: target == other.id, action: { target = other.id }) {
                             NodeGlyphView(kind: other.kind)
-                            Text(other.title.isEmpty ? "Untitled" : other.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
+                            Text(other.title.isEmpty ? String(localized: "Untitled") : other.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
                         }
                     }
                 }
             }
             .frame(height: min(220, CGFloat(others.count) * 34 + 4))
-            KSectionLabel("How they relate")
+            KSectionLabel(String(localized: "How they relate"))
             FlowRow(spacing: 6) {
                 ForEach(canvas.linkKinds.filter { $0.kind != LinkKindInfo.mentions }) { kind in
                     Button {
@@ -459,8 +459,8 @@ struct GroupBox: View {
                 }
                 .buttonStyle(KIconButtonStyle(size: .small))
                 .frame(width: 20, height: 20)
-                .accessibilityLabel(group.collapsed ? "Expand" : "Collapse")
-                Text(group.label.isEmpty ? "Group" : group.label)
+                .accessibilityLabel(group.collapsed ? String(localized: "Expand") : String(localized: "Collapse"))
+                Text(group.label.isEmpty ? String(localized: "Group") : group.label)
                     .kLineStyle(12)
                     .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
                     .lineLimit(1)
@@ -497,7 +497,7 @@ struct GroupBox: View {
                                 canvas.beginDrag()
                                 canvas.resizeGroup(group.id, by: CGSize(width: value.translation.width / zoom, height: value.translation.height / zoom))
                             }
-                            .onEnded { _ in Task { await canvas.endGroupDrag("Resize Group") } }
+                            .onEnded { _ in Task { await canvas.endGroupDrag(String(localized: "Resize Group")) } }
                     )
             }
         }
@@ -510,11 +510,11 @@ struct GroupBox: View {
                 .allowsHitTesting(false)
                 .kContextMenu {
                     [
-                        .action("Rename", icon: .edit) {
+                        .action(String(localized: "Rename"), icon: .edit) {
                             label = group.label
                             isRenaming = true
                         },
-                        .action("Remove group", icon: .delete, isDestructive: true) { Task { await canvas.removeGroup(group.id) } },
+                        .action(String(localized: "Remove group"), icon: .delete, isDestructive: true) { Task { await canvas.removeGroup(group.id) } },
                     ]
                 }
                 .kPopover(isPresented: $isRenaming) {
@@ -538,11 +538,11 @@ private struct GroupRenameCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KSectionLabel("Rename group")
-            KTextField("Label", text: $label, size: .small, onSubmit: rename)
+            KSectionLabel(String(localized: "Rename group"))
+            KTextField(String(localized: "Label"), text: $label, size: .small, onSubmit: rename)
             HStack(spacing: KSpace.x2) {
                 Spacer()
-                KButton("Cancel", kind: .ghost, size: .small, action: cancel)
+                KButton(String(localized: "Cancel"), kind: .ghost, size: .small, action: cancel)
                 Button(action: rename) { Text("Rename") }
                     .buttonStyle(KButtonStyle(kind: .primary, size: .small))
                     .keyboardShortcut(.defaultAction)
@@ -555,7 +555,7 @@ private struct GroupRenameCard: View {
 /// The corner a box is resized by: a grip drawn on the Knode grid.
 struct ResizeHandle: View {
     @Environment(\.kTheme) private var theme
-    private static let grip = KGlyph(rows: ["......#", ".......", "....#.#", ".......", "..#.#.#", ".......", "#.#.#.#"], title: "Resize")
+    private static let grip = KGlyph(rows: ["......#", ".......", "....#.#", ".......", "..#.#.#", ".......", "#.#.#.#"], title: String(localized: "Resize"))
 
     var body: some View {
         KIcon(Self.grip, points: 8.75, color: theme.muted.opacity(0.8))

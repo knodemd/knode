@@ -10,20 +10,20 @@ struct MoveProjectSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             if let done = move.move {
-                KSheetTitle(kicker: "Moved", title: "\(move.title) is in \(done.to.name) now", close: close)
-                KExplanation("You can also undo this later, from the project's history in \(done.to.name).")
+                KSheetTitle(kicker: String(localized: "Moved"), title: String(localized: "\(move.title) is in \(done.to.name) now"), close: close)
+                KExplanation(String(localized: "You can also undo this later, from the project's history in \(done.to.name)."))
                 error
                 HStack {
-                    KButton("Undo", icon: .undo, kind: .secondary) { Task { if await move.undo() { close() } } }
+                    KButton(String(localized: "Undo"), icon: .undo, kind: .secondary) { Task { if await move.undo() { close() } } }
                         .disabled(move.isBusy)
                     Spacer()
-                    KButton("Done", kind: .primary, action: close).keyboardShortcut(.defaultAction)
+                    KButton(String(localized: "Done"), kind: .primary, action: close).keyboardShortcut(.defaultAction)
                 }
             } else {
-                KSheetTitle(kicker: "Move project", title: "Move \(move.title) to another space", close: close)
+                KSheetTitle(kicker: String(localized: "Move project"), title: String(localized: "Move \(move.title) to another space"), close: close)
                 KDropdown(selection: Binding(get: { move.destination?.url }, set: { url in
                     Task { await move.choose(move.destinations.first { $0.url == url }) }
-                }), options: [KOption(URL?.none, "Choose a space")] + move.destinations.map { KOption(URL?.some($0.url), $0.name) })
+                }), options: [KOption(URL?.none, String(localized: "Choose a space"))] + move.destinations.map { KOption(URL?.some($0.url), $0.name) })
                     .disabled(move.isBusy)
                 if let preview = move.preview {
                     details(preview)
@@ -32,10 +32,10 @@ struct MoveProjectSheet: View {
                 }
                 error
                 HStack {
-                    KButton("Cancel", kind: .secondary, action: close)
+                    KButton(String(localized: "Cancel"), kind: .secondary, action: close)
                         .disabled(move.isBusy)
                     Spacer()
-                    KButton("Move project", kind: .primary) { Task { await move.confirm() } }
+                    KButton(String(localized: "Move project"), kind: .primary) { Task { await move.confirm() } }
                         .keyboardShortcut(.defaultAction)
                         .disabled(!move.canMove)
                 }
@@ -51,14 +51,14 @@ struct MoveProjectSheet: View {
         KScrollView {
             VStack(alignment: .leading, spacing: KSpace.x4) {
                 if !preview.conflicts.isEmpty {
-                    section("It cannot move now", preview.conflicts)
+                    section(String(localized: "It cannot move now"), preview.conflictTexts)
                 }
-                section("What moves", ProjectMoveModel.summary(of: preview))
+                section(String(localized: "What moves"), ProjectMoveModel.summary(of: preview))
                 if !preview.crossing.isEmpty {
-                    section("Links that will be lost", preview.crossing.map { "\($0.fromTitle) to \($0.toTitle) (\($0.kind))" })
+                    section(String(localized: "Links that will be lost"), preview.crossing.map { String(localized: "\($0.fromTitle) to \($0.toTitle) (\($0.kind))") })
                 }
                 if !preview.stays.isEmpty {
-                    section("What stays in \(preview.from.name)", preview.stays.map { "\($0.what): \($0.reason)" })
+                    section(String(localized: "What stays in \(preview.from.name)"), preview.stays.map { "\($0.what): \($0.reasonText)" })
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,15 +83,15 @@ struct ChangeParentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: "Project", title: "Where does \(choice.title) belong?",
-                        message: "It becomes part of the project you choose, and of no other.", close: close)
-            KDropdown(selection: $choice.parent, options: [KOption(Node.ID?.none, "No project")]
+            KSheetTitle(kicker: String(localized: "Project"), title: String(localized: "Where does \(choice.title) belong?"),
+                        message: String(localized: "It becomes part of the project you choose, and of no other."), close: close)
+            KDropdown(selection: $choice.parent, options: [KOption(Node.ID?.none, String(localized: "No project"))]
                 + choice.options.map { KOption(Node.ID?.some($0.id), $0.title, icon: .folder) })
             if let message = choice.errorMessage { KExplanation(message, size: 13) }
             HStack {
-                KButton("Cancel", kind: .secondary, action: close)
+                KButton(String(localized: "Cancel"), kind: .secondary, action: close)
                 Spacer()
-                KButton("Save", kind: .primary) { Task { if await choice.apply() { close() } } }
+                KButton(String(localized: "Save"), kind: .primary) { Task { if await choice.apply() { close() } } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(choice.isBusy)
             }
@@ -103,9 +103,9 @@ struct ChangeParentSheet: View {
 @MainActor
 func projectMenuEntries(_ project: ProjectSummary, model: AppModel) -> [KMenuEntry] {
     [
-        .action("Open", icon: .folder) { Task { await model.selectProject(project.id) } },
+        .action(String(localized: "Open"), icon: .folder) { Task { await model.selectProject(project.id) } },
         .divider,
-        .action("Change parent…", icon: .folder, isEnabled: model.canChangeParent) { Task { await model.askForParent(of: project.id, title: project.title) } },
-        .action("Move to space…", icon: .forward, isEnabled: model.canMoveProjects) { model.askToMove(project) },
+        .action(String(localized: "Change parent…"), icon: .folder, isEnabled: model.canChangeParent) { Task { await model.askForParent(of: project.id, title: project.title) } },
+        .action(String(localized: "Move to space…"), icon: .forward, isEnabled: model.canMoveProjects) { model.askToMove(project) },
     ]
 }

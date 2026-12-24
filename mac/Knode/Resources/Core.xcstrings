@@ -1,0 +1,3078 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "check.ambiguous_project" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ es una carpeta de proyecto de varios espacios (%2$@): sus conversaciones se guardan en todos, y un agente usa solo uno. Quita la carpeta de los espacios que no le corresponden (knode folders remove) o comprueba con --space."
+          }
+        }
+      }
+    },
+    "check.no_access" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no puede ver %2$@, así que allí no puede leer nada. Solo tú puedes cambiarlo: knode agents grant %1$@ %3$@ read|write."
+          }
+        }
+      }
+    },
+    "check.no_key" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa Knode sin clave de agente (%2$@), porque se configuró antes de que hubiera claves: no recibe nada. knode connect %3$@ le da una."
+          }
+        }
+      }
+    },
+    "check.no_space.missing" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El agente usa %1$@, que no existe en este Mac."
+          }
+        }
+      }
+    },
+    "check.no_space.none" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no tiene espacio predeterminado y los ajustes del agente no indican ninguno, así que no puede ver nada. knode init <name> crea uno."
+          }
+        }
+      }
+    },
+    "check.not_connected" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no está en los ajustes de %1$@. knode connect %2$@ lo añade."
+          }
+        }
+      }
+    },
+    "check.note.follows_folder" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ no tiene ningún espacio en sus ajustes, así que en %2$@ guarda en %3$@, el espacio de esa carpeta de proyecto."
+          }
+        }
+      }
+    },
+    "check.note.no_answer" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode Service no ha respondido, así que no se sabe qué acceso tiene el agente."
+          }
+        }
+      }
+    },
+    "check.note.no_project_folder" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguna carpeta de proyecto contiene %1$@: sus conversaciones van al espacio predeterminado."
+          }
+        }
+      }
+    },
+    "check.note.other_entry" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene otra entrada de Knode en %2$@ que usa otro espacio. El agente lee antes %3$@."
+          }
+        }
+      }
+    },
+    "check.note.read_only" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ solo puede leer %2$@: no puede guardar ahí."
+          }
+        }
+      }
+    },
+    "check.other_agent" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa Knode como si fuera el agente %2$@ (%3$@), con el acceso de ese agente. knode connect %4$@ lo configura con su nombre."
+          }
+        }
+      }
+    },
+    "check.revoked" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quitó el acceso a las claves de %1$@. knode connect %2$@ le da una nueva."
+          }
+        }
+      }
+    },
+    "check.unknown_agent" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no conoce el agente %1$@, porque no tiene clave. knode connect %2$@ le da una."
+          }
+        }
+      }
+    },
+    "check.wrong_space.default.flag" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa el espacio predeterminado, %2$@, y no %3$@, el que has pedido comprobar: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
+          }
+        }
+      }
+    },
+    "check.wrong_space.default.project" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa el espacio predeterminado, %2$@, y no %3$@, donde van las conversaciones de %6$@: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
+          }
+        }
+      }
+    },
+    "check.wrong_space.fixed.default" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el espacio predeterminado. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+          }
+        }
+      }
+    },
+    "check.wrong_space.fixed.flag" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el que has pedido comprobar. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+          }
+        }
+      }
+    },
+    "check.wrong_space.fixed.project" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, donde van las conversaciones de %7$@. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+          }
+        }
+      }
+    },
+    "check.wrong_space.folder" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usa el espacio de la carpeta en la que trabaja, pero no puede escribir en %2$@, donde van las conversaciones de %5$@, así que guarda en %3$@, el espacio predeterminado. Solo tú puedes cambiarlo: knode agents grant %1$@ %4$@ write."
+          }
+        }
+      }
+    },
+    "error.already_exists" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya existe algo con ese nombre."
+          }
+        }
+      }
+    },
+    "error.already_undone" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este cambio ya se ha deshecho."
+          }
+        }
+      }
+    },
+    "error.cannot_undo" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este cambio no se puede deshacer, o ya se ha deshecho."
+          }
+        }
+      }
+    },
+    "error.forbidden" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto solo lo puede hacer una persona, no un agente."
+          }
+        }
+      }
+    },
+    "error.no_access" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no tiene permiso para leer esto. Dale acceso total al disco en Ajustes del Sistema > Privacidad y seguridad."
+          }
+        }
+      }
+    },
+    "error.not_a_space" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto no es un espacio de Knode."
+          }
+        }
+      }
+    },
+    "error.not_found" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto ya no está en el espacio."
+          }
+        }
+      }
+    },
+    "error.unsupported" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio se hizo con una versión más nueva de Knode, o sus archivos no coinciden."
+          }
+        }
+      }
+    },
+    "folders.nested.captured" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ («%3$@») está dentro de %2$@ («%4$@»): sus conversaciones se guardan solo en «%3$@», no en «%4$@»."
+          }
+        }
+      }
+    },
+    "folders.nested.off" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ («%3$@») está dentro de %2$@ («%4$@»): sus conversaciones no se guardan, porque la captura está desactivada en «%3$@», y tampoco van a «%4$@»."
+          }
+        }
+      }
+    },
+    "folders.nested.one_space" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ está dentro de %2$@, las dos en «%3$@»: sus conversaciones van a su propio proyecto y no al de la carpeta que la contiene."
+          }
+        }
+      }
+    },
+    "folders.same.both" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan en los dos."
+          }
+        }
+      }
+    },
+    "folders.same.inner" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%3$@», porque en «%4$@» la captura está desactivada."
+          }
+        }
+      }
+    },
+    "folders.same.neither" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones no se guardan en ninguno, porque la captura está desactivada en los dos."
+          }
+        }
+      }
+    },
+    "folders.same.outer" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%4$@», porque en «%3$@» la captura está desactivada."
+          }
+        }
+      }
+    },
+    "icon.add" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir"
+          }
+        }
+      }
+    },
+    "icon.alerts" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisos"
+          }
+        }
+      }
+    },
+    "icon.archive" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivar"
+          }
+        }
+      }
+    },
+    "icon.attach" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjuntar"
+          }
+        }
+      }
+    },
+    "icon.back" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atrás"
+          }
+        }
+      }
+    },
+    "icon.bookmark" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marcador"
+          }
+        }
+      }
+    },
+    "icon.calendar" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendario"
+          }
+        }
+      }
+    },
+    "icon.canvas" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lienzo"
+          }
+        }
+      }
+    },
+    "icon.chat" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat"
+          }
+        }
+      }
+    },
+    "icon.close" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar"
+          }
+        }
+      }
+    },
+    "icon.cloud" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nube"
+          }
+        }
+      }
+    },
+    "icon.code" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código"
+          }
+        }
+      }
+    },
+    "icon.connect" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar"
+          }
+        }
+      }
+    },
+    "icon.copy" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar"
+          }
+        }
+      }
+    },
+    "icon.copyright" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copyright"
+          }
+        }
+      }
+    },
+    "icon.cut" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cortar"
+          }
+        }
+      }
+    },
+    "icon.delete" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar"
+          }
+        }
+      }
+    },
+    "icon.done" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo"
+          }
+        }
+      }
+    },
+    "icon.down" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abajo"
+          }
+        }
+      }
+    },
+    "icon.drag" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrastrar"
+          }
+        }
+      }
+    },
+    "icon.edit" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editar"
+          }
+        }
+      }
+    },
+    "icon.expand" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ampliar"
+          }
+        }
+      }
+    },
+    "icon.export" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar"
+          }
+        }
+      }
+    },
+    "icon.file" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo"
+          }
+        }
+      }
+    },
+    "icon.filter" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtro"
+          }
+        }
+      }
+    },
+    "icon.focus" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enfocar"
+          }
+        }
+      }
+    },
+    "icon.folder" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carpeta"
+          }
+        }
+      }
+    },
+    "icon.forward" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adelante"
+          }
+        }
+      }
+    },
+    "icon.grid" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuadrícula"
+          }
+        }
+      }
+    },
+    "icon.group" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grupo"
+          }
+        }
+      }
+    },
+    "icon.help" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayuda"
+          }
+        }
+      }
+    },
+    "icon.hide" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar"
+          }
+        }
+      }
+    },
+    "icon.history" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historial"
+          }
+        }
+      }
+    },
+    "icon.home" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicio"
+          }
+        }
+      }
+    },
+    "icon.image" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen"
+          }
+        }
+      }
+    },
+    "icon.import" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar"
+          }
+        }
+      }
+    },
+    "icon.info" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Información"
+          }
+        }
+      }
+    },
+    "icon.inspector" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspector"
+          }
+        }
+      }
+    },
+    "icon.keyCommand" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla Comando"
+          }
+        }
+      }
+    },
+    "icon.keyOption" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla Opción"
+          }
+        }
+      }
+    },
+    "icon.keyReturn" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla Retorno"
+          }
+        }
+      }
+    },
+    "icon.keyShift" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tecla Mayúsculas"
+          }
+        }
+      }
+    },
+    "icon.knode" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode"
+          }
+        }
+      }
+    },
+    "icon.license" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencia"
+          }
+        }
+      }
+    },
+    "icon.link" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlace"
+          }
+        }
+      }
+    },
+    "icon.list" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista"
+          }
+        }
+      }
+    },
+    "icon.mail" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correo"
+          }
+        }
+      }
+    },
+    "icon.map" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mapa"
+          }
+        }
+      }
+    },
+    "icon.menu" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menú"
+          }
+        }
+      }
+    },
+    "icon.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más"
+          }
+        }
+      }
+    },
+    "icon.node" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
+          }
+        }
+      }
+    },
+    "icon.note" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
+          }
+        }
+      }
+    },
+    "icon.paste" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pegar"
+          }
+        }
+      }
+    },
+    "icon.people" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personas"
+          }
+        }
+      }
+    },
+    "icon.pin" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fijar"
+          }
+        }
+      }
+    },
+    "icon.private" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privado"
+          }
+        }
+      }
+    },
+    "icon.profile" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Perfil"
+          }
+        }
+      }
+    },
+    "icon.redo" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rehacer"
+          }
+        }
+      }
+    },
+    "icon.rss" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "RSS"
+          }
+        }
+      }
+    },
+    "icon.save" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar"
+          }
+        }
+      }
+    },
+    "icon.search" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar"
+          }
+        }
+      }
+    },
+    "icon.select" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elegir"
+          }
+        }
+      }
+    },
+    "icon.settings" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustes"
+          }
+        }
+      }
+    },
+    "icon.show" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar"
+          }
+        }
+      }
+    },
+    "icon.sidebar" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Barra lateral"
+          }
+        }
+      }
+    },
+    "icon.sort" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordenar"
+          }
+        }
+      }
+    },
+    "icon.split" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dividir"
+          }
+        }
+      }
+    },
+    "icon.tag" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etiqueta"
+          }
+        }
+      }
+    },
+    "icon.tasks" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tareas"
+          }
+        }
+      }
+    },
+    "icon.terminal" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal"
+          }
+        }
+      }
+    },
+    "icon.text" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto"
+          }
+        }
+      }
+    },
+    "icon.tree" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Árbol"
+          }
+        }
+      }
+    },
+    "icon.undo" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deshacer"
+          }
+        }
+      }
+    },
+    "icon.up" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arriba"
+          }
+        }
+      }
+    },
+    "icon.warning" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aviso"
+          }
+        }
+      }
+    },
+    "icon.web" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web"
+          }
+        }
+      }
+    },
+    "icon.zoomIn" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acercar"
+          }
+        }
+      }
+    },
+    "icon.zoomOut" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alejar"
+          }
+        }
+      }
+    },
+    "importer.apple-mail" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Mail"
+          }
+        }
+      }
+    },
+    "importer.apple-mail.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El correo de Apple Mail en este Mac, o una carpeta de archivos .emlx"
+          }
+        }
+      }
+    },
+    "importer.apple-notes" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas de Apple"
+          }
+        }
+      }
+    },
+    "importer.apple-notes.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de la app Notas, o las que haya exportado"
+          }
+        }
+      }
+    },
+    "importer.bear" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bear"
+          }
+        }
+      }
+    },
+    "importer.bear.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de Bear: su base de datos, una copia de seguridad o una exportación"
+          }
+        }
+      }
+    },
+    "importer.claude-code-memory" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memoria de Claude Code"
+          }
+        }
+      }
+    },
+    "importer.claude-code-memory.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La memoria que Claude Code guarda de cada carpeta en la que trabaja"
+          }
+        }
+      }
+    },
+    "importer.evernote" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evernote"
+          }
+        }
+      }
+    },
+    "importer.evernote.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivos .enex de Evernote"
+          }
+        }
+      }
+    },
+    "importer.export" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportaciones de datos"
+          }
+        }
+      }
+    },
+    "importer.export.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una exportación de datos de Claude, ChatGPT o Gemini (Google Takeout)"
+          }
+        }
+      }
+    },
+    "importer.kindle" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kindle"
+          }
+        }
+      }
+    },
+    "importer.kindle.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subrayados de Kindle: My Clippings.txt o un cuaderno"
+          }
+        }
+      }
+    },
+    "importer.markdown" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markdown"
+          }
+        }
+      }
+    },
+    "importer.markdown.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una carpeta de archivos Markdown, como una bóveda de Obsidian, o un archivo .md"
+          }
+        }
+      }
+    },
+    "importer.mbox" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correo (mbox)"
+          }
+        }
+      }
+    },
+    "importer.mbox.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo .mbox: Gmail con Google Takeout, o un buzón que haya exportado otra app"
+          }
+        }
+      }
+    },
+    "importer.media" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos, vídeos y audio"
+          }
+        }
+      }
+    },
+    "importer.media.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotos, vídeos y archivos de audio, que se leen y se pasan a texto en este Mac"
+          }
+        }
+      }
+    },
+    "importer.notion" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notion"
+          }
+        }
+      }
+    },
+    "importer.notion.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una exportación de Notion en Markdown y CSV"
+          }
+        }
+      }
+    },
+    "importer.pdf" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PDF"
+          }
+        }
+      }
+    },
+    "importer.pdf.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un documento PDF"
+          }
+        }
+      }
+    },
+    "importer.readwise" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Readwise"
+          }
+        }
+      }
+    },
+    "importer.readwise-api" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API de Readwise"
+          }
+        }
+      }
+    },
+    "importer.readwise-api.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los subrayados de Readwise con su API: lo que ha cambiado desde la última vez"
+          }
+        }
+      }
+    },
+    "importer.readwise.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una exportación de Readwise en CSV o Markdown"
+          }
+        }
+      }
+    },
+    "importer.session" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesiones de agentes"
+          }
+        }
+      }
+    },
+    "importer.session.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo de sesión de Claude Code o Codex"
+          }
+        }
+      }
+    },
+    "importer.slack" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación de Slack"
+          }
+        }
+      }
+    },
+    "importer.slack.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una exportación de un espacio de trabajo de Slack"
+          }
+        }
+      }
+    },
+    "importer.telegram" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación de Telegram"
+          }
+        }
+      }
+    },
+    "importer.telegram.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una exportación de Telegram Desktop en JSON"
+          }
+        }
+      }
+    },
+    "importer.web" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Páginas web"
+          }
+        }
+      }
+    },
+    "importer.web.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una página web guardada, o descargada de su dirección"
+          }
+        }
+      }
+    },
+    "importer.whatsapp" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportación de WhatsApp"
+          }
+        }
+      }
+    },
+    "importer.whatsapp.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un chat exportado de WhatsApp"
+          }
+        }
+      }
+    },
+    "kind.canvas" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lienzo"
+          }
+        }
+      }
+    },
+    "kind.conversation" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversación"
+          }
+        }
+      }
+    },
+    "kind.decision" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decisión"
+          }
+        }
+      }
+    },
+    "kind.event" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evento"
+          }
+        }
+      }
+    },
+    "kind.file" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivo"
+          }
+        }
+      }
+    },
+    "kind.idea" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Idea"
+          }
+        }
+      }
+    },
+    "kind.mail" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correo"
+          }
+        }
+      }
+    },
+    "kind.meeting" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reunión"
+          }
+        }
+      }
+    },
+    "kind.message" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensaje"
+          }
+        }
+      }
+    },
+    "kind.note" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nota"
+          }
+        }
+      }
+    },
+    "kind.person" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persona"
+          }
+        }
+      }
+    },
+    "kind.photo" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto"
+          }
+        }
+      }
+    },
+    "kind.project" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyecto"
+          }
+        }
+      }
+    },
+    "kind.recording" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabación"
+          }
+        }
+      }
+    },
+    "kind.source" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuente"
+          }
+        }
+      }
+    },
+    "link.answers" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "responde a"
+          }
+        }
+      }
+    },
+    "link.answers.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota de origen responde a una pregunta de la de destino."
+          }
+        }
+      }
+    },
+    "link.answers.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "respondida por"
+          }
+        }
+      }
+    },
+    "link.contradicts" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contradice a"
+          }
+        }
+      }
+    },
+    "link.contradicts.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota de origen dice lo contrario que la de destino."
+          }
+        }
+      }
+    },
+    "link.contradicts.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contradicha por"
+          }
+        }
+      }
+    },
+    "link.derived-from" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sale de"
+          }
+        }
+      }
+    },
+    "link.derived-from.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota de origen se hizo a partir de la de destino."
+          }
+        }
+      }
+    },
+    "link.derived-from.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "origen de"
+          }
+        }
+      }
+    },
+    "link.mentions" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "menciona"
+          }
+        }
+      }
+    },
+    "link.mentions.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto de la nota de origen tiene un [[enlace]] a la de destino."
+          }
+        }
+      }
+    },
+    "link.mentions.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mencionada en"
+          }
+        }
+      }
+    },
+    "link.part-of" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parte de"
+          }
+        }
+      }
+    },
+    "link.part-of.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota de origen es parte de la de destino."
+          }
+        }
+      }
+    },
+    "link.part-of.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contiene"
+          }
+        }
+      }
+    },
+    "link.related" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "relacionada con"
+          }
+        }
+      }
+    },
+    "link.related.description" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas están relacionadas."
+          }
+        }
+      }
+    },
+    "link.related.inverse" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "relacionada con"
+          }
+        }
+      }
+    },
+    "move.already_there" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ya tiene «%2$@»"
+          }
+        }
+      }
+    },
+    "move.deleted_there" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tiene borrada una nota que es la misma que «%2$@». Recupérala o elimínala del todo allí antes"
+          }
+        }
+      }
+    },
+    "move.same_space" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya está en ese espacio"
+          }
+        }
+      }
+    },
+    "move.stays.canvas" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "los lienzos se quedan, porque pertenecen al espacio"
+          }
+        }
+      }
+    },
+    "move.stays.file" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "su archivo no está en este espacio en este dispositivo"
+          }
+        }
+      }
+    },
+    "move.stays.folder" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ya tiene esta carpeta, y sus conversaciones van a los dos espacios"
+          }
+        }
+      }
+    },
+    "onboarding.canvas" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: el diseño de este lienzo de Obsidian no se convierte. Revísalo aparte."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.credentials" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos que pueden tener contraseñas o claves. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.credentials.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos que pueden tener contraseñas o claves. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.generated" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: carpetas generadas o de dependencias. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.generated.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: carpetas generadas o de dependencias. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.hidden" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos y carpetas ocultos. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.hidden.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos y carpetas ocultos. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.linked" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: copias de git enlazadas. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.linked.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: copias de git enlazadas. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.non_utf8" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos cuyo nombre no está en UTF-8. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.non_utf8.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos cuyo nombre no está en UTF-8. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.oversized" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos demasiado grandes. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.oversized.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: archivos demasiado grandes. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.spaces" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: espacios de Knode dentro de la carpeta. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.spaces.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: espacios de Knode dentro de la carpeta. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.submodules" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: submódulos de git (el contenido de otro repositorio). En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.submodules.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: submódulos de git (el contenido de otro repositorio). En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.symlinks" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: enlaces simbólicos. En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.symlinks.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: enlaces simbólicos. En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.worktrees" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: worktrees de git (otra copia de un repositorio que ya está en la carpeta, o que se guarda en otro sitio). En total, %1$@: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.excluded.worktrees.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan fuera: worktrees de git (otra copia de un repositorio que ya está en la carpeta, o que se guarda en otro sitio). En total, %1$@: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.limits" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La propuesta sale solo de tus carpetas: no hay resúmenes de IA ni decisiones deducidas. Revisa a qué proyecto va cada nota. Tus archivos originales no cambian, y lo que cambies en Knode no vuelve a ellos. Los plugins no se traen. Antes de conectar un agente externo, comprueba si hay información privada en los documentos."
+          }
+        }
+      }
+    },
+    "onboarding.missing_attachments" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjuntos que no se han encontrado en la carpeta, o que coinciden con varios archivos: %1$@. Se quedan como están escritos: %2$@."
+          }
+        }
+      }
+    },
+    "onboarding.missing_attachments.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjuntos que no se han encontrado en la carpeta, o que coinciden con varios archivos: %1$@. Se quedan como están escritos: %2$@ y %3$@ más."
+          }
+        }
+      }
+    },
+    "onboarding.not_utf8" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: no se importa porque no es Markdown en UTF-8."
+          }
+        }
+      }
+    },
+    "onboarding.plugin_code" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: puede tener código de un plugin o de una plantilla. Se conserva como texto y no se ejecuta."
+          }
+        }
+      }
+    },
+    "onboarding.tracked" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentos sin marcar porque git los sigue en los repositorios de esta carpeta: %1$@ (%2$@). Viven con su código, donde los agentes los leen, y una copia aquí no seguiría sus cambios. Marca los que quieras traer de todas formas."
+          }
+        }
+      }
+    },
+    "onboarding.tracked.more" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentos sin marcar porque git los sigue en los repositorios de esta carpeta: %1$@ (%2$@ y %3$@ más). Viven con su código, donde los agentes los leen, y una copia aquí no seguiría sus cambios. Marca los que quieras traer de todas formas."
+          }
+        }
+      }
+    },
+    "remote.no_free_port" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale ya usa sus puertos públicos 443, 8443 y 10000 para otras cosas. Libera uno e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "remote.not_installed" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instala Tailscale desde https://tailscale.com/download, ábrelo e inicia sesión. Es gratis para uso personal. Después, inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "remote.not_running" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Tailscale, inicia sesión y actívalo, con MagicDNS activado en tu red."
+          }
+        }
+      }
+    },
+    "remote.too_old" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiza Tailscale. Las versiones anteriores permiten que cualquiera en internet mantenga ocupado este ordenador cuando se publica algo."
+          }
+        }
+      }
+    },
+    "search.paused.battery" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el Mac funciona con batería"
+          }
+        }
+      }
+    },
+    "search.words.downloading" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de búsqueda se está descargando, y solo pasa una vez, así que esta búsqueda ha sido por palabras. La búsqueda por significado empieza cuando esté listo."
+          }
+        }
+      }
+    },
+    "search.words.failed" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido interpretar lo que buscas, así que esta búsqueda ha sido por palabras."
+          }
+        }
+      }
+    },
+    "search.words.new_model" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio se está preparando otra vez con un modelo de búsqueda nuevo, así que esta búsqueda ha sido por palabras."
+          }
+        }
+      }
+    },
+    "search.words.no_model" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido preparar el modelo de búsqueda, así que esta búsqueda ha sido por palabras."
+          }
+        }
+      }
+    },
+    "search.words.not_indexed" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio aún no está preparado para buscar por significado, así que esta búsqueda ha sido por palabras. Se prepara solo, en segundo plano."
+          }
+        }
+      }
+    },
+    "search.words.not_running" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda por significado no está en marcha en este Knode Service, así que esta búsqueda ha sido por palabras."
+          }
+        }
+      }
+    },
+    "search.words.off" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda por significado está desactivada, así que esta búsqueda ha sido por palabras. Puedes activarla en Ajustes > Búsqueda."
+          }
+        }
+      }
+    },
+    "search.words.unavailable" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versión de Knode busca solo por palabras: la búsqueda por significado aún no está disponible en este sistema."
+          }
+        }
+      }
+    },
+    "search.words.waiting" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas que aún no están preparadas para buscar por significado, y que se encuentran solo por sus palabras: %1$@."
+          }
+        }
+      }
+    },
+    "source.apple-mail" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Mail"
+          }
+        }
+      }
+    },
+    "source.apple-mail.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El correo de todas las cuentas de Apple Mail en este Mac: Gmail, iCloud, Outlook, Exchange, IMAP"
+          }
+        }
+      }
+    },
+    "source.calendar" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendario"
+          }
+        }
+      }
+    },
+    "source.calendar.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los eventos de los calendarios de este Mac. Los lee la app Knode"
+          }
+        }
+      }
+    },
+    "source.error.needs-update" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta fuente ha cambiado su forma de guardar los datos y esta versión de Knode no la entiende."
+          }
+        }
+      }
+    },
+    "source.error.permission" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falta un permiso. Dale a Knode acceso total al disco, o a los datos de esta app, en Ajustes del Sistema > Privacidad y seguridad."
+          }
+        }
+      }
+    },
+    "source.error.sign-in" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay que volver a iniciar sesión."
+          }
+        }
+      }
+    },
+    "source.error.unavailable" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta fuente no está disponible en este Mac."
+          }
+        }
+      }
+    },
+    "source.gmail" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gmail"
+          }
+        }
+      }
+    },
+    "source.gmail.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El correo de tu cuenta de Google, con Iniciar sesión con Google"
+          }
+        }
+      }
+    },
+    "source.imap" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correo (IMAP)"
+          }
+        }
+      }
+    },
+    "source.imap.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El correo de cualquier cuenta por IMAP con una contraseña de app: Gmail, iCloud, Fastmail, Yahoo, Outlook o tu propio servidor"
+          }
+        }
+      }
+    },
+    "source.imessage" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensajes"
+          }
+        }
+      }
+    },
+    "source.imessage.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las conversaciones de iMessage y SMS de Mensajes en este Mac"
+          }
+        }
+      }
+    },
+    "source.photos-library" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fototeca"
+          }
+        }
+      }
+    },
+    "source.photos-library.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las fotos y los vídeos de los álbumes que elijas en Fotos en este Mac. Los lee la app Knode"
+          }
+        }
+      }
+    },
+    "source.slack" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slack"
+          }
+        }
+      }
+    },
+    "source.slack.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los canales, los mensajes de grupo y los mensajes directos que tienes en Slack"
+          }
+        }
+      }
+    },
+    "source.telegram" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telegram"
+          }
+        }
+      }
+    },
+    "source.telegram.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus chats de Telegram según llegan, con la API oficial de Telegram"
+          }
+        }
+      }
+    },
+    "source.voice-memos" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas de Voz"
+          }
+        }
+      }
+    },
+    "source.voice-memos.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones de Notas de Voz de este Mac, y las de tu iPhone sincronizadas con iCloud"
+          }
+        }
+      }
+    },
+    "source.whatsapp-mac" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WhatsApp para Mac"
+          }
+        }
+      }
+    },
+    "source.whatsapp-mac.reads" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats de WhatsApp para Mac"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

@@ -136,7 +136,7 @@ public actor ServiceSpaceStore: CoeditingStore {
         let params: [String: JSONValue] = ["space": .string(path), "query": .string(query), "limit": .int(Self.searchLimit), "mode": .string(mode.rawValue)]
         let data = try await callJSON("search", params)
         if let results = try? ServiceConnection.decoder.decode(WireSearchResults.self, from: data) {
-            return SearchResults(mode: SearchMode(rawValue: results.mode) ?? .words, hits: results.hits.map(SearchHit.init), note: results.note)
+            return SearchResults(mode: SearchMode(rawValue: results.mode) ?? .words, hits: results.hits.map(SearchHit.init), note: results.notice?.text ?? results.note)
         }
         // A service from before `mode` answers with the bare list, ranked as words and meaning.
         let hits = try ServiceConnection.decoder.decode([WireHit].self, from: data)
@@ -488,6 +488,7 @@ struct WireSearchResults: Decodable, Sendable {
     var mode: String
     var hits: [WireHit]
     var note: String?
+    var notice: CoreNotice?
 }
 
 extension SearchHit {

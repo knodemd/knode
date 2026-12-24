@@ -35,7 +35,7 @@ extension RoutingSpaceStore: PhotosBackend {
     private func photos<T: Sendable>(_ space: Space.ID, _ work: (any PhotoStore) async throws -> T) async throws -> T {
         try await route(space) { store in
             guard let store = store as? any PhotoStore else {
-                throw SpaceStoreError.unsupported("this space keeps no photos")
+                throw SpaceStoreError.unsupported(String(localized: "this space keeps no photos"))
             }
             return try await work(store)
         }

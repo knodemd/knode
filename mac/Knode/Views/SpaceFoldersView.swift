@@ -10,7 +10,7 @@ struct SpaceFoldersSheet: View {
 
     var body: some View {
         KSheetSurface(width: 580) {
-            KSheetTitle(kicker: "Folders and capture", title: folders?.spaceName ?? url.deletingPathExtension().lastPathComponent, close: close)
+            KSheetTitle(kicker: String(localized: "Folders and capture"), title: folders?.spaceName ?? url.deletingPathExtension().lastPathComponent, close: close)
             if let folders {
                 SpaceFoldersForm(folders: folders)
             } else {
@@ -52,10 +52,10 @@ struct SpacesSettingsView: View {
     var body: some View {
         Group {
             if spaces.isEmpty {
-                KEmptyState(icon: .folder, title: "No spaces", message: "Create or open a space to choose the folders that feed it.")
+                KEmptyState(icon: .folder, title: String(localized: "No spaces"), message: String(localized: "Create or open a space to choose the folders that feed it."))
             } else {
                 KSettingsPane {
-                    KSettingRow("Space", detail: "The folders that feed it, and whether it captures agent conversations.") {
+                    KSettingRow(String(localized: "Space"), detail: String(localized: "The folders that feed it, and whether it captures agent conversations.")) {
                         KDropdown(selection: $selection, options: spaces.map { item in
                             KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name)
                         })
@@ -93,18 +93,18 @@ struct SpaceFoldersForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x6) {
-            KSettingsSection("Capture") {
-                KSettingToggle("Capture agent conversations into this space",
+            KSettingsSection(String(localized: "Capture")) {
+                KSettingToggle(String(localized: "Capture agent conversations into this space"),
                                detail: folders.captureWaits
-                                   ? "Waiting until \(folders.spaceName) is set up. Turn it on to keep your conversations from now on, or add a folder or a note."
-                                   : "Off, nothing captured is written to \(folders.spaceName), whatever its folders say.",
+                                   ? String(localized: "Waiting until \(folders.spaceName) is set up. Turn it on to keep your conversations from now on, or add a folder or a note.")
+                                   : String(localized: "Off, nothing captured is written to \(folders.spaceName), whatever its folders say."),
                                isOn: Binding(get: { folders.captures }, set: { on in Task { await folders.setCaptureEnabled(on) } }))
                     .disabled(!folders.isLoaded || folders.isBusy)
                 KHairline()
                 RoutingExplanation()
             }
 
-            KSettingsSection("Folders") {
+            KSettingsSection(String(localized: "Folders")) {
                 AddFolderMenu { kind, url, agent in
                     if kind == .project {
                         confirmProject(at: url)
@@ -115,7 +115,7 @@ struct SpaceFoldersForm: View {
                 .disabled(!folders.isLoaded || folders.isBusy)
             } content: {
                 if folders.isLoaded, folders.folders.isEmpty {
-                    KExplanation("Add the folder where a project's files live, then repeat for your other projects. Each project folder adds the project of the same name to this space. Importing notes and connecting an agent are separate steps.", size: 13)
+                    KExplanation(String(localized: "Add the folder where a project's files live, then repeat for your other projects. Each project folder adds the project of the same name to this space. Importing notes and connecting an agent are separate steps."), size: 13)
                 }
                 if let notice = folders.notice {
                     KExplanation(notice, size: 13)
@@ -128,9 +128,9 @@ struct SpaceFoldersForm: View {
                 }
             }
 
-            KSettingsSection("Use a project with an agent") {
-                KExplanation("Check the agent's access in Settings > Agents. Adding a project folder does not connect an agent, change the space it uses, or import the folder's notes. Every project in this space shares the space's access.")
-                KExplanation("After connecting, ask the agent to save a project decision in Knode. Start a fresh session and ask it to retrieve that decision and the next action. Keep build and execution rules in your repository instructions.")
+            KSettingsSection(String(localized: "Use a project with an agent")) {
+                KExplanation(String(localized: "Check the agent's access in Settings > Agents. Adding a project folder does not connect an agent, change the space it uses, or import the folder's notes. Every project in this space shares the space's access."))
+                KExplanation(String(localized: "After connecting, ask the agent to save a project decision in Knode. Start a fresh session and ask it to retrieve that decision and the next action. Keep build and execution rules in your repository instructions."))
             }
             if let error = folders.errorMessage {
                 KErrorText(error)
@@ -147,9 +147,9 @@ struct SpaceFoldersForm: View {
 
     private func confirmRemove(_ folder: SpaceFolder) {
         overlays?.confirmation = KConfirmation(
-            title: "Remove \(FolderRow.displayPath(folder))?",
+            title: String(localized: "Remove \(FolderRow.displayPath(folder))?"),
             message: Self.removeMessage(for: folder),
-            confirmTitle: "Remove folder",
+            confirmTitle: String(localized: "Remove folder"),
             isDestructive: true
         ) { [folders] in Task { await folders.remove(folder) } }
     }
@@ -158,16 +158,16 @@ struct SpaceFoldersForm: View {
 extension SpaceFoldersForm {
     /// What removing a folder keeps: everything captured or imported, and a project folder's project.
     static func removeMessage(for folder: SpaceFolder) -> String {
-        let kept = "The space stops being fed by it. Nothing already captured or imported from it is removed."
+        let kept = String(localized: "The space stops being fed by it. Nothing already captured or imported from it is removed.")
         guard let project = folder.project else { return kept }
-        return kept + " The project \u{201C}\(project.title)\u{201D} and its notes stay."
+        return kept + " " + String(localized: "The project \u{201C}\(project.title)\u{201D} and its notes stay.")
     }
 }
 
 /// How captured conversations find their space, in two sentences (specification, section 15.5).
 struct RoutingExplanation: View {
     var body: some View {
-        KExplanation("A conversation an agent holds in a project folder is captured into every space that lists the folder with capture on; one held anywhere else goes to the space used for agents and capture. Turn capture off for a project and nothing of it is kept, in any space.")
+        KExplanation(String(localized: "A conversation an agent holds in a project folder is captured into every space that lists the folder with capture on; one held anywhere else goes to the space used for agents and capture. Turn capture off for a project and nothing of it is kept, in any space."))
     }
 }
 
@@ -208,9 +208,9 @@ struct FolderRow: View {
                 HStack(spacing: 6) {
                     Text(kindLabel).font(KFont.ui(12)).foregroundStyle(theme.muted).lineLimit(2)
                     if folder.isMissing {
-                        KChip("Not on this Mac", icon: .warning)
+                        KChip(String(localized: "Not on this Mac"), icon: .warning)
                             .fixedSize()
-                            .kTooltip("The folder is kept and skipped until it exists here.")
+                            .kTooltip(String(localized: "The folder is kept and skipped until it exists here."))
                     }
                 }
             }
@@ -223,27 +223,31 @@ struct FolderRow: View {
                     .kTooltip(captureLabel)
                     .disabled(isBusy)
             }
-            KIconButton(.delete, title: "Remove this folder from the space", size: .small, action: remove)
+            KIconButton(.delete, title: String(localized: "Remove this folder from the space"), size: .small, action: remove)
                 .disabled(isBusy)
         }
     }
 
     private var kindLabel: String {
         switch folder.knownKind {
-        case .project: "\(projectName), \(!folder.capture ? "capture off: nothing of it is kept" : spaceCaptures ? "captured into \(spaceName)" : "goes to \(spaceName), where capture is off")"
-        case .notes: folder.capture ? "Notes" : "Notes, not read"
-        case .agent: "Sessions of \(folder.agent.map(CaptureAgent.name(of:)) ?? "an agent")\(folder.capture ? "" : ", not read")"
-        case nil: "\(folder.kind.capitalized) folder, from a newer version of Knode"
+        case .project where !folder.capture: String(localized: "\(projectName), capture off: nothing of it is kept")
+        case .project where spaceCaptures: String(localized: "\(projectName), captured into \(spaceName)")
+        case .project: String(localized: "\(projectName), goes to \(spaceName), where capture is off")
+        case .notes: folder.capture ? String(localized: "Notes") : String(localized: "Notes, not read")
+        case .agent:
+            folder.capture ? String(localized: "Sessions of \(folder.agent.map(CaptureAgent.name(of:)) ?? String(localized: "an agent"))")
+                : String(localized: "Sessions of \(folder.agent.map(CaptureAgent.name(of:)) ?? String(localized: "an agent")), not read")
+        case nil: String(localized: "\(folder.kind.capitalized) folder, from a newer version of Knode")
         }
     }
 
     /// The project a project folder holds, by name, when the space has it.
     private var projectName: String {
-        folder.project.map { "Project \u{201C}\($0.title)\u{201D}" } ?? "Project"
+        folder.project.map { String(localized: "Project \u{201C}\($0.title)\u{201D}") } ?? String(localized: "Project")
     }
 
     private var captureLabel: String {
-        folder.knownKind == .project ? "Capture conversations held in this project" : "Read this folder"
+        folder.knownKind == .project ? String(localized: "Capture conversations held in this project") : String(localized: "Read this folder")
     }
 
     static func glyph(_ kind: SpaceFolder.Kind?) -> KGlyph {
@@ -268,18 +272,18 @@ struct AddFolderMenu: View {
     var body: some View {
         KMenuButton(style: .secondary) {
             var entries: [KMenuEntry] = [
-                .action("Project folder", icon: FolderRow.glyph(.project)) {
-                    choose(.project, message: "Agent conversations held in this folder, or in any folder inside it, are captured into this space.")
+                .action(String(localized: "Project folder"), icon: FolderRow.glyph(.project)) {
+                    choose(.project, message: String(localized: "Agent conversations held in this folder, or in any folder inside it, are captured into this space."))
                 },
-                .action("Notes folder", icon: FolderRow.glyph(.notes)) {
-                    choose(.notes, message: "A folder of Markdown notes for this space.")
+                .action(String(localized: "Notes folder"), icon: FolderRow.glyph(.notes)) {
+                    choose(.notes, message: String(localized: "A folder of Markdown notes for this space."))
                 },
                 .divider,
-                .section("Agent folder"),
+                .section(String(localized: "Agent folder")),
             ]
             for agent in CaptureAgent.all {
                 entries.append(.action(agent.name, icon: FolderRow.glyph(.agent)) {
-                    choose(.agent, agent: agent.id, message: "A folder where \(agent.name) keeps its sessions, read by capture besides its usual folder.")
+                    choose(.agent, agent: agent.id, message: String(localized: "A folder where \(agent.name) keeps its sessions, read by capture besides its usual folder."))
                 })
             }
             return entries
@@ -290,7 +294,7 @@ struct AddFolderMenu: View {
     }
 
     private func choose(_ kind: SpaceFolder.Kind, agent: String? = nil, message: String) {
-        if let url = SpacePanels.chooseFolder(title: "Add a Folder", message: message) {
+        if let url = SpacePanels.chooseFolder(title: String(localized: "Add a Folder"), message: message) {
             add(kind, url, agent)
         }
     }
@@ -318,22 +322,22 @@ struct AddProjectSheet: View {
 
     var body: some View {
         KSheetSurface(width: 540) {
-            KSheetTitle(kicker: "Project folder", title: "Add to \(project.spaceName)", close: close)
+            KSheetTitle(kicker: String(localized: "Project folder"), title: String(localized: "Add to \(project.spaceName)"), close: close)
             Text(project.url.path(percentEncoded: false)).font(KFont.mono(12)).textSelection(.enabled)
-            KExplanation("The folder where this project's files live. Knode does not move its files or import its notes.")
+            KExplanation(String(localized: "The folder where this project's files live. Knode does not move its files or import its notes."))
             KExplanation(Self.projectExplanation(for: project.url))
             FolderOverlapsView(overlaps: overlaps, spaceName: project.spaceName)
-            KToggle("Capture conversations held in this folder", isOn: $capture)
+            KToggle(String(localized: "Capture conversations held in this folder"), isOn: $capture)
             KExplanation(capture
-                ? "Conversations agents hold in this folder, or in any folder inside it, are captured into this space while capture is on for the space and for Knode Service."
-                : "Nothing agents say in this folder is captured, in any space. Agents can still save notes through MCP when they can write to this space.")
+                ? String(localized: "Conversations agents hold in this folder, or in any folder inside it, are captured into this space while capture is on for the space and for Knode Service.")
+                : String(localized: "Nothing agents say in this folder is captured, in any space. Agents can still save notes through MCP when they can write to this space."))
             if !project.spaceCaptureEnabled {
-                KExplanation("Capture is off for \(project.spaceName). Adding this folder does not turn it on.")
+                KExplanation(String(localized: "Capture is off for \(project.spaceName). Adding this folder does not turn it on."))
             }
             HStack {
-                KButton("Cancel", kind: .secondary, action: close)
+                KButton(String(localized: "Cancel"), kind: .secondary, action: close)
                 Spacer()
-                KButton("Add project folder", icon: .add, kind: .primary) {
+                KButton(String(localized: "Add project folder"), icon: .add, kind: .primary) {
                     close()
                     project.add(capture)
                 }
@@ -350,8 +354,8 @@ struct AddProjectSheet: View {
     /// What adding the folder does to the projects of the space.
     static func projectExplanation(for url: URL) -> String {
         guard let name = SpaceFolder.projectName(for: url) else {
-            return "This folder has no name of its own, so no project is added for it."
+            return String(localized: "This folder has no name of its own, so no project is added for it.")
         }
-        return "Adds the project \u{201C}\(name)\u{201D} to this space, or uses the one of that name it already has. If another folder named \u{201C}\(name)\u{201D} holds that project, this one gets its own, named after its parent folder too. Removing the folder later keeps the project and its notes."
+        return String(localized: "Adds the project \u{201C}\(name)\u{201D} to this space, or uses the one of that name it already has. If another folder named \u{201C}\(name)\u{201D} holds that project, this one gets its own, named after its parent folder too. Removing the folder later keeps the project and its notes.")
     }
 }

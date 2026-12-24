@@ -11,15 +11,15 @@ enum SummarizerUnavailableReason: Hashable, Sendable {
     var message: String {
         switch self {
         case .appleIntelligenceNotEnabled:
-            "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept."
+            String(localized: "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept.")
         case .deviceNotEligible:
-            "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept."
+            String(localized: "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept.")
         case .modelNotReady:
-            "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept."
+            String(localized: "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept.")
         case .unsupportedLanguage(let language):
-            "Apple's on-device model does not write in \(language) yet. The transcript is kept."
+            String(localized: "Apple's on-device model does not write in \(language) yet. The transcript is kept.")
         case .other(let reason):
-            "Minutes cannot be written on this Mac: \(reason). The transcript is kept."
+            String(localized: "Minutes cannot be written on this Mac: \(reason). The transcript is kept.")
         }
     }
 }
@@ -36,7 +36,7 @@ enum SummarizerError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unavailable(let reason): reason.message
-        case .emptyTranscript: "The transcript is empty, so there is nothing to write minutes from."
+        case .emptyTranscript: String(localized: "The transcript is empty, so there is nothing to write minutes from.")
         }
     }
 }

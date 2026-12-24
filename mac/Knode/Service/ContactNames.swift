@@ -194,6 +194,6 @@ enum ContactNamesError: LocalizedError {
     case denied
 
     var errorDescription: String? {
-        "Knode can't read Contacts. Allow Knode in System Settings > Privacy & Security > Contacts, then turn names on again."
+        String(localized: "Knode can't read Contacts. Allow Knode in System Settings > Privacy & Security > Contacts, then turn names on again.")
     }
 }

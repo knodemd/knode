@@ -8,8 +8,8 @@ enum RecordingMode: Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .online: "Meeting"
-        case .inPerson: "In person"
+        case .online: String(localized: "Meeting")
+        case .inPerson: String(localized: "In person")
         }
     }
 }
@@ -73,8 +73,8 @@ struct FinishedRecording: Hashable, Sendable {
 
 /// A stretch of speech, in milliseconds from the start of the recording.
 struct TranscriptSegment: Hashable, Sendable, Codable {
-    static let me = "Me"
-    static let others = "Others"
+    static let me = String(localized: "Me")
+    static let others = String(localized: "Others")
     /// The speaker stored for words heard by one microphone in a room, where no one is told apart.
     static let unnamedSpeaker = "Speaker"
 

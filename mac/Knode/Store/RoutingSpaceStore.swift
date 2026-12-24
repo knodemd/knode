@@ -340,7 +340,7 @@ extension RoutingSpaceStore: MapStore, AttachmentStore {
     private func map<T: Sendable>(_ space: Space.ID, retry: Bool = true, _ work: (any MapStore & AttachmentStore) async throws -> T) async throws -> T {
         try await route(space, retry: retry) { store in
             guard let store = store as? any MapStore & AttachmentStore else {
-                throw SpaceStoreError.unsupported("this space has no map")
+                throw SpaceStoreError.unsupported(String(localized: "this space has no map"))
             }
             return try await work(store)
         }
@@ -364,7 +364,7 @@ extension RoutingSpaceStore: DeletedNotesStore {
     private func deleted<T: Sendable>(_ space: Space.ID, retry: Bool = true, _ work: (any DeletedNotesStore) async throws -> T) async throws -> T {
         try await route(space, retry: retry) { store in
             guard let store = store as? any DeletedNotesStore else {
-                throw SpaceStoreError.unsupported("this space has no Markdown folder")
+                throw SpaceStoreError.unsupported(String(localized: "this space has no Markdown folder"))
             }
             return try await work(store)
         }
@@ -424,7 +424,7 @@ extension RoutingSpaceStore: RecordingsBackend {
     private func recordings<T: Sendable>(_ space: Space.ID, retry: Bool = true, _ work: (any RecordingStore) async throws -> T) async throws -> T {
         try await route(space, retry: retry) { store in
             guard let store = store as? any RecordingStore else {
-                throw SpaceStoreError.unsupported("this space keeps no recordings")
+                throw SpaceStoreError.unsupported(String(localized: "this space keeps no recordings"))
             }
             return try await work(store)
         }

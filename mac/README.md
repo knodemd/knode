@@ -529,6 +529,25 @@ the values from GitHub Actions secrets; see the handbook, chapter 7.
 
 `Knode.xcodeproj` is generated: after adding or moving files, run `xcodegen` here and commit both.
 
+## Text and languages
+
+English is the source, and Spanish is complete. A literal in `Text` or `Button` is picked up on its
+own; any other text for people is written `String(localized:)`. Text for logs and prompts for
+agents stay in English.
+
+- `Knode/Resources/Localizable.xcstrings` has the app's own text. After changing some, build and run
+  `scripts/strings.sh <DerivedData>`: it adds the new keys and lists what has no Spanish yet.
+- `Knode/Resources/Core.xcstrings` has what the core says, by its stable key (`CoreText.swift`). A
+  key the app does not know shows the core's English.
+
+`LocalizationTests` fails when a text has no Spanish or its placeholders differ. To look at the main
+screens in Spanish:
+
+```sh
+TEST_RUNNER_KNODE_SCREENS=/tmp/shots xcodebuild test -project Knode.xcodeproj -scheme Knode \
+  -testLanguage es -only-testing:KnodeTests/ScreensTests
+```
+
 ## Brand
 
 Colours, Knode Block and Knode Line come from the `KnodeBrand` Swift package in the brand kit; the
