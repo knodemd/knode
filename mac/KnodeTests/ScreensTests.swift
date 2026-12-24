@@ -39,8 +39,13 @@ struct ScreensTests {
 
     /// Stands in for the `knode` command, so nothing of this Mac is read.
     private static func knode(_ arguments: [String]) -> String {
-        arguments.contains("--list") ? agents : check
+        if arguments == FoundNotes.arguments { return FirstRunTests.found }
+        if arguments == ProjectsCheck.arguments { return projects }
+        return arguments.contains("--list") ? agents : check
     }
+
+    /// The project check, with the space the screens open in place of the one of the tests.
+    private static var projects = FirstRunTests.report
 
     /// Everything the screens read from the environment, over fakes.
     @MainActor private struct Everything {
@@ -78,6 +83,7 @@ struct ScreensTests {
         func callAsFunction(_ content: some View) -> some View {
             content.environment(model).environment(agents).environment(sources).environment(index).environment(service)
                 .environment(recordings).environment(speech).environment(recording).environment(media).environment(photos).defaultAppStorage(defaults)
+                .environment(\.runKnode, ScreensTests.knode)
         }
 
         /// A space on this Mac, open, with its sources read.
@@ -129,6 +135,14 @@ struct ScreensTests {
         try await Screens.renderLoaded("new-space", width: 560, height: 460) { all(NewSpaceSheet()) }
         try await Screens.renderLoaded("connect-agents", width: 640, height: 560) { all(ConnectAgentsSheet(run: Self.knode)) }
         try await all.openWork()
+        let work = try #require(all.model.selectedSpaceURL)
+        let site = all.folder.appending(path: "site", directoryHint: .isDirectory)
+        let folders = try #require(await all.model.foldersModel(at: work))
+        await folders.addFolder(.project, at: site)
+        folders.stop()
+        Self.projects = FirstRunTests.report.replacingOccurrences(of: "/tmp/Work.knode", with: AgentInfo.canonicalPath(work))
+        defer { Self.projects = FirstRunTests.report }
+        try await Screens.renderLoaded("space-folders", width: 640, height: 1300) { all(SpaceFoldersSheet(url: work)) }
         try await Screens.renderLoaded("connect-sources", width: 860, height: 700) { all(ConnectSourcesSheet()) }
         try await Screens.renderLoaded("service-menu", width: 340, height: 520) {
             all(ServiceMenu(monitor: all.service, model: all.model, searchIndex: all.index, recording: all.recording, recordings: all.recordings))

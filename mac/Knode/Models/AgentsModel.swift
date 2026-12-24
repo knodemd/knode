@@ -374,6 +374,8 @@ struct AgentCheck: Decodable, Equatable, Sendable {
         var message: String
         /// The same by its key, from the core since it writes keys.
         var notice: CoreNotice?
+        /// The step that solves it, when one command does.
+        var fix: AgentFix?
 
         /// The message as a sentence, without the backticks around commands.
         var text: String { (notice?.text ?? message).replacingOccurrences(of: "`", with: "") }

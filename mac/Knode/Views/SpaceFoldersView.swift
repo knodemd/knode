@@ -128,6 +128,10 @@ struct SpaceFoldersForm: View {
                 }
             }
 
+            if let space = folders.spaceURL {
+                ProjectChecksSection(space: space, folders: folders.folders)
+            }
+
             KSettingsSection(String(localized: "Use a project with an agent")) {
                 KExplanation(String(localized: "Check the agent's access in Settings > Agents. Adding a project folder does not connect an agent, change the space it uses, or import the folder's notes. Every project in this space shares the space's access."))
                 KExplanation(String(localized: "After connecting, ask the agent to save a project decision in Knode. Start a fresh session and ask it to retrieve that decision and the next action. Keep build and execution rules in your repository instructions."))

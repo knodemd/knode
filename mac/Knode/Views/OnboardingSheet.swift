@@ -157,6 +157,7 @@ struct OnboardingSheet: View {
             Text("Or bring your notes in from an agent session you already have open").font(KFont.ui(13, .semibold))
             KExplanation(String(localized: "Your agent reads a guide that comes with Knode, looks at your folders and asks you only what needs your judgment: which notes are yours, which stay with their code, which projects keep their files. Then it imports them, connects itself and moves your instruction files to Knode, showing you each change first. Your files are never changed: Knode imports a copy."))
             SourceFoldersField(sources: $sources, empty: String(localized: "No folder chosen: your agent will ask."), title: String(localized: "Where are your notes?"), message: String(localized: "Read only: your agent imports a copy into a separate space."))
+            FoundVaultsView(sources: $sources, run: run)
             Text("Paste this into Claude Code, Codex or any agent that can run commands on this Mac:").font(KFont.ui(13))
             ScrollView {
                 Text(agentPrompt ?? "…").font(KFont.mono(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -192,6 +193,7 @@ struct OnboardingSheet: View {
             if mode != "empty" {
                 KExplanation(mode == "vault" ? String(localized: "Choose your vault or notes folder, and add more if your notes are in several places. Folder names suggest projects; you can rename, merge, exclude or reassign notes before importing.") : String(localized: "Choose one or more project folders. Markdown documentation and agent instruction files provide its starting context. Code, build rules and your repository stay in place."))
                 SourceFoldersField(sources: $sources, empty: String(localized: "No folder selected."), title: String(localized: "Choose your source"), message: String(localized: "Read only: Knode will import a copy into a separate space."))
+                if mode == "vault" { FoundVaultsView(sources: $sources, run: run) }
             }
             if let recoveryNote { KExplanation(recoveryNote) }
             if let archive {

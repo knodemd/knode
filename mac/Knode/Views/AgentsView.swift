@@ -343,12 +343,7 @@ struct ConnectAgentsPanel: View {
 
     /// - Parameter run: runs `knode` with these arguments and returns what it printed.
     init(run: @escaping @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath) {
-        let refusal = ConnectAgentsModel.moveFirst(
-            executable: CommandLineTool.forThisApp.executable().resolvingSymlinksInPath(),
-            bundle: Bundle.main.bundleURL.resolvingSymlinksInPath(),
-            home: FileManager.default.homeDirectoryForCurrentUser
-        )
-        _connect = State(initialValue: ConnectAgentsModel(refusal: refusal, run: run))
+        _connect = State(initialValue: ConnectAgentsModel(refusal: ConnectAgentsModel.refusalHere, run: run))
         _checks = State(initialValue: AgentChecks(run: run))
     }
 
@@ -370,7 +365,7 @@ struct ConnectAgentsPanel: View {
                 })
             }
             if spaces.isEmpty {
-                KExplanation(String(localized: "You have no space yet: your agent will make one when it sets up your memory."))
+                FirstSpaceField { space = $0 }
             } else {
                 KSettingRow(String(localized: "Space")) {
                     KDropdown(selection: $space, options: spaces.map { KOption(Optional($0.url), $0.isDefault ? String(localized: "\($0.name) (space for agents)") : $0.name) }, size: .small)
