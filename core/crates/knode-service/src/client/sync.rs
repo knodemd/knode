@@ -128,7 +128,7 @@ impl Client {
         &self,
         space: impl AsRef<Path>,
         role: &str,
-        expires_in: Option<u64>,
+        expires_in: Option<i64>,
     ) -> Result<NewTeamInvite> {
         self.sync_call(
             methods::TEAM_INVITE,
@@ -196,6 +196,15 @@ impl Client {
     pub fn team_leave(&self, space: impl AsRef<Path>) -> Result<SyncStatus> {
         self.sync_call(
             methods::TEAM_LEAVE,
+            json!({ "space": space_path(space.as_ref())? }),
+        )
+    }
+
+    /// Locks what comes next in a space with a new key. For owners and admins, when the space
+    /// says that a key is missing.
+    pub fn team_change_key(&self, space: impl AsRef<Path>) -> Result<Team> {
+        self.sync_call(
+            methods::TEAM_CHANGE_KEY,
             json!({ "space": space_path(space.as_ref())? }),
         )
     }

@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_format::{ChangeId, MANIFEST_FILE, NodeId, Space, actions};
-use knode_sync::keys::Person;
+use knode_sync::keys::{Person, account_code, plain_text};
 use knode_sync::log::LogError;
 use knode_sync::teams::{InviteLink, Standing, read_invite_name};
 use knode_sync::{
@@ -136,6 +136,19 @@ pub enum SyncState {
     Failed,
 }
 
+/// A key of a space that this device did not get, or got wrong. What was locked with it is held
+/// back until it comes, or until an owner or an admin changes the key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingKey {
+    /// Which key.
+    pub epoch: u32,
+    /// The account that made it: they, or the server, are to blame.
+    pub made_by: String,
+    /// The name of that account, if it is known.
+    #[serde(default)]
+    pub name: String,
+}
+
 /// A space that syncs on this device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncedSpace {
@@ -181,6 +194,9 @@ pub struct SyncedSpace {
     /// wrong, and files the carrier would not take, with the reason. The first ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+    /// The keys of the space that are missing here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys_missing: Vec<MissingKey>,
 }
 
 /// How sync is set up on this device: the answer of `sync.status`.
@@ -192,6 +208,9 @@ pub struct SyncStatus {
     /// The person, as their devices and the carrier know them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
+    /// The part of the account that others compare with what they see.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// The id of this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
@@ -309,11 +328,15 @@ struct Progress {
     missing: u64,
     missing_files: u64,
     refused: Vec<String>,
+    keys_missing: Vec<MissingKey>,
 }
 
 #[derive(Default)]
 struct Inner {
     file: Option<File>,
+    /// Why `sync.json` could not be read, when it is there. Sync was on then, and its account
+    /// is not replaced.
+    damaged: Option<String>,
     account: Option<Arc<Account>>,
     error: Option<String>,
     progress: BTreeMap<String, Progress>,
@@ -492,8 +515,23 @@ impl SyncRuntime {
             if let Some(account) = &inner.account {
                 return Ok(account.clone());
             }
+            if let Some(why) = &inner.damaged {
+                return Err(failure(why));
+            }
             inner.file.clone().ok_or_else(not_set_up)?
         };
+        let person = self.read_person()?;
+        if person.account_id() != file.account {
+            return Err(failure(
+                "the secret of sync belongs to another account: stop sync and join again with the \
+                 recovery phrase",
+            ));
+        }
+        let account = self.connect(&file.carrier, person, &file.device)?;
+        Ok(self.use_account(account))
+    }
+
+    fn read_person(&self) -> Result<Person, RpcError> {
         let phrase = self
             .secrets
             .get(SECRET)
@@ -505,15 +543,7 @@ impl SyncRuntime {
                     self.secrets.describe()
                 ))
             })?;
-        let person = Person::from_phrase(&phrase).map_err(SyncError::from)?;
-        if person.account_id() != file.account {
-            return Err(failure(
-                "the secret of sync belongs to another account: stop sync and join again with the \
-                 recovery phrase",
-            ));
-        }
-        let account = self.connect(&file.carrier, person, &file.device)?;
-        Ok(self.use_account(account))
+        Ok(Person::from_phrase(&phrase).map_err(SyncError::from)?)
     }
 
     fn use_account(self: &Arc<Self>, account: Account) -> Arc<Account> {
@@ -563,7 +593,10 @@ impl SyncRuntime {
     pub(crate) fn status(&self) -> SyncStatus {
         let inner = lock_ignoring_poison(&self.inner);
         let Some(file) = &inner.file else {
-            return SyncStatus::default();
+            return SyncStatus {
+                error: inner.damaged.clone(),
+                ..SyncStatus::default()
+            };
         };
         let spaces = file
             .spaces
@@ -585,12 +618,14 @@ impl SyncRuntime {
                     missing: p.missing,
                     missing_files: p.missing_files,
                     refused: p.refused,
+                    keys_missing: p.keys_missing,
                 }
             })
             .collect();
         SyncStatus {
             carrier: Some(file.carrier.clone()),
             account: Some(file.account.clone()),
+            code: Some(account_code(&file.account)),
             device: Some(file.device.clone()),
             error: inner.error.clone(),
             spaces,
@@ -649,10 +684,16 @@ impl SyncRuntime {
     ) -> Result<(), RpcError> {
         check_carrier(&carrier)?;
         let _work = self.turn()?;
-        if lock_ignoring_poison(&self.inner).file.is_some() {
-            return Err(failure(
-                "sync is already set up on this device: stop it first",
-            ));
+        {
+            let inner = lock_ignoring_poison(&self.inner);
+            if let Some(why) = &inner.damaged {
+                return Err(failure(why));
+            }
+            if inner.file.is_some() {
+                return Err(failure(
+                    "sync is already set up on this device: stop it first",
+                ));
+            }
         }
         let device = ulid::Ulid::generate().to_string();
         let file = File {
@@ -693,6 +734,9 @@ impl SyncRuntime {
 
     /// The recovery phrase, to write it down again.
     pub(crate) fn phrase(self: &Arc<Self>) -> Result<String, RpcError> {
+        if lock_ignoring_poison(&self.inner).damaged.is_some() {
+            return Ok(self.read_person()?.phrase().to_string());
+        }
         Ok(self.account()?.person.phrase().to_string())
     }
 
@@ -708,10 +752,18 @@ impl SyncRuntime {
         let mut out = Vec::new();
         for remote in account.transport.spaces()? {
             let (name, role, error) = match engine.look(&remote, &*account.transport) {
-                Ok(space) => (space.name, space.role.as_str().to_owned(), None),
+                Ok(space) => (
+                    plain_text(&space.name),
+                    space.role.as_str().to_owned(),
+                    None,
+                ),
                 Err(_) if remote.waiting => Default::default(),
                 Err(e) if e.is_temporary() => return Err(e.into()),
-                Err(e) => (String::new(), String::new(), Some(e.to_string())),
+                Err(e) => (
+                    String::new(),
+                    String::new(),
+                    Some(plain_text(&e.to_string())),
+                ),
             };
             out.push(CarriedSpace {
                 name,
@@ -836,13 +888,17 @@ impl SyncRuntime {
     /// on the carrier.
     pub(crate) fn stop(&self) -> Result<(), RpcError> {
         let _work = self.turn()?;
-        let Some(file) = lock_ignoring_poison(&self.inner).file.clone() else {
-            return Ok(());
+        let file = {
+            let inner = lock_ignoring_poison(&self.inner);
+            if inner.file.is_none() && inner.damaged.is_none() {
+                return Ok(());
+            }
+            inner.file.clone()
         };
         self.secrets
             .delete(SECRET)
             .map_err(|e| failure(format!("the secret of sync cannot be removed: {e}")))?;
-        for entry in &file.spaces {
+        for entry in file.iter().flat_map(|f| &f.spaces) {
             let stopped = Space::open(&entry.path).and_then(|mut space| space.disable_sync());
             if let Err(e) = stopped {
                 eprintln!("Knode Service: sync of {}: {e}", entry.path.display());
@@ -851,13 +907,12 @@ impl SyncRuntime {
         self.save(None).map_err(knode_format::Error::from)?;
         self.generation.fetch_add(1, Ordering::SeqCst);
         let account = lock_ignoring_poison(&self.inner).account.clone();
-        if let Some(server) = account.and_then(|a| a.server.clone()) {
+        if let (Some(server), Some(file)) = (account.and_then(|a| a.server.clone()), file) {
             // So the server does not list a device that is not there any more. Nobody waits for
             // a server that does not answer.
-            let device = file.device.clone();
             let _ = thread::Builder::new()
                 .name("knode-sync-sign-out".into())
-                .spawn(move || server.sign_out(&device));
+                .spawn(move || server.sign_out(&file.device));
         }
         *lock_ignoring_poison(&self.inner) = Inner::default();
         Ok(())
@@ -950,6 +1005,8 @@ impl SyncRuntime {
                 .map(|p| TeamPerson {
                     account: p.account,
                     name: p.name,
+                    code: p.code,
+                    known_as: p.known_as,
                     role: p.role.map(|r| r.as_str().to_owned()),
                     waiting: p.standing == Standing::Waiting,
                     you: p.you,
@@ -962,7 +1019,7 @@ impl SyncRuntime {
         self: &Arc<Self>,
         path: &Path,
         role: &str,
-        expires_in: Option<u64>,
+        expires_in: Option<i64>,
     ) -> Result<NewTeamInvite, RpcError> {
         let role = read_role(role)?;
         let made = self.on(path, |engine, space, carrier| {
@@ -982,13 +1039,11 @@ impl SyncRuntime {
     }
 
     pub(crate) fn cancel_invite(self: &Arc<Self>, path: &Path, id: &str) -> Result<(), RpcError> {
-        let account = self.account()?;
-        let space = Space::open(self.synced(path)?)?;
         let id = read_invite_name(id)
             .ok_or_else(|| RpcError::invalid_params("that is not the id of an invitation"))?;
-        Ok(account
-            .engine()?
-            .cancel_invite(&space, &*account.transport, &id)?)
+        self.on(path, |engine, space, carrier| {
+            engine.cancel_invite(space, carrier, &id)
+        })
     }
 
     /// What an invitation is for. While sync is off only its server is known: an account there
@@ -1083,6 +1138,14 @@ impl SyncRuntime {
         }
         self.on(path, |engine, space, carrier| {
             engine.remove_person(space, carrier, account)
+        })?;
+        self.team(path)
+    }
+
+    /// Locks what comes next with a new key.
+    pub(crate) fn change_key(self: &Arc<Self>, path: &Path) -> Result<Team, RpcError> {
+        self.on(path, |engine, space, carrier| {
+            engine.change_key(space, carrier)
         })?;
         self.team(path)
     }
@@ -1274,13 +1337,23 @@ impl SyncTask {
             .unwrap_or_else(|| Arc::from(crate::sources::source_key_store(&home)));
         let (wake, woken) = channel();
         let mut inner = Inner::default();
-        match std::fs::read(home.join(SYNC_FILE)) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(file) => inner.file = Some(file),
-                Err(e) => eprintln!("Knode Service: {SYNC_FILE} cannot be read: {e}"),
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("Knode Service: {SYNC_FILE} cannot be read: {e}"),
+        let read = match std::fs::read(home.join(SYNC_FILE)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|e| e.to_string()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        };
+        match read {
+            Ok(file) => inner.file = file,
+            Err(e) => {
+                eprintln!("Knode Service: {SYNC_FILE} cannot be read: {e}");
+                inner.damaged = Some(format!(
+                    "{} cannot be read, so nothing syncs: {e}. Write the recovery phrase down, \
+                     stop sync and join again with it",
+                    home.join(SYNC_FILE).display()
+                ));
+            }
         }
         let runtime = Arc::new(SyncRuntime {
             home,
@@ -1501,7 +1574,25 @@ fn one(
                     .filter(|p| p.standing == Standing::Waiting)
                     .count() as u64
             });
+            let names = match report.keys_missing.is_empty() {
+                true => Vec::new(),
+                false => engine.people(&o.space).unwrap_or_default(),
+            };
+            let keys_missing: Vec<MissingKey> = report
+                .keys_missing
+                .iter()
+                .map(|key| MissingKey {
+                    epoch: key.epoch,
+                    name: names
+                        .iter()
+                        .find(|p| p.account == key.made_by)
+                        .map(|p| p.name.clone())
+                        .unwrap_or_default(),
+                    made_by: key.made_by.clone(),
+                })
+                .collect();
             runtime.progress(id, |p| {
+                p.keys_missing = keys_missing;
                 p.error = None;
                 p.error_kind = None;
                 p.role = role.map(|r| r.as_str().to_owned());
@@ -1517,7 +1608,8 @@ fn one(
                 if !refused.is_empty() || report.received > 0 || !still_refused {
                     p.refused = refused;
                 }
-                let whole = p.waiting + p.missing == 0 && p.refused.is_empty();
+                let whole =
+                    p.waiting + p.missing == 0 && p.refused.is_empty() && p.keys_missing.is_empty();
                 p.state = Some(match whole {
                     true => SyncState::UpToDate,
                     false => SyncState::Incomplete,

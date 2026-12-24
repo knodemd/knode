@@ -362,6 +362,8 @@ pub mod methods {
     pub const TEAM_SET_ROLE: &str = "team.set_role";
     /// Takes someone out, and locks what comes next with a new key.
     pub const TEAM_REMOVE: &str = "team.remove";
+    /// Locks what comes next in a space with a new key, for when the one in use is missing.
+    pub const TEAM_CHANGE_KEY: &str = "team.change_key";
     /// Leaves a space and stops syncing it here. Its content stays.
     pub const TEAM_LEAVE: &str = "team.leave";
     /// Makes someone else the owner; who asks stays as an admin.
