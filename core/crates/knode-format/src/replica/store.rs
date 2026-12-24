@@ -1,10 +1,12 @@
 //! The small tables of sync: values, sealed updates to send and updates that wait.
 
+use std::collections::BTreeSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::state::{PURGE, is_purged};
-use super::{Entity, Op, Replica, Update, keys};
-use crate::{Error, Result, Space};
+use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys};
+use crate::{Error, Result, Space, Timestamp};
 
 /// A sealed update of this device, ready to send as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,6 +212,15 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// How many updates of each device had a text that builds on changes that are not here.
+    pub fn sync_held(&self) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT signer, count(*) FROM sync_held GROUP BY signer")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The blobs with a file here that no carrier is known to have.
     pub fn blobs_to_send(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
@@ -407,6 +418,12 @@ impl Replica<'_> {
         Ok(())
     }
 
+    /// Writes the text of a node again as its documents say.
+    pub fn show_again(&mut self, node: &str, bodies: &mut dyn Bodies) -> Result<()> {
+        let node = (Entity::Node, node.to_owned());
+        self.materialise(&BTreeSet::from([node]), None, bodies)
+    }
+
     /// Takes the next number for an update of this device.
     pub fn next_seq(&mut self) -> Result<u64> {
         let seq = number(&self.tx, keys::SEQ)? + 1;
@@ -489,6 +506,85 @@ impl Replica<'_> {
             "INSERT OR IGNORE INTO sync_inbox (device, seq, payload) VALUES (?1, ?2, ?3)",
             params![waiting.device, waiting.seq as i64, payload],
         )?;
+        Ok(())
+    }
+
+    /// Keeps apart a change of a text that builds on others that are not here.
+    pub(super) fn hold(&mut self, signer: &str, op: &Op, devices: &[String]) -> Result<()> {
+        if let Op::Body {
+            node,
+            clock,
+            device,
+            edited,
+            data,
+        } = op
+            && let Some(device) = devices.get(*device as usize)
+        {
+            self.tx
+                .prepare_cached(
+                    "INSERT INTO sync_held (signer, node_id, clock, device, edited, data, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )?
+                .execute(params![
+                    signer,
+                    node,
+                    *clock as i64,
+                    device,
+                    *edited as i64,
+                    data,
+                    Timestamp::now().0
+                ])?;
+        }
+        Ok(())
+    }
+
+    /// The first change kept apart of each document and device that sent some: its number, the
+    /// device and the change, as an update of its own. The next ones build on it.
+    pub fn held(&self) -> Result<Vec<(i64, String, Update)>> {
+        let mut stmt = self.tx.prepare_cached(
+            "SELECT n, signer, node_id, clock, device, edited, data FROM sync_held
+             WHERE n IN (SELECT min(n) FROM sync_held GROUP BY signer, node_id, clock, device)
+             ORDER BY n",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let op = Op::Body {
+                node: r.get(2)?,
+                clock: r.get::<_, i64>(3)? as u64,
+                device: 0,
+                edited: r.get::<_, i64>(5)? as u64,
+                data: r.get(6)?,
+            };
+            let mut update = Update {
+                devices: vec![r.get(4)?],
+                ..Update::default()
+            };
+            update.groups.push(Group {
+                uid: String::new(),
+                at: 0,
+                by: Who::knode(),
+                action: String::new(),
+                subject: String::new(),
+                undoes: String::new(),
+                detail: String::new(),
+                ops: vec![op],
+            });
+            Ok((r.get(0)?, r.get(1)?, update))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Forgets a change that was kept apart.
+    pub fn let_go(&mut self, held: i64) -> Result<()> {
+        self.tx
+            .prepare_cached("DELETE FROM sync_held WHERE n = ?1")?
+            .execute([held])?;
+        Ok(())
+    }
+
+    /// Forgets the changes kept apart since before some moment.
+    pub fn let_go_before(&mut self, at: Timestamp) -> Result<()> {
+        self.tx
+            .execute("DELETE FROM sync_held WHERE at < ?1", [at.0])?;
         Ok(())
     }
 

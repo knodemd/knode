@@ -1081,6 +1081,8 @@ fn one(
         sync.erased(&o.space);
     }
     let (to_send, waiting) = o.space.sync_waiting().unwrap_or_default();
+    let held = o.space.sync_held().unwrap_or_default();
+    let waiting = waiting + held.iter().map(|(_, n)| n).sum::<u64>();
     let missing = o.space.missing_blobs().map_or(0, |m| m.len() as u64);
     match done {
         Ok(report) => {

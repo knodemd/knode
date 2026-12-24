@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::Bodies;
-use loro::{ExportMode, ID, IdSpan, LoroDoc, VersionVector};
+use loro::event::Diff;
+use loro::{ExportMode, ID, IdSpan, LoroDoc, TextDelta, VersionVector};
 use sha2::{Digest, Sha256};
 
 use crate::gate::{self, Doc, guarded};
@@ -33,7 +34,16 @@ pub struct LoroBodies {
     others: Others,
     /// Why some texts were left out since this was last asked.
     left_out: Vec<String>,
+    /// Whether changes that build on others that are not here are kept apart.
+    holds: bool,
+    /// Whether the last changes wait only because the program ended with them.
+    later: bool,
 }
+
+/// How many characters what was added to a text must have to know it again by itself, and next to
+/// where it was added.
+const KNOWN_ALONE: usize = 12;
+const KNOWN_BESIDE: usize = 4;
 
 /// The first half of the Loro peers an account writes with. The second half is random. So whose a
 /// peer is can be told wherever its operations come from, also from a snapshot.
@@ -90,6 +100,12 @@ impl LoroBodies {
         self.others = others;
     }
 
+    /// Whether changes that build on others that are not here are kept apart from now on, so the
+    /// rest of their update is applied.
+    pub(crate) fn hold(&mut self, holds: bool) {
+        self.holds = holds;
+    }
+
     /// Why some texts were left out since this was last asked.
     pub(crate) fn take_left_out(&mut self) -> Vec<String> {
         std::mem::take(&mut self.left_out)
@@ -134,21 +150,109 @@ impl LoroBodies {
             {
                 return Ok(None);
             }
-            let spans: Vec<_> = ends
-                .iter()
-                .map(|(peer, end)| IdSpan::new(*peer, 0, known_of(peer).min(*end)))
-                .filter(|span| span.counter.end > 0)
-                .collect();
-            if spans.is_empty() {
-                return Ok(Some(None));
+            let doc = self.load(Some(doc))?;
+            let part = self.part_of(&doc, |peer, end| known_of(peer).min(end))?;
+            Ok(Some(part.map(|(bytes, _)| bytes)))
+        })
+    }
+
+    /// A document that has more of `others` than what is `known`, as two parts for whoever may not
+    /// bring that: what can be read without it, if anything, and the rest of what is not of
+    /// `others`, which waits for it. `None` when it has nothing else of them.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn without_lost(
+        &self,
+        doc: &[u8],
+        known: &VersionVector,
+        others: &Others,
+    ) -> knode_format::Result<Option<(Option<Vec<u8>>, Option<Vec<u8>>)>> {
+        guarded(|| {
+            let ends = ends_of(doc)?;
+            let may = |peer: &u64, end: i32| match others.have(*peer) {
+                true => known.get(peer).copied().unwrap_or(0).min(end),
+                false => end,
+            };
+            if ends.iter().all(|(peer, end)| may(peer, *end) == *end) {
+                return Ok(None);
             }
-            let part = self
-                .load(Some(doc))?
-                .export(ExportMode::updates_in_range(spans))
+            let doc = self.load(Some(doc))?;
+            let (part, has) = self.part_of(&doc, may)?.unzip();
+            let has = has.unwrap_or_default();
+            let rest: Vec<_> = ends
+                .iter()
+                .filter(|(peer, _)| !others.have(**peer))
+                .map(|(peer, end)| IdSpan::new(*peer, has.get(peer).copied().unwrap_or(0), *end))
+                .filter(|span| span.counter.start < span.counter.end)
+                .collect();
+            let rest = (!rest.is_empty())
+                .then(|| doc.export(ExportMode::updates_in_range(rest)))
+                .transpose()
                 .map_err(invalid)?;
-            let whole = self.load(Some(&part))?;
-            let whole = whole.export(ExportMode::Snapshot).map_err(invalid)?;
-            Ok(Some(Some(whole)))
+            Ok(Some((part, rest)))
+        })
+    }
+
+    /// A document with the operations of each peer up to `to`, but not those that build on one
+    /// that is left out, and how far each goes in it. `None` when nothing is left.
+    fn part_of(
+        &self,
+        doc: &LoroDoc,
+        to: impl Fn(&u64, i32) -> i32,
+    ) -> knode_format::Result<Option<(Vec<u8>, VersionVector)>> {
+        let spans: Vec<_> = doc
+            .oplog_vv()
+            .iter()
+            .map(|(peer, end)| IdSpan::new(*peer, 0, to(peer, *end)))
+            .filter(|span| span.counter.end > 0)
+            .collect();
+        if spans.is_empty() {
+            return Ok(None);
+        }
+        let part = doc
+            .export(ExportMode::updates_in_range(spans))
+            .map_err(invalid)?;
+        let part = self.load(Some(&part))?;
+        let has = part.oplog_vv();
+        if has.iter().all(|(_, end)| *end == 0) {
+            return Ok(None);
+        }
+        let bytes = part.export(ExportMode::Snapshot).map_err(invalid)?;
+        Ok(Some((bytes, has)))
+    }
+
+    /// The text of a document with what `text` changes in it, but without what was added there and
+    /// the document has already: someone else wrote it again.
+    pub(crate) fn text_with_missing(&self, doc: &[u8], text: &str) -> knode_format::Result<String> {
+        guarded(|| {
+            let doc = self.load(Some(doc))?;
+            let body = doc.get_text(BODY);
+            let old = body.to_string();
+            let before = doc.state_frontiers();
+            set_text(&body, text).map_err(invalid)?;
+            doc.commit();
+            let after = doc.state_frontiers();
+            let old_chars: Vec<char> = old.chars().collect();
+            let (mut out, mut at) = (String::new(), 0);
+            for (_, diff) in doc.diff(&before, &after).map_err(invalid)?.iter() {
+                let Diff::Text(parts) = diff else { continue };
+                for part in parts {
+                    match part {
+                        TextDelta::Retain { retain, .. } => {
+                            let to = (at + retain).min(old_chars.len());
+                            out.extend(&old_chars[at..to]);
+                            at = to;
+                        }
+                        TextDelta::Delete { delete } => at = (at + delete).min(old_chars.len()),
+                        TextDelta::Insert { insert, .. } => {
+                            if !has_already(&old, &old_chars, at, insert) {
+                                out.push_str(insert);
+                            }
+                        }
+                    }
+                }
+            }
+            out.extend(&old_chars[at..]);
+            Ok(out)
         })
     }
 
@@ -220,6 +324,18 @@ impl LoroBodies {
         }
         Ok(loaded)
     }
+}
+
+/// Whether a text has what would be added to it at `at`: anywhere, or just before or after when it
+/// is short. What is too short to tell is taken as new.
+fn has_already(text: &str, chars: &[char], at: usize, added: &str) -> bool {
+    let words = added.trim();
+    if words.chars().count() >= KNOWN_ALONE {
+        return text.contains(words);
+    }
+    let added: Vec<char> = added.chars().collect();
+    let known = words.chars().count() >= KNOWN_BESIDE && words.chars().any(char::is_alphabetic);
+    known && (chars[..at].ends_with(&added) || chars[at..].starts_with(&added))
 }
 
 /// Writes some operations out, in halves while they are too many bytes.
@@ -372,10 +488,14 @@ impl Bodies for LoroBodies {
         changes: &[u8],
     ) -> knode_format::Result<Option<Vec<u8>>> {
         let name = Trying::name(changes);
+        self.later = false;
         match self.trying.start(&name) {
             Turn::Now => {}
             // As one that builds on changes that are not here: it stays, and others go on.
-            Turn::Later => return Ok(None),
+            Turn::Later => {
+                self.later = true;
+                return Ok(None);
+            }
             Turn::Never => {
                 let why = "Knode ended each time it merged a change to a text: it is left out here";
                 self.left_out.push(why.into());
@@ -404,6 +524,10 @@ impl Bodies for LoroBodies {
                 .push(format!("a change to a text could not be merged here: {e}"));
         }
         merged
+    }
+
+    fn may_hold(&self) -> bool {
+        self.holds && !self.later
     }
 
     fn text(&mut self, doc: &[u8]) -> knode_format::Result<String> {

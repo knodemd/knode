@@ -17,8 +17,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::{
-    ADMIN_SNAPSHOT_CLOCK, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, SNAPSHOT_CLOCK, Source,
-    Update, Waiting,
+    ADMIN_SNAPSHOT_CLOCK, Bodies as _, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica,
+    SNAPSHOT_CLOCK, Source, Update, Waiting,
 };
 use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
@@ -93,6 +93,15 @@ const SNAPSHOT_DUE: &str = "snapshot_due";
 /// [`GIVE_ALL`] everything is, whatever it lost.
 const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
+/// Before the second when an editor sent what it may, without the texts of others that were lost.
+/// An owner or an admin brings those as they were. After [`GIVE_WAIT`] seconds the editor writes
+/// again the ones nobody brought.
+const GIVE_LATER: &str = "later:";
+const GIVE_WAIT: i64 = 24 * 60 * 60;
+/// How many people were in the space the last time an admin made a snapshot for the new ones.
+const SNAPSHOT_FOR: &str = "snapshot_for";
+/// How long a change of a text is kept while what it builds on does not come, in seconds.
+const HELD_MOST: i64 = 30 * 24 * 60 * 60;
 /// The cursor up to which everything is applied.
 const WHOLE: &str = "whole";
 /// Since when each device has an update waiting, and since when some are refused (under
@@ -1060,7 +1069,7 @@ impl Engine {
             let mark = replica.value(MARK)?;
             let known = copies.knows(&with.copy_of(replica), mark.as_deref());
             if !known {
-                with.go_on_as_new_device(replica, false, bodies)?;
+                with.go_on_as_new_device(replica, |_| Ok(()), false, bodies)?;
             }
             if let Some(folder) = &copies.folder {
                 bodies.note_in(folder.join(format!("{}.trying", with.copy_of(replica))));
@@ -1198,7 +1207,7 @@ impl Engine {
         let trust = self.trust(space)?;
         self.write(space, &trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            with.go_on_as_new_device(replica, true, bodies)
+            with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)
         })
     }
 
@@ -1215,6 +1224,11 @@ impl Engine {
             report.team_changed = true;
         }
         report.keys_missing = trust.missing();
+        self.welcome(space, transport, &trust)?;
+        // A server keeps every update, so a new device reads again those with a text that is kept
+        // apart here. In a folder a snapshot takes their place: there the whole update waits.
+        let holds = transport.teams().is_some() && trust.log.everyone().count() > 1;
+        self.bodies.hold(holds);
         self.capture_all(space, &trust)?;
         // What waits may have what it needed since.
         self.drain(space, &trust, Erased::Wait, &mut report)?;
@@ -1223,8 +1237,8 @@ impl Engine {
         }
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
-        let gives =
-            space.sync_value(GIVE_BACK)?.is_some() && self.role(&trust.log)? != Role::Reader;
+        let gives = space.sync_value(GIVE_BACK)?.is_some_and(|v| is_due(&v))
+            && self.role(&trust.log)? != Role::Reader;
         let mut there = There::default();
         if gives {
             cursor.clear();
@@ -1293,7 +1307,8 @@ impl Engine {
         // nothing else says that it is missing.
         // An update nobody has the key of any more may be there too.
         let refused = report.refused.iter().any(|r| !r.device.is_empty());
-        let waits = space.sync_waiting()?.1 > 0;
+        self.try_held(space, &trust, &mut report)?;
+        let waits = waiting(space)? > 0;
         match &state {
             Some(state) if state.restored_at.is_some() || waits => {
                 self.see_snapshot(space, transport, &trust, state, &mut report)?;
@@ -1331,7 +1346,8 @@ impl Engine {
         }
         self.send(space, transport, &id, &trust, &mut report)?;
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
-        report.waiting = space.sync_waiting()?.1;
+        self.try_held(space, &trust, &mut report)?;
+        report.waiting = waiting(space)?;
         report.missing = missing(space, &heads)? + unseen;
         if state.is_none() {
             self.owe_lost(space, &heads)?;
@@ -1344,6 +1360,7 @@ impl Engine {
         }
         let before = not_whole(space)?;
         let waiting = space.sync_waiting_of()?.into_iter();
+        let waiting = waiting.chain(space.sync_held()?);
         let mut now: Vec<String> = waiting.map(|(device, _)| device).collect();
         now.extend(space.sync_value(RECHECK)?.map(|_| REFUSED.to_owned()));
         let since = |what: String| {
@@ -1364,15 +1381,25 @@ impl Engine {
     /// this device writes names an update the server lost, so nobody waits for one.
     ///
     /// An owner or an admin sends the texts as they are. Nobody would take from anyone else what
-    /// other people wrote (see [`LoroBodies::refuse`]): there it goes as an edit of theirs.
+    /// other people wrote (see [`LoroBodies::refuse`]). So an editor leaves that out first, and what
+    /// is theirs on top of it waits on the others. What no owner nor admin brings in a day goes as an
+    /// edit of the editor: if each wrote it again at once, it would be there once for each.
     fn give_what_was_lost(
         &mut self,
         space: &mut Space,
         trust: &Trust,
         there: &There,
     ) -> Result<()> {
-        let all = space.sync_value(GIVE_BACK)?.as_deref() == Some(GIVE_ALL);
+        let value = space.sync_value(GIVE_BACK)?.unwrap_or_default();
+        let all = value == GIVE_ALL;
         let others = others_than(trust, &self.person.account_id());
+        if value.starts_with(GIVE_LATER) {
+            return self.write(space, trust, |replica, with, bodies| {
+                with.queue_changes(replica, bodies)?;
+                with.write_lost_again(replica, there, &others, bodies)?;
+                Ok(replica.set_value(GIVE_BACK, None)?)
+            });
+        }
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
             let old = replica.device().to_owned();
@@ -1385,13 +1412,14 @@ impl Engine {
                     replica.lower_applied(&device, last(&device))?;
                 }
             }
+            let mut later = None;
             if lost {
-                with.only_known_texts(replica, there, &others, bodies)?;
-                with.queue_changes(replica, bodies)?;
-                with.go_on_as_new_device(replica, true, bodies)?;
+                if with.give_all_but(replica, there, &others, bodies)? {
+                    later = Some(format!("{GIVE_LATER}{}", now_seconds()));
+                }
                 replica.lower_applied(&old, last(&old))?;
             }
-            Ok(replica.set_value(GIVE_BACK, None)?)
+            Ok(replica.set_value(GIVE_BACK, later.as_deref())?)
         })
     }
 
@@ -1465,7 +1493,7 @@ impl Engine {
         self.head = state.last_seq;
         if (restored || state.last_seq < sent) && may {
             space.forget_sent_blobs()?;
-            if space.sync_value(GIVE_BACK)?.is_none() {
+            if space.sync_value(GIVE_BACK)?.as_deref() != Some(GIVE_ALL) {
                 space.set_sync_value(GIVE_BACK, Some("1"))?;
             }
             if owed(space)?.is_none() {
@@ -1627,7 +1655,7 @@ impl Engine {
             with.queue_changes(replica, bodies)?;
             let alone = with.is_alone(replica, &updates)?;
             if !alone || forked.iter().any(|d| d == id_of(replica.device())) {
-                with.go_on_as_new_device(replica, true, bodies)?;
+                with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
             }
             for update in updates {
                 if update.seq > replica.proven_of(&update.device)? {
@@ -1659,7 +1687,7 @@ impl Engine {
                 let until = Instant::now() + TURN;
                 let turn = drain(replica, with, bodies, head, until, erased, &mut received)?;
                 if matches!(turn, Turn::Stranger) {
-                    with.go_on_as_new_device(replica, true, bodies)?;
+                    with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
                 }
                 Ok(turn)
             })?;
@@ -1669,6 +1697,44 @@ impl Engine {
                 break;
             }
         }
+        Ok(())
+    }
+
+    /// Tries again the changes of texts that were kept apart: what they build on may be here now.
+    fn try_held(&mut self, space: &mut Space, trust: &Trust, report: &mut Report) -> Result<()> {
+        let mut more = !space.sync_held()?.is_empty();
+        while more {
+            let mut merged = 0;
+            more = self.write(space, trust, |replica, with, bodies| {
+                with.queue_changes(replica, bodies)?;
+                bodies.hold(false);
+                let until = Instant::now() + TURN;
+                let more = with.try_held(replica, bodies, until, &mut merged);
+                bodies.hold(true);
+                more
+            })?;
+            report.changed |= merged > 0;
+        }
+        Ok(())
+    }
+
+    /// Whoever comes in starts from a snapshot of an owner or an admin: what was written before
+    /// they were in the space may build on something only that brings to them.
+    fn welcome(&self, space: &mut Space, transport: &dyn Transport, trust: &Trust) -> Result<()> {
+        if transport.teams().is_none() || self.role(&trust.log)? < Role::Admin {
+            return Ok(());
+        }
+        let now = trust.log.everyone().count();
+        let known = space.sync_value(SNAPSHOT_FOR)?;
+        let known = known.and_then(|n| n.parse::<usize>().ok());
+        if known == Some(now) {
+            return Ok(());
+        }
+        if known.is_some_and(|known| known < now) && owed(space)?.is_none() {
+            let owed: BTreeMap<_, _> = space.sync_applied()?.into_iter().collect();
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(owed).to_string()))?;
+        }
+        space.set_sync_value(SNAPSHOT_FOR, Some(&now.to_string()))?;
         Ok(())
     }
 
@@ -1807,7 +1873,7 @@ impl Engine {
                 }
                 // The key came: what waited for it goes out under it.
                 self.write(space, trust, |replica, with, bodies| {
-                    with.go_on_as_new_device(replica, false, bodies)
+                    with.go_on_as_new_device(replica, |_| Ok(()), false, bodies)
                 })?;
                 continue;
             };
@@ -2001,7 +2067,7 @@ impl Engine {
                         .iter()
                         .any(|(d, seq)| d == replica.device() && *seq > sent)
                 {
-                    with.go_on_as_new_device(replica, true, bodies)?;
+                    with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
                 }
                 let mut new = false;
                 for (device, seq) in &covers {
@@ -2436,6 +2502,19 @@ fn is_whole(space: &Space, report: &Report) -> Result<bool> {
     Ok(behind == 0 && space.sync_value(RECHECK)?.is_none())
 }
 
+/// How many updates wait here, whole or only one of their texts.
+fn waiting(space: &Space) -> Result<u64> {
+    let held: u64 = space.sync_held()?.iter().map(|(_, n)| n).sum();
+    Ok(space.sync_waiting()?.1 + held)
+}
+
+/// Whether what a server lost is to be sent in this round, by the value of [`GIVE_BACK`].
+fn is_due(value: &str) -> bool {
+    let since = value.strip_prefix(GIVE_LATER).map(str::parse::<i64>);
+    // Either way: the clock may have been set back.
+    !matches!(since, Some(Ok(at)) if (now_seconds() - at).abs() < GIVE_WAIT)
+}
+
 /// What is applied, by the ids carriers know.
 fn applied_ids(space: &Space) -> Result<Vec<(String, u64)>> {
     let applied = space.sync_applied()?.into_iter();
@@ -2732,15 +2811,100 @@ impl Work<'_> {
         Ok(applied?)
     }
 
-    /// Takes out of the texts what others wrote and the server does not have any more. The notes
-    /// stay as they are, so what is left out is captured again as written here.
-    fn only_known_texts(
+    /// Tries once each change that was kept apart, and what builds on those that go in. Returns
+    /// whether there is more to try.
+    fn try_held(
+        &self,
+        replica: &mut Replica<'_>,
+        bodies: &mut LoroBodies,
+        until: Instant,
+        count: &mut u64,
+    ) -> Result<bool> {
+        replica.let_go_before(Timestamp(Timestamp::now().0 - HELD_MOST * 1000))?;
+        loop {
+            let mut moved = false;
+            for (n, signer, update) in replica.held()? {
+                if self.apply(replica, &update, &signer, bodies)? {
+                    replica.let_go(n)?;
+                    *count += 1;
+                    moved = true;
+                }
+                if moved && Instant::now() >= until {
+                    return Ok(true);
+                }
+            }
+            if !moved {
+                return Ok(false);
+            }
+        }
+    }
+
+    /// Goes on as a new device that sends all it has but the texts of others the server does not
+    /// have any more. Returns whether there are some.
+    fn give_all_but(
         &self,
         replica: &mut Replica<'_>,
         there: &There,
         others: &Others,
         bodies: &LoroBodies,
+    ) -> Result<bool> {
+        let mut lost = false;
+        self.go_on_as_new_device(
+            replica,
+            |state| {
+                for group in &mut state.groups {
+                    let mut ops = Vec::with_capacity(group.ops.len());
+                    for op in std::mem::take(&mut group.ops) {
+                        let Op::Body {
+                            node,
+                            clock,
+                            device,
+                            edited,
+                            data,
+                        } = &op
+                        else {
+                            ops.push(op);
+                            continue;
+                        };
+                        let name = (
+                            node.clone(),
+                            *clock,
+                            state.devices[*device as usize].clone(),
+                        );
+                        let known = there.texts.get(&name).cloned().unwrap_or_default();
+                        let Some((part, rest)) = bodies.without_lost(data, &known, others)? else {
+                            ops.push(op);
+                            continue;
+                        };
+                        lost = true;
+                        ops.extend(part.into_iter().chain(rest).map(|data| Op::Body {
+                            node: node.clone(),
+                            clock: *clock,
+                            device: *device,
+                            edited: *edited,
+                            data,
+                        }));
+                    }
+                    group.ops = ops;
+                }
+                Ok(())
+            },
+            true,
+            bodies,
+        )?;
+        Ok(lost)
+    }
+
+    /// Takes out of the texts what others wrote and the server still does not have, and writes it
+    /// again as this person, but not what someone else wrote again before.
+    fn write_lost_again(
+        &self,
+        replica: &mut Replica<'_>,
+        there: &There,
+        others: &Others,
+        bodies: &mut LoroBodies,
     ) -> Result<()> {
+        let mut again = BTreeSet::new();
         let state = replica.snapshot()?;
         for op in state.groups.iter().flat_map(|g| &g.ops) {
             let Op::Body {
@@ -2756,11 +2920,43 @@ impl Work<'_> {
             let device = &state.devices[*device as usize];
             let name = (node.clone(), *clock, device.clone());
             let known = there.texts.get(&name).cloned().unwrap_or_default();
-            if let Some(doc) = bodies.only_known(data, &known, others)? {
-                replica.replace_doc(node, *clock, device, doc.as_deref())?;
-            }
+            let Some(doc) = bodies.only_known(data, &known, others)? else {
+                continue;
+            };
+            let Some(doc) = doc else {
+                // The text of the note starts another document.
+                replica.replace_doc(node, *clock, device, None)?;
+                continue;
+            };
+            let text = bodies.text(data)?;
+            let text = bodies.text_with_missing(&doc, &text)?;
+            let doc = match bodies.edit(Some(&doc), &text)? {
+                Some((doc, _)) => doc,
+                None => doc,
+            };
+            replica.replace_doc(node, *clock, device, Some(&doc))?;
+            replica.show_again(node, bodies)?;
+            again.insert(name);
         }
-        Ok(())
+        if !again.is_empty() {
+            let mut state = replica.snapshot()?;
+            state.covers.clear();
+            state.after.clear();
+            let devices = state.devices.clone();
+            for group in &mut state.groups {
+                group.ops.retain(|op| match op {
+                    Op::Body {
+                        node,
+                        clock,
+                        device,
+                        ..
+                    } => again.contains(&(node.clone(), *clock, devices[*device as usize].clone())),
+                    _ => false,
+                });
+            }
+            self.queue_all(replica, state, bodies)?;
+        }
+        self.queue_changes(replica, bodies)
     }
 
     /// Captures what changed here and queues it, sealed, in the same transaction.
@@ -2863,10 +3059,11 @@ impl Work<'_> {
 
     /// Goes on under a device id nothing ever used, and queues again what was not sent. With
     /// `everything`, also the whole state: the others may lack updates this one sent, because
-    /// another copy sent different ones under the same numbers.
+    /// another copy sent different ones under the same numbers. `change` is done to it first.
     fn go_on_as_new_device(
         &self,
         replica: &mut Replica<'_>,
+        change: impl FnOnce(&mut Update) -> Result<()>,
         everything: bool,
         bodies: &LoroBodies,
     ) -> Result<()> {
@@ -2913,6 +3110,7 @@ impl Work<'_> {
             // The numbers of the old device may stand for other updates elsewhere.
             state.covers.clear();
             state.after.clear();
+            change(&mut state)?;
             self.queue_all(replica, state, bodies)?;
         }
         for mut update in queued {

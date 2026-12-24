@@ -17,7 +17,7 @@
 
 pub(crate) use erased::{
     copies_over, erase_copy, forget_erased, has_residue, is_copy, note_purge, note_residue,
-    residue_waits, restored,
+    only_journal_waits, residue_waits, restored,
 };
 pub(crate) use state::is_purged;
 
@@ -51,6 +51,11 @@ pub trait Bodies {
     /// Merges changes made elsewhere into a document. `None` when they build on changes that are
     /// not in it: they must wait for those.
     fn merge(&mut self, doc: Option<&[u8]>, changes: &[u8]) -> Result<Option<Vec<u8>>>;
+    /// Whether what [`merge`](Self::merge) last said must wait may be kept apart, so the rest of its
+    /// update does not wait with it.
+    fn may_hold(&self) -> bool {
+        false
+    }
     /// The text of a document.
     fn text(&mut self, doc: &[u8]) -> Result<String>;
     /// Which changes are in a document.
@@ -78,7 +83,8 @@ mod keys {
     /// Present while the person may not erase notes for good.
     pub const NO_PURGE: &str = "no_purge";
     /// Present while the file may have content deleted before deletions were written over: `1`, or
-    /// `erased` when something was erased for good since. It is not about sync, and outlives it.
+    /// `erased` when something was erased for good since, or `journal` when only the journal is left
+    /// to empty. It is not about sync, and outlives it.
     pub const RESIDUE: &str = "residue";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
@@ -348,6 +354,7 @@ impl Space {
              DELETE FROM sync_changes;
              DELETE FROM sync_outbox;
              DELETE FROM sync_inbox;
+             DELETE FROM sync_held;
              DELETE FROM sync_blobs;
              UPDATE sync_devices SET applied = 0;
              DELETE FROM sync_devices WHERE id NOT IN (SELECT device FROM sync_fields

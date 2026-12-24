@@ -193,19 +193,22 @@ impl Space {
     /// program reads the space the journal stays until the last one closes it.
     ///
     /// A space made before deleted content was written over may have it anywhere in the file: the
-    /// first time, the whole database is written again. If that fails, such as while another
-    /// program reads, [`free_expired`](Self::free_expired) tries again.
+    /// first time, the whole database is written again. If that fails, or the journal cannot be
+    /// emptied because another program reads, [`free_expired`](Self::free_expired) tries again what
+    /// is left: the database, which nobody can write to meanwhile, is written again only once.
     pub(crate) fn clear_erased(&self) {
         let _ = self
             .conn
             .execute("INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')", []);
         let residue = crate::replica::has_residue(&self.conn).unwrap_or(false);
-        let written = residue && self.conn.execute_batch("VACUUM").is_ok();
+        let written = residue
+            && (crate::replica::only_journal_waits(&self.conn).unwrap_or(false)
+                || self.conn.execute_batch("VACUUM").is_ok());
         let sql = "PRAGMA wal_checkpoint(TRUNCATE)";
         let busy = self.conn.query_row(sql, [], |row| row.get::<_, bool>(0));
         if residue {
-            let clean = written && matches!(busy, Ok(false));
-            let _ = crate::replica::note_residue(&self.conn, !clean);
+            let emptied = matches!(busy, Ok(false));
+            let _ = crate::replica::note_residue(&self.conn, !written, !emptied);
         }
     }
 

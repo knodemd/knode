@@ -117,6 +117,22 @@ CREATE TABLE sync_inbox (
     PRIMARY KEY (device, seq)
 ) STRICT;
 
+-- Changes of texts that build on others that are not here, taken out of an update so the rest of it
+-- could be applied. `clock` and `device` name the document, `signer` is the device that sent them
+-- and `at` is when they came.
+CREATE TABLE sync_held (
+    n       INTEGER PRIMARY KEY,
+    signer  TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  TEXT NOT NULL,
+    edited  INTEGER NOT NULL,
+    data    BLOB NOT NULL,
+    at      INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX sync_held_node ON sync_held (node_id);
+
 -- Blobs a carrier is known to have.
 CREATE TABLE sync_blobs (
     hash TEXT PRIMARY KEY NOT NULL

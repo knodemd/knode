@@ -638,6 +638,7 @@ pub(super) fn forget_state(conn: &Connection, id: &str) -> Result<()> {
         "DELETE FROM sync_members WHERE entity IN ('node', 'link') AND id = ?1",
         "DELETE FROM sync_docs WHERE node_id = ?1",
         "DELETE FROM sync_left WHERE node_id = ?1",
+        "DELETE FROM sync_held WHERE node_id = ?1",
     ] {
         conn.prepare_cached(sql)?.execute([id])?;
     }
@@ -786,7 +787,10 @@ impl Replica<'_> {
                     return Ok(None);
                 };
                 let Some(merged) = merged else {
-                    self.pending = true;
+                    match self.signer.clone().filter(|_| bodies.may_hold()) {
+                        Some(signer) => self.hold(&signer, op, names)?,
+                        None => self.pending = true,
+                    }
                     return Ok(None);
                 };
                 let edited = current.map_or(*edited, |(before, _)| before.max(*edited));

@@ -1642,6 +1642,12 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
     laptop.sync();
     garden.server.restore(Some(&backup));
 
+    // An owner may still bring what is theirs as it was: she waits a day for it.
+    laptop.sync();
+    let early = vera.sync();
+    assert_eq!(vera.body(&note).as_deref(), Some("Start."));
+    assert_eq!(early.waiting, 1, "what she wrote on top of it is kept");
+    a_day_later(&mut laptop);
     laptop.sync();
     let after = laptop.write("After", "x");
     edit(
@@ -1657,7 +1663,7 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
     fresh.bring(dir, &garden.id);
     for device in [&mut vera, &mut fresh] {
         let report = device.sync();
-        assert_eq!((report.waiting, report.missing), (0, 0));
+        assert_eq!((report.waiting, report.missing), (1, 0));
         assert_eq!(device.body(&lost).as_deref(), Some("ONLY ADA WROTE THIS"));
         assert_eq!(device.body(&after).as_deref(), Some("x"));
         let text = device.body(&note).unwrap();
@@ -1671,6 +1677,231 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
         text.contains("ADA went on") && text.contains("Twice"),
         "{text}"
     );
+}
+
+/// As if an editor had waited a day for an owner to bring back what the server lost.
+fn a_day_later(device: &mut Device) {
+    let space = device.space();
+    let value = space.sync_value("give_back").unwrap();
+    assert!(value.is_some_and(|v| v.starts_with("later:")));
+    space.set_sync_value("give_back", Some("later:0")).unwrap();
+}
+
+/// The server goes back to a backup, and everyone who had what it lost comes back.
+fn restored(owner_first: bool) {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    let all = &mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+    settle(all);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start. ADA WENT ON.");
+    let new = mac.write("New", "ONLY ADA WROTE THIS.");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    garden.server.restore(Some(&backup));
+    if owner_first {
+        mac.sync();
+    }
+    // An editor goes on writing meanwhile, on top of what was lost.
+    laptop.sync();
+    edit(&mut laptop, &note, "Start. ADA WENT ON. GRACE TOO.");
+    for _ in 0..2 {
+        settle(&mut [&mut laptop, &mut pad, &mut vera, &mut mac, &mut phone]);
+    }
+    for device in [&mut laptop, &mut vera] {
+        if device.space().sync_value("give_back").unwrap().is_some() {
+            a_day_later(device);
+        }
+        device.sync();
+    }
+    settle(&mut [&mut laptop, &mut pad, &mut vera, &mut mac, &mut phone]);
+    for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera] {
+        assert_eq!(device.sync().waiting, 0);
+        let text = device.body(&note);
+        assert_eq!(text.as_deref(), Some("Start. ADA WENT ON. GRACE TOO."));
+        assert_eq!(device.body(&new).as_deref(), Some("ONLY ADA WROTE THIS."));
+    }
+    assert_eq!(dump(mac.space()), dump(vera.space()));
+}
+
+#[test]
+fn a_restore_repeats_nothing_when_editors_come_first() {
+    restored(false);
+}
+
+#[test]
+fn a_restore_repeats_nothing_when_an_owner_comes_first() {
+    restored(true);
+}
+
+/// Neither who wrote what a server lost nor an owner comes back: the editors who have it write it
+/// again, and it is there once.
+#[test]
+fn what_nobody_brings_back_is_written_again_once() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    let (vera_, mut vera) = vera(&garden, &mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start. ADA WENT ON.");
+    let new = mac.write("New", "ONLY ADA WROTE THIS.");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    garden.server.restore(Some(&backup));
+    settle(&mut [&mut laptop, &mut pad, &mut vera]);
+    for device in [&mut laptop, &mut pad, &mut vera] {
+        a_day_later(device);
+        device.sync();
+    }
+    settle(&mut [&mut laptop, &mut pad, &mut vera]);
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = vera_.device(dir, &url, "Vera", "vera-new");
+    fresh.bring(dir, &garden.id);
+    for device in [&mut laptop, &mut pad, &mut vera, &mut fresh] {
+        device.sync();
+        let text = device.body(&note);
+        assert_eq!(
+            text.as_deref(),
+            Some("Start. ADA WENT ON."),
+            "{}",
+            device.name
+        );
+        assert_eq!(device.body(&new).as_deref(), Some("ONLY ADA WROTE THIS."));
+    }
+}
+
+/// The first half of the Loro peers an account writes with.
+fn mark(account: &str) -> u64 {
+    use sha2::Digest as _;
+    let hash = sha2::Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
+    u64::from(u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])) << 32
+}
+
+/// Changes of a text under one Loro peer: `text` before all, or half of it written and taken out,
+/// which has the same number of operations.
+fn text_with(peer: u64, base: &[u8], fill: &str, keep: bool) -> Vec<u8> {
+    let doc = loro::LoroDoc::new();
+    doc.import(base).unwrap();
+    let before = doc.oplog_vv();
+    doc.set_peer_id(peer).unwrap();
+    let text = doc.get_text("body");
+    if keep {
+        text.insert(0, fill).unwrap();
+    } else {
+        let half = fill.len() / 2;
+        text.insert(0, &fill[..half]).unwrap();
+        text.delete(0, half).unwrap();
+    }
+    doc.commit();
+    doc.export(loro::ExportMode::updates(&before)).unwrap()
+}
+
+/// An editor writes two different texts under one peer of their own, from two devices. What a
+/// colleague writes on one of them stops nothing else the colleague writes.
+#[test]
+fn an_editor_who_says_two_things_stops_no_colleague() {
+    let Some((garden, [mut mac, mut phone, laptop, pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    let (mut first, mut last) = (laptop, pad);
+    settle(&mut [&mut mac, &mut phone, &mut first, &mut last, &mut vera]);
+    let (clock, name, base) = doc_of(&mut first, &note);
+    // The one that sorts first is read first by whoever gets both at once.
+    if device_of(&mut first) > device_of(&mut last) {
+        std::mem::swap(&mut first, &mut last);
+    }
+    let peer = mark(&garden.grace.account()) | 77;
+    let body = |keep| {
+        let data = text_with(peer, &base, &"m".repeat(1000), keep);
+        let node = note.to_string();
+        let (device, edited) = (0, soon());
+        change(
+            &name,
+            vec![Op::Body {
+                node,
+                clock,
+                device,
+                edited,
+                data,
+            }],
+        )
+    };
+    garden.forge(&mut last, None, &name, body(true));
+    let _ = last.try_sync();
+    vera.try_sync().unwrap();
+    assert!(vera.body(&note).unwrap().len() > 1000);
+    garden.forge(&mut first, None, &name, body(false));
+    let _ = first.try_sync();
+    for text in ["Start. VERA ONE", "Start. VERA ONE. TWO"] {
+        edit(&mut vera, &note, text);
+        vera.try_sync().unwrap();
+    }
+    let other = vera.write("Other", "HONEST WORK");
+    vera.try_sync().unwrap();
+    for device in [&mut mac, &mut phone] {
+        let report = device.try_sync().unwrap();
+        assert_eq!(device.body(&other).as_deref(), Some("HONEST WORK"));
+        assert!(report.waiting > 0, "it is told that something waits");
+    }
+    // Nor for whoever starts from a snapshot.
+    mac.compact();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    fresh.try_sync().unwrap();
+    assert_eq!(fresh.body(&other).as_deref(), Some("HONEST WORK"));
+    // Erased for good, nothing of the note is left waiting.
+    let who = mac.who.clone();
+    mac.space().delete_node(&note, &who).unwrap();
+    mac.space().purge(&note, &who).unwrap();
+    mac.try_sync().unwrap();
+    phone.try_sync().unwrap();
+    for device in [&mut mac, &mut phone] {
+        assert!(device.space().sync_held().unwrap().is_empty());
+    }
+}
+
+/// An editor writes under the peers of someone who is not in the space yet.
+#[test]
+fn whoever_comes_in_reads_what_was_there() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let zoe = Somebody::new();
+    let (clock, name, base) = doc_of(&mut laptop, &note);
+    let op = Op::Body {
+        node: note.to_string(),
+        clock,
+        device: 0,
+        edited: soon(),
+        data: text_with(mark(&zoe.account()) | 5, &base, "hello ", true),
+    };
+    garden.forge(&mut laptop, None, &name, change(&name, vec![op]));
+    laptop.try_sync().unwrap();
+    mac.sync();
+    edit(&mut mac, &note, "hello Start. ADA");
+    let two = mac.write("Two", "BY ADA");
+    mac.sync();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut device = zoe.device(dir, &url, "Zoe", "zoe");
+    register("Zoe", &device);
+    let link = mac.new_invite(Role::Editor, None);
+    device.accept(&link);
+    mac.sync();
+    mac.sync();
+    device.bring(dir, &garden.id);
+    device.try_sync().unwrap();
+    assert_eq!(device.body(&two).as_deref(), Some("BY ADA"));
+    assert_eq!(device.body(&note).as_deref(), Some("hello Start. ADA"));
 }
 
 /// An editor writes in a document under the name a colleague is using, before the colleague does.

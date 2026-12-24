@@ -30,14 +30,25 @@ pub(crate) fn has_residue(conn: &Connection) -> Result<bool> {
     Ok(store::get(conn, keys::RESIDUE)?.is_some())
 }
 
-/// Whether something was erased for good and the file could not be written again then.
+/// Whether something was erased for good and what is left of it could not be cleared then.
 pub(crate) fn residue_waits(conn: &Connection) -> Result<bool> {
-    Ok(store::get(conn, keys::RESIDUE)?.as_deref() == Some("erased"))
+    let residue = store::get(conn, keys::RESIDUE)?;
+    Ok(matches!(residue.as_deref(), Some("erased" | "journal")))
 }
 
-/// Notes whether, after an erasure, the file may still have old content.
-pub(crate) fn note_residue(conn: &Connection, left: bool) -> Result<()> {
-    store::set(conn, keys::RESIDUE, left.then_some("erased"))
+/// Whether the file itself is clean and only the journal may have old content.
+pub(crate) fn only_journal_waits(conn: &Connection) -> Result<bool> {
+    Ok(store::get(conn, keys::RESIDUE)?.as_deref() == Some("journal"))
+}
+
+/// Notes what, after an erasure, may still have old content: the file, or only its journal.
+pub(crate) fn note_residue(conn: &Connection, file: bool, journal: bool) -> Result<()> {
+    let left = match (file, journal) {
+        (true, _) => Some("erased"),
+        (false, true) => Some("journal"),
+        (false, false) => None,
+    };
+    store::set(conn, keys::RESIDUE, left)
 }
 
 /// Counts the days of the copies, as those of a discarded file, and returns the ones whose days are
