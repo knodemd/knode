@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
+use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Agent {
@@ -47,6 +48,27 @@ pub struct Options {
     /// Remove only Knode's managed block; preview unless --apply is also given.
     #[arg(long)]
     pub remove: bool,
+    /// Print what it would do, or did, as JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// What `--json` prints: the file, the text it has and the one it would have.
+#[derive(Debug, Serialize)]
+struct Preview<'a> {
+    file: &'a Path,
+    exists: bool,
+    /// Whether the file already is as it should be, so there is nothing to write.
+    up_to_date: bool,
+    /// The block Knode manages, the only part of the file it changes.
+    block: String,
+    /// The whole file as it is, and as it would be.
+    current: &'a str,
+    proposed: &'a str,
+    applied: bool,
+    backup: Option<PathBuf>,
+    /// When the agent reads the file, and what else it reads with it.
+    loading: &'a str,
 }
 
 pub fn run(options: Options) -> Result<()> {
@@ -60,8 +82,12 @@ pub fn run(options: Options) -> Result<()> {
     let path = project.join(options.agent.filename());
     let original = read(&path)?;
     let updated = knode_config::workflow::edit(original.as_deref().unwrap_or(""), options.remove)?;
-    println!("Project instructions: {}", path.display());
-    println!("This does not connect an agent, change its space or permissions, or enable capture.");
+    if !options.json {
+        println!("Project instructions: {}", path.display());
+        println!(
+            "This does not connect an agent, change its space or permissions, or enable capture."
+        );
+    }
     if !options.remove
         && matches!(options.agent, Agent::Codex)
         && project.join("AGENTS.override.md").exists()
@@ -69,6 +95,26 @@ pub fn run(options: Options) -> Result<()> {
         bail!(
             "AGENTS.override.md takes precedence here; resolve it before installing AGENTS.md guidance"
         );
+    }
+    if options.json {
+        let current = original.as_deref().unwrap_or("");
+        let backup = match &updated {
+            Some(updated) if options.apply => save(&path, original.as_deref(), updated)?,
+            _ => None,
+        };
+        let preview = Preview {
+            file: &path,
+            exists: original.is_some(),
+            up_to_date: updated.is_none(),
+            block: knode_config::workflow::edit("", false)?.unwrap_or_default(),
+            current,
+            proposed: updated.as_deref().unwrap_or(current),
+            applied: options.apply && updated.is_some(),
+            backup,
+            loading: options.agent.loading(),
+        };
+        println!("{}", serde_json::to_string_pretty(&preview)?);
+        return Ok(());
     }
     let Some(updated) = updated else {
         println!("Already up to date.");
@@ -183,6 +229,7 @@ mod tests {
                 project: dir.path().into(),
                 apply,
                 remove,
+                json: false,
             })
         };
         run_with(false, false).unwrap();
@@ -219,7 +266,8 @@ mod tests {
                 agent: Agent::Codex,
                 project: dir.path().into(),
                 apply: true,
-                remove: false
+                remove: false,
+                json: false
             })
             .is_err()
         );

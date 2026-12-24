@@ -25,6 +25,9 @@ settings:
 packages:
   KnodeBrand:
     path: "../brand/12 Code/swift/KnodeBrand"
+  # whisper.cpp, for the languages Apple's speech recognition does not know.
+  Whisper:
+    path: Packages/Whisper
 targets:
   Knode:
     type: application
@@ -44,6 +47,7 @@ targets:
         group: Resources
     dependencies:
       - package: KnodeBrand
+      - package: Whisper
       - target: KnodeCore
       - target: KnodeCLI
       - target: KnodeShare

@@ -1,5 +1,6 @@
 //! Agent keys and grants: a real service, the person and agents as clients.
 
+use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -677,4 +678,74 @@ fn a_space_that_is_gone_is_forgotten_and_a_new_one_there_gives_nothing() {
     // The person, who may read it, gets the new space and not the one that was open.
     let settings = f.person.settings(&old).unwrap();
     assert_eq!(settings["space.id"], new_id);
+}
+
+#[test]
+fn an_agent_cannot_free_a_file_a_person_discarded() {
+    let f = Fixture::new();
+    let key = f.agent("w");
+    f.grant("w", "Work", GrantLevel::Write);
+    let agent = f.connect(&key);
+    let space = f.space("Work");
+    let png = f.dir.path().join("board.png");
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend_from_slice(&[7u8; 400]);
+    fs::write(&png, bytes).unwrap();
+    let person = |method: &str, params: serde_json::Value| f.person.call(method, params).unwrap();
+    let made = person(
+        "photos.create",
+        json!({ "space": space, "title": "", "path": png, "by": me() }),
+    );
+    let node = made["id"].as_str().unwrap().to_string();
+    let reading = json!({ "engine": "V", "text": "Ship", "labels": [] });
+    person(
+        "photos.reading",
+        json!({ "space": space, "id": node, "reading": reading, "by": me() }),
+    );
+    let mine =
+        json!({ "space": space, "node": node, "name": "board.png", "keep": "text", "by": me() });
+    person("storage.keep", mine.clone());
+    for method in [
+        "storage.files",
+        "storage.discarded",
+        "storage.free",
+        "storage.summary",
+        "storage.keep",
+        "storage.restore",
+    ] {
+        assert!(agent.call(method, mine.clone()).is_err(), "{method}");
+    }
+
+    // What it can export says nothing of the file, and what it writes back changes nothing.
+    let out = fs::canonicalize(f.dir.path()).unwrap().join("out");
+    fs::create_dir(&out).unwrap();
+    let by = Provenance::agent("w");
+    let folder = json!({ "space": space, "dir": out, "by": by });
+    agent.call("vault.export", folder.clone()).unwrap();
+    let mut forged = 0;
+    for file in fs::read_dir(&out).unwrap().flatten() {
+        if file.path().extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let text = fs::read_to_string(file.path()).unwrap();
+        assert!(!text.contains("media.discarded"), "{text}");
+        let old = r#"[{"name":"board.png","hash":"00","size":1,"at":1,"waited":9999999999999,"counted":1}]"#;
+        let line = format!("---\nmedia.discarded: '{old}'\nmedia.discarded.{node}: '{old}'\n");
+        fs::write(file.path(), text.replacen("---\n", &line, 1)).unwrap();
+        forged += 1;
+    }
+    assert!(forged > 0);
+    agent.call("vault.import", folder).unwrap();
+    let key = format!("media.discarded.{node}");
+    let set = json!({ "space": space, "key": key, "value": "[]", "by": by });
+    assert!(agent.call("settings.set", set).is_err());
+
+    person("storage.summary", json!({ "space": space }));
+    let listed = person("storage.discarded", json!({ "space": space }));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    let hash = &listed[0]["hash"];
+    person(
+        "storage.restore",
+        json!({ "space": space, "node": node, "name": "board.png", "hash": hash, "by": me() }),
+    );
 }

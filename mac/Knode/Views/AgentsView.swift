@@ -35,8 +35,15 @@ struct AgentsSettingsView: View {
             }
             ForEach(agents.agents) { agent in
                 KSettingsSection(agent.name) {
-                    if agent.kind != agent.name { KChip(agent.kind) }
+                    if agent.isRemote {
+                        KChip("Remote", icon: .web, kind: .accent)
+                    } else if agent.kind != agent.name {
+                        KChip(agent.kind)
+                    }
                 } content: {
+                    if agent.isRemote {
+                        KExplanation("It connects from elsewhere, not from this Mac. \(agents.claims[agent.name] ?? "It is not connected now.")")
+                    }
                     AgentDetails(agent: agent, onConnect: { overlays?.connecting = $0 })
                     if let connectable = ConnectableAgent.checkable(agent) {
                         KHairline()

@@ -87,7 +87,7 @@ clients see it.
 ## Settings
 
 Settings (Command-Comma, or the gear at the bottom of the sidebar) has a sidebar of sections, as in
-System Settings: **Sources**, **Spaces**, **Agents and access**, **Search** and **General**. Up and
+System Settings: **Sources**, **Recordings**, **Spaces**, **Agents and access**, **Search** and **General**. Up and
 Down move between them. Each source shows with the icon of its app, read from the copy installed on
 this Mac (no third-party logo ships with Knode), or a web app named after it, or a Knode icon when
 neither is here, such as IMAP. **Connect…** at the top of Sources opens Connect your things in the
@@ -227,6 +227,27 @@ The recording is the person's; transcripts, minutes and failures are written by 
 that failed, **Retry** (`recordings.retry`). The failures come from the spaces
 (`recordings.failed`), read with the pending ones, so they can be retried after a restart too.
 
+**Moments.** A meeting note has a player, and the times of its transcript play the audio from there.
+`[[Title#HH:MM:SS]]` opens the note at a moment; the player copies that link.
+
+**Pause.** The menu bar pauses transcribing between and during recordings. A recording stopped half
+way starts again from its beginning. **Transcribe Again In** does one again in another language, which is
+kept in memory only: after quitting midway, the language is listened for.
+
+**Words.** Settings > Recordings keeps the names and terms of the person, up to 100, on this Mac.
+Apple's `SpeechTranscriber` ignores contextual strings (measured on macOS 27.0), while
+`DictationTranscriber` honours them but is worse otherwise. So `DeviceTranscriber` runs both when
+there are words, and takes from the second only the words of the list (`Vocabulary`).
+
+**Whisper.** Languages no Apple transcriber knows need a model the person downloads in Settings >
+Recordings: `large-v3-turbo-q5_0`, 574 MB, from a pinned revision, refused unless its SHA-256
+matches, kept in `$KNODE_HOME/models/whisper`. It runs with whisper.cpp (MIT), the official
+XCFramework pinned by checksum in `Packages/Whisper`, about 15 MB in the app (two architectures).
+The first build downloads it.
+
+**Who speaks.** Only the track says it: `Me` and `Others`. Several people on the other side are not
+told apart: macOS has no API for it, and nothing here has been measured well enough to ship.
+
 The pieces are in `Knode/Recordings`, behind protocols (`MeetingRecording`, `Transcriber`,
 `Summarizer`, `RecordingSink`), and the store calls in `RecordingStore`: through Knode Service when
 it runs, through the core in the app when it does not.
@@ -238,6 +259,10 @@ say -v Mónica -o /tmp/x.aiff "Hemos decidido lanzar la versión el viernes cato
 TEST_RUNNER_KNODE_MANUAL_AUDIO=/tmp/x.aiff xcodebuild -scheme Knode -destination 'platform=macOS' \
   test -only-testing:KnodeTests/RecordingsManualTests
 ```
+
+`TEST_RUNNER_KNODE_MANUAL_WORDS` (a file that says names from the test), and
+`TEST_RUNNER_KNODE_MANUAL_WHISPER` (the model) with `TEST_RUNNER_KNODE_MANUAL_BULGARIAN` (a file)
+try the words and Whisper. `TEST_RUNNER_KNODE_SCREENS=<folder>` keeps the images the tests render.
 
 ## Calendar
 
@@ -353,6 +378,14 @@ keeps its text and the history can undo it); the size past which imports ask fir
 Photos library holds back (10 GB unless changed, or Never). Every size is computed by the core (`storage.summary`, `storage.check`,
 `storage.configure`, or `KnodeSpace.storageSummary` and friends when the app holds the space);
 `SpaceStorageModel` only shows them.
+
+**Choose…** says what to keep of a file, or of everything a source has brought so far: the original,
+a smaller copy (made by the app: `SpaceMedia`) or only the text. The original goes to a holding
+state for 30 days, under **Can be put back**, where it can be restored or freed at once; until then it
+still takes space. No copy is made of pictures that are animated, have several pages or have
+transparent parts. A choice covers the files there now, not those a source adds later: that needs a
+setting per source, which does not exist yet. Files outside the space are never touched. The core keeps and restores
+(`storage.keep`, `storage.restore`, `storage.discarded`, `storage.free`).
 
 ## Menu bar and the knode command
 
@@ -486,6 +519,7 @@ the values from GitHub Actions secrets; see the handbook, chapter 7.
 | `Knode/Calendar` | The calendar source: EventKit behind a protocol, the syncer that hands events to Knode Service, calendar access, and the recorder's event suggestion |
 | `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller, its menus, window, Dock badge and the commands they share |
 | `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
+| `Knode/Remote` | Settings > Remote access: `RemoteAccessModel` over `remote.*` of Knode Service (a fake in tests), the code, the spaces and the connections |
 | `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
 | `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |

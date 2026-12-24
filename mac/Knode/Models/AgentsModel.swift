@@ -60,6 +60,8 @@ final class AgentsModel {
 
     private(set) var agents: [AgentInfo] = []
     private(set) var state = State.loading
+    /// What each remote agent says of itself, by the name of its agent.
+    private(set) var claims: [String: String] = [:]
     /// A `knode` command or a call is running.
     private(set) var isBusy = false
     private(set) var connectOutput: ConnectOutput?
@@ -68,12 +70,20 @@ final class AgentsModel {
     @ObservationIgnored private let directory: any AgentDirectory
     @ObservationIgnored private let command: @MainActor () -> KnodeCommand
     @ObservationIgnored private let startService: @MainActor () async -> Void
+    @ObservationIgnored private let remote: @MainActor () async throws -> [RemoteConnection]
 
     /// - Parameters:
     ///   - directory: where agents are read and changed: Knode Service.
     ///   - command: the `knode` command, for `knode connect`.
     ///   - startService: starts Knode Service, as the menu bar does.
-    init(directory: any AgentDirectory, command: @escaping @MainActor () -> KnodeCommand, startService: @escaping @MainActor () async -> Void) {
+    ///   - remote: the agents connected from elsewhere, asked for only when there are any.
+    init(
+        directory: any AgentDirectory,
+        command: @escaping @MainActor () -> KnodeCommand,
+        startService: @escaping @MainActor () async -> Void,
+        remote: @escaping @MainActor () async throws -> [RemoteConnection] = { try await ServiceRemoteAccess().connections() }
+    ) {
+        self.remote = remote
         self.directory = directory
         self.command = command
         self.startService = startService
@@ -85,6 +95,8 @@ final class AgentsModel {
             agents = try await directory.agents().sorted { $0.name < $1.name }
             state = .loaded
             errorMessage = nil
+            let connections = agents.contains(where: \.isRemote) ? (try? await remote()) ?? [] : []
+            claims = Dictionary(connections.map { ($0.agent, $0.claim) }) { first, _ in first }
         } catch let error as ServiceError where error.meansNotRunning {
             agents = []
             state = .serviceStopped

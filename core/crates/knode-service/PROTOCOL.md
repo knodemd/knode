@@ -180,7 +180,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `index.run` | `space`? | As `index.status`. Opens `space` when given, then indexes every open space now, even on battery, and tries a failed download again. People only. |
 | `auth` | `owner` or `key` | `{ "as": "person" }`, or `{ "as": "agent", "id", "name", "kind" }`. See Authentication. |
 | `agents.list` | none | The agents of this machine. People only. |
-| `agents.add` | `name`, `kind`, `fingerprint`, `by` | The agent. Adds it with the fingerprint of its new key, or gives an agent of that name the new key and revokes its old ones, in every space it was given. People only. |
+| `agents.add` | `name`, `kind`, `fingerprint`, `by` | The agent. Adds it with the fingerprint of its new key, or gives an agent of that name the new key and revokes its old ones, in every space it was given. People only. Names that start with `remote-` and the kind `remote` are refused: they are for [remote access](#remote-access). |
 | `agents.revoke` | `agent` (its name), `by` | The agent. Revokes all its keys and sets its level to `none` in every space it was given. People only. |
 | `grants.set` | `agent` (its name), `space`, `level` (`none`, `read` or `write`), `by` | `{ "space", "level" }`. Writes the agent and its key fingerprints into the space, then its level. People only. |
 | `grants.mine` | none | `[{ "space", "name", "level" }]`: the spaces the agent of the connection was given `read` or `write` in, as the service opened them. A space where its level is `none` is never listed. Agents only: `knode mcp` reads every space listed and saves to one of them. |
@@ -922,12 +922,106 @@ blobs are counted once. All `storage.*` methods are for people only.
 | `storage.summary` | `space`, `top`? (20, at most 200) | `{ "total", "kinds": { "notes", "photos", "videos", "audio", "other", "deleted" }, "nodes", "files", "photos", "recordings", "sources": [{ "actor", "kind", "size", "files" }], "largest": [{ "node", "title", "kind", "name", "size", "media_type", "added_by" }], "limits", "over" }`. `total` is the whole package on disk; `notes` the database (text, history, index) and `sync/`; `photos`, `videos`, `audio` and `other` the attached files by media type; `deleted` the files only deleted nodes use (a purge frees them). `sources` says who attached how much, largest first; `largest` lists the largest files of nodes that are not deleted. `over` is whether `total` is past the soft limit. |
 | `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. |
 | `storage.configure` | `space`, `warn_at`?, `by` | The limits after the change. |
+| `storage.files` | `space`, `source`? | `[{ "node", "title", "name", "hash", "size", "media_type", "added_by", "has_text", "is_smaller" }]`: the photos, videos and audio of the space's photos and recordings, largest first; with `source`, only those it added. `has_text`: it was read or transcribed. |
+| `storage.keep` | `space`, `node`, `name`, `hash`?, `keep` (`smaller` or `text`), `copy`?, `by` | The bytes that will be freed. Keeps `copy` (a smaller file the caller made) in place of the file, or only the text read in it. Fails with `invalid`, changing nothing, when its text was not read yet, the copy is not smaller or the file is not the one with `hash` any more. The file stays in the space for 30 days, listed by `storage.discarded`; no import, agent or property of the node changes that. |
+| `storage.restore` | `space`, `node`, `name`, `hash`?, `by` | `true`: the file is back, in place of its smaller copy. `hash` says which when several had that name. Fails with `invalid` once it was freed. |
+| `storage.discarded` | `space` | `[{ "node", "title", "name", "hash", "size", "at", "smaller"?, "until" }]`: the files that can still be put back, the last discarded first; `until` is when each is freed. The service counts the days while it runs, one at most each time it looks, so a wrong clock never shortens them; `storage.summary` counts too. |
+| `storage.free` | `space`, `by` (a person) | The bytes freed. Every discarded or removed file no node uses goes at once and cannot be put back. |
 
 The limits: `{ "max_file", "warn_at" }`. One file is at most `max_file` (100 MB). A video larger
 than that keeps only the audio taken from it, with the original left where it was. `warn_at` is the soft
 limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` never warns): past
 it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
 room is `attachment.remove`, which can be undone.
+
+## Remote access
+
+Agents that do not run on this computer (claude.ai, Claude on a phone, ChatGPT, any remote MCP
+client) reach the service over HTTP. It is off until the person sets it up. `knode service run`
+has it; a service started without it answers `method_not_found` to `remote.*`.
+
+### Over HTTP
+
+The service listens on `127.0.0.1` only (port 47821 unless changed). The person publishes that
+port with Tailscale Funnel or another `https` proxy, which must keep the `Host` header and set
+`X-Forwarded-For` to the address of the caller. Without that one, all callers share one limit.
+
+| Path | What it is |
+| --- | --- |
+| `POST /mcp` | The tools of `knode mcp`, over Streamable HTTP. Protocol 2026-07-28, and earlier ones that start with `initialize`. No sessions and no streams for either: `GET` and `DELETE` answer 405. |
+| `GET /.well-known/oauth-protected-resource` (also with `/mcp`) | Protected resource metadata (RFC 9728). |
+| `GET /.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414). |
+| `GET /authorize`, `GET /authorize/wait` | The page with the code. No scripts, no forms; it cannot be framed. |
+| `POST /register` | Dynamic client registration (RFC 7591), for programs without a metadata document. |
+| `POST /token` | `authorization_code` and `refresh_token`. |
+| `POST /revoke` | Revocation (RFC 7009). A refresh token ends the connection. |
+
+- **Who may ask.** `Host` must be the public address. `Origin`, when sent, must be it too, or
+  `https://claude.ai`, `https://claude.com` or `https://chatgpt.com`; no CORS header is ever sent.
+  Without a valid token `/mcp` answers 401 before it reads the body.
+- **Programs.** `client_id` is the `https` address of a client metadata document, or an id from
+  `/register`. Documents are read from public addresses only, over `https`, without following
+  redirects, up to 32 KB and 5 seconds, 8 at once, and are kept between 1 minute and 1 hour. One
+  without `client_name`, with a shared secret, or that does not take the sign-in `none` is refused.
+  `token_endpoint_auth_methods_supported` counts before `token_endpoint_auth_method`, so ChatGPT,
+  which prefers `private_key_jwt` and also takes `none`, signs in with `none`. Redirect
+  addresses match exactly; only the port of an `http` address on `localhost`, `127.0.0.1` or
+  `[::1]` may differ.
+- **Sign-in.** PKCE with S256 and public clients only. `resource`, when sent, must be the address
+  of `/mcp`. Every answer to the program has `iss`. The scope is `knode`: what an agent may do is
+  chosen by the person, space by space.
+- **Approval.** The page shows a code of six characters for ten minutes, to the browser that
+  started the request and no other. The person types it in Knode. Knode never shows the code, so
+  a request the person did not start cannot be approved by accident.
+- **Tokens.** An authorization code lasts 1 minute, an access token 30 minutes, a refresh token 60
+  days without use. A refresh token works once. A code or refresh token used twice ends the
+  connection. Only the SHA-256 of each is kept, in `remote-connections.json` (mode `0600`).
+- **Each connection is a new agent**, of kind `remote`, with its own key in the credential store,
+  grants and name in the history. The name is `remote-` and the one the program claims, such as
+  `remote-claude`, with a number when an agent has or had it. It is chosen and taken in one step,
+  and no agent of this computer can have such a name. A key is deleted only when its fingerprint
+  is the one of the connection. Its requests go through this protocol with that key, so they are
+  checked like those of any agent, and `agents.revoke` puts it out at once.
+- **Not for an agent elsewhere:** `attach_file` with `path`, and `setup_guide`, answer with an
+  error, because they use the files and the terminal of this computer.
+- **The public port** exists only while the service listens behind it. It listens, writes in
+  `remote.json` that the port may be public, and then publishes; it takes the port away before it
+  stops listening, when it is turned off, when it stops, and when it cannot listen. If Tailscale is
+  not there yet, it tries again, waiting up to a minute each time. After a crash the port stays
+  public until the next start, or `knode service stop` or `uninstall`, takes it away or listens
+  again.
+- **Limits.** 64 open connections with requests of approved agents, and 64 others: when one more of
+  those comes, the one quiet for longest is closed. 16 agent requests at once, 4 for each connection; 240 a minute
+  for each connection; 8 MB for a request to `/mcp` and 16 KB for the others; 10 seconds for the
+  headers, 2 for the body of a sign-in request, 9 for all of it and 120 for a tool. Sign-in
+  requests are limited by the last address in `X-Forwarded-For` (the /56 of an IPv6 one), except
+  those with a token or code Knode gave; 40 may wait at once, 5 from one address, and one that is
+  denied or expires leaves its place.
+- **Logs.** Nothing about requests, programs, tokens or notes is logged. Reads and refused calls
+  are in the access log, as for any agent.
+
+### Methods
+
+All `remote.*` methods are for people only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `remote.status` | | `{ "enabled", "listening", "port", "address", "tailscale", "problem", "waiting" }`. `address` is what an agent is given, or `null` before it is set up. |
+| `remote.plan` | `port`? | What Tailscale would do, changing nothing: `{ "readiness", "advice", "program", "public_url", "https_port", "command" }`. `readiness` is `ready`, `not_installed`, `not_running`, `too_old` (before 1.98.9) or `no_free_port`; `advice` says what to do when it is not `ready`. |
+| `remote.turn_on` | `port`?, and `tailscale` (the `public_url` of the plan the person agreed to) or `public_url` (of their own proxy) or neither (as before) | The status. Listens first, then runs `tailscale funnel --bg --https=<port>`. Goes back to how it was if any of it fails. Fails, changing nothing, when Tailscale would publish another address. |
+| `remote.turn_off` | | The status, only after `tailscale funnel status` showed that nothing public leads to the port. Every request is refused from the start; then it takes away the public ports that lead only to Knode, and stops listening. If Tailscale does not answer, or something else still leads there, it is an error: the service keeps the port, answers 404 on it and tries again. Connections are kept. |
+| `remote.requests` | | The requests waiting, newest first: `[{ "id", "name", "site", "returns_to", "returns_to_this_computer", "created_at", "expires_at" }]`. `site` is the host of the metadata document, or `null` when nothing backs the name. The code is never here. |
+| `remote.find` | `code` | The request that shows the code, as above. An error when none does. |
+| `remote.approve` | `code`, `spaces` (`[{ "space", "level" }]`, `read` or `write`, at least one), `by` | The connection. Makes the agent, its key and its grants, or nothing if any of it fails. |
+| `remote.deny` | `request` | `{}` |
+| `remote.deny_all` | | `{ "denied" }`: how many requests were waiting and are refused now. |
+| `remote.connections` | | `[{ "id", "agent", "name", "site", "returns_to", "created_at", "last_used_at", "finished", "spaces" }]`, newest first. |
+| `remote.revoke` | `connection` (its id or agent), `by` | `{}`. Its tokens and key stop working at once. |
+
+The settings are in `remote.json`: `enabled`, `port`, `public_url` and what was set up in Tailscale,
+with `active` while the port may be public. When that file or `remote-connections.json` cannot be
+read, nothing listens and the methods say so, but the public port is still taken away; the file is
+not written over.
 
 ## Search
 

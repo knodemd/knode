@@ -94,12 +94,16 @@ impl Space {
             .optional()?)
     }
 
-    /// Every setting of the space, by key, `space.id` included.
+    /// Every setting of the space, by key, `space.id` included, but not the lists of discarded
+    /// files ([`discarded`](Self::discarded)).
     pub fn settings(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT key, value FROM settings ORDER BY key")?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT key, value FROM settings
+             WHERE substr(key, 1, length(?1)) <> ?1 ORDER BY key",
+        )?;
+        let rows = stmt.query_map([crate::discard::SETTING_PREFIX], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -407,7 +411,7 @@ impl Space {
     }
 }
 
-fn person_only(by: &Provenance, what: &str) -> Result<()> {
+pub(crate) fn person_only(by: &Provenance, what: &str) -> Result<()> {
     if by.kind == ActorKind::Person {
         Ok(())
     } else {

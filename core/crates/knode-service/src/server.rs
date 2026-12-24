@@ -30,6 +30,7 @@ use crate::capture::{CaptureOptions, CaptureTask, Routes};
 use crate::lock::InstanceLock;
 use crate::paths::{LOCK_FILE, SOCKET_FILE, knode_home};
 use crate::protocol::*;
+use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
@@ -60,6 +61,9 @@ const LIVE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often the service checks that its socket is still there. A service whose socket was
 /// removed cannot be reached, so it stops.
 const SOCKET_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often the service counts the days of the files people discarded in the open spaces, and
+/// frees those whose days are over ([`Space::free_expired`]).
+const FREE_TICK: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Where the service keeps its socket and lock, and whether it captures conversations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,7 +150,13 @@ impl Config {
 /// service runs in the same Knode home. On the way out it removes the socket and releases the
 /// lock.
 pub fn run(config: Config) -> Result<()> {
-    let bound = Bound::bind(&config)?;
+    run_with(config, None)
+}
+
+/// [`run`], with remote access when it is given.
+pub fn run_with(config: Config, remote: Option<Arc<dyn RemoteAccess>>) -> Result<()> {
+    let mut bound = Bound::bind(&config)?;
+    bound.remote = remote;
     let runtime = runtime()?;
     eprintln!(
         "Knode Service {} listening on {}",
@@ -171,7 +181,13 @@ pub fn run(config: Config) -> Result<()> {
 /// tests and by apps that embed the service. The service stops when the handle is stopped or
 /// dropped.
 pub fn start(config: Config) -> Result<ServiceHandle> {
-    let bound = Bound::bind(&config)?;
+    start_with(config, None)
+}
+
+/// [`start`], with remote access when it is given.
+pub fn start_with(config: Config, remote: Option<Arc<dyn RemoteAccess>>) -> Result<ServiceHandle> {
+    let mut bound = Bound::bind(&config)?;
+    bound.remote = remote;
     let socket = bound.socket.clone();
     let runtime = runtime()?;
     let (stop, stopped) = oneshot::channel::<()>();
@@ -246,6 +262,7 @@ struct Bound {
     sources: Option<SourcesOptions>,
     sync: Option<SyncOptions>,
     auth: Auth,
+    remote: Option<Arc<dyn RemoteAccess>>,
 }
 
 impl Bound {
@@ -279,6 +296,7 @@ impl Bound {
             sources: config.sources.clone(),
             sync: config.sync.clone(),
             auth,
+            remote: None,
         })
     }
 }
@@ -296,6 +314,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         sources,
         sync,
         auth,
+        remote,
     } = bound;
     let listener = UnixListener::from_std(listener)?;
     let (connectors, contacts) = match &sources {
@@ -307,6 +326,11 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     };
     let registry = Arc::new(Registry::with_contacts(&home, connectors, contacts));
     let state = Arc::new(State::new(auth, registry));
+    if let Some(remote) = remote {
+        let host = Arc::new(Host::new(&home, &state));
+        let _ = state.remote.set(remote.clone());
+        tokio::task::spawn_blocking(move || remote.start(host)).await?;
+    }
     let index = index.and_then(|options| state.index.start(state.clone(), &home, options));
     let sources = match sources {
         Some(options) => Some(SourcesTask::start(state.clone(), home.clone(), options)?),
@@ -325,6 +349,9 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     let mut live = tokio::time::interval(LIVE_TICK);
     live.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut flushing: Option<tokio::task::JoinHandle<()>> = None;
+    let mut free = tokio::time::interval(FREE_TICK);
+    free.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut freeing: Option<tokio::task::JoinHandle<()>> = None;
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
@@ -334,6 +361,12 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
                 if flushing.as_ref().is_none_or(|f| f.is_finished()) {
                     let state = state.clone();
                     flushing = Some(tokio::task::spawn_blocking(move || state.flush_live(false)));
+                }
+            }
+            _ = free.tick() => {
+                if freeing.as_ref().is_none_or(|f| f.is_finished()) {
+                    let state = state.clone();
+                    freeing = Some(tokio::task::spawn_blocking(move || state.free_expired()));
                 }
             }
             _ = check.tick() => {
@@ -355,6 +388,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         }
     }
     drop(listener);
+    // Before the socket goes, so who waits for that knows that nothing is public any more.
+    if let Some(remote) = state.remote.get().cloned() {
+        tokio::task::spawn_blocking(move || remote.stop()).await?;
+    }
     let _ = fs::remove_file(&socket);
     connections.shutdown().await;
     // Indexing and capture hold spaces open: stop them before the spaces close.
@@ -373,6 +410,9 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     state.set_sync(None);
     if let Some(flushing) = flushing {
         let _ = flushing.await;
+    }
+    if let Some(freeing) = freeing {
+        let _ = freeing.await;
     }
     // Writes already running finish in their blocking threads; wait for them before closing
     // the spaces and releasing the lock. Live Markdown folders are written one last time.
@@ -449,6 +489,8 @@ pub(crate) struct State {
     pub(crate) index: Index,
     /// The connectors, and what they did on this machine. Locked after a space, never before.
     sources: Arc<Registry>,
+    /// Remote access, when the program that runs the service has it.
+    remote: std::sync::OnceLock<Arc<dyn RemoteAccess>>,
     /// Wakes the runtime of the sources up, while it runs.
     sources_wake: Mutex<Option<std::sync::mpsc::Sender<crate::sources::runtime::Wake>>>,
     /// Sync, while it runs.
@@ -459,6 +501,7 @@ impl State {
     fn new(auth: Auth, sources: Arc<Registry>) -> Self {
         State {
             sources,
+            remote: std::sync::OnceLock::new(),
             sources_wake: Mutex::new(None),
             sync: Mutex::new(None),
             auth,
@@ -622,6 +665,24 @@ impl State {
                     // What was read before the failure is announced too.
                     let _ = self.notify_since(&space, mark);
                 }
+            }
+        }
+    }
+
+    /// Frees the discarded files whose days are over in every open space.
+    fn free_expired(&self) {
+        let spaces: Vec<_> = lock_ignoring_poison(&self.spaces)
+            .values()
+            .cloned()
+            .collect();
+        for space in spaces {
+            let mut space = lock_ignoring_poison(&space);
+            let system = Provenance::system();
+            if let Err(e) = space.free_expired(knode_format::Timestamp::now(), &system) {
+                eprintln!(
+                    "Knode Service: cannot free the discarded files of {}: {e}",
+                    space.path().display()
+                );
             }
         }
     }
@@ -1313,6 +1374,10 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
         m if m.starts_with(methods::SYNC_PREFIX) => sync::call(state, m, raw),
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
+        m if m.starts_with(methods::REMOTE_PREFIX) && state.remote.get().is_some() => state
+            .remote
+            .get()
+            .map_or(Ok(Value::Null), |r| r.call(m, raw)),
         _ => maps::call(state, method, raw).unwrap_or_else(|| {
             Err(RpcError::new(
                 codes::METHOD_NOT_FOUND,

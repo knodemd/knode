@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::Sandbox;
+use serde_json::Value;
 
 const START: &str = "<!-- knode:workflow:start -->";
 const END: &str = "<!-- knode:workflow:end -->";
@@ -151,4 +152,82 @@ fn broken_markers_and_codex_overrides_leave_the_file_alone() {
     assert!(err.contains("AGENTS.override.md takes precedence"), "{err}");
     assert_eq!(fs::read_to_string(&file).unwrap(), RULES);
     assert_eq!(files(&dir), ["AGENTS.md", "AGENTS.override.md"]);
+}
+
+/// The text the app shows before installing: the block, the file before and after, nothing
+/// written until --apply.
+#[test]
+fn the_preview_as_json_says_what_would_change() {
+    let sb = Sandbox::new();
+    let (dir, file) = project(&sb, "CLAUDE.md", RULES);
+    let dir_arg = dir.to_str().unwrap();
+    let run = |extra: &[&str]| -> Value {
+        let args = [
+            "instructions",
+            "claude-code",
+            "--project",
+            dir_arg,
+            "--json",
+        ];
+        serde_json::from_str(&sb.ok(&[&args[..], extra].concat())).unwrap()
+    };
+    let preview = run(&[]);
+    assert_eq!(preview["current"], RULES);
+    assert_eq!(preview["applied"], false);
+    assert_eq!(preview["up_to_date"], false);
+    let block = preview["block"].as_str().unwrap();
+    assert!(block.contains(START) && block.contains(END), "{block}");
+    let proposed = preview["proposed"].as_str().unwrap();
+    assert!(proposed.starts_with(RULES) && proposed.contains(block.trim()));
+    assert_eq!(fs::read_to_string(&file).unwrap(), RULES);
+
+    let applied = run(&["--apply"]);
+    assert_eq!(applied["applied"], true);
+    let backup = applied["backup"].as_str().unwrap();
+    assert_eq!(fs::read_to_string(backup).unwrap(), RULES);
+    assert_eq!(fs::read_to_string(&file).unwrap(), proposed);
+    let again = run(&["--apply"]);
+    assert_eq!(again["up_to_date"], true);
+    assert_eq!(again["applied"], false);
+    assert_eq!(again["proposed"], proposed);
+}
+
+/// Installing the instructions neither connects the agent nor gives it access: the check still
+/// says what is wrong, and only the person's own commands put it right.
+#[test]
+fn instructions_neither_connect_an_agent_nor_give_it_access() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    sb.ok(&["init", "personal"]);
+    let (dir, file) = project(&sb, "AGENTS.md", RULES);
+    let dir_arg = dir.to_str().unwrap();
+    sb.ok(&["--space", "personal", "folders", "add", dir_arg]);
+    let codes = || -> Vec<String> {
+        let args = [
+            "connect",
+            "codex",
+            "--check",
+            "--json",
+            "--project",
+            dir_arg,
+        ];
+        let report: Value = serde_json::from_str(&sb.ok(&args)).unwrap();
+        let problems = report["problems"].as_array().unwrap().iter();
+        problems
+            .map(|p| p["code"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let install = || sb.ok(&["instructions", "codex", "--project", dir_arg, "--apply"]);
+
+    install();
+    let installed = fs::read_to_string(&file).unwrap();
+    assert!(installed.starts_with(RULES));
+    assert_eq!(codes(), ["not_connected"]);
+
+    sb.ok(&["--space", "work", "connect", "codex"]);
+    let grants = sb.ok(&["agents", "list"]);
+    install();
+    assert_eq!(codes(), ["wrong_space"]);
+    assert_eq!(sb.ok(&["agents", "list"]), grants);
+    assert_eq!(fs::read_to_string(&file).unwrap(), installed);
 }

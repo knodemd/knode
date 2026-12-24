@@ -603,85 +603,120 @@ pub fn folder_overlaps(spaces: &[SpaceFolders]) -> Vec<FolderOverlap> {
         .collect();
     let mut overlaps = Vec::new();
     for (i, a) in projects.iter().enumerate() {
-        for b in &projects[i + 1..] {
-            if a.path == b.path {
-                if a.space == b.space {
-                    continue; // A space keeps one folder per kind and path.
-                }
-                let what = match (a.captures(), b.captures()) {
-                    (true, true) => "its conversations are captured into both".to_string(),
-                    (true, false) => format!(
-                        "its conversations are captured into \"{}\" only ({})",
-                        a.space_name,
-                        b.off()
-                    ),
-                    (false, true) => format!(
-                        "its conversations are captured into \"{}\" only ({})",
-                        b.space_name,
-                        a.off()
-                    ),
-                    (false, false) => format!(
-                        "its conversations are captured into neither ({}; {})",
-                        a.off(),
-                        b.off()
-                    ),
-                };
-                overlaps.push(FolderOverlap {
-                    kind: OverlapKind::Same,
-                    message: format!(
-                        "{} is a project folder of both {} and {}: {what}.",
-                        a.path,
-                        a.space_and_project(),
-                        b.space_and_project()
-                    ),
-                    outer: a.clone(),
-                    inner: b.clone(),
-                });
-                continue;
-            }
-            let (outer, inner) = if inside(&a.path, &b.path) {
-                (a, b)
-            } else if inside(&b.path, &a.path) {
-                (b, a)
-            } else {
-                continue;
-            };
-            let message = if outer.space == inner.space {
-                format!(
-                    "{} is inside {}, both in \"{}\": conversations held in it belong to its own \
-                     project, not to the one around it.",
-                    inner.named(),
-                    outer.named(),
-                    inner.space_name
-                )
-            } else if inner.captures() {
-                format!(
-                    "{} is inside {}: conversations held in it are captured into \"{}\" only, \
-                     not into \"{}\".",
-                    inner.named_in_space(),
-                    outer.named_in_space(),
-                    inner.space_name,
-                    outer.space_name
-                )
-            } else {
-                format!(
-                    "{} is inside {}: conversations held in it are not captured, since {}, and \
-                     do not go to \"{}\" either.",
-                    inner.named_in_space(),
-                    outer.named_in_space(),
-                    inner.off(),
-                    outer.space_name
-                )
-            };
-            overlaps.push(FolderOverlap {
-                kind: OverlapKind::Nested,
-                outer: outer.clone(),
-                inner: inner.clone(),
-                message,
-            });
-        }
+        overlaps.extend(projects[i + 1..].iter().filter_map(|b| overlap(a, b)));
     }
     overlaps
+}
+
+/// The overlaps the project folder `folder` would have once it is in `space`, one of `spaces`,
+/// to show them before it is added. Nothing is written, and `space` need not have it yet.
+pub fn overlaps_when_adding(
+    spaces: &[SpaceFolders],
+    space: &Path,
+    folder: &Path,
+    capture: bool,
+) -> Vec<FolderOverlap> {
+    let Some(target) = spaces.iter().find(|s| s.space == space) else {
+        return Vec::new();
+    };
+    let added = MappedFolder {
+        space: target.space.clone(),
+        space_name: target.name.clone(),
+        folder: String::new(),
+        path: record_path(folder),
+        project: None,
+        capture,
+        space_capture: target.capture,
+    };
+    spaces
+        .iter()
+        .flat_map(|space| {
+            space
+                .folders
+                .iter()
+                .filter(|f| f.kind == folder_kinds::PROJECT)
+                .map(move |f| MappedFolder::of(space, f))
+        })
+        .filter_map(|other| overlap(&added, &other))
+        .collect()
+}
+
+/// How two project folders overlap, or `None` when they do not.
+fn overlap(a: &MappedFolder, b: &MappedFolder) -> Option<FolderOverlap> {
+    if a.path == b.path {
+        if a.space == b.space {
+            return None; // A space keeps one folder per kind and path.
+        }
+        let what = match (a.captures(), b.captures()) {
+            (true, true) => "its conversations are captured into both".to_string(),
+            (true, false) => format!(
+                "its conversations are captured into \"{}\" only ({})",
+                a.space_name,
+                b.off()
+            ),
+            (false, true) => format!(
+                "its conversations are captured into \"{}\" only ({})",
+                b.space_name,
+                a.off()
+            ),
+            (false, false) => format!(
+                "its conversations are captured into neither ({}; {})",
+                a.off(),
+                b.off()
+            ),
+        };
+        return Some(FolderOverlap {
+            kind: OverlapKind::Same,
+            message: format!(
+                "{} is a project folder of both {} and {}: {what}.",
+                a.path,
+                a.space_and_project(),
+                b.space_and_project()
+            ),
+            outer: a.clone(),
+            inner: b.clone(),
+        });
+    }
+    let (outer, inner) = if inside(&a.path, &b.path) {
+        (a, b)
+    } else if inside(&b.path, &a.path) {
+        (b, a)
+    } else {
+        return None;
+    };
+    let message = if outer.space == inner.space {
+        format!(
+            "{} is inside {}, both in \"{}\": conversations held in it belong to its own \
+             project, not to the one around it.",
+            inner.named(),
+            outer.named(),
+            inner.space_name
+        )
+    } else if inner.captures() {
+        format!(
+            "{} is inside {}: conversations held in it are captured into \"{}\" only, \
+             not into \"{}\".",
+            inner.named_in_space(),
+            outer.named_in_space(),
+            inner.space_name,
+            outer.space_name
+        )
+    } else {
+        format!(
+            "{} is inside {}: conversations held in it are not captured, since {}, and \
+             do not go to \"{}\" either.",
+            inner.named_in_space(),
+            outer.named_in_space(),
+            inner.off(),
+            outer.space_name
+        )
+    };
+    Some(FolderOverlap {
+        kind: OverlapKind::Nested,
+        outer: outer.clone(),
+        inner: inner.clone(),
+        message,
+    })
 }
 
 /// The project folders a folder on this machine belongs to, as capture routes it: those

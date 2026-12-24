@@ -199,7 +199,7 @@ impl KeyStore for FileKeyStore {
 }
 
 /// Writes a file that only its owner can read or write, replacing it in one step.
-pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_private(file: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut tmp_name = file.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(".tmp");
     let tmp = file.with_file_name(tmp_name);

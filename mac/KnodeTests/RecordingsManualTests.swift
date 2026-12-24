@@ -32,4 +32,39 @@ struct RecordingsManualTests {
             print("MANUAL minutes:", summary)
         }
     }
+
+    /// The person's own words, and a language only Whisper knows. `KNODE_MANUAL_WORDS` is an English
+    /// file that says "Quillarn", "Zethro Vask" and "Brightle"; `KNODE_MANUAL_WHISPER` is the model and
+    /// `KNODE_MANUAL_BULGARIAN` a Bulgarian file (the voice is Daria).
+    static let words = ProcessInfo.processInfo.environment["KNODE_MANUAL_WORDS"]
+    static let whisper = ProcessInfo.processInfo.environment["KNODE_MANUAL_WHISPER"]
+    static let bulgarian = ProcessInfo.processInfo.environment["KNODE_MANUAL_BULGARIAN"]
+
+    @Test(.enabled(if: words != nil, "Set KNODE_MANUAL_WORDS"))
+    func writesThePersonsOwnWords() async throws {
+        let track = RecordedTrack(role: .mixed, url: URL(filePath: try #require(Self.words)))
+        let transcriber = DeviceTranscriber(words: { ["Quillarn", "Zethro Vask", "Brightle"] }, whisperModel: { nil })
+        let transcript = try await transcriber.transcribe([track], locale: Locale(identifier: "en-US")) { _ in }
+        print("MANUAL words:", transcript.segments.map { "[\($0.startMs)-\($0.endMs)] \($0.text)" })
+        #expect(transcript.text.contains("Zethro Vask") && transcript.text.contains("Quillarn"))
+    }
+
+    @Test(.enabled(if: whisper != nil && bulgarian != nil, "Set KNODE_MANUAL_WHISPER and KNODE_MANUAL_BULGARIAN"))
+    func transcribesWithWhisperWhatAppleDoesNotKnow() async throws {
+        let track = RecordedTrack(role: .mixed, url: URL(filePath: try #require(Self.bulgarian)))
+        let model = URL(filePath: try #require(Self.whisper))
+        // The language is heard, since the person speaks one Apple does not know.
+        let transcriber = DeviceTranscriber(words: { [] }, preferredLanguages: { ["en-US", "bg-BG"] }, whisperModel: { model })
+        let start = Date()
+        let transcript = try await transcriber.transcribe([track], locale: nil) { _ in }
+        print("MANUAL whisper (\(transcript.locale), \(Date().timeIntervalSince(start)) s):", transcript.segments.map { "[\($0.startMs)-\($0.endMs)] \($0.text)" })
+        #expect(transcript.locale == "bg-BG")
+        #expect(transcript.engine == .whisper)
+        #expect(transcript.text.localizedCaseInsensitiveContains("петък"))
+
+        let long = Task { try await transcriber.transcribe([track], locale: Locale(identifier: "bg")) { _ in } }
+        try await Task.sleep(for: .milliseconds(300))
+        long.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await long.value }
+    }
 }

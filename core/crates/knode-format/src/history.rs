@@ -367,6 +367,30 @@ fn attachment_effect(conn: &Connection, id: ChangeId) -> Result<Option<Attachmen
     }
 }
 
+/// The blobs a person or an agent took out of a node, whose undo needs them: every change that
+/// removed an attachment and was not undone, but for those that discarded it.
+pub(crate) fn hashes_removed_by_hand(conn: &Connection) -> Result<BTreeSet<String>> {
+    let ids: Vec<ChangeId> = conn
+        .prepare(
+            "SELECT id FROM changes WHERE action IN (?1, ?2) AND instr(detail, '\"hash\"') > 0",
+        )?
+        .query_map([actions::ATTACHMENT_REMOVE, actions::UNDO], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut hashes = BTreeSet::new();
+    for id in ids {
+        let discarded = read_change(conn, id)?
+            .is_some_and(|c| c.detail.get("discarded").is_some_and(|d| d == true));
+        if !discarded
+            && let Some(effect) = attachment_effect(conn, id)?
+            && !effect.added
+            && active_undo(conn, id)?.is_none()
+        {
+            hashes.insert(effect.hash);
+        }
+    }
+    Ok(hashes)
+}
+
 /// What an undo does to one node.
 enum Step {
     /// Put a version back, creating the node again if it does not exist.
