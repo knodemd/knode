@@ -8,6 +8,8 @@ struct NoteScreen: View {
     @State private var note: NoteModel
     @State private var showsTags = false
     @State private var showsHistory = false
+    /// The note a link for anyone is being made to.
+    @State private var linking: Node?
     @State private var editor = EditorController()
     /// The title goes up to the bar once its own line has scrolled away.
     @State private var titleIsAway = false
@@ -43,6 +45,7 @@ struct NoteScreen: View {
                 Task { await note.finish() }
             }
             .sheet(isPresented: $showsTags) { TagsView(note: note).errorAlert(model).knodeStyle() }
+            .sheet(item: $linking) { NewLinkView(note: $0).environment(model).errorAlert(model).knodeStyle() }
             .sheet(isPresented: $showsHistory) { HistoryView(note: note).environment(model).errorAlert(model).knodeStyle() }
     }
 
@@ -60,12 +63,17 @@ struct NoteScreen: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Button { showsTags = true } label: { KLabel("Tags", glyph: .tag) }.disabled(note.node == nil)
+                Button { showsTags = true } label: { KLabel("Tags", glyph: .tag) }.disabled(note.node == nil || !note.canWrite)
                 Button { showsHistory = true } label: { KLabel("History", glyph: .history) }.disabled(note.node == nil)
                 Button { UIPasteboard.general.string = "[[\(note.title)]]" } label: { KLabel("Copy Link", glyph: .link) }
                 ShareLink(item: "# \(note.title)\n\n\(note.body)", preview: SharePreview(note.title)) { KLabel("Share Text", glyph: .export) }
-                Divider()
-                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.disabled(note.node == nil)
+                if model.sync.isShared(model.space.id), let node = note.node {
+                    Button { linking = node } label: { KLabel("Make a link for anyone…", glyph: .show) }
+                }
+                if note.canWrite {
+                    Divider()
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.disabled(note.node == nil)
+                }
             } label: { Image(glyph: .more) }
                 .accessibilityLabel("More")
                 .accessibilityIdentifier("note-menu")
@@ -76,7 +84,7 @@ struct NoteScreen: View {
             if note.isEditing {
                 Button { toggle(note) } label: { Text("Done").font(KFont.text(.body, .semibold)) }
                     .accessibilityIdentifier("done")
-            } else {
+            } else if note.canWrite {
                 Button { toggle(note) } label: { Image(glyph: .edit) }
                     .accessibilityLabel("Edit")
                     .accessibilityIdentifier("edit")
@@ -90,8 +98,10 @@ struct NoteScreen: View {
             editor.endEditing()
             note.isEditing = false
             Task { await note.finish() }
-        } else {
+        } else if note.canWrite {
             note.isEditing = true
+        } else {
+            model.sayReadOnly()
         }
     }
 
@@ -120,7 +130,7 @@ struct NoteReader: View {
                     .accessibilityAddTraits(.isHeader)
                 if let node = note.node { details(node).padding(.top, 12) }
                 MarkdownView(markdown: note.body, note: note).padding(.top, 24)
-                if note.body.isEmpty, note.looseAttachments.isEmpty {
+                if note.body.isEmpty, note.looseAttachments.isEmpty, note.canWrite {
                     Button("Write something…") { note.isEditing = true }.buttonStyle(.plain).foregroundStyle(Color.kMuted)
                 }
                 if !note.looseAttachments.isEmpty {
@@ -146,7 +156,13 @@ struct NoteReader: View {
         // In the middle of the sentence in some languages, so its first letter is set at the end.
         let when = Date(unixMilliseconds: node.updatedAt).ago
         let ago = when.prefix(1).lowercased() + when.dropFirst()
-        let text = node.updatedBy.isUnnamed ? String(localized: "\(ago) by you") : String(localized: "\(ago) by \(node.updatedBy.actor)")
+        let isYou = node.updatedBy.kind == .person && (note.author?.you ?? node.updatedBy.isUnnamed)
+        if let other = note.author, !other.you {
+            let name = other.name.isEmpty ? String(localized: "someone in the space") : other.name
+            let text = node.updatedBy.kind == .agent ? String(localized: "\(ago) by \(node.updatedBy.actor), of \(name)") : String(localized: "\(ago) by \(name)")
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+        let text = isYou ? String(localized: "\(ago) by you") : String(localized: "\(ago) by \(node.updatedBy.actor)")
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
@@ -319,12 +335,13 @@ struct HistoryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var versions: [NoteVersion]?
+    @State private var authors: [Int64: ChangeAuthor] = [:]
 
     var body: some View {
         NavigationStack {
             List(versions ?? []) { version in
                 NavigationLink {
-                    VersionView(version: version, isCurrent: version.seq == versions?.first?.seq) {
+                    VersionView(version: version, canRestore: note.canWrite && version.seq != versions?.first?.seq) {
                         await note.restore(version)
                         dismiss()
                     }
@@ -345,14 +362,13 @@ struct HistoryView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
         .task {
-            await note.save()
-            guard let id = note.node?.id else { return }
-            do { versions = try await note.store.history(of: id) } catch { model.show(error); dismiss() }
+            do { (versions, authors) = try await note.history() } catch { model.show(error); dismiss() }
         }
     }
 
     private func verb(_ version: NoteVersion) -> String {
-        if version.changedBy.isUnnamed {
+        let author = version.changeId.flatMap { authors[$0] }
+        if version.changedBy.kind == .person, author?.you ?? version.changedBy.isUnnamed {
             if version.restoredFrom != nil { return String(localized: "You brought back an earlier version") }
             return switch version.op {
             case .create: String(localized: "You wrote it")
@@ -360,7 +376,7 @@ struct HistoryView: View {
             case .delete: String(localized: "You deleted it")
             }
         }
-        let who = version.changedBy.actor
+        let who = Self.name(version.changedBy, author)
         if version.restoredFrom != nil { return String(localized: "\(who) brought back an earlier version") }
         return switch version.op {
         case .create: String(localized: "\(who) wrote it")
@@ -368,11 +384,19 @@ struct HistoryView: View {
         case .delete: String(localized: "\(who) deleted it")
         }
     }
+
+    /// Other people by the name of their account: what a change calls its author is only what that
+    /// device wrote.
+    private static func name(_ by: Provenance, _ author: ChangeAuthor?) -> String {
+        guard let author, !author.you else { return by.actor }
+        let name = author.name.isEmpty ? String(localized: "Someone in the space") : author.name
+        return by.kind == .agent ? String(localized: "\(by.actor), of \(name),") : name
+    }
 }
 
 private struct VersionView: View {
     var version: NoteVersion
-    var isCurrent: Bool
+    var canRestore: Bool
     var restore: () async -> Void
 
     var body: some View {
@@ -387,7 +411,7 @@ private struct VersionView: View {
         }
         .navigationTitle(Date(unixMilliseconds: version.changedAt).formatted(.dateTime.day().month().hour().minute()))
         .toolbar {
-            if !isCurrent, version.op != .delete {
+            if canRestore, version.op != .delete {
                 ToolbarItem(placement: .confirmationAction) { Button("Bring Back") { Task { await restore() } } }
             }
         }

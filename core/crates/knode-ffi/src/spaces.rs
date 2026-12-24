@@ -132,13 +132,6 @@ pub fn folder_project_title(path: String) -> Option<String> {
     knode_format::folder_project_name(&recorded)
 }
 
-/// The file name of the package of a space with this name, such as `Work.knode`: always one plain
-/// name, whatever the name of the space holds.
-#[uniffi::export]
-pub fn package_name(name: String) -> String {
-    knode_config::package_name(name.trim())
-}
-
 /// The agents capture reads, in the order Knode lists them.
 #[uniffi::export]
 pub fn capture_agents() -> Vec<CaptureAgent> {

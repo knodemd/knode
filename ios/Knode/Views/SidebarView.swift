@@ -28,8 +28,10 @@ struct SidebarView: View {
                     .padding(.leading, CGFloat(item.depth) * 18)
                     .marked(model.section == .project(id: item.project.id, title: item.project.node.title))
                 }
-                Button { projectName = ""; namingProject = true } label: { KLabel("New Project", glyph: .add, points: 17.5) }
-                    .foregroundStyle(Color.kMuted)
+                if model.canWrite {
+                    Button { projectName = ""; namingProject = true } label: { KLabel("New Project", glyph: .add, points: 17.5) }
+                        .foregroundStyle(Color.kMuted)
+                }
             } header: { header("Projects") }
             if !tags.isEmpty {
                 Section {
@@ -123,11 +125,15 @@ struct SpaceMenu: View {
                 if let space = model.spaces.first(where: { $0.id == id }) { Task { await model.open(space) } }
             }) {
                 ForEach(model.spaces) { space in
-                    Text(verbatim: space.label).tag(space.id)
+                    let status = model.sync.status(of: space.id)
+                    if let sign = status.sign {
+                        Label { Text(verbatim: space.label); Text(status.title) } icon: { Image(glyph: sign, points: 14) }.tag(space.id)
+                    } else { Text(verbatim: space.label).tag(space.id) }
                 }
             }
             .pickerStyle(.inline)
             Button { model.sheet = .newSpace } label: { KLabel("New Space", glyph: .add) }
+            Button { model.sheet = .sync } label: { KLabel("Sync and people", glyph: .cloud) }
             Divider()
             Button { model.sheet = .settings } label: { KLabel("Settings", glyph: .settings) }
         } label: {
@@ -152,31 +158,15 @@ struct SyncFootnote: View {
 
     var body: some View {
         let status = model.sync.status(of: model.space.id)
-        HStack(spacing: 8) {
-            Glyph(status.glyph, points: 14).accessibilityHidden(true)
-            Text(status.title)
+        Button { model.sheet = .sync } label: {
+            HStack(spacing: 8) {
+                Glyph(status.glyph, points: 14).accessibilityHidden(true)
+                Text(status.title)
+            }
+            .kMeta()
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
-        .kMeta()
-        .accessibilityElement(children: .combine)
-    }
-}
-
-extension SyncStatus {
-    var glyph: KGlyph {
-        switch self {
-        case .localOnly: .`private`
-        case .needsAttention: .warning
-        default: .cloud
-        }
-    }
-
-    var title: LocalizedStringResource {
-        switch self {
-        case .localOnly: "On this device only"
-        case .syncing: "Syncing"
-        case .upToDate: "Up to date"
-        case .offline: "Offline"
-        case .needsAttention: "Sync needs you"
-        }
+        .buttonStyle(.plain)
     }
 }

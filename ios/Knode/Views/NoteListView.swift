@@ -46,6 +46,7 @@ struct NoteListView: View {
     @ViewBuilder private var list: some View {
         @Bindable var model = model
         List(selection: $model.route) {
+            SpaceNotice().listRowSeparator(.hidden).listRowBackground(Color.clear)
             if !query.isEmpty {
                 ForEach(hits, id: \.node.id) { hit in
                     NoteRowView(row: NoteRow(node: hit.node, excerpt: hit.snippet), query: query)
@@ -105,7 +106,9 @@ struct NoteListView: View {
             case .project:
                 EmptyState(glyph: .folder, title: "No notes yet", message: "Notes you write here become part of this project.")
             default:
-                EmptyState(glyph: .knode, title: "Your memory starts here", message: "Write a note, record a thought, or save something from another app with Share.")
+                if !model.canWrite {
+                    EmptyState(glyph: .note, title: "Nothing here yet", message: "What the people of this space write shows here.")
+                } else { EmptyState(glyph: .knode, title: "Your memory starts here", message: "Write a note, record a thought, or save something from another app with Share.") }
             }
         }
     }
@@ -131,6 +134,7 @@ struct NoteListView: View {
 
     private var compose: some View {
         Button { model.newNote() } label: { Image(glyph: .edit) }
+            .opacity(model.canWrite ? 1 : 0.4)
             .accessibilityLabel("New Note")
             .accessibilityIdentifier("new-note")
     }
@@ -307,9 +311,11 @@ private struct DeletedRow: View {
                     .kMeta()
             }
             Spacer()
-            Button("Bring Back") { Task { await model.bringBack(note) } }
-                .font(KFont.text(.subheadline, .semibold))
-                .buttonStyle(.bordered)
+            if model.canWrite {
+                Button("Bring Back") { Task { await model.bringBack(note) } }
+                    .font(KFont.text(.subheadline, .semibold))
+                    .buttonStyle(.bordered)
+            }
         }
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Color.kLine)
@@ -329,14 +335,18 @@ private struct NoteActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
-                    .tint(Color.kDanger)
+                if model.canWrite {
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                        .tint(Color.kDanger)
+                }
             }
             .contextMenu {
                 Button { model.openNote(id) } label: { KLabel("Open", glyph: .note) }
                 Button { UIPasteboard.general.string = "[[\(title)]]" } label: { KLabel("Copy Link", glyph: .link) }
-                Divider()
-                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                if model.canWrite {
+                    Divider()
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                }
             }
     }
 

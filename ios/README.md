@@ -6,8 +6,9 @@ text on the device. There are no agents, capture or Knode Service on iOS.
 
 iOS 26 or later, Swift 6. English and Spanish.
 
-Status: works on its own; sync with your other devices comes with v0.5. Until then a space lives on
-the device it was made on, and Settings > Sync says so.
+Status: works on its own, and syncs each space you choose through your iCloud or through a Knode
+server, which also shares it with other people. iCloud needs a build with a container: see
+[`apple/README.md`](../apple/README.md). An invitation is pasted; links do not open the app yet.
 
 ## Build
 
@@ -37,13 +38,17 @@ saves that fail, calls, spaces deleted meanwhile. One of them records, so allow 
 `xcrun simctl privacy <device> grant microphone md.knode.Knode`. Debug builds take launch
 arguments for a library of their own and example notes: see `Knode/App/DebugLibrary.swift`.
 
+Two suites run only when asked. `ServerTests` takes two people and a second device through a real
+Knode server, with `TEST_RUNNER_KNODE_SERVER=http://127.0.0.1:4747` before `xcodebuild`. `ShotTests`
+puts a picture of every screen of sync in the folder of `TEST_RUNNER_KNODE_SHOTS`.
+
 ## How it is made
 
 | Folder | What is in it |
 |---|---|
 | `Theme/` | How it looks: `Theme.swift` has every colour and typeface, `Theme.xcassets` the two colours iOS reads before any code runs. A rebrand is here and in the lines of `project.yml` that name the icon and the fonts |
 | `Shared/` | What the app and the share extension have in common: `SpaceStore` over the core, `SpaceLibrary` (the spaces in the app group), `Saver` (what comes from outside), the components |
-| `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Sync/` the seam for sync |
+| `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Sync/` sync with other devices and people |
 | `KnodeShare/` | The share extension. It writes into the space itself, with the app closed |
 | `scripts/build-xcframework.sh` | Builds the core for devices and the simulator, without its `desktop` feature |
 
@@ -60,9 +65,12 @@ arguments for a library of their own and example notes: see `Knode/App/DebugLibr
   space has it: a save that fails is said, kept and tried again, after a new start too. A save says
   what text it started from, and the core merges it with what was written to the note meanwhile
   (`update_node_from`), such as the link to a transcript.
-- **Sync** plugs in at `SyncProvider` (`Knode/Sync/SyncStatus.swift`). Today it is `LocalOnlySync`.
-  iCloud is in `apple/KnodeCloudMirror`, for this app and the Mac's, and no screen offers it yet: see
-  [`apple/README.md`](../apple/README.md).
+- **Sync** is `SyncCenter` (`Knode/Sync/`): one `KnodeSync` of the core for each way out (iCloud and
+  each server), all with the same recovery phrase. It opens a space for one round and closes it, so
+  nothing is open when the app is suspended. What it needs from outside is in `SyncServices`, which the
+  tests replace. iCloud itself is `apple/KnodeCloudMirror`, for this app and the Mac's.
+- **The recovery phrase** is in the iCloud Keychain when iCloud is used, and in the keychain of this
+  device when it is not. It is never in a log, and neither is an invitation link.
 - **Recordings** start only when the person says so, after an explanation about consent, with a red
   bar over every screen. The sound file can be read up to its last second, so a crash loses nothing.
   Whether it records is read from the file growing, not from the clock of the recorder. One that

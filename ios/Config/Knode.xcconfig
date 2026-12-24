@@ -4,6 +4,9 @@ KNODE_BUNDLE_ID = md.knode.Knode
 KNODE_APP_GROUP = group.md.knode
 // The iCloud container, such as iCloud.com.example.knode. Empty: this build does not offer iCloud.
 KNODE_ICLOUD_CONTAINER =
+// The keychain group both apps share, for the recovery phrase in iCloud Keychain, with its team in
+// front. Empty: only this app sees it.
+KNODE_KEYCHAIN_GROUP =
 KNODE_ENTITLEMENTS = Knode/Knode.entitlements
 
 #include? "Local.xcconfig"

@@ -81,6 +81,11 @@ enum StoreError: Error, LocalizedError, Equatable {
     case tooLarge(String)
     /// Undoing would also undo later changes: ask before doing it again with `force`.
     case undoConflict(change: Int64)
+    /// The person may only read the space.
+    case readOnly
+    /// Sync could not do something, by the stable code of the core. `offline` when it is enough to
+    /// try again later.
+    case sync(code: String, message: String)
     case other(String)
 
     init(_ error: KnodeError) {
@@ -90,8 +95,10 @@ enum StoreError: Error, LocalizedError, Equatable {
         case .AlreadyExists(let path): .alreadyExists(URL(filePath: path).deletingPathExtension().lastPathComponent)
         case .UndoConflict(let change, _, _): .undoConflict(change: change)
         case .Invalid(let message), .Storage(let message), .CannotUndo(let message),
-             .PersonOnly(let message), .Config(let message), .ReadOnly(let message),
-             .SyncOffline(let message), .Sync(_, let message): .other(message)
+             .PersonOnly(let message), .Config(let message): .other(message)
+        case .ReadOnly: .readOnly
+        case .SyncOffline(let message): .sync(code: "offline", message: message)
+        case .Sync(let code, let message): .sync(code: code, message: message)
         }
     }
 
@@ -103,6 +110,8 @@ enum StoreError: Error, LocalizedError, Equatable {
         case .alreadyExists(let name): String(localized: "There is already a space called “\(name)”.")
         case .tooLarge(let name): String(localized: "“\(name)” is larger than 100 MB, the most a space keeps.")
         case .undoConflict: String(localized: "This note changed again afterwards. Undoing would also undo those later changes.")
+        case .readOnly: String(localized: "You can only read this space. Ask someone who owns it to let you edit.")
+        case .sync(let code, let message): CoreText.error(kind: "sync_\(code)", message: message)
         case .other(let message): String(localized: "The space couldn't be read or saved: \(message)")
         }
     }

@@ -35,6 +35,10 @@ struct KnodeApp: App {
             default: break
             }
         }
+        .backgroundTask(.appRefresh(BackgroundSync.id)) {
+            await launch.start()
+            await launch.model?.syncInBackground()
+        }
         .commands { KnodeCommands(model: launch.model) }
     }
 }
@@ -60,8 +64,13 @@ final class Launch {
         }
     }
 
+    @ObservationIgnored private var starting = false
+
     func start() async {
-        guard model == nil else { return }
+        // The window and a background task may both ask.
+        guard model == nil, !starting else { return }
+        starting = true
+        defer { starting = false }
         error = nil
         Self.removeCopies()
         do {
@@ -70,7 +79,7 @@ final class Launch {
             #else
             let library = try SpaceLibrary.shared()
             #endif
-            let model = try await AppModel.start(library: library)
+            let model = try await AppModel.start(library: library, services: .live())
             #if DEBUG
             await DebugLibrary.arrange(model)
             #endif
@@ -100,6 +109,7 @@ struct KnodeCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Note") { model?.newNote() }.keyboardShortcut("n")
+            Button("Open an invitation…") { model?.sheet = .invitation }
             Button("New Space…") { model?.sheet = .newSpace }.keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Record…") { model?.sheet = .record }.keyboardShortcut("r", modifiers: [.command, .shift])
         }

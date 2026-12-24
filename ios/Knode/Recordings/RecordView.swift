@@ -83,7 +83,7 @@ private struct RecordingSetup: View {
             Section {
                 TextField(defaultTitle, text: $title)
                 Picker("Space", selection: $space) {
-                    ForEach(model.spaces) { Text($0.name).tag($0.id) }
+                    ForEach(model.spaces.filter { model.sync.canWrite(in: $0.id) }) { Text($0.name).tag($0.id) }
                 }
                 if !projects.isEmpty {
                     Picker("Project", selection: $project) {
@@ -107,7 +107,7 @@ private struct RecordingSetup: View {
             .accessibilityLabel("Start recording")
             .accessibilityIdentifier("start-recording")
         }
-        .onAppear { if space.isEmpty { space = model.space.id } }
+        .onAppear { if space.isEmpty { space = model.canWrite ? model.space.id : model.spaces.first { model.sync.canWrite(in: $0.id) }?.id ?? "" } }
         .task(id: space) {
             project = ""
             guard let chosen = model.spaces.first(where: { $0.id == space }) else { return }

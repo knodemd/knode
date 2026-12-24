@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -53,6 +54,24 @@ pub struct HttpTransport {
     agent: Agent,
     tokens: Mutex<HashMap<String, Token>>,
     events: Mutex<Option<Events>>,
+    paused: AtomicBool,
+}
+
+const PAUSED: &str = "sync is paused";
+
+/// Reads until it is paused.
+struct Pausing<'a, R> {
+    inner: R,
+    paused: &'a AtomicBool,
+}
+
+impl<R: Read> Read for Pausing<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        if self.paused.load(Ordering::Relaxed) {
+            return Err(std::io::Error::other(PAUSED));
+        }
+        self.inner.read(buffer)
+    }
 }
 
 #[derive(Clone)]
@@ -255,7 +274,21 @@ impl HttpTransport {
             agent: agent(TIMEOUT * 5, TIMEOUT * 5),
             tokens: Mutex::default(),
             events: Mutex::default(),
+            paused: AtomicBool::new(false),
         })
+    }
+
+    /// While it is paused nothing is asked, and a file on its way stops: whoever syncs is told that
+    /// the server cannot be reached, and lets go of the space. For a phone that is about to sleep.
+    pub fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    fn check_pause(&self) -> TransportResult<()> {
+        match self.paused.load(Ordering::Relaxed) {
+            true => Err(unreachable(PAUSED)),
+            false => Ok(()),
+        }
     }
 
     /// Opens the account of the person on the server. One that is there already stays as it is.
@@ -375,6 +408,7 @@ impl HttpTransport {
         body: &Sent<'_>,
         token: Option<&str>,
     ) -> TransportResult<Response<Body>> {
+        self.check_pause()?;
         let mut request = Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.url));
@@ -397,7 +431,10 @@ impl HttpTransport {
                     request
                         .header("Content-Type", "application/octet-stream")
                         .header("Content-Length", bytes.len())
-                        .body(SendBody::from_reader(&mut &bytes[..]))
+                        .body(SendBody::from_reader(&mut Pausing {
+                            inner: *bytes,
+                            paused: &self.paused,
+                        }))
                         .map_err(unreachable)?,
                 )
             }
@@ -557,6 +594,7 @@ impl HttpTransport {
     fn file(&self, path: &str) -> TransportResult<Option<(Response<Body>, Vec<u8>)>> {
         let from = |at: usize| {
             self.signed_in(&self.device, |token| {
+                self.check_pause()?;
                 let range = match at {
                     0 => Vec::new(),
                     at => vec![("Range", format!("bytes={at}-"))],
@@ -589,7 +627,7 @@ impl HttpTransport {
         let tag = |answer: &Response<Body>| answer.headers().get("knode-cursor").cloned();
         let mut out = Vec::new();
         let mut stuck = 0;
-        let mut done = fill(&mut first, &mut out);
+        let mut done = fill(&mut first, &mut out, &self.paused);
         while done.is_err() || total.is_some_and(|total| (out.len() as u64) < total) {
             let before = out.len();
             match from(before) {
@@ -600,7 +638,7 @@ impl HttpTransport {
                             "the download was cut and another took its place",
                         ));
                     }
-                    done = fill(&mut more, &mut out);
+                    done = fill(&mut more, &mut out, &self.paused);
                 }
                 Err(e @ TransportError::Unreachable(_)) => done = Err(e),
                 Err(e) => return Err(e),
@@ -689,9 +727,14 @@ impl HttpTransport {
 }
 
 /// Reads what is left of an answer into `out`, as far as it goes.
-fn fill(answer: &mut Response<Body>, out: &mut Vec<u8>) -> TransportResult<()> {
+fn fill(
+    answer: &mut Response<Body>,
+    out: &mut Vec<u8>,
+    paused: &AtomicBool,
+) -> TransportResult<()> {
     let left = MAX_FILE.saturating_sub(out.len() as u64);
-    let mut reader = answer.body_mut().as_reader().take(left);
+    let inner = answer.body_mut().as_reader();
+    let mut reader = Pausing { inner, paused }.take(left);
     reader.read_to_end(out).map(|_| ()).map_err(unreachable)
 }
 
@@ -1113,6 +1156,25 @@ impl Teams for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_paused_server_is_asked_nothing_and_a_body_stops() {
+        let server = HttpTransport::new("http://127.0.0.1:9", Person::generate(), "d", "Phone");
+        let server = server.unwrap();
+        server.pause(true);
+        let why = server.get("/v1/me").unwrap_err().to_string();
+        assert!(why.contains(PAUSED), "{why}");
+        let mut body = Pausing {
+            inner: &b"plums"[..],
+            paused: &server.paused,
+        };
+        let mut read = [0; 2];
+        assert!(body.read(&mut read).is_err());
+        server.pause(false);
+        assert_eq!(body.read(&mut read).unwrap(), 2);
+        server.pause(true);
+        assert!(body.read(&mut read).is_err());
+    }
 
     #[test]
     fn hosts_are_signed_as_the_protocol_says() {
