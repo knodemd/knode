@@ -847,7 +847,11 @@ impl Engine {
             if now == role {
                 return Ok(Vec::new());
             }
-            Ok(log.with_role(account, role).into_iter().collect())
+            // First a reader: that entry says how far each of their devices got, so nobody takes
+            // later what they say they erased for good before.
+            let first = (now >= Role::Admin && role == Role::Editor).then_some(Role::Reader);
+            let steps = first.into_iter().chain([role]);
+            Ok(steps.filter_map(|r| log.with_role(account, r)).collect())
         };
         self.amend(space, transport, false, plan).map(|_| ())
     }

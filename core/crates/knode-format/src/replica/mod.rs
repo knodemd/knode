@@ -15,7 +15,7 @@
 //! and the order of updates belong to the `knode-sync` crate; merging text does too, through
 //! [`Bodies`].
 
-pub(crate) use erased::{copies_over, forget_erased, is_copy, note_purge, restored};
+pub(crate) use erased::{copies_over, erase_copy, forget_erased, is_copy, note_purge, restored};
 pub(crate) use state::is_purged;
 
 mod capture;
@@ -30,8 +30,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
-pub use wire::MAX_CLOCK;
-pub use wire::{Entity, Group, Op, Update, Who, is_device};
+pub use wire::{ADMIN_SNAPSHOT_CLOCK, MAX_CLOCK, SNAPSHOT_CLOCK};
+pub use wire::{Entity, Group, Op, Source, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
 use crate::error::READ_ONLY;
@@ -94,6 +94,8 @@ pub struct Replica<'a> {
     /// Whether content from before sync is still to be captured.
     base: bool,
     captured: bool,
+    /// The device that signed the update being applied.
+    signer: Option<String>,
     /// An operation built on changes that are not here.
     pending: bool,
     /// Whether an update of this device took a number.
@@ -444,6 +446,7 @@ impl<'a> Replica<'a> {
             clock,
             base,
             captured: false,
+            signer: None,
             pending: false,
             numbered: false,
             renamed_files: BTreeSet::new(),
@@ -462,7 +465,7 @@ impl<'a> Replica<'a> {
     fn finish(mut self) -> Result<Done> {
         // What applying wrote is already in the replicated state: it is not a change to send.
         for node in std::mem::take(&mut self.renamed_files) {
-            self.refile(&node)?;
+            self.attempt(|r| r.refile(&node))?;
         }
         if self.captured {
             self.clear_dirty()?;
@@ -501,9 +504,32 @@ impl<'a> Replica<'a> {
     /// The next moment of the hybrid clock: later than every change this device has seen.
     fn tick(&mut self) -> u64 {
         let now = (Timestamp::now().0.max(0) as u64) << 16;
-        // Past it nobody would take what is written here.
-        self.clock = (self.clock + 1).max(now).min(wire::MAX_CLOCK);
+        self.clock = (self.clock + 1).max(now).min(wire::LAST_CLOCK);
         self.clock
+    }
+
+    /// Does `work`, or none of it when the tables do not take what someone sent: one thing never
+    /// stops the rest.
+    fn attempt<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<Option<T>> {
+        self.tx.execute_batch("SAVEPOINT attempt")?;
+        let name = (self.name.clone(), self.renamed.clone());
+        let purged = (self.purged_blobs.len(), self.purged_nodes.len());
+        match work(self) {
+            Ok(done) => {
+                self.tx.execute_batch("RELEASE attempt")?;
+                Ok(Some(done))
+            }
+            Err(e) if e.is_of_content() => {
+                self.tx
+                    .execute_batch("ROLLBACK TO attempt; RELEASE attempt")?;
+                self.devices.clear();
+                (self.name, self.renamed) = name;
+                self.purged_blobs.truncate(purged.0);
+                self.purged_nodes.truncate(purged.1);
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn device_row(&mut self, device: &str) -> Result<i64> {

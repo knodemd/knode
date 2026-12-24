@@ -136,6 +136,9 @@ pub struct MovedProject {
     pub from_change: ChangeId,
     /// The `project.move` change in the space it went to.
     pub to_change: ChangeId,
+    /// The nodes with another id there, by the one they had: that space had erased them for good.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renamed: BTreeMap<NodeId, NodeId>,
 }
 
 /// A move undone with [`Space::undo_move`].
@@ -166,11 +169,25 @@ struct Plan {
     folders: Vec<(Folder, NodeId)>,
     /// The attachments that move: node, name, hash.
     attachments: Vec<(NodeId, String, String)>,
+    /// The new ids of the nodes the space it goes to erased for good: it never takes those again.
+    renamed: Renamed,
     /// Nodes the space it goes to had before and gave away in an earlier move: their old history
     /// there is replaced by the history they bring.
     returning: Vec<NodeId>,
     /// The copy an interrupted move, or an interrupted undo of one, left in the space it goes to.
     leftover: Option<Leftover>,
+}
+
+/// The ids that some nodes have in the space they went to, by the ones they had.
+type Renamed = BTreeMap<NodeId, NodeId>;
+
+/// The id of a node in the space it went to.
+fn there(renamed: &Renamed, id: &NodeId) -> NodeId {
+    *renamed.get(id).unwrap_or(id)
+}
+
+fn all_there(renamed: &Renamed, nodes: &[NodeId]) -> Vec<NodeId> {
+    nodes.iter().map(|id| there(renamed, id)).collect()
 }
 
 /// What a crash between the two transactions of a move, or of its undo, left in the space the
@@ -188,7 +205,11 @@ struct MoveDetail {
     /// In the space the project left: the `project.move` change in the space it went to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     change: Option<ChangeId>,
+    /// By the ids they have in the space with the change.
     nodes: Vec<NodeId>,
+    /// The ids that are others in the space the project went to, by the ones in the space it left.
+    #[serde(default, skip_serializing_if = "Renamed::is_empty")]
+    renamed: Renamed,
     #[serde(default)]
     folders: Vec<String>,
     /// Only in the space the project left: who reads the other may not read the nodes that stay.
@@ -218,6 +239,9 @@ impl Space {
 
     /// Moves a project, the projects inside it and the nodes that are part of them to `target`,
     /// as [`preview_move`](Self::preview_move) describes, and returns what moved.
+    ///
+    /// A node that `target` erased for good never goes back there under its id: it gets a new one,
+    /// always the same, and the text of the moved nodes names it by that.
     ///
     /// Node ids, kinds, titles, bodies, tags, properties, attachments (with their files), Loro
     /// documents, every version in the history (with who made it and when) and the links among
@@ -261,10 +285,12 @@ impl Space {
                 preview: plan.preview,
                 from_change,
                 to_change,
+                renamed: plan.renamed,
             }),
             Err(error) => {
                 // Nothing may be in both spaces: take back what the target got.
-                match remove_moved(target, &plan.nodes, &plan.preview.folders, None, by, now) {
+                let nodes = all_there(&plan.renamed, &plan.nodes);
+                match remove_moved(target, &nodes, &plan.preview.folders, None, by, now) {
                     Ok(_) => Err(error),
                     Err(left) => Err(Error::Invalid(format!(
                         "{error}. A copy of {} is left in {}, because it could not be removed \
@@ -410,13 +436,19 @@ impl Space {
         } else {
             leftover_of(self, target, project)?
         };
+        let mut renamed = Renamed::new();
         for id in nodes.iter().filter(|_| !same_space) {
+            let new = target.id_to_import(id)?;
+            if new != *id {
+                renamed.insert(*id, new);
+            }
+            let (old, id) = (id, &new);
             if leftover.as_ref().is_some_and(|l| l.nodes.contains(id)) {
                 continue;
             }
             if read_node(&target.conn, id)?.is_some() {
                 let name = &target.manifest().name;
-                let title = title_of(&self.conn, id)?;
+                let title = title_of(&self.conn, old)?;
                 conflicts.push(Notice::new(
                     "move.already_there",
                     [name.clone(), title.clone()],
@@ -442,7 +474,7 @@ impl Space {
                 }
                 Some(_) => {
                     let name = &target.manifest().name;
-                    let title = title_of(&self.conn, id)?;
+                    let title = title_of(&self.conn, old)?;
                     conflicts.push(Notice::new(
                         "move.deleted_there",
                         [name.clone(), title.clone()],
@@ -584,6 +616,7 @@ impl Space {
             kept,
             folders,
             attachments,
+            renamed,
             returning,
             leftover,
         })
@@ -628,7 +661,11 @@ fn move_detail(plan: &Plan, change: Option<ChangeId>) -> String {
         from: plan.preview.from.clone(),
         to: plan.preview.to.clone(),
         change,
-        nodes: plan.nodes.clone(),
+        nodes: match change {
+            Some(_) => plan.nodes.clone(),
+            None => all_there(&plan.renamed, &plan.nodes),
+        },
+        renamed: plan.renamed.clone(),
         folders: plan.folders.iter().map(|(f, _)| f.id.clone()).collect(),
         // The change in the target has no number of the other half, and names no node that stays.
         crossing: match change {
@@ -689,12 +726,13 @@ fn copy_into(
     for id in &plan.nodes {
         let from = source.loro_dir(id);
         if from.is_dir() {
-            copy_dir(&from, &target.loro_dir(id))?;
+            copy_dir(&from, &target.loro_dir(&there(&plan.renamed, id)))?;
         }
     }
     let src = &source.conn;
     let mut provs = ProvMap::new(src);
     let detail = move_detail(plan, None);
+    let new = |id: &NodeId| there(&plan.renamed, id);
     let tx = target.conn.transaction()?;
     let prov = provenance_id(&tx, by)?;
     let change = add_change_with_detail(
@@ -702,7 +740,7 @@ fn copy_into(
         now,
         prov,
         actions::PROJECT_MOVE,
-        &plan.preview.project.id.to_string(),
+        &new(&plan.preview.project.id).to_string(),
         None,
         &detail,
     )?;
@@ -710,7 +748,7 @@ fn copy_into(
     // The old history of nodes that come back is replaced by the history they bring, which has
     // every version they had here. What was taken out of a project here and did not move with it
     // is only known here: it is kept, so it does not go back in.
-    let ids: Vec<String> = plan.nodes.iter().map(ToString::to_string).collect();
+    let ids: Vec<String> = plan.nodes.iter().map(|id| new(id).to_string()).collect();
     let moving_ids = serde_json::json!(ids).to_string();
     for id in &plan.returning {
         let id = id.to_string();
@@ -726,6 +764,7 @@ fn copy_into(
     }
 
     // Nodes, with their tags.
+    let mut changed = BTreeSet::new();
     for id in &plan.nodes {
         let key = id.to_string();
         let row: (String, String, String, String, String, i64, i64, i64, i64) = src.query_row(
@@ -746,6 +785,16 @@ fn copy_into(
                 ))
             },
         )?;
+        let key = new(id).to_string();
+        // What names one of them by its id goes on naming it.
+        let mut texts = [row.3.clone(), row.4];
+        for (old, id) in &plan.renamed {
+            texts = texts.map(|text| text.replace(&old.to_string(), &id.to_string()));
+        }
+        let [body, plain] = texts;
+        if body != row.3 {
+            changed.insert(*id);
+        }
         let created_by = provs.get(&tx, row.7)?;
         let updated_by = provs.get(&tx, row.8)?;
         tx.execute(
@@ -753,7 +802,7 @@ fn copy_into(
                                 created_by, updated_by)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
-                key, row.0, row.1, row.2, row.3, row.4, row.5, row.6, created_by, updated_by
+                key, row.0, row.1, row.2, body, plain, row.5, row.6, created_by, updated_by
             ],
         )?;
         tx.execute(
@@ -826,9 +875,9 @@ fn copy_into(
             "INSERT OR IGNORE INTO links (source_id, kind, target_id, created_at, created_by)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
-                from.to_string(),
+                new(from).to_string(),
                 kind,
-                to.to_string(),
+                new(to).to_string(),
                 created_at,
                 created_by
             ],
@@ -849,7 +898,7 @@ fn copy_into(
             tx.execute(
                 "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
                  VALUES (?1, ?2, ?3)",
-                params![id.to_string(), key, target],
+                params![new(id).to_string(), key, target],
             )?;
         }
     }
@@ -869,7 +918,7 @@ fn copy_into(
                 tx.execute(
                     "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
                      VALUES (?1, ?2, ?3)",
-                    params![id.to_string(), knode_md::title_key(&text), text],
+                    params![new(id).to_string(), knode_md::title_key(&text), text],
                 )?;
             }
         }
@@ -890,10 +939,10 @@ fn copy_into(
             tx.execute(
                 "INSERT INTO properties (node_id, key, value, updated_at, updated_by)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id.to_string(), key, value, updated_at, updated_by],
+                params![new(id).to_string(), key, value, updated_at, updated_by],
             )?;
             if key == property_keys::MARKDOWN_PATH {
-                resolve_waiting_paths(&tx, id, &value, prov, now)?;
+                resolve_waiting_paths(&tx, &new(id), &value, prov, now)?;
             }
         }
     }
@@ -938,7 +987,7 @@ fn copy_into(
                                       tags, change_id, restored_from)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
-                    id.to_string(),
+                    new(id).to_string(),
                     op,
                     changed_at,
                     changed_by,
@@ -954,7 +1003,11 @@ fn copy_into(
         }
     }
     // The history of the links among them.
-    let moving: BTreeSet<String> = plan.nodes.iter().map(ToString::to_string).collect();
+    let moving: BTreeMap<String, String> = plan
+        .nodes
+        .iter()
+        .map(|id| (id.to_string(), new(id).to_string()))
+        .collect();
     {
         let mut stmt =
             src.prepare("SELECT op, source_id, kind, target_id FROM link_history ORDER BY seq")?;
@@ -962,7 +1015,7 @@ fn copy_into(
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (op, from, kind, to) in rows {
-            if moving.contains(&from) && moving.contains(&to) {
+            if let (Some(from), Some(to)) = (moving.get(&from), moving.get(&to)) {
                 tx.execute(
                     "INSERT INTO link_history (change_id, op, source_id, kind, target_id)
                      VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -984,7 +1037,7 @@ fn copy_into(
         tx.execute(
             "INSERT OR REPLACE INTO attachments (node_id, name, hash, created_at, created_by)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![node.to_string(), name, hash, created_at, created_by],
+            params![new(node).to_string(), name, hash, created_at, created_by],
         )?;
     }
 
@@ -993,7 +1046,7 @@ fn copy_into(
         for hash in list.iter().flat_map(blobs_of) {
             copy_blob_row(src, &tx, &mut provs, hash)?;
         }
-        crate::discard::put(&tx, node, list)?;
+        crate::discard::put(&tx, &new(node), list)?;
     }
 
     // Loro documents: the version each body holds, and who their peers are.
@@ -1008,9 +1061,13 @@ fn copy_into(
         let Some((version, updated_at)) = doc else {
             continue;
         };
+        if changed.contains(id) {
+            // Written without Loro: the document is behind the text.
+            continue;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO loro_docs (node_id, version, updated_at) VALUES (?1, ?2, ?3)",
-            params![id.to_string(), version, updated_at],
+            params![new(id).to_string(), version, updated_at],
         )?;
         let peers: BTreeMap<String, serde_json::Value> =
             serde_json::from_str(&version).unwrap_or_default();
@@ -1037,7 +1094,7 @@ fn copy_into(
     for (folder, held) in &plan.folders {
         let mut rules = folder.rules.clone();
         if let Some(object) = rules.as_object_mut() {
-            object.insert(PROJECT_RULE.into(), held.to_string().into());
+            object.insert(PROJECT_RULE.into(), new(held).to_string().into());
         }
         let created_by = provenance_id(&tx, &folder.created_by)?;
         tx.execute(
@@ -1059,7 +1116,7 @@ fn copy_into(
     }
 
     // Links in this space waiting for the titles that arrived (7.3).
-    for id in &plan.nodes {
+    for id in &all_there(&plan.renamed, &plan.nodes) {
         let title: String = tx.query_row(
             "SELECT title FROM nodes WHERE id = ?1",
             [id.to_string()],
@@ -1178,6 +1235,7 @@ fn find_move_out(source: &Space, target: &str, to_change: ChangeId) -> Result<Op
 /// there is in effect, but `source` has no half of it, or has undone its half. `None` when there
 /// is no such copy, or when someone changed it since: that work is not dropped.
 fn leftover_of(source: &Space, target: &Space, project: &NodeId) -> Result<Option<Leftover>> {
+    let project = target.id_to_import(project)?;
     let last: Option<ChangeId> = target
         .conn
         .query_row(
@@ -1208,7 +1266,12 @@ fn leftover_of(source: &Space, target: &Space, project: &NodeId) -> Result<Optio
     let found = read_change(&target.conn, change)?.ok_or(Error::ChangeNotFound(change))?;
     let detail = MoveDetail::read(&found)?;
     // A node the source no longer has may only be in this copy.
-    for id in &detail.nodes {
+    let old: Renamed = detail
+        .renamed
+        .iter()
+        .map(|(old, new)| (*new, *old))
+        .collect();
+    for id in &all_there(&old, &detail.nodes) {
         if read_node(&source.conn, id)?.is_none() {
             return Ok(None);
         }
@@ -1278,6 +1341,8 @@ fn undo_move_between(
     let detail = MoveDetail::read(&found)?;
     let project = NodeId::parse(&found.subject)?;
     let nodes = detail.nodes.clone();
+    let gone = all_there(&detail.renamed, &nodes);
+    let new_project = there(&detail.renamed, &project);
     if let Some(from_undo) = active_undo(&source.conn, from_change)? {
         // A crash stopped this undo after the project came back: finish it in the target.
         let Some(left) = leftover_of(source, target, &project)? else {
@@ -1290,7 +1355,7 @@ fn undo_move_between(
             target,
             &left.nodes,
             &left.folders,
-            Some((to_change, project)),
+            Some((to_change, new_project)),
             by,
             Timestamp::now(),
         )?;
@@ -1298,7 +1363,7 @@ fn undo_move_between(
     }
 
     // Later work on the moved nodes, in either space, would be lost.
-    let mut later = later_changes(&target.conn, &nodes, to_change)?;
+    let mut later = later_changes(&target.conn, &gone, to_change)?;
     later.extend(
         later_changes(&source.conn, &nodes, from_change)?
             .into_iter()
@@ -1327,7 +1392,12 @@ fn undo_move_between(
     // Back in the space the project left, from the versions its move deleted. What it can still
     // put back may have been freed here since, so it comes back from there.
     let now = Timestamp::now();
-    let discarded = copy_discarded_blobs(target, source, &nodes)?;
+    let mut discarded = copy_discarded_blobs(target, source, &gone)?;
+    for (id, _) in &mut discarded {
+        if let Some(at) = gone.iter().position(|new| new == id) {
+            *id = nodes[at];
+        }
+    }
     let from_undo = {
         let mut provs = ProvMap::new(&target.conn);
         let tx = source.conn.transaction()?;
@@ -1366,7 +1436,7 @@ fn undo_move_between(
                 "SELECT key, value, updated_at, updated_by FROM properties WHERE node_id = ?1",
             )?;
             let properties: Vec<(String, String, i64, i64)> = stmt
-                .query_map([id.to_string()], |row| {
+                .query_map([there(&detail.renamed, id).to_string()], |row| {
                     Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                 })?
                 .collect::<rusqlite::Result<_>>()?;
@@ -1397,6 +1467,10 @@ fn undo_move_between(
             if taken {
                 continue;
             }
+            let mut rules = folder.rules.to_string();
+            for (old, new) in &detail.renamed {
+                rules = rules.replace(&new.to_string(), &old.to_string());
+            }
             let created_by = provenance_id(&tx, &folder.created_by)?;
             tx.execute(
                 "INSERT INTO folders (id, kind, path, capture, rules, created_at, created_by,
@@ -1407,7 +1481,7 @@ fn undo_move_between(
                     folder.kind,
                     folder.path,
                     if folder.capture { "on" } else { "off" },
-                    folder.rules.to_string(),
+                    rules,
                     folder.created_at.0,
                     created_by,
                     now.0,
@@ -1422,9 +1496,9 @@ fn undo_move_between(
     // Out of the space it went to, with what it brought there.
     let to_undo = remove_moved(
         target,
-        &nodes,
+        &gone,
         &folders,
-        Some((to_change, project)),
+        Some((to_change, new_project)),
         by,
         now,
     )?;

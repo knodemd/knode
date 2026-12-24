@@ -107,6 +107,21 @@ pub enum Error {
 /// [`Space::set_read_only`]: crate::Space::set_read_only
 pub(crate) const READ_ONLY: &str = "knode: read only";
 
+impl Error {
+    /// Whether it is about what was to be written, and not about the disk, the database or
+    /// another program: it would be the same the next time.
+    pub(crate) fn is_of_content(&self) -> bool {
+        use rusqlite::ErrorCode::{ConstraintViolation, TooBig, TypeMismatch};
+        match self {
+            Error::Invalid(_) => true,
+            Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)) => {
+                matches!(e.code, ConstraintViolation | TooBig | TypeMismatch)
+            }
+            _ => false,
+        }
+    }
+}
+
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         match &e {

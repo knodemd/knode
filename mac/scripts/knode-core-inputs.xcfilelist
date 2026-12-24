@@ -197,6 +197,7 @@ $(SRCROOT)/../core/crates/knode-sync/src/engine.rs
 $(SRCROOT)/../core/crates/knode-sync/src/error.rs
 $(SRCROOT)/../core/crates/knode-sync/src/files.rs
 $(SRCROOT)/../core/crates/knode-sync/src/folder.rs
+$(SRCROOT)/../core/crates/knode-sync/src/gate.rs
 $(SRCROOT)/../core/crates/knode-sync/src/http.rs
 $(SRCROOT)/../core/crates/knode-sync/src/keys.rs
 $(SRCROOT)/../core/crates/knode-sync/src/lib.rs
@@ -204,6 +205,7 @@ $(SRCROOT)/../core/crates/knode-sync/src/links.rs
 $(SRCROOT)/../core/crates/knode-sync/src/log.rs
 $(SRCROOT)/../core/crates/knode-sync/src/teams.rs
 $(SRCROOT)/../core/crates/knode-sync/src/transport.rs
+$(SRCROOT)/../core/crates/knode-sync/src/trying.rs
 $(SRCROOT)/../core/crates/knode-sync/src/version.rs
 $(SRCROOT)/../core/crates/knode-vault/Cargo.toml
 $(SRCROOT)/../core/crates/knode-vault/src/access.rs

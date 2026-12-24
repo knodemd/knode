@@ -212,6 +212,24 @@ impl Replica<'_> {
         applied(&self.tx)
     }
 
+    /// Takes back that a node was erased for good, when nobody else took it.
+    pub fn take_back_purge(&mut self, node: &str) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM sync_fields WHERE entity = 'node' AND id = ?1 AND field = 'purged'",
+            [node],
+        )?;
+        Ok(())
+    }
+
+    /// Asks for every update again. Applying one twice changes nothing.
+    pub fn forget_applied(&mut self) -> Result<()> {
+        self.tx.execute(
+            "UPDATE sync_devices SET applied = 0 WHERE device <> ?1",
+            [&self.device],
+        )?;
+        Ok(())
+    }
+
     /// The last update applied of one device.
     pub fn applied_of(&self, device: &str) -> Result<u64> {
         Ok(self

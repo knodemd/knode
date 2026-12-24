@@ -281,7 +281,7 @@ fn the_copy_goes_after_30_days_or_when_the_person_empties_it() {
         settle(&mut mac, &mut phone);
         let now = Timestamp::now().0;
         let knode = Provenance::system();
-        for at in [now + 29 * DAY, now - 400 * DAY] {
+        for at in [now + 29 * DAY, now - 400 * DAY, now] {
             phone.space.free_expired(Timestamp(at), &knode).unwrap();
             assert_eq!(trash(&phone).len(), 1);
         }
@@ -290,8 +290,11 @@ fn the_copy_goes_after_30_days_or_when_the_person_empties_it() {
             assert!(phone.space.purge(&copy, &knode).is_err());
             phone.space.purge(&copy, &ada()).unwrap();
         } else {
-            let later = Timestamp(now + 30 * DAY + 60_000);
-            phone.space.free_expired(later, &knode).unwrap();
+            // Counted a day at most each time.
+            for day in 1..=30 {
+                let later = Timestamp(now + day * DAY);
+                phone.space.free_expired(later, &knode).unwrap();
+            }
         }
         assert!(trash(&phone).is_empty());
         assert_eq!(left_of(&phone), Vec::<String>::new());

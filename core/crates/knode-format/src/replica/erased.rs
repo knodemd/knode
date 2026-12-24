@@ -7,18 +7,16 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::state::{PURGE, forget_state};
-use super::wire::{Held, MAX_CLOCK};
+use super::wire::{Held, LAST_CLOCK};
 use super::{Bodies, Entity, Replica, Who, account_of, keys, store};
+use crate::discard::Waited;
 use crate::space::{
     DELETED_PROPERTIES, Write, add_change_with_detail, delete_in, new_id, provenance_id, read_node,
 };
 use crate::{NodeId, Provenance, Result, Timestamp, actions};
-
-/// How long the copy of a note erased elsewhere stays, in milliseconds.
-const KEEP: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Whether a deleted node is the copy of one that was erased for good on another device.
 pub(crate) fn is_copy(conn: &Connection, id: &NodeId) -> Result<bool> {
@@ -27,15 +25,50 @@ pub(crate) fn is_copy(conn: &Connection, id: &NodeId) -> Result<bool> {
         .exists([id.to_string()])?)
 }
 
-/// The copies whose days are over. A clock put back only makes them last longer.
+/// Counts the days of the copies, as those of a discarded file, and returns the ones whose days are
+/// over.
 pub(crate) fn copies_over(conn: &Connection, now: Timestamp) -> Result<Vec<NodeId>> {
-    let mut stmt = conn.prepare("SELECT node_id FROM sync_aside WHERE at <= ?1")?;
-    let rows = stmt.query_map([now.0.saturating_sub(KEEP)], |r| r.get::<_, String>(0))?;
+    let copies: Vec<(String, Waited)> = {
+        let mut stmt = conn.prepare("SELECT node_id, waited, counted FROM sync_aside")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                Waited {
+                    waited: r.get(1)?,
+                    counted: r.get(2)?,
+                },
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
     let mut out = Vec::new();
-    for id in rows {
-        out.push(NodeId::parse(&id?)?);
+    for (id, mut time) in copies {
+        if time.count(now.0) {
+            conn.execute(
+                "UPDATE sync_aside SET waited = ?2, counted = ?3 WHERE node_id = ?1",
+                params![id, time.waited, time.counted],
+            )?;
+        }
+        if time.is_over() {
+            out.push(NodeId::parse(&id)?);
+        }
     }
     Ok(out)
+}
+
+/// Erases a copy. It is of this device alone, so also who may only read the space can. Returns the
+/// blobs to remove.
+pub(crate) fn erase_copy(tx: &Transaction<'_>, id: &NodeId) -> Result<Vec<String>> {
+    store::set(tx, keys::APPLYING, Some("1"))?;
+    let blobs = crate::history::purge_in(tx, id, None)?;
+    store::set(tx, keys::APPLYING, None)?;
+    Ok(blobs)
+}
+
+/// Whether a view is the canvas of a copy.
+pub(super) fn is_of_copy(conn: &Connection, view: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM views v JOIN sync_aside a ON a.node_id = v.node_id WHERE v.id = ?1";
+    Ok(conn.prepare_cached(sql)?.exists([view])?)
 }
 
 /// Notes that a deleted node is back. A copy is from now on a note like any other, and so is its
@@ -78,7 +111,7 @@ pub(crate) fn note_purge(
     let Some(device) = device else { return Ok(()) };
     let clock = (store::number(conn, keys::CLOCK)? + 1)
         .max((now.0.max(0) as u64) << 16)
-        .min(MAX_CLOCK);
+        .min(LAST_CLOCK);
     store::set(conn, keys::CLOCK, Some(&clock.to_string()))?;
     conn.execute(
         "INSERT OR IGNORE INTO sync_devices (device) VALUES (?1)",
@@ -94,10 +127,26 @@ pub(crate) fn note_purge(
          SELECT 'node', ?1, ?2, ?3, ?4, id FROM sync_devices WHERE device = ?5",
         params![id.to_string(), PURGE, value.text(), clock as i64, device],
     )?;
+    if store::get(conn, keys::DEVICE)?.is_some() {
+        // One that was deleted already leaves nothing else to note.
+        conn.execute(
+            "INSERT OR IGNORE INTO sync_dirty (entity, id) VALUES ('node', ?1)",
+            [id.to_string()],
+        )?;
+    }
     Ok(())
 }
 
 impl Replica<'_> {
+    /// Whether this device has, or had, anything of a node.
+    pub fn knows(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM nodes WHERE id = ?1)
+                       OR EXISTS (SELECT 1 FROM history WHERE node_id = ?1)
+                       OR EXISTS (SELECT 1 FROM sync_docs WHERE node_id = ?1)
+                       OR EXISTS (SELECT 1 FROM sync_left WHERE node_id = ?1)";
+        Ok(self.tx.prepare_cached(sql)?.query_row([id], |r| r.get(0))?)
+    }
+
     /// A node was erased for good on another device: moves what this one has of it to Recently
     /// Deleted, before the state forgets it. It is the only thing that takes content away because
     /// of others, and it erases nothing. The text as it was on screen goes with its history, its
@@ -151,6 +200,9 @@ impl Replica<'_> {
             let copy = new_id().to_string();
             self.rename_deleted(id, &copy)?;
             self.note_copy(&copy, now, mine)?;
+        } else {
+            // Its canvas comes even when the node was deleted before this device ever saw it.
+            crate::views::purge_node_views(&self.tx, &node)?;
         }
         self.leave_base(Entity::Node, id)?;
         self.purged_nodes.push(node);
@@ -159,7 +211,8 @@ impl Replica<'_> {
 
     fn note_copy(&self, copy: &str, now: Timestamp, unseen: bool) -> Result<()> {
         self.tx.execute(
-            "INSERT INTO sync_aside (node_id, at, unseen) VALUES (?1, ?2, ?3)",
+            "INSERT INTO sync_aside (node_id, at, unseen, waited, counted)
+             VALUES (?1, ?2, ?3, 0, ?2)",
             params![copy, now.0, unseen],
         )?;
         Ok(())
@@ -216,7 +269,8 @@ impl Replica<'_> {
         self.tx.execute(
             "UPDATE changes SET detail = replace(detail, '\"' || ?1 || '\"', '\"' || ?2 || '\"')
              WHERE id IN (SELECT change_id FROM history WHERE node_id = ?2 AND op = 'delete')
-                 AND json_extract(detail, '$.' || ?3) IS NOT NULL",
+                 AND CASE WHEN json_valid(detail)
+                     THEN json_extract(detail, '$.' || ?3) END IS NOT NULL",
             params![id, copy, DELETED_PROPERTIES],
         )?;
         Ok(())

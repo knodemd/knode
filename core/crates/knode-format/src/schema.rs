@@ -25,7 +25,8 @@ const MIGRATIONS: &[&str] = &[
 /// The schema version this library writes: the `user_version` of an up to date `knode.db`.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-/// Sets the connection options every `knode.db` connection uses.
+/// Sets the connection options every `knode.db` connection uses. What is deleted is written over
+/// with zeros: a note erased for good is not in the file any more.
 pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     conn.busy_timeout(BUSY)?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
@@ -36,6 +37,7 @@ pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     }
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
+         PRAGMA secure_delete = ON;
          PRAGMA synchronous = NORMAL;",
     )?;
     // A transaction that read before it writes fails at once when another program wrote in
@@ -386,5 +388,37 @@ mod tests {
         assert_eq!(hits, 1);
         assert!(trigger_exists(&conn, "nodes_fts_update"));
         assert!(!trigger_exists(&conn, "properties_fts_insert"));
+    }
+
+    /// The `secure-delete` of FTS5 breaks an index that has prefixes, as this one has.
+    #[test]
+    fn the_search_index_stays_whole_after_many_edits() {
+        let mut conn = version_3_database();
+        migrate(&mut conn).unwrap();
+        let mut dice: u64 = 7;
+        let mut roll = |sides: u64| {
+            dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (dice >> 33) % sides
+        };
+        for step in 0..1_500 {
+            let id = format!("01JABCDEFGHJKMNPQRSTVW{:04}", roll(25));
+            let long = if roll(8) == 0 { 1_000 } else { 25 };
+            let words: Vec<_> = (0..roll(long)).map(|_| format!("w{}", roll(900))).collect();
+            let text = words.join(" ");
+            let written = match roll(5) {
+                0 => conn.execute("DELETE FROM nodes WHERE id = ?1", [&id]),
+                _ => conn.execute(
+                    "INSERT INTO nodes (id, title, title_key, plain, created_at, updated_at,
+                                        created_by, updated_by)
+                     VALUES (?1, 'Plan', 'plan', ?2, 1, 1, 1, 1)
+                     ON CONFLICT (id) DO UPDATE SET plain = excluded.plain",
+                    [&id, &text],
+                ),
+            };
+            written.unwrap();
+            let check = "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('integrity-check', 1)";
+            conn.execute(check, [])
+                .unwrap_or_else(|e| panic!("step {step}: {e}"));
+        }
     }
 }

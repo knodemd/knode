@@ -1235,3 +1235,77 @@ fn ways_out_by_each_role() {
         .delete_account(&mac.carrier, &mut [], false)
         .unwrap();
 }
+
+/// Someone invited after a note was erased for good gets nothing of it, and neither does a new
+/// device.
+#[test]
+fn who_comes_in_never_gets_what_was_erased() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(&program, &dir.path().join("data"));
+    let (ada, eve) = (Somebody::new(), Somebody::new());
+    let mut mac = ada.device(dir.path(), &server.url(), "Ada", "ada-mac");
+    let mut phone = ada.device(dir.path(), &server.url(), "Ada", "ada-phone");
+    let mut laptop = eve.device(dir.path(), &server.url(), "Eve", "eve-laptop");
+    register("Ada", &mac);
+    let id = mac.make(dir.path(), "Garden");
+    let note = mac.write("Salaries", "password hunter2");
+    mac.sync();
+    mac.space()
+        .purge(&note, &Provenance::person("Ada"))
+        .unwrap();
+    mac.sync();
+    let link = mac.invite(Role::Reader);
+    laptop.carrier.register("Eve", Some(&link.code)).unwrap();
+    laptop.engine.accept_invite(&link, &laptop.carrier).unwrap();
+    mac.sync();
+    phone.bring(dir.path(), &id);
+    laptop.bring(dir.path(), &id);
+    for device in [&mut laptop, &mut phone] {
+        device.sync();
+        assert!(device.space().deleted_nodes(9).unwrap().is_empty());
+        assert!(device.space().history(&note).unwrap().is_empty());
+    }
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+}
+
+/// What a reader had of a note erased for good is theirs: they erase it, or its days end.
+#[test]
+fn a_reader_can_erase_their_copy() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(&program, &dir.path().join("data"));
+    let (_, grace, [mut mac, mut phone, mut laptop, mut pad], _) =
+        two_people(dir.path(), &server.url());
+    let ada = Provenance::person("Ada");
+    let board = NewNode::note("Board", "TEXT");
+    let view = mac.space().create_canvas(board, &ada).unwrap();
+    let note = view.node_id.unwrap();
+    let other = mac.write("Other", "x");
+    let at = [knode_format::PositionSpec::at(other, 1.0, 2.0)];
+    mac.space().set_positions(&view.id, &at, &ada).unwrap();
+    mac.space()
+        .attach(&note, "f.txt", &b"FILE"[..], &ada)
+        .unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let who = grace.account();
+    mac.team(|e, s, t| e.set_role(s, t, &who, Role::Reader))
+        .unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    mac.space().purge(&note, &ada).unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let copy = laptop.space().deleted_nodes(9).unwrap()[0].id;
+    let person = Provenance::person("Grace");
+    laptop.space().purge(&copy, &person).unwrap();
+    let now = knode_format::Timestamp::now().0;
+    for day in 1..=30 {
+        let at = knode_format::Timestamp(now + day * 86_400_000);
+        pad.space().free_expired(at, &Provenance::system()).unwrap();
+    }
+    for device in [&mut laptop, &mut pad] {
+        assert!(device.space().deleted_nodes(9).unwrap().is_empty());
+        // The rest is still only for reading.
+        assert!(device.space().delete_node(&other, &person).is_err());
+    }
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+}

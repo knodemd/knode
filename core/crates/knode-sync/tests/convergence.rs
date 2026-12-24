@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use knode_format::replica::{Replica, Update};
+use knode_format::replica::{Replica, Source, Update};
 use knode_format::{
     FolderSpec, GroupSpec, LinkKindSpec, NewNode, NodeId, NodeUpdate, PositionSpec, Properties,
     Provenance, Space,
@@ -450,7 +450,7 @@ fn deliver(devices: &mut [Device], to: usize) {
                         r.capture(bodies)?.is_empty(),
                         "nothing new was written here"
                     );
-                    assert!(r.apply(&update, bodies)?);
+                    assert!(r.apply(&update, Source::Update(&id), bodies)?);
                     r.set_applied(&id, seq)
                 })
                 .unwrap();
@@ -543,7 +543,7 @@ fn run(seed: u64, count: usize, steps: usize) {
     late.space
         .replicate(|r| -> knode_format::Result<_> {
             assert!(r.capture(bodies)?.is_empty());
-            assert!(r.apply(&snapshot, bodies)?);
+            assert!(r.apply(&snapshot, Source::Snapshot, bodies)?);
             assert!(r.capture(bodies)?.is_empty());
             Ok(())
         })
@@ -559,12 +559,13 @@ fn run(seed: u64, count: usize, steps: usize) {
 
 #[test]
 fn devices_converge_whatever_happens() {
-    let seeds = match std::env::var("KNODE_SYNC_SEEDS") {
+    let seeds: Vec<u64> = match std::env::var("KNODE_SYNC_SEEDS") {
         Ok(range) => {
             let (from, to) = range.split_once("..").expect("from..to");
-            from.parse().unwrap()..to.parse().unwrap()
+            (from.parse().unwrap()..to.parse().unwrap()).collect()
         }
-        Err(_) => 1..25,
+        // 710: a copy restored on one device while another keeps its own.
+        Err(_) => (1..25).chain([710]).collect(),
     };
     for seed in seeds {
         run(seed, 2 + (seed % 3) as usize, 60);
