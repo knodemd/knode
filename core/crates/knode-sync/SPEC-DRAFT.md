@@ -287,7 +287,7 @@ device goes no further than the last update of it in the folder.
 
 An update that waits does not stop snapshots. While there is one, or one that was refused, the cursor of a snapshot is
 the last one up to which everything was applied, so whoever starts from it reads the rest and has the same waiting.
-After two days it is the newest cursor: every honest update had what it builds on long before. Not while the
+Once all of it has waited for two days it is the newest cursor: every honest update had what it builds on long before. Not while the
 device lacks a key or cannot read some update of a newer version.
 
 A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
