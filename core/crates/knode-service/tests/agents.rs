@@ -458,6 +458,10 @@ fn agents_read_history_and_undo_only_their_own_changes() {
         Some("forbidden")
     );
     assert_eq!(
+        rpc(claude.deleted_nodes(&work, 10)).kind(),
+        Some("forbidden")
+    );
+    assert_eq!(
         rpc(claude.set_markdown_folder(&work, Some(&f.dir.path().join("md")), &me())).kind(),
         Some("forbidden")
     );

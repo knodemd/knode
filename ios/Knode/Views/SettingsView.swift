@@ -15,11 +15,11 @@ struct SettingsView: View {
                     }
                 } footer: { Text("Written in the history of every note you change.") }
                 Section {
-                    NavigationLink { SyncView() } label: {
-                        LabeledContent {
-                            Text(model.sync.status(of: model.space.id).title).foregroundStyle(Color.kMuted)
-                        } label: { KLabel("Sync", glyph: .cloud) }
+                    NavigationLink { SyncScreen() } label: { KLabel("Sync and people", glyph: .cloud) }
+                    NavigationLink { MeaningView() } label: {
+                        LabeledContent { Text(model.meaning.state.title).foregroundStyle(Color.kMuted) } label: { KLabel("Search by meaning", glyph: .search) }
                     }
+                    .accessibilityIdentifier("meaning")
                 }
                 Section {
                     ForEach(model.spaces) { space in
@@ -29,6 +29,7 @@ struct SettingsView: View {
                                 Text(space.name)
                                 Spacer()
                                 if space.id == model.space.id { Text("Open now").kMeta() }
+                                SyncSign(status: model.sync.status(of: space.id))
                             }
                         }
                     }
@@ -55,43 +56,6 @@ struct SettingsView: View {
     }
 }
 
-/// Where the space is kept, in full words. With a carrier plugged in it shows how that one does.
-struct SyncView: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let status = model.sync.status(of: model.space.id)
-        KForm {
-            Section {
-                VStack(alignment: .leading, spacing: 12) {
-                    Glyph(status.glyph, points: 35).foregroundStyle(Color.kBrand).accessibilityHidden(true)
-                    Text(status.title).font(KFont.text(.title3, .semibold))
-                    Text(explanation(status)).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted)
-                }
-                .padding(.vertical, 8)
-                .accessibilityElement(children: .combine)
-            }
-            if let name = model.sync.name {
-                Section {
-                    LabeledContent("Through", value: name)
-                    Button("Sync Now") { Task { await model.sync.syncNow(model.space.id) } }
-                }
-            }
-        }
-        .navigationTitle("Sync")
-    }
-
-    private func explanation(_ status: SyncStatus) -> String {
-        switch status {
-        case .localOnly: String(localized: "Your spaces are kept on this device and in its backups. They don't reach your other devices yet.")
-        case .syncing: String(localized: "Sending and receiving changes, encrypted from end to end.")
-        case .upToDate(let date): String(localized: "Everything was the same on your devices \(date.formatted(.relative(presentation: .named))).")
-        case .offline(let waiting): String(localized: "\(waiting) changes wait on this device until there is a connection.")
-        case .needsAttention(let message): message
-        }
-    }
-}
-
 struct SpaceSettingsView: View {
     let space: SpaceRef
     @Environment(AppModel.self) private var model
@@ -100,16 +64,34 @@ struct SpaceSettingsView: View {
     @State private var icon: String?
     @State private var size: Int64?
     @State private var removing = false
+    @State private var isElsewhere = false
 
     var body: some View {
         KForm {
-            Section("Name") { TextField("Name", text: $name).submitLabel(.done).onSubmit(rename) }
-            Section("Icon") { IconPicker(icon: $icon) }
+            if model.sync.canWrite(in: space.id) {
+                Section("Name") { TextField("Name", text: $name).submitLabel(.done).onSubmit(rename) }
+                Section("Icon") { IconPicker(icon: $icon) }
+            }
+            Section {
+                NavigationLink { SpaceSyncScreen(space: space) } label: {
+                    LabeledContent {
+                        Text(model.sync.status(of: space.id).title).foregroundStyle(Color.kMuted)
+                    } label: { KLabel("Sync and people", glyph: .cloud) }
+                }
+            }
             if let size { Section { LabeledContent("Size on this device", value: size.formatted(.byteCount(style: .file))) } }
             if model.spaces.count > 1 {
                 Section {
-                    Button("Delete Space…", role: .destructive) { removing = true }.disabled(isRecordingHere)
-                } footer: { Text(isRecordingHere ? "A recording is going into this space. Stop it first." : "Deletes every note and file in it from this device.") }
+                    Button("Delete Space…", role: .destructive) {
+                        Task {
+                            isElsewhere = await model.sync.isElsewhere(space.id)
+                            removing = true
+                        }
+                    }.disabled(isRecordingHere)
+                } footer: { Text(isRecordingHere ? "A recording is going into this space. Stop it first."
+                    : model.sync.carrier(of: space.id) == nil ? "Deletes every note and file in it from this device."
+                    : isElsewhere ? "Deletes it from this device only. It stays on your other devices and with the people in it."
+                    : "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here.") }
             }
         }
         .navigationTitle(space.name)
@@ -120,6 +102,7 @@ struct SpaceSettingsView: View {
             let store = isOpen ? model.store : model.library.store(for: space)
             size = try? await store.size()
             if !isOpen { await store.release() }
+            isElsewhere = await model.sync.isElsewhere(space.id)
         }
         .onChange(of: icon) { old, new in
             if new != model.spaces.first(where: { $0.id == space.id })?.icon { Task { await model.setIcon(new, of: space) } }
@@ -130,14 +113,17 @@ struct SpaceSettingsView: View {
                 name = space.name
                 Task { await model.remove(space); dismiss() }
             }
-        } message: { Text("This can't be undone.") }
+        } message: {
+            Text(isElsewhere || model.sync.carrier(of: space.id) == nil ? "This can't be undone."
+                : "Not everything in it is somewhere else, so this may be the only copy. This can't be undone.")
+        }
     }
 
     private var isRecordingHere: Bool { model.recorder.isBusy(with: space.id) }
 
     private func rename() {
         let name = name
-        guard !name.isEmpty, model.spaces.contains(where: { $0.id == space.id }) else { return }
+        guard !name.isEmpty, model.sync.canWrite(in: space.id), model.spaces.contains(where: { $0.id == space.id }) else { return }
         Task { await model.rename(space, to: name) }
     }
 }
@@ -207,58 +193,5 @@ private struct NewSpaceForm: View {
             if await model.createSpace(named: name, icon: icon) { model.sheet = nil }
             creating = false
         }
-    }
-}
-
-/// The first screen of a new install.
-struct WelcomeView: View {
-    @Environment(AppModel.self) private var model
-    @State private var name = ""
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
-                Glyph(.knode, points: 56).foregroundStyle(Color.kBrand).accessibilityHidden(true)
-                Text("One memory for you and your AI").font(KFont.text(.largeTitle, .semibold)).tracking(-0.6)
-                    .accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: 22) {
-                    point(.edit, "Write what matters", "Notes in Markdown, linked to each other, saved by themselves.")
-                    point(.export, "Save from any app", "Share a page, a photo or a file with Knode and it lands in your space.")
-                    point(.microphone, "Say it instead", "Record a thought or a meeting. It becomes text on this device.")
-                }
-                TextField("Your name", text: $name)
-                    .textContentType(.givenName).submitLabel(.done)
-                    .padding(.horizontal, 16).frame(minHeight: 52)
-                    .background(Color.kPanel, in: .rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.kLine) }
-            }
-            .padding(28)
-            .padding(.top, 20)
-            .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .background(Color.kBackground)
-        .safeAreaInset(edge: .bottom) {
-            Button("Start") {
-                Task { await model.welcome(person: name) }
-            }
-            .buttonStyle(KPrimaryButtonStyle())
-            .accessibilityIdentifier("start")
-            .padding(.horizontal, 28).padding(.vertical, 16)
-            .frame(maxWidth: 560)
-        }
-        .interactiveDismissDisabled()
-    }
-
-    private func point(_ glyph: KGlyph, _ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            Glyph(glyph, points: 24.5).foregroundStyle(Color.kBrand).frame(width: 28).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(KFont.text(.body, .semibold))
-                Text(text).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }

@@ -43,6 +43,17 @@ import Testing
     }
 
     @Test func wikiLinksBecomeNodeLinks() throws {
+        let ids = "01JZWORK000000000000000000/01JZN0TE000000000000000000"
+        let target = try #require(CrossReference.target(of: "knode:" + ids.lowercased()))
+        let text = "See [[knode:\(ids)|my take]], ![[knode:\(ids)]] and `[[knode:\(ids)|x]]`."
+        #expect(InlineMarkdown.wikiLinks(in: text) == "See my take, \(CrossReference.noWords) and `[[knode:\(ids)|x]]`.")
+        let link = "[my take\(CrossReference.sign)](knode://reference/\(ids))"
+        #expect(InlineMarkdown.wikiLinks(in: "See [[knode:\(ids)|my take]].", followed: [target]) == "See \(link).")
+        #expect(CrossReference.target(of: try #require(URL(string: target.url))) == target)
+        #expect(CrossReference.target(of: "Work: plan") == nil)
+        #expect(NodeSummary.excerpt(of: "# [[knode:\(ids)|my take]] today") == "my take today")
+        #expect(MarkdownBlock.embeds("![[knode:\(ids)|x]]") == nil)
+
         #expect(InlineMarkdown.wikiLinks(in: "See [[Two Words]].") == "See [Two Words](knode://node/Two%20Words).")
         #expect(InlineMarkdown.wikiLinks(in: "Code `[[kept]]` here") == "Code `[[kept]]` here")
         #expect(InlineMarkdown.wikiLinks(in: "In [[SQLite for local data|SQLite]].") == "In [SQLite](knode://node/SQLite%20for%20local%20data).")

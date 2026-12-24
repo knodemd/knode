@@ -157,6 +157,28 @@ import Testing
         #expect(SpaceManifest.name(at: url) == "Job")
     }
 
+    @MainActor @Test func recentlyDeletedReadsBringsBackAndErases() async throws {
+        let store = CoreSpaceStore(person: "Ada")
+        let space = try await store.createSpace(at: folder.appending(path: "D.knode", directoryHint: .isDirectory), name: "D")
+        let plan = try await store.createNode(in: space.id, title: "Plan", body: "One")
+        let secret = try await store.createNode(in: space.id, title: "Secret", body: "Two")
+        try await store.deleteNode(plan.id, in: space.id)
+        try await store.deleteNode(secret.id, in: space.id)
+
+        let deleted = RecentlyDeletedModel(spaceID: space.id, store: store)
+        await deleted.load()
+        #expect(deleted.notes.map(\.title) == ["Secret", "Plan"])
+        #expect(deleted.notes.allSatisfy { $0.until == nil && $0.mayErase })
+        await deleted.read(deleted.notes[1])
+        #expect(deleted.reading == plan.id && deleted.text == "One")
+
+        await deleted.bringBack(deleted.notes[1])
+        #expect(try await store.listNodes(in: space.id).map(\.title) == ["Plan"])
+        await deleted.erase(deleted.notes[0])
+        #expect(deleted.errorMessage == nil && deleted.notes.isEmpty)
+        #expect(try await store.history(of: secret.id, in: space.id).isEmpty)
+    }
+
     @Test func historyRestoreAndUndo() async throws {
         let store = CoreSpaceStore(person: "Ada")
         let space = try await store.createSpace(at: folder.appending(path: "H.knode", directoryHint: .isDirectory), name: "H")

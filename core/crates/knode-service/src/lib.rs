@@ -58,11 +58,14 @@ pub mod photos;
 pub mod protocol;
 pub mod readwise;
 pub mod recordings;
+mod references;
 mod remote;
 pub mod search;
 mod server;
 pub mod sources;
 pub mod spaces;
+pub mod sync;
+pub mod team;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, RefusedSpace, SpaceGrant};
 pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE, REMOTE_AGENT_KIND, REMOTE_AGENT_PREFIX};
@@ -78,6 +81,8 @@ pub use install::{
     launch_agent_plist, systemd_unit, systemd_unit_path,
 };
 pub use knode_ingest::{Agent, WatchOptions};
+/// Text of others without what moves the cursor or hides: what a terminal can print.
+pub use knode_sync::keys::plain_text;
 pub use maps::{
     AttachmentContent, ConversationImport, MAX_INLINE_ATTACHMENT, PositionInput, SkippedItem,
 };
@@ -88,11 +93,21 @@ pub use protocol::{
     Activity, Change, ChangeKind, ConnectedClient, DeletedNote, DocEdited, DocSplice, DocText,
     Event, MAX_ACTIVITY_NODES, MarkdownFolder, RpcError, SpaceInfo, Status,
 };
+pub use references::SpaceReference;
 pub use remote::{RemoteAccess, RemoteHost};
 pub use search::{IndexOptions, IndexStatus, ModelState, ModelStatus, SearchResults, SpaceIndex};
 pub use server::{Config, ServiceHandle, run, run_with, start, start_with};
 pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
+pub use sync::{
+    CarriedSpace, Carrier, MissingKey, SYNC_FILE, SyncCarrier, SyncOptions, SyncSetUp, SyncState,
+    SyncStatus, SyncedSpace,
+};
+pub use team::{
+    ChangeAuthor, CloudStorage, InviteAccepted, InviteCapture, InviteLook, LinkOver, LinkShows,
+    NewNoteLink, NewSpaceLink, NewTeamInvite, NoteLink, SpaceLinkContents, StorageCheck,
+    SyncDevice, Team, TeamInvite, TeamInvited, TeamPerson,
+};
 
 /// The version of this crate.
 pub fn version() -> &'static str {

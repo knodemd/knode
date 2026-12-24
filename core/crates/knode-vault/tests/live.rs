@@ -161,3 +161,42 @@ fn resync_catches_up_with_missed_changes() {
     assert!(report.written.is_empty());
     assert_eq!(report.unchanged, 2);
 }
+
+#[test]
+fn a_reader_goes_on_getting_what_others_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut space = Space::create(dir.path().join("S.knode"), "S").unwrap();
+    let node = space
+        .create_node(NewNode::note("Plan", "One"), &me())
+        .unwrap();
+    let folder = dir.path().join("notes");
+    let mut live = LiveFolder::open(&folder).unwrap();
+    live.start(&mut space, &me()).unwrap();
+    drop(live);
+    let device = "01JZ0000000000000000000000";
+    space.enable_sync(device, true).unwrap();
+    space.set_read_only(true).unwrap();
+
+    // Knode starts again after the reader edited a file and others wrote.
+    let written = fs::read_to_string(folder.join("Plan.md")).unwrap();
+    let mine = written.replace("One", "Mine");
+    assert_ne!(mine, written);
+    fs::write(folder.join("Plan.md"), &mine).unwrap();
+    space.set_read_only(false).unwrap();
+    space
+        .create_node(NewNode::note("New", "Two"), &me())
+        .unwrap();
+    space.set_read_only(true).unwrap();
+    let mut live = LiveFolder::open(&folder).unwrap();
+    let report = live.start(&mut space, &me()).unwrap();
+    assert_eq!(report.skipped.len(), 1);
+    assert!(folder.join("New.md").exists());
+    assert_eq!(fs::read_to_string(folder.join("Plan.md")).unwrap(), mine);
+    assert_eq!(space.get_node(&node.id).unwrap().unwrap().body, "One");
+
+    // While it runs, too; and the edit comes in once the person can write.
+    live.tick(&mut space, &me(), true).unwrap();
+    space.set_read_only(false).unwrap();
+    live.pull(&mut space, &me()).unwrap();
+    assert_eq!(space.get_node(&node.id).unwrap().unwrap().body, "Mine");
+}

@@ -140,3 +140,39 @@ fn data_exports_are_imported_once() {
     let err = sb.fails(&["import", zip.to_str().unwrap()]);
     assert!(err.contains("is not something Knode imports"), "{err}");
 }
+
+#[test]
+fn links_shows_the_notes_of_other_spaces_a_note_refers_to() {
+    let sb = sandbox();
+    let app = {
+        let links: Value = serde_json::from_str(&sb.ok(&["search", "App", "--json"])).unwrap();
+        let hits = links.get("hits").unwrap_or(&links);
+        hits[0]["node"]["id"].as_str().unwrap().to_owned()
+    };
+    let manifest = fs::read_to_string(sb.space("work").join("manifest.json")).unwrap();
+    let manifest: Value = serde_json::from_str(&manifest).unwrap();
+    let id = manifest["id"].as_str().unwrap();
+    sb.ok(&["init", "home"]);
+    let home = sb.space("home");
+    let home = home.to_str().unwrap();
+    let file = sb.path("Mine.md");
+    let gone = "01JZN0TE000000000000000000";
+    fs::write(
+        &file,
+        format!("See [[knode:{id}/{app}|the app]] and [[knode:{id}/{gone}|a ghost]].\n"),
+    )
+    .unwrap();
+    sb.ok(&["import", file.to_str().unwrap(), "--space", home]);
+
+    let out = sb.ok(&["links", "Mine", "--space", home]);
+    assert!(
+        out.contains(&format!("-> refers to \"App\" in work  (refers-to, {app})")),
+        "{out}"
+    );
+    assert!(!out.contains("ghost") && !out.contains(gone), "{out}");
+    let links: Value =
+        serde_json::from_str(&sb.ok(&["links", "Mine", "--space", home, "--json"])).unwrap();
+    assert_eq!(links.as_array().unwrap().len(), 1);
+    assert_eq!(links[0]["kind"], "refers-to");
+    assert_eq!(links[0]["text"], "the app");
+}

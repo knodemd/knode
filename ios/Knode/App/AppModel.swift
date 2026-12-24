@@ -30,12 +30,13 @@ struct Toast: Identifiable {
 @Observable
 final class AppModel {
     enum Sheet: String, Identifiable {
-        case welcome, settings, newSpace, record
+        case welcome, settings, newSpace, record, sync, space, people, invitation
         var id: String { rawValue }
     }
 
     let library: SpaceLibrary
-    let sync: any SyncProvider
+    let sync: SyncCenter
+    let meaning: MeaningCenter
     let recorder: RecordingModel
     let unsaved: UnsavedNotes
 
@@ -50,8 +51,12 @@ final class AppModel {
     var query = ""
     var isSearching = false
     var sheet: Sheet?
+    /// A note just deleted that some links still show.
+    var linksLeft: LinksLeft?
     var toast: Toast?
     var error: String?
+    /// The links that went on working when their server was removed: said like an error, with its own title.
+    var linksGoOn = 0
     /// The screens that can show an error, the one on top last.
     @ObservationIgnored var screens: [UUID] = []
     /// Moves on every change to the space, so what lists it reads it again.
@@ -65,11 +70,15 @@ final class AppModel {
     @ObservationIgnored weak var openNote: NoteModel?
     @ObservationIgnored private var seenOutsideChanges: Int
     @ObservationIgnored private var isInBackground = false
+    /// How many things iOS lets the app do now without opening it.
+    @ObservationIgnored private var backgroundWork = 0
     @ObservationIgnored private var retrying: Task<Void, Never>?
 
-    init(library: SpaceLibrary, space: SpaceRef, sync: any SyncProvider = LocalOnlySync()) {
+    init(library: SpaceLibrary, space: SpaceRef, sync: SyncCenter? = nil, fetcher: (any ModelFetching)? = nil) {
+        let sync = sync ?? SyncCenter(library: library)
         self.library = library
         self.sync = sync
+        meaning = MeaningCenter(library: library, fetcher: fetcher)
         self.space = space
         store = library.store(for: space)
         recorder = RecordingModel(settings: library.settings)
@@ -78,26 +87,56 @@ final class AppModel {
         spaces = library.spaces()
         library.settings.currentSpace = space.id
         sync.didChange = { [weak self] id in
+            // Its name or its icon may be others now.
+            self?.reloadSpaces()
             if id == self?.space.id { self?.revision += 1 }
+            self?.meaning.wake()
         }
+        meaning.app = self
         recorder.app = self
     }
 
     /// Opens the library, with an empty space of its own on a new install.
-    static func start(library: SpaceLibrary) async throws -> AppModel {
+    static func start(library: SpaceLibrary, services: SyncServices = SyncServices(), fetcher: (any ModelFetching)? = nil) async throws -> AppModel {
         let space = if let existing = library.defaultSpace() { existing } else {
-            try await library.create(named: String(localized: "Personal", comment: "The name of the first space"))
+            try await library.create(named: firstSpaceName)
         }
-        let model = AppModel(library: library, space: space)
+        let model = AppModel(library: library, space: space, sync: SyncCenter(library: library, services: services), fetcher: fetcher)
         if !library.settings.welcomed { model.sheet = .welcome }
         return model
     }
 
-    /// The person read the welcome: the app writes under their name from now on.
-    func welcome(person: String) async {
+    /// The person is done with the welcome: the app writes under their name from now on, in the
+    /// space they named or in the one they brought.
+    func welcome(person: String, space name: String? = nil) async {
         setPerson(person)
+        reloadSpaces()
+        if let name {
+            // They asked for a space with this name: the empty one of a new install takes it, and no
+            // other, such as one brought here before they changed their mind.
+            if await isUntouched(space) { await rename(space, to: name) } else { guard await createSpace(named: name, icon: nil) else { return } }
+        } else if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) {
+            let first = space
+            await open(brought)
+            // Someone who can only read there keeps a space of their own to write in, and so does
+            // one whose role is not known yet.
+            if !library.settings.welcomed, first.id != brought.id, let role = sync.role(in: brought.id), role != .reader, await isUntouched(first) { await remove(first) }
+        }
         library.settings.welcomed = true
         sheet = nil
+    }
+
+    static var firstSpaceName: String { String(localized: "Personal", comment: "The name of the first space") }
+
+    /// Whether this is the empty space a new install starts with and nobody ever wrote in it or
+    /// changed its name or icon, so that it can go once there is another. When it cannot be known,
+    /// it stays.
+    private func isUntouched(_ space: SpaceRef) async -> Bool {
+        guard space.name == Self.firstSpaceName, library.settings.icons[space.id] == nil, sync.carrier(of: space.id) == nil, !unsaved.notes.values.contains(where: { $0.space == space.id }) else { return false }
+        let store = library.store(for: space)
+        let (notes, deleted) = (try? await store.recent(limit: 1), try? await store.deleted())
+        await store.release()
+        return notes?.isEmpty == true && deleted?.isEmpty == true
     }
 
     func setPerson(_ name: String) {
@@ -147,10 +186,12 @@ final class AppModel {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != space.name else { return }
         await withStore(of: space) { try await $0.rename(to: name) }
+        sync.localChange(in: space.id)
     }
 
     func setIcon(_ icon: String?, of space: SpaceRef) async {
         await withStore(of: space) { try await $0.setIcon(icon) }
+        sync.localChange(in: space.id)
         library.settings.icons[space.id] = icon
         reloadSpaces()
     }
@@ -161,6 +202,7 @@ final class AppModel {
         if space.id == self.space.id, let other = spaces.first(where: { $0.id != space.id }) { await open(other) }
         do {
             try library.remove(space)
+            sync.forget(space.id)
             unsaved.drop(space: space.id)
         } catch { show(error) }
         reloadSpaces()
@@ -173,14 +215,21 @@ final class AppModel {
         reloadSpaces()
     }
 
-    private func reloadSpaces() {
+    func reloadSpaces() {
         spaces = library.spaces()
         if let current = spaces.first(where: { $0.id == space.id }) { space = current }
     }
 
     // MARK: Notes
 
+    /// Off in a space the person may only read: nothing on screen offers to change it.
+    var canWrite: Bool { sync.canWrite(in: space.id) }
+
+    /// Calmly, for whoever tries: it is not an error.
+    func sayReadOnly() { toast = Toast(message: "You can only read this space.") }
+
     func newNote(title: String = "") {
+        guard canWrite else { return sayReadOnly() }
         let into: ListSection = switch section {
         case .project, .tag: section ?? .recent
         default: .recent
@@ -194,23 +243,38 @@ final class AppModel {
     /// Follows a `[[link]]`: opens its note, or starts one with that title when there is none.
     func follow(title: String) async {
         do {
-            let next: NoteRoute = if let id = try await store.node(titled: title) { .note(id) } else {
-                .draft(UUID(), title: title, section: .recent)
-            }
+            let found = try await store.node(titled: title)
+            guard found != nil || canWrite else { toast = Toast(message: "There is no note called “\(title)”"); return }
+            let next: NoteRoute = found.map { .note($0) } ?? .draft(UUID(), title: title, section: .recent)
             if route == nil { route = next } else { path.append(next) }
         } catch { show(error) }
+    }
+
+    /// Follows a reference to a note of another space: goes to that space and opens it there. It is
+    /// looked up again, and nothing opens when it is gone since.
+    func follow(_ target: CrossReference.Target) async {
+        guard let there = library.spaces().first(where: { $0.id.uppercased() == target.space }) else { return }
+        if there.id != space.id {
+            let other = library.store(for: there)
+            let isThere = (try? await other.node(target.node)) != nil
+            await other.release()
+            guard isThere else { return }
+            await open(there)
+        }
+        if route == nil { route = .note(target.node) } else { path.append(.note(target.node)) }
     }
 
     /// Something was written to the space by this app.
     func changed() {
         revision += 1
         sync.localChange(in: space.id)
+        meaning.wake()
     }
 
     /// Deletes a note and offers to take it back.
     func delete(_ id: Node.ID, title: String) async {
         do {
-            let store = store
+            let (store, here) = (store, space.id)
             let isOpen = openNote?.node?.id == id
             if isOpen { await saveOpenNote?() }
             let change = try await store.delete(id)
@@ -223,6 +287,7 @@ final class AppModel {
             if let change { takeBack = { [weak self] in await self?.undoDelete(change, in: store) } }
             toast = Toast(message: "Deleted “\(title)”", undo: takeBack)
             AccessibilityNotification.Announcement(String(localized: "Deleted “\(title)”")).post()
+            linksLeft = LinksLeft(title: title, links: sync.links(showing: id))
         } catch { show(error) }
     }
 
@@ -236,10 +301,25 @@ final class AppModel {
 
     func bringBack(_ note: DeletedNote) async {
         do {
-            try await store.undo(note.change)
+            _ = try await store.restore(note.id, to: note.version)
             changed()
             toast = Toast(message: "“\(note.title)” is back")
         } catch { show(error) }
+    }
+
+    /// Erases a deleted note for good. Ask first.
+    func erase(_ note: DeletedNote) async {
+        do {
+            try await store.erase(note.id, version: note.version)
+            changed()
+            // Also where sync is off, whose links go on working on the server.
+            let space = space.id
+            Task { await sync.endLinksOfErased(in: space) }
+        } catch {
+            show(error)
+            // The note may be back, or gone already: the list shows what there is now.
+            changed()
+        }
     }
 
     // MARK: Text that is not saved yet
@@ -248,7 +328,9 @@ final class AppModel {
     func couldNotSave(_ note: UnsavedNote, _ error: any Error) {
         let isNew = !unsaved.failed.contains(note.id)
         unsaved.fail(note.id)
-        if isNew {
+        if isNew, error as? StoreError == .readOnly {
+            self.error = String(localized: "You can only read this space now, so “\(note.title)” can't be saved in it. Your text is kept on this device: copy it from the bar at the top.")
+        } else if isNew {
             self.error = String(localized: "“\(note.title)” is not in the space yet. Your text is kept on this device and Knode keeps trying.") + "\n\n" + error.localizedDescription
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         }
@@ -257,7 +339,7 @@ final class AppModel {
 
     /// Writes the notes whose save failed, except the one that is open, which does it by itself.
     func retryUnsaved() async {
-        for note in unsaved.notes.values where unsaved.failed.contains(note.id) && note.id != openNote?.key {
+        for note in unsaved.notes.values where unsaved.failed.contains(note.id) && note.id != openNote?.key && sync.canWrite(in: note.space) {
             guard let home = spaces.first(where: { $0.id == note.space }) else { continue }
             let isOpen = home.id == space.id
             let store = isOpen ? store : library.store(for: home)
@@ -268,7 +350,23 @@ final class AppModel {
             }
             if !isOpen { await store.release() }
         }
-        if !unsaved.failed.isEmpty { keepRetrying() }
+        if unsaved.failed.count > stranded.count { keepRetrying() }
+    }
+
+    /// Text written in spaces that can only be read now: nothing will save it there.
+    var stranded: [UnsavedNote] {
+        unsaved.notes.values.filter { unsaved.failed.contains($0.id) && !sync.canWrite(in: $0.space) }.sorted { $0.title < $1.title }
+    }
+
+    /// Hands that text to the person, who puts it where they want.
+    func copyStranded() {
+        let notes = stranded
+        guard !notes.isEmpty else { return }
+        UIPasteboard.general.string = notes.map { "# \($0.title)\n\n\($0.body)" }.joined(separator: "\n\n")
+        for note in notes { unsaved.drop(note.id) }
+        openNote?.discard()
+        toast = Toast(message: "Copied. Paste it in a note of another space.")
+        revision += 1
     }
 
     private func keepRetrying() {
@@ -278,6 +376,13 @@ final class AppModel {
             self?.retrying = nil
             await self?.retryUnsaved()
         }
+    }
+
+    /// Says how many links nothing on this device can end any more, over whatever screen is left.
+    func sayLinksGoOn(_ count: Int) {
+        guard count > 0 else { return }
+        linksGoOn = count
+        error = String(localized: "They can't be ended from this device any more. Use the same server again with your recovery phrase to see them.")
     }
 
     func show(_ error: any Error) {
@@ -302,6 +407,7 @@ final class AppModel {
         }
         task = application.beginBackgroundTask { [weak self] in
             // Out of time: the spaces close all the same. What was not saved is in its file.
+            MainActor.assumeIsolated { self?.sync.stopTalking() }
             Task { @MainActor in
                 await self?.closeSpaces()
                 end()
@@ -310,9 +416,38 @@ final class AppModel {
         Task {
             await saveOpenNote?()
             await recorder.pauseProcessing()
+            if isInBackground { await meaning.leave() }
+            if isInBackground { await sync.leave() }
             await closeSpaces()
+            if sync.isOn { BackgroundSync.schedule() }
+            if meaning.isReady { BackgroundIndexing.schedule() }
+            await sync.finishLeaving()
             end()
         }
+    }
+
+    /// iOS lets the app work for a moment without opening it.
+    func syncInBackground() async {
+        guard isInBackground else { return }
+        await workInBackground { await sync.syncInBackground() }
+        BackgroundSync.schedule()
+        await sync.finishLeaving()
+    }
+
+    /// The same while the device charges, to index what waits.
+    func indexInBackground() async {
+        guard isInBackground, meaning.isReady else { return }
+        await workInBackground { await meaning.indexInBackground() }
+        BackgroundIndexing.schedule()
+    }
+
+    /// Opens the spaces for a while, and closes them when nothing else needs them.
+    private func workInBackground(_ work: () async -> Void) async {
+        backgroundWork += 1
+        library.gate.open()
+        await work()
+        backgroundWork -= 1
+        if backgroundWork == 0 { await closeSpaces() }
     }
 
     private func closeSpaces() async {
@@ -333,7 +468,9 @@ final class AppModel {
             revision += 1
         }
         await retryUnsaved()
-        await sync.syncNow(space.id)
+        meaning.becomeActive()
+        // Beside the rest: a slow server keeps nobody waiting.
+        Task { await sync.becomeActive() }
         await recorder.recoverInterrupted()
         await recorder.processPending()
     }

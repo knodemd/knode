@@ -12,7 +12,7 @@ use crate::merge::merge;
 use crate::nearest::Nearest;
 use crate::types::{ActorKind, ChangeOp};
 use crate::{
-    BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION,
+    BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION, Gone,
     HistoryEntry, ImportedNode, Link, Manifest, NewNode, Node, NodeId, NodeSummary, NodeUpdate,
     Properties, Provenance, Result, SYNC_DIR, SearchHit, Timestamp, actions, kinds, link_kinds,
     property_keys, schema,
@@ -20,7 +20,7 @@ use crate::{
 use crate::{LinkDirection, attachments, links};
 
 /// The `settings` key holding the space id, which must match `manifest.json`.
-const SPACE_ID_KEY: &str = "space.id";
+pub(crate) const SPACE_ID_KEY: &str = "space.id";
 
 /// Columns of a [`NodeSummary`], with `n` as `nodes` and `u` as the provenance of the last change.
 pub(crate) const SUMMARY_COLUMNS: &str = "n.id, n.kind, n.title, n.created_at, n.updated_at, \
@@ -51,6 +51,16 @@ impl Space {
     /// Makes the package folder, `manifest.json`, `knode.db` in WAL mode with the full schema,
     /// and the reserved `blobs/` and `sync/` folders.
     pub fn create(path: impl AsRef<Path>, name: &str) -> Result<Space> {
+        Self::create_as(path, name, None)
+    }
+
+    /// Creates an empty space that has the id of one on another device, to fill it by sync.
+    pub fn create_with_id(path: impl AsRef<Path>, name: &str, id: &str) -> Result<Space> {
+        let id = NodeId::parse(id)?.to_string();
+        Self::create_as(path, name, Some(id))
+    }
+
+    fn create_as(path: impl AsRef<Path>, name: &str, id: Option<String>) -> Result<Space> {
         let path = path.as_ref().to_path_buf();
         if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
             return Err(Error::Invalid(format!(
@@ -69,7 +79,7 @@ impl Space {
             fs::create_dir_all(parent)?;
         }
         fs::create_dir(&path)?;
-        match Self::init(&path, name) {
+        match Self::init(&path, name, id) {
             Ok(space) => Ok(space),
             Err(e) => {
                 let _ = fs::remove_dir_all(&path);
@@ -78,14 +88,14 @@ impl Space {
         }
     }
 
-    fn init(path: &Path, name: &str) -> Result<Space> {
+    fn init(path: &Path, name: &str, given: Option<String>) -> Result<Space> {
         fs::create_dir(path.join(BLOBS_DIR))?;
         fs::create_dir(path.join(SYNC_DIR))?;
         let mut ids = Generator::new();
         let id = next_ulid(&mut ids);
         let manifest = Manifest {
             format: FORMAT_VERSION,
-            id: id.to_string(),
+            id: given.unwrap_or_else(|| id.to_string()),
             name: name.to_string(),
             created_at: Timestamp(id.timestamp_ms() as i64).to_string(),
             generator: Some(generator()),
@@ -171,6 +181,38 @@ impl Space {
         if name.is_empty() {
             return Err(Error::Invalid("a space needs a name".into()));
         }
+        // A name that is on the disk already is one that sync brought.
+        if self.is_read_only()? && Manifest::read(&self.path)?.name != name {
+            return Err(Error::ReadOnly);
+        }
+        self.write_name(name)
+    }
+
+    /// Takes what was erased out of where the database still has it: the words of the search index,
+    /// which keeps some of a deleted note, and the journal, which keeps old pages. While another
+    /// program reads the space the journal stays until the last one closes it.
+    ///
+    /// A space made before deleted content was written over may have it anywhere in the file: the
+    /// first time, the whole database is written again. If that fails, or the journal cannot be
+    /// emptied because another program reads, [`free_expired`](Self::free_expired) tries again what
+    /// is left: the database, which nobody can write to meanwhile, is written again only once.
+    pub(crate) fn clear_erased(&self) {
+        let _ = self
+            .conn
+            .execute("INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')", []);
+        let residue = crate::replica::has_residue(&self.conn).unwrap_or(false);
+        let written = residue
+            && (crate::replica::only_journal_waits(&self.conn).unwrap_or(false)
+                || self.conn.execute_batch("VACUUM").is_ok());
+        let sql = "PRAGMA wal_checkpoint(TRUNCATE)";
+        let busy = self.conn.query_row(sql, [], |row| row.get::<_, bool>(0));
+        if residue {
+            let emptied = matches!(busy, Ok(false));
+            let _ = crate::replica::note_residue(&self.conn, !written, !emptied);
+        }
+    }
+
+    pub(crate) fn write_name(&mut self, name: &str) -> Result<()> {
         let mut manifest = self.manifest.clone();
         manifest.name = name.to_string();
         manifest.generator = Some(generator());
@@ -252,7 +294,8 @@ impl Space {
     ///
     /// Fails with [`Error::Invalid`] when a node with this id exists (update it instead) or
     /// `updated_at` is earlier than `created_at`. An id that only the history still has, such
-    /// as a node deleted here, is created again as a recovered node would be.
+    /// as a node deleted here, is created again as a recovered node would be. One that was erased
+    /// for good in a space that syncs gets another id (see [`id_to_import`](Self::id_to_import)).
     pub fn import_node(
         &mut self,
         imported: ImportedNode,
@@ -261,13 +304,14 @@ impl Space {
     ) -> Result<Node> {
         check_properties(properties)?;
         let ImportedNode {
-            id,
+            id: wanted,
             node: new,
             created_at,
             updated_at,
             created_by,
             updated_by,
         } = imported;
+        let id = self.id_to_import(&wanted)?;
         if updated_at < created_at {
             return Err(Error::Invalid(format!(
                 "node {id} cannot be updated ({updated_at}) before it was created ({created_at})"
@@ -540,6 +584,62 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether `[[destination]]` in the body of `from` means something of this space: an
+    /// attachment of that node, or a node by id, title or path.
+    pub fn names_here(&self, from: Option<&NodeId>, destination: &str) -> Result<bool> {
+        if let Some(from) = from
+            && attachments::attachment_names(&self.conn, from)?.contains(destination)
+        {
+            return Ok(true);
+        }
+        let title = destination.split('#').next().unwrap_or(destination);
+        Ok(resolve(&self.conn, from, destination)?.is_some()
+            || resolve(&self.conn, from, title)?.is_some()
+            || resolve_path(&self.conn, from, title)?.is_some())
+    }
+
+    /// The nodes of this space that `typed` names, with the title as it was typed: those of a
+    /// title that follows the name of the space and a colon. An id counts when the author wrote
+    /// a text for it, since the text a reference shows is the author's.
+    pub fn named_by(&self, typed: &knode_md::TypedReference) -> Result<Vec<(NodeId, String)>> {
+        let name = knode_md::title_key(&self.manifest().name);
+        let mut found = Vec::new();
+        for (space, title) in typed.readings() {
+            if knode_md::title_key(space) != name {
+                continue;
+            }
+            if let Ok(id) = NodeId::parse(title) {
+                if typed.text.is_some() && self.get_node(&id)?.is_some() {
+                    found.push((id, title.to_owned()));
+                }
+                continue;
+            }
+            let mut named = self.find_by_title(title)?;
+            if named.is_empty()
+                && let Some((title, _)) = title.split_once('#')
+            {
+                named = self.find_by_title(title)?;
+            }
+            found.extend(named.into_iter().map(|n| (n.id, title.to_owned())));
+        }
+        Ok(found)
+    }
+
+    /// The nodes whose text has references to other spaces, with their bodies.
+    pub fn bodies_with_references(&self) -> Result<Vec<(NodeId, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, body FROM nodes WHERE instr(body, ?1) > 0 ORDER BY seq")?;
+        let rows = stmt.query_map([knode_md::REFERENCE_SCHEME], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, body) = row?;
+            Ok((NodeId::parse(&id)?, body))
+        })
+        .collect()
+    }
+
     /// The nodes with this title, compared without regard to case or extra spaces, oldest first.
     /// A `[[link]]` with this title points at the first one.
     pub fn find_by_title(&self, title: &str) -> Result<Vec<NodeSummary>> {
@@ -698,27 +798,60 @@ impl Space {
     }
 
     /// The nodes that were deleted and are still deleted, with the change that deleted each,
-    /// most recently deleted first. Undoing that change brings the node back. Purged nodes are
-    /// left out: nothing is kept of them.
+    /// most recently deleted first. [`restore`](Self::restore) with its `version` brings one back.
+    /// Purged nodes are left out, as nothing is kept of them, and so are those moved to another
+    /// space, where they live on.
     pub fn deleted_nodes(&self, limit: usize) -> Result<Vec<DeletedNode>> {
+        const KEEP: i64 = crate::discard::KEEP_DAYS * 24 * 60 * 60 * 1000;
+        let may_purge = self.may_purge()?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT h.node_id, h.title, h.kind, h.changed_at, h.change_id
-             FROM history h
-             WHERE h.op = 'delete' AND h.change_id IS NOT NULL
+            "SELECT h.node_id, h.title, h.kind, h.changed_at, h.change_id, h.seq, a.at
+             FROM history h JOIN changes c ON c.id = h.change_id
+             LEFT JOIN sync_aside a ON a.node_id = h.node_id
+             WHERE h.op = 'delete' AND c.action <> ?2
                AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = h.node_id)
                AND h.seq = (SELECT MAX(l.seq) FROM history l WHERE l.node_id = h.node_id)
              ORDER BY h.changed_at DESC, h.seq DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map([limit_param(limit)], |row| {
+        let params = params![limit_param(limit), actions::PROJECT_MOVE];
+        let rows = stmt.query_map(params, |row| {
+            let aside: Option<i64> = row.get(6)?;
             Ok(DeletedNode {
                 id: node_id(row, 0)?,
                 title: row.get(1)?,
                 kind: row.get(2)?,
                 deleted_at: Timestamp(row.get(3)?),
                 change: row.get(4)?,
+                version: row.get(5)?,
+                until: aside.map(|at| Timestamp(at.saturating_add(KEEP))),
+                may_erase: may_purge || aside.is_some(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Which of these nodes are not in the space any more.
+    pub fn gone(&self, ids: &[NodeId]) -> Result<Gone> {
+        let mut here = self
+            .conn
+            .prepare_cached("SELECT 1 FROM nodes WHERE id = ?1")?;
+        let mut purge = self
+            .conn
+            .prepare_cached("SELECT 1 FROM changes WHERE subject = ?1 AND action = ?2")?;
+        let mut gone = Gone::default();
+        for id in ids {
+            let key = id.to_string();
+            if here.exists([&key])? {
+                continue;
+            }
+            let erased = purge.exists([key.as_str(), actions::NODE_PURGE])?
+                || crate::replica::is_purged(&self.conn, &key)?;
+            match erased {
+                true => gone.erased.push(*id),
+                false => gone.deleted.push(*id),
+            }
+        }
+        Ok(gone)
     }
 
     /// The nodes created by a person, an agent or Knode itself, as `actor` says, newest first.
@@ -835,6 +968,11 @@ fn generator() -> String {
     format!("knode-format {}", env!("CARGO_PKG_VERSION"))
 }
 
+/// The id of something made without a [`Space`] at hand.
+pub(crate) fn new_id() -> NodeId {
+    NodeId::from_ulid(Ulid::generate())
+}
+
 pub(crate) fn next_ulid(ids: &mut Generator) -> Ulid {
     ids.generate().unwrap_or_else(|_| Ulid::generate())
 }
@@ -908,7 +1046,7 @@ pub(crate) fn check_name(what: &str, name: &str) -> Result<String> {
 }
 
 /// Checks a property key: `[a-z][a-z0-9_.-]*`, at most 64 characters.
-fn check_property_key(key: &str) -> Result<()> {
+pub(crate) fn check_property_key(key: &str) -> Result<()> {
     let ok = key.len() <= 64
         && key.starts_with(|c: char| c.is_ascii_lowercase())
         && key
@@ -1048,7 +1186,7 @@ pub(crate) fn provenance_id(tx: &Transaction<'_>, by: &Provenance) -> Result<i64
     )?)
 }
 
-fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
+pub(crate) fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
     tx.execute("DELETE FROM tags WHERE node_id = ?1", [id.to_string()])?;
     for tag in tags {
         tx.execute(
@@ -1062,7 +1200,8 @@ fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Result<()> {
 /// The node a `[[link]]` target names: a node id, or else the node with that title. When several
 /// nodes have it, a `project` goes before the rest: a project's name is what people and agents
 /// mean by it. Among those left, the one whose `markdown.path` is nearest to that of `from`, the
-/// linking node, as Obsidian resolves notes of the same name; else the oldest.
+/// linking node, as Obsidian resolves notes of the same name; else the oldest. In a synced space
+/// the oldest goes by when it was created, which every device agrees on.
 pub(crate) fn resolve(
     tx: &Connection,
     from: Option<&NodeId>,
@@ -1083,7 +1222,9 @@ pub(crate) fn resolve(
     let mut stmt = tx.prepare_cached(
         "SELECT n.id, p.value, n.kind = ?3 FROM nodes n
          LEFT JOIN properties p ON p.node_id = n.id AND p.key = ?2
-         WHERE n.title_key = ?1 ORDER BY n.seq",
+         WHERE n.title_key = ?1
+         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
+                  THEN n.created_at ELSE n.seq END, n.id",
     )?;
     let candidates = stmt
         .query_map(
@@ -1200,7 +1341,9 @@ pub(crate) fn resolve_path(
     };
     let mut stmt = tx.prepare_cached(
         "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
-         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY n.seq",
+         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\'
+         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
+                  THEN n.created_at ELSE n.seq END, n.id",
     )?;
     let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like])?;
     let mut candidates = Vec::new();
@@ -1299,7 +1442,7 @@ fn apply_body_links(
     // points at the file: no link and no unresolved link.
     let attached = attachments::attachment_names(tx, id)?;
     for link in links {
-        if attached.contains(link.destination.as_str()) {
+        if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
         match resolve_body_link(tx, id, link)? {
@@ -1346,6 +1489,12 @@ fn apply_body_links(
     Ok(())
 }
 
+/// Whether a link is a reference to a node of another space (section 7.6). It makes no row here,
+/// neither a link nor an unresolved one: the other space may not even be on this device.
+fn is_reference(link: &knode_md::WikiLink) -> bool {
+    knode_md::reference_target(&link.destination).is_some()
+}
+
 /// The node a link in the body of `id` points at, if any.
 fn resolve_body_link(
     conn: &Connection,
@@ -1372,7 +1521,7 @@ pub(crate) fn resolved_body_links(
     let attached = attachments::attachment_names(conn, id)?;
     let mut out = Vec::new();
     for link in &knode_md::extract(body).links {
-        if attached.contains(link.destination.as_str()) {
+        if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
         if let Some(to) = resolve_body_link(conn, id, link)? {

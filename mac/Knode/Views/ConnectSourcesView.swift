@@ -13,7 +13,7 @@ struct ConnectSourcesSheet: View {
     @State private var showsGmailWays = false
 
     private var spaces: [SpaceItem] {
-        model.sidebarSpaces.filter { !$0.isExample && !$0.isMissing }
+        model.writableSpaces
     }
 
     var body: some View {

@@ -22,7 +22,8 @@ use crate::agents::{
 };
 use crate::keys::{FINGERPRINT_PREFIX, fingerprint, is_key, owner_token};
 use crate::protocol::{RpcError, Status, codes, methods};
-use crate::server::{State, call, lock_ignoring_poison, params, require_absolute, to_value};
+use crate::references::{self, Reader};
+use crate::server::{State, lock_ignoring_poison, params, require_absolute, to_value};
 
 pub use log::ACCESS_LOG_FILE;
 use log::{AccessLog, Outcome};
@@ -232,8 +233,8 @@ fn access(method: &str) -> Access {
         | methods::CHANGE
         | methods::VAULT_EXPORT
         | methods::MARKDOWN_FOLDER_GET
-        | methods::DOC_OPEN
-        | methods::DOC_UPDATES => Access::Read,
+        | methods::LINKS_REFERENCES
+        | methods::DOC_OPEN => Access::Read,
         methods::NODE_CREATE
         | methods::NODE_UPDATE
         | methods::NODE_DELETE
@@ -246,7 +247,8 @@ fn access(method: &str) -> Access {
         methods::SERVICE_STATUS => Access::Status,
         // Creating and renaming spaces, changing settings and folders, managing agents, purge,
         // the live Markdown folder, Loro peers and updates (`doc.peer`, `doc.merge`, whose
-        // authorship comes from the peers, not the key) and anything not listed here are for
+        // authorship comes from the peers, not the key, and `doc.updates`, which has the text as
+        // it is stored, with the ids of references an agent may not follow) and anything not listed here are for
         // people only.
         _ => Access::PersonOnly,
     }
@@ -269,7 +271,7 @@ pub(crate) fn dispatch(
             methods::GRANTS_MINE => Err(RpcError::invalid_params(
                 "grants.mine is for agents; a person is not limited by grants",
             )),
-            _ => call(state, method, raw),
+            _ => references::run(state, Reader::Person, method, raw),
         },
         Session::Agent(agent) if method == methods::GRANTS_MINE => to_value(mine(state, agent)?),
         Session::Agent(agent) => agent_call(state, agent, method, raw),
@@ -357,7 +359,12 @@ fn level_of(
     if !valid || refuses(refused, space) {
         return Ok(GrantLevel::None);
     }
-    space.grant(&agent.id)
+    let level = space.grant(&agent.id)?;
+    // An agent never does more than its person.
+    Ok(match space.is_read_only()? {
+        true => level.min(GrantLevel::Read),
+        false => level,
+    })
 }
 
 /// Whether the agent may see the space the service opened at `path`.
@@ -452,7 +459,7 @@ fn agent_call(
     }
     log.record(Some(&agent.id), id, method, Outcome::Allowed);
     let asked = raw.get("id").and_then(Value::as_str).map(str::to_owned);
-    let mut result = call(state, method, raw);
+    let mut result = references::run(state, Reader::Agent(agent), method, raw);
     if let Ok(value) = &mut result {
         hide_source_settings(method, value);
     }
@@ -548,10 +555,12 @@ fn announce_reading(
     });
 }
 
-/// `grants.mine`: the spaces the agent was given `read` or `write` in, with its level in each.
-/// A space where its level is `none`, or whose key is not valid there, stays invisible.
-fn mine(state: &State, agent: &AgentSession) -> Result<Vec<MySpace>, RpcError> {
-    still_valid(state, agent)?;
+/// The spaces the agent was given `read` or `write` in, with their names and its level in each.
+/// A space where its level is `none`, or whose key is not valid there, is left out.
+pub(crate) fn readable_spaces(
+    state: &State,
+    agent: &AgentSession,
+) -> Vec<(PathBuf, String, GrantLevel)> {
     let given = lock_ignoring_poison(&state.auth.registry)
         .agents
         .iter()
@@ -559,21 +568,31 @@ fn mine(state: &State, agent: &AgentSession) -> Result<Vec<MySpace>, RpcError> {
         .map(|a| a.spaces.clone())
         .unwrap_or_default();
     let refused = refused(state, agent);
-    let mut spaces: Vec<MySpace> = Vec::new();
+    let mut spaces: Vec<(PathBuf, String, GrantLevel)> = Vec::new();
     for path in given {
         let Ok(space) = state.space(&path) else {
             continue;
         };
         let space = lock_ignoring_poison(&space);
         let level = level_of(&space, agent, &refused).unwrap_or(GrantLevel::None);
-        if level >= GrantLevel::Read && !spaces.iter().any(|s| s.space == space.path()) {
-            spaces.push(MySpace {
-                space: space.path().to_path_buf(),
-                name: space.manifest().name.clone(),
+        if level >= GrantLevel::Read && !spaces.iter().any(|s| s.0 == space.path()) {
+            spaces.push((
+                space.path().to_path_buf(),
+                space.manifest().name.clone(),
                 level,
-            });
+            ));
         }
     }
+    spaces
+}
+
+/// `grants.mine`: the spaces of [`readable_spaces`]; the rest stay invisible.
+fn mine(state: &State, agent: &AgentSession) -> Result<Vec<MySpace>, RpcError> {
+    still_valid(state, agent)?;
+    let spaces = readable_spaces(state, agent)
+        .into_iter()
+        .map(|(space, name, level)| MySpace { space, name, level })
+        .collect();
     state.auth.log.record(
         Some(&agent.id),
         None,

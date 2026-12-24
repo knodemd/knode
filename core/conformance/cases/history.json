@@ -90,5 +90,10 @@
   {"sql": "SELECT (SELECT count(*) FROM history WHERE node_id = '${a}'), (SELECT count(*) FROM link_history), (SELECT count(*) FROM changes WHERE detail LIKE '%mood%')", "rows": [[0, 0, 0]]},
   {"sql": "SELECT action, subject FROM changes ORDER BY id DESC LIMIT 1", "rows": [["node.purge", "${a}"]]},
   {"op": "undo", "change": "${deleted}", "error": "cannot-undo"}
+]},
+{"id": "purge-node-of-sync", "spec": "5.10, 17.7", "about": "A purge also takes what sync kept of the node, and nothing of another one", "space": "schema-6", "steps": [
+  {"op": "open"},
+  {"op": "purge-node", "id": "01M5TZQ9000000000000000002"},
+  {"sql": "SELECT id FROM sync_fields UNION ALL SELECT id FROM sync_members UNION ALL SELECT node_id FROM sync_docs UNION ALL SELECT node_id FROM sync_left UNION ALL SELECT node_id FROM sync_unnamed UNION ALL SELECT node_id FROM sync_held", "rows": [["01M5TZQ9000000000000000006"], ["01M5TZQ9000000000000000006"], ["01M5TZQ9000000000000000006"], ["01M5TZQ9000000000000000006"], ["01M5TZQ9000000000000000006"], ["01M5TZQ9000000000000000006"]]}
 ]}
 ]

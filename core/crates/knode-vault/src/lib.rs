@@ -135,7 +135,7 @@ pub use compare::{
 };
 pub use import::{ImportOptions, ImportReport, Skipped, import, import_file, import_with};
 pub use live::{BodyWritten, LIVE_FILE, LiveFolder, PullReport, cloud_folder_warning};
-pub use mirror::{ExportReport, export};
+pub use mirror::{ExportReport, export, export_for};
 
 /// The folder, inside an exported folder, where Knode keeps its own files.
 pub const STATE_DIR: &str = ".knode";

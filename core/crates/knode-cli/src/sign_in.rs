@@ -110,7 +110,7 @@ fn ask(prompt: &str) -> Result<String> {
 }
 
 /// Asks without showing what is typed, on a terminal.
-fn ask_hidden(prompt: &str) -> Result<String> {
+pub fn ask_hidden(prompt: &str) -> Result<String> {
     let terminal = std::io::stdin().is_terminal();
     let echo = |on: bool| {
         if terminal {

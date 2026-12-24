@@ -1,14 +1,16 @@
 //! `knode history`, `knode undo`, `knode restore` and `knode delete`: the changes of a space,
 //! through Knode Service or the space opened directly.
 
+use std::collections::HashMap;
 use std::io::{BufRead, IsTerminal, Write};
+use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
-use knode_format::{Change, ChangeId, HistoryEntry, NodeId, Provenance, actions};
+use knode_format::{ActorKind, Change, ChangeId, HistoryEntry, NodeId, Provenance, actions};
 use knode_mcp::{Backend, BackendError};
 
 /// A node by id, even a deleted one, or by its exact title.
-fn resolve(backend: &dyn Backend, node: &str) -> Result<NodeId> {
+pub fn resolve(backend: &dyn Backend, node: &str) -> Result<NodeId> {
     let node = node.trim();
     if let Ok(id) = NodeId::parse(node) {
         return Ok(id);
@@ -18,6 +20,9 @@ fn resolve(backend: &dyn Backend, node: &str) -> Result<NodeId> {
         None => bail!("no node has the id or title \"{node}\"; `knode search` finds it"),
     }
 }
+
+/// Who made each change, in a space shared with other people.
+pub type Names = HashMap<ChangeId, String>;
 
 fn who(by: &Provenance) -> String {
     format!("{} ({})", by.actor, by.kind.as_str())
@@ -49,7 +54,15 @@ fn subject(backend: &dyn Backend, change: &Change) -> Result<String> {
 }
 
 /// Prints the changes of the space, or of one node with the versions they wrote.
-pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bool) -> Result<()> {
+///
+/// `names` says who else made some of them, in a space shared with other people.
+pub fn history(
+    backend: &dyn Backend,
+    node: Option<&str>,
+    limit: usize,
+    json: bool,
+    names: &dyn Fn(&[ChangeId]) -> Names,
+) -> Result<()> {
     let limit = limit.clamp(1, 1000);
     let Some(node) = node else {
         let changes = backend.changes(limit, None)?;
@@ -61,8 +74,9 @@ pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bo
             println!("No changes yet.");
             return Ok(());
         }
+        let names = names(&changes.iter().map(|c| c.id).collect::<Vec<_>>());
         for change in &changes {
-            print_change(change, &subject(backend, change)?, None);
+            print_change(change, &subject(backend, change)?, None, &names);
         }
         return Ok(());
     };
@@ -85,6 +99,7 @@ pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bo
         },
     };
     println!("{title}  {id}");
+    let names = names(&changes.iter().map(|c| c.id).collect::<Vec<_>>());
     for change in &changes {
         let mine: Vec<&HistoryEntry> = versions
             .iter()
@@ -92,7 +107,7 @@ pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bo
             .collect();
         if change.action == knode_format::actions::PROJECT_MOVE && mine.len() > 1 {
             // A move brings every version, each with who made it and when.
-            print_change(change, "", None);
+            print_change(change, "", None, &names);
             for version in mine.iter().rev() {
                 let date = version.changed_at.to_string();
                 println!(
@@ -104,7 +119,7 @@ pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bo
                 );
             }
         } else {
-            print_change(change, "", mine.last().copied());
+            print_change(change, "", mine.last().copied(), &names);
         }
     }
     if changes.len() == limit {
@@ -117,7 +132,7 @@ pub fn history(backend: &dyn Backend, node: Option<&str>, limit: usize, json: bo
     Ok(())
 }
 
-fn print_change(change: &Change, subject: &str, version: Option<&HistoryEntry>) {
+fn print_change(change: &Change, subject: &str, version: Option<&HistoryEntry>, names: &Names) {
     let date = change.changed_at.to_string();
     let mut line = format!(
         "  change {:<6} {}  {:<12}",
@@ -129,7 +144,13 @@ fn print_change(change: &Change, subject: &str, version: Option<&HistoryEntry>) 
         line.push_str(&format!(" {subject}"));
     }
     let mut line = line.trim_end().to_string();
-    line.push_str(&format!("  by {}", who(&change.changed_by)));
+    let by = &change.changed_by;
+    line.push_str(&match (names.get(&change.id), by.kind) {
+        // The name a change gives itself is whatever its device wrote.
+        (Some(name), ActorKind::Person) => format!("  by {name} ({})", by.kind.as_str()),
+        (Some(name), _) => format!("  by {}, of {name}", who(by)),
+        (None, _) => format!("  by {}", who(by)),
+    });
     if let Some(version) = version {
         line.push_str(&format!("  version {}", version.seq));
     }
@@ -182,8 +203,79 @@ pub fn restore(backend: &dyn Backend, node: &str, version: i64, by: &Provenance)
     Ok(())
 }
 
+/// Prints the nodes in Recently Deleted, most recently deleted first.
+pub fn deleted(backend: &dyn Backend, limit: usize, json: bool) -> Result<()> {
+    let nodes = backend.deleted_nodes(limit)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&nodes)?);
+        return Ok(());
+    }
+    if nodes.is_empty() {
+        println!("Nothing deleted.");
+        return Ok(());
+    }
+    for node in &nodes {
+        let date = node.deleted_at.to_string();
+        let mut line = format!(
+            "  {}  deleted {}  \"{}\"",
+            node.id,
+            date[..16].replace('T', " "),
+            node.title
+        );
+        if let Some(until) = node.until {
+            line.push_str(&format!(
+                "  (erased on another device; here until {})",
+                &until.to_string()[..10]
+            ));
+        }
+        println!("{line}");
+    }
+    if nodes.len() == limit {
+        println!("(the latest {limit}; -n shows more)");
+    }
+    println!("`knode restore <node>` brings one back.");
+    Ok(())
+}
+
+/// Brings a node back from Recently Deleted, by id or title, as it was.
+pub fn bring_back(backend: &dyn Backend, node: &str, by: &Provenance) -> Result<()> {
+    let node = node.trim();
+    let all = backend.deleted_nodes(knode_service::protocol::MAX_LIMIT)?;
+    let id = NodeId::parse(node).ok();
+    let mut found: Vec<_> = all
+        .iter()
+        .filter(|d| match &id {
+            Some(id) => d.id == *id,
+            None => d.title.to_lowercase() == node.to_lowercase(),
+        })
+        .collect();
+    if found.len() > 1 {
+        let ids: Vec<String> = found.iter().map(|d| format!("  {}", d.id)).collect();
+        bail!(
+            "{} deleted notes have the title \"{node}\"; bring one back by its id:\n{}",
+            found.len(),
+            ids.join("\n")
+        );
+    }
+    let Some(found) = found.pop() else {
+        bail!(
+            "no deleted note has the id or title \"{node}\": `knode deleted` lists them. To put \
+             back an earlier version of a note, add its version from `knode history`"
+        );
+    };
+    let node = backend.restore(&found.id, found.version, by)?;
+    println!("Brought back \"{}\" ({}).", node.title, node.id);
+    Ok(())
+}
+
 /// Deletes a node as the person using the command, after asking unless `yes`.
-pub fn delete(backend: &dyn Backend, node: &str, yes: bool, by: &Provenance) -> Result<()> {
+pub fn delete(
+    backend: &dyn Backend,
+    space: &Path,
+    node: &str,
+    yes: bool,
+    by: &Provenance,
+) -> Result<()> {
     let reference = node.trim();
     let found = match NodeId::parse(reference) {
         Ok(id) => backend.get_node(&id)?.map(|node| (id, node.title)),
@@ -221,6 +313,7 @@ pub fn delete(backend: &dyn Backend, node: &str, yes: bool, by: &Provenance) -> 
         ),
         None => println!("Deleted \"{title}\" ({id})."),
     }
+    crate::team::say_links_showing(space, &id);
     Ok(())
 }
 

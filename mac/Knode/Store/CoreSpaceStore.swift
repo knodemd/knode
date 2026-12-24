@@ -78,7 +78,11 @@ public final class CoreSpaceStore: SpaceStore {
     public func createNode(in space: Space.ID, title: String, body: String) async throws -> Node {
         let core = try self.core(space)
         let author = author
-        return Node(try await run { try core.createNode(title: title, body: body, by: author) })
+        let others = others
+        return Node(try await run {
+            let body = try core.storingReferences(id: nil, body: body, spaces: others())
+            return try core.createNode(title: title, body: body, by: author)
+        })
     }
 
     /// A blank title leaves the title as it is: every node has one.
@@ -86,8 +90,14 @@ public final class CoreSpaceStore: SpaceStore {
         let core = try self.core(space)
         let author = author
         let title = title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let others = others
         return Node(try await run {
-            if let base, let body { return try core.updateNodeFrom(id: id, base: base, title: title, body: body, by: author) }
+            let body = try body.map { try core.storingReferences(id: id, body: $0, spaces: others()) }
+            if let base, let body {
+                // What was just stored by id is so in the text the writer started from too.
+                let base = try core.storingReferences(id: id, body: base, spaces: others())
+                return try core.updateNodeFrom(id: id, base: base, title: title, body: body, by: author)
+            }
             return try core.updateNode(id: id, title: title, body: body, by: author)
         })
     }
@@ -259,7 +269,9 @@ public final class CoreSpaceStore: SpaceStore {
         case .AlreadyExists(let path): SpaceStoreError.alreadyExists(URL(filePath: path))
         case .NotFound(let id): SpaceStoreError.nodeNotFound(id)
         case .Unsupported(let message): SpaceStoreError.unsupported(message)
-        case .Invalid(let message): SpaceStoreError.invalid(message)
+        case .Invalid(let message), .SyncOffline(let message), .Sync(_, let message):
+            SpaceStoreError.invalid(message)
+        case .ReadOnly(let message): SpaceStoreError.invalid(SyncText.error(kind: "read_only_space", message: message))
         case .Storage(let message): SpaceStoreError.storage(message)
         case .ChangeNotFound(let id): SpaceStoreError.invalid(String(localized: "change \(String(id)) not found"))
         case .CannotUndo(let message): SpaceStoreError.cannotUndo(message)
@@ -388,6 +400,23 @@ extension CoreSpaceStore: MapStore {
     public func links(of node: Node.ID, in space: Space.ID) async throws -> [NodeLinkInfo] {
         let core = try self.core(space)
         return try await run { try core.nodeLinks(id: node) }.map(NodeLinkInfo.init)
+    }
+
+    public func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference] {
+        let core = try self.core(space)
+        let others = others
+        return try await run { try core.references(id: node, spaces: others()) }.map { reference in
+            CrossReference(
+                target: .init(space: reference.spaceId, node: reference.node), spaceName: reference.spaceName,
+                spaceURL: URL(filePath: reference.spacePath, directoryHint: .isDirectory), title: reference.title
+            )
+        }
+    }
+
+    /// Every space a reference may lead to: those open here and those Knode knows.
+    private var others: @Sendable () -> [String] {
+        let open = spaces.withLock { $0.values.compactMap { $0.space.url?.path(percentEncoded: false) } }
+        return { open + ((try? knownSpaces()) ?? []).filter { !open.contains($0) } }
     }
 
     public func link(from: Node.ID, to: Node.ID, kind: String, in space: Space.ID) async throws {
@@ -637,6 +666,21 @@ extension CoreSpaceStore: DeletedNotesStore {
         let core = try self.core(space)
         let author = author
         try await run { try core.deleteNode(id: id, by: author) }
+    }
+
+    public func recentlyDeleted(in space: Space.ID) async throws -> [RecentlyDeletedNote] {
+        let core = try self.core(space)
+        func date(_ milliseconds: Int64) -> Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
+        return try await run { try core.deletedNodes(limit: 500) }.map {
+            RecentlyDeletedNote(id: $0.id, title: $0.title, deletedAt: date($0.deletedAt), version: $0.version,
+                                until: $0.until.map(date), mayErase: $0.mayErase)
+        }
+    }
+
+    public func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws {
+        let core = try self.core(space)
+        let author = author
+        try await run { try core.purge(id: id, version: version, by: author) }
     }
 }
 

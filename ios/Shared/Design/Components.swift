@@ -188,6 +188,7 @@ extension KGlyph {
     static let microphone = KGlyph(rows: ["  ###  ", "  ###  ", "# ### #", "# ### #", "#     #", " ##### ", "   #   "], title: "Microphone")
     static let play = KGlyph(rows: [" #     ", " ###   ", " ##### ", " ######", " ##### ", " ###   ", " #     "], title: "Play")
     static let pause = KGlyph(rows: [" ## ## ", " ## ## ", " ## ## ", " ## ## ", " ## ## ", " ## ## ", " ## ## "], title: "Pause")
+    static let key = KGlyph(rows: [" ###   ", "## ##  ", "## ##  ", " ###   ", "  #    ", "  ###  ", "  ##   "], title: "Key")
     static let bold = KGlyph(rows: ["#####  ", "##  ## ", "##  ## ", "#####  ", "##   ##", "##   ##", "###### "], title: "Bold")
     static let heading = KGlyph(rows: ["##   ##", "##   ##", "##   ##", "#######", "##   ##", "##   ##", "##   ##"], title: "Heading")
 }

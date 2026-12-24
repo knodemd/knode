@@ -13,8 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_format::{
-    ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link, MovePreview, MovedProject, NewNode,
-    Node, NodeId, NodeSummary, NodeUpdate, Project, Provenance, SearchHit, SearchMode, UndoneMove,
+    ChangeDetail, ChangeId, DeletedNode, GrantLevel, HistoryEntry, Link, MovePreview, MovedProject,
+    NewNode, Node, NodeId, NodeSummary, NodeUpdate, Project, Provenance, SearchHit, SearchMode,
+    UndoneMove,
 };
 use knode_vault::{ExportReport, ImportReport};
 use serde::Serialize;
@@ -36,6 +37,7 @@ mod maps;
 mod photos;
 mod recordings;
 mod sources;
+mod sync;
 
 /// How long [`connect_or_spawn`] waits for a new service to listen.
 pub const SPAWN_TIMEOUT: Duration = Duration::from_secs(10);
@@ -787,6 +789,16 @@ impl Client {
         self.request(methods::RESTORE, params)
     }
 
+    /// The nodes in Recently Deleted, most recently deleted first. [`restore`](Self::restore)
+    /// with its `version` brings one back.
+    pub fn deleted_nodes(&self, space: impl AsRef<Path>, limit: usize) -> Result<Vec<DeletedNode>> {
+        let params = DeletedListParams {
+            space: space_path(space.as_ref())?,
+            limit,
+        };
+        self.request(methods::DELETED_LIST, params)
+    }
+
     /// Erases a node and every version of it for good. Only a person can purge.
     pub fn purge(
         &self,
@@ -794,9 +806,32 @@ impl Client {
         id: &NodeId,
         by: &Provenance,
     ) -> Result<knode_format::Change> {
-        let params = NodeDeleteParams {
-            space: space_path(space.as_ref())?,
+        self.purge_at(space.as_ref(), id, None, by)
+    }
+
+    /// Like [`purge`](Self::purge), of a node in Recently Deleted: only if it is still there with
+    /// this version, the one [`deleted_nodes`](Self::deleted_nodes) gave.
+    pub fn purge_deleted(
+        &self,
+        space: impl AsRef<Path>,
+        id: &NodeId,
+        version: i64,
+        by: &Provenance,
+    ) -> Result<knode_format::Change> {
+        self.purge_at(space.as_ref(), id, Some(version), by)
+    }
+
+    fn purge_at(
+        &self,
+        space: &Path,
+        id: &NodeId,
+        version: Option<i64>,
+        by: &Provenance,
+    ) -> Result<knode_format::Change> {
+        let params = PurgeParams {
+            space: space_path(space)?,
             id: *id,
+            version,
             by: by.clone(),
         };
         self.request(methods::PURGE, params)

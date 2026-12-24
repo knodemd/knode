@@ -8,6 +8,9 @@ use crate::{Error, Result};
 /// presence means the model is complete.
 pub const MANIFEST_FILE: &str = "knode-model.json";
 
+/// Where models are published.
+pub const MODEL_SERVER: &str = "https://huggingface.co";
+
 /// How token vectors become one vector per text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -105,6 +108,14 @@ impl ModelSpec {
         }
     }
 
+    /// Where a file of the model is on `server`, [`MODEL_SERVER`] or a mirror with its layout.
+    pub fn file_url(&self, server: &str, file: &ModelFile) -> String {
+        format!(
+            "{server}/{}/resolve/{}/{}",
+            self.repo, self.revision, file.name
+        )
+    }
+
     /// The total size of the files to download, in bytes.
     pub fn download_size(&self) -> u64 {
         self.files.iter().map(|file| file.size).sum()
@@ -148,6 +159,26 @@ impl Manifest {
         })?;
         serde_json::from_str(&text)
             .map_err(|err| Error::invalid(model_dir, format!("{MANIFEST_FILE}: {err}")))
+    }
+
+    /// What identifies this model in a space (spec section 19.2): its published name and
+    /// revision (from `source`, `repo@revision`), its dimensions, the chunking rule `knode-1` and
+    /// its prefixes.
+    pub fn embedding_spec(&self) -> knode_format::EmbeddingModelSpec {
+        let source = self.source.trim();
+        let (name, revision) = match source.split_once('@') {
+            Some((name, revision)) if !name.is_empty() => (name, revision),
+            _ if !source.is_empty() => (source, ""),
+            _ => (self.id.as_str(), ""),
+        };
+        knode_format::EmbeddingModelSpec {
+            name: name.to_string(),
+            revision: revision.to_string(),
+            dimensions: self.dimension as u32,
+            chunking: crate::CHUNKING.to_string(),
+            query_prefix: self.query_prefix.clone(),
+            document_prefix: self.passage_prefix.clone(),
+        }
     }
 
     /// Writes the manifest into a model folder, replacing it atomically.

@@ -2,7 +2,9 @@
 //! their state, and the runtime that keeps connectors running.
 //!
 //! A connector implements [`knode_ingest::sources::Connector`]. Its settings for a space, the
-//! person's choices, live in the space itself, so they follow it to every device:
+//! person's choices, live in the space itself. They do not travel with sync: a space that comes
+//! to another device, or to another person, starts no connector there, and one that other people
+//! get has its connectors paused:
 //!
 //! - the setting `source.<id>` of the space holds a [`SourceSetting`] as JSON: whether it is
 //!   on, the history chosen when connecting and the day it was connected, and the chats,
@@ -1003,7 +1005,7 @@ impl Secrets for SourceSecrets {
 /// The store of the secrets of connectors for the Knode home `home`: as agent keys', but with
 /// no file to fall back to where Linux has no Secret Service, unless `config.toml` asks for
 /// one.
-fn source_key_store(home: &Path) -> Box<dyn KeyStore> {
+pub(crate) fn source_key_store(home: &Path) -> Box<dyn KeyStore> {
     if std::env::var(crate::keys::KEY_STORE_VAR).is_ok_and(|v| v == "file") {
         return default_key_store(home);
     }
@@ -1184,6 +1186,20 @@ pub fn set_on(
     setting.on = on;
     write_setting(space, id, Some(&setting), by)?;
     Ok(setting)
+}
+
+/// Pauses every source that is on, because other people have the space from now on. Returns their
+/// ids: the person turns on again, one by one, what those people may see.
+pub(crate) fn pause_all(space: &mut Space) -> knode_format::Result<Vec<String>> {
+    let by = Provenance::person("user").with_source("knode");
+    let mut paused = Vec::new();
+    for (id, setting) in source_settings(space)? {
+        if setting.on {
+            set_on(space, &id, false, &by)?;
+            paused.push(id);
+        }
+    }
+    Ok(paused)
 }
 
 /// Excludes a chat, channel or folder of a connected source: it is never read again. What was

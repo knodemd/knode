@@ -32,8 +32,11 @@ use crate::paths::{LOCK_FILE, SOCKET_FILE, knode_home};
 use crate::protocol::*;
 use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
+pub(crate) use sources::known_spaces;
+
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
+use crate::sync::{SyncOptions, SyncRuntime};
 
 mod calendar;
 mod import;
@@ -44,6 +47,7 @@ mod photos_library;
 mod recordings;
 mod sources;
 mod storage;
+mod sync;
 
 /// How many changes a subscribed connection may fall behind before it gets `lagged`.
 const CHANGE_BUFFER: usize = 1024;
@@ -75,6 +79,9 @@ pub struct Config {
     /// Running the connectors switched on in the spaces, or `None` for none. `sources.*`
     /// answers either way.
     pub sources: Option<SourcesOptions>,
+    /// Sync of the spaces the person chose, or `None` for none. Nothing syncs until they set it
+    /// up.
+    pub sync: Option<SyncOptions>,
 }
 
 impl Config {
@@ -85,6 +92,7 @@ impl Config {
             capture: None,
             index: None,
             sources: None,
+            sync: None,
         }
     }
 
@@ -95,7 +103,14 @@ impl Config {
         Ok(Config::new(knode_home()?)
             .with_capture(CaptureOptions::default())
             .with_index(IndexOptions::default())
-            .with_sources(SourcesOptions::default()))
+            .with_sources(SourcesOptions::default())
+            .with_sync(SyncOptions::default()))
+    }
+
+    /// The same service, syncing the spaces the person chose with these options.
+    pub fn with_sync(mut self, options: SyncOptions) -> Self {
+        self.sync = Some(options);
+        self
     }
 
     /// The same service, running the connectors switched on in the spaces with these options,
@@ -247,6 +262,7 @@ struct Bound {
     capture: Option<CaptureOptions>,
     index: Option<IndexOptions>,
     sources: Option<SourcesOptions>,
+    sync: Option<SyncOptions>,
     auth: Auth,
     remote: Option<Arc<dyn RemoteAccess>>,
 }
@@ -280,6 +296,7 @@ impl Bound {
             capture: config.capture.clone(),
             index: config.index.clone(),
             sources: config.sources.clone(),
+            sync: config.sync.clone(),
             auth,
             remote: None,
         })
@@ -297,6 +314,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         capture,
         index,
         sources,
+        sync,
         auth,
         remote,
     } = bound;
@@ -318,6 +336,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     let index = index.and_then(|options| state.index.start(state.clone(), &home, options));
     let sources = match sources {
         Some(options) => Some(SourcesTask::start(state.clone(), home.clone(), options)?),
+        None => None,
+    };
+    let sync = match sync {
+        Some(options) => Some(SyncRuntime::start(&state, home.clone(), options)?),
         None => None,
     };
     let capture = match capture {
@@ -384,6 +406,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     if let Some(sources) = sources {
         tokio::task::spawn_blocking(move || sources.stop()).await?;
     }
+    if let Some(sync) = sync {
+        tokio::task::spawn_blocking(move || sync.shut_down()).await?;
+    }
+    state.set_sync(None);
     if let Some(flushing) = flushing {
         let _ = flushing.await;
     }
@@ -469,6 +495,8 @@ pub(crate) struct State {
     remote: std::sync::OnceLock<Arc<dyn RemoteAccess>>,
     /// Wakes the runtime of the sources up, while it runs.
     sources_wake: Mutex<Option<std::sync::mpsc::Sender<crate::sources::runtime::Wake>>>,
+    /// Sync, while it runs.
+    sync: Mutex<Option<Arc<SyncRuntime>>>,
 }
 
 impl State {
@@ -477,6 +505,7 @@ impl State {
             sources,
             remote: std::sync::OnceLock::new(),
             sources_wake: Mutex::new(None),
+            sync: Mutex::new(None),
             auth,
             spaces: Mutex::new(HashMap::new()),
             folder_ids: Mutex::new(HashMap::new()),
@@ -534,7 +563,6 @@ impl State {
     }
 
     /// The space open at `path` (canonical), without opening it.
-    #[cfg_attr(not(semantic), allow(dead_code))]
     pub(crate) fn open_space(&self, path: &Path) -> Option<Arc<Mutex<Space>>> {
         self.open_spaces().ok()?.get(path).cloned()
     }
@@ -757,7 +785,7 @@ impl State {
 
     /// Announces that a space was renamed, or that its settings or folders changed. Capture
     /// reads the folders and settings again.
-    fn notify_space(
+    pub(crate) fn notify_space(
         &self,
         space: &Space,
         what: SpaceEventKind,
@@ -804,7 +832,7 @@ impl State {
     /// Reads the folders and settings of a space again into the routes, after a client
     /// changed them: capture follows the change before the client hears back. Called with the
     /// space locked.
-    fn reroute(&self, space: &Space) {
+    pub(crate) fn reroute(&self, space: &Space) {
         let mut routes = self.routes();
         self.routes_generation.fetch_add(1, Ordering::SeqCst);
         if let Err(e) = routes.replace(space) {
@@ -825,6 +853,15 @@ impl State {
     /// Where [`State::wake_capture`] sends its wake-ups, or `None` when capture stops.
     pub(crate) fn set_capture_wake(&self, wake: Option<std::sync::mpsc::Sender<()>>) {
         *lock_ignoring_poison(&self.capture_wake) = wake;
+    }
+
+    /// Sync, while it runs.
+    pub(crate) fn sync(&self) -> Option<Arc<SyncRuntime>> {
+        lock_ignoring_poison(&self.sync).clone()
+    }
+
+    pub(crate) fn set_sync(&self, sync: Option<Arc<SyncRuntime>>) {
+        *lock_ignoring_poison(&self.sync) = sync;
     }
 
     /// The connectors, and what they did on this machine.
@@ -941,7 +978,7 @@ pub(crate) fn require_absolute(path: &Path) -> Result<(), RpcError> {
     }
 }
 
-fn require_absolute_dir(dir: &Path) -> Result<(), RpcError> {
+pub(crate) fn require_absolute_dir(dir: &Path) -> Result<(), RpcError> {
     if dir.is_absolute() {
         Ok(())
     } else {
@@ -1260,22 +1297,27 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             state.notify_since(&space, mark)?;
             to_value(node)
         }
+        methods::DELETED_LIST => {
+            let p: DeletedListParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let space = lock_ignoring_poison(&space);
+            to_value(space.deleted_nodes(p.limit.min(MAX_LIMIT))?)
+        }
         methods::PURGE => {
-            let p: NodeDeleteParams = params(method, raw)?;
+            let p: PurgeParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
             let mark = last_change(&space)?;
-            let change = space.purge(&p.id, &p.by)?;
+            let change = match p.version {
+                Some(version) => space.purge_deleted(&p.id, version, &p.by)?,
+                None => space.purge(&p.id, &p.by)?,
+            };
             crate::coedit::purged(state, &space, &p.id);
+            if let Some(sync) = state.sync() {
+                sync.erased(&space);
+            }
             state.notify_since(&space, mark)?;
             to_value(change)
-        }
-        methods::VAULT_EXPORT => {
-            let p: VaultExportParams = params(method, raw)?;
-            require_absolute_dir(&p.dir)?;
-            let space = state.space(&p.space)?;
-            let space = lock_ignoring_poison(&space);
-            to_value(knode_vault::export(&space, &p.dir)?)
         }
         methods::VAULT_IMPORT => {
             let p: VaultImportParams = params(method, raw)?;
@@ -1338,6 +1380,16 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         m if m.starts_with(methods::RECORDINGS_PREFIX) => recordings::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_PREFIX) => photos::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
+        m if [
+            methods::SYNC_PREFIX,
+            methods::TEAM_PREFIX,
+            methods::SHARE_PREFIX,
+        ]
+        .iter()
+        .any(|p| m.starts_with(p)) =>
+        {
+            sync::call(state, m, raw)
+        }
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
         m if m.starts_with(methods::REMOTE_PREFIX) && state.remote.get().is_some() => state
             .remote
@@ -1594,9 +1646,12 @@ async fn subscribe(
                                 continue;
                             }
                         }
+                        // Loro updates are for people only: they hold the text as it is stored,
+                        // with the ids of references an agent may not follow.
                         match &notice {
                             Notice::Node(change)
-                                if change.update.is_some() && !updates.load(Ordering::SeqCst) =>
+                                if change.update.is_some()
+                                    && (agent.is_some() || !updates.load(Ordering::SeqCst)) =>
                             {
                                 let change = Change {
                                     update: None,

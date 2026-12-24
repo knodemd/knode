@@ -9,12 +9,29 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use knode_format::{
-    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, HistoryEntry, HybridHit, Link,
-    LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate, Project,
-    Provenance, SearchMode, Space, View, rrf_score, view_kinds,
+    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, DeletedNode, HistoryEntry, HybridHit,
+    Link, LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
+    Project, Provenance, SearchMode, Space, View, rrf_score, view_kinds,
 };
 use knode_sync::{BodyEdit, Docs, Splice, Version};
 use serde::Serialize;
+
+/// A reference to a node of another space that its reader can follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SpaceReference {
+    /// Always `refers-to`.
+    pub kind: String,
+    /// The words the author wrote.
+    pub text: String,
+    /// The id of the other space.
+    pub space_id: String,
+    /// The name of the other space.
+    pub space: String,
+    /// The node there.
+    pub node: NodeId,
+    /// Its title now.
+    pub title: String,
+}
 
 /// What can go wrong in a backend. Every error is shown to the agent as a tool error, so the
 /// message must say what to do about it.
@@ -187,6 +204,13 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BackendResult<bool>;
     /// `links.from`.
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>>;
+    /// `links.references`: the references in a node's text to nodes of other spaces, those the
+    /// reader can follow. A backend that knows one space alone follows none.
+    fn references(&self, _id: &NodeId) -> BackendResult<Vec<SpaceReference>> {
+        Ok(Vec::new())
+    }
+    /// The id of the space, which references to its nodes are stored with.
+    fn space_id(&self) -> BackendResult<String>;
     /// `links.back`.
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>>;
     /// `recent`: the nodes changed last, newest first.
@@ -205,6 +229,9 @@ pub trait Backend: Send + Sync + 'static {
     fn change(&self, id: ChangeId) -> BackendResult<Option<ChangeDetail>>;
     /// `undo`: undoes a change and returns the change that undoes it.
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change>;
+    /// `deleted.list`: the nodes in Recently Deleted, most recently deleted first. For the
+    /// person at the command line: no tool of the MCP server shows it.
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>>;
     /// `restore`: puts a node back to one of its versions and returns it.
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node>;
     /// Whether the backend knows which agent is calling from its key, and records and checks
@@ -505,6 +532,10 @@ impl Backend for DirectBackend {
         self.with(|s| s.links_from(id))
     }
 
+    fn space_id(&self) -> BackendResult<String> {
+        self.with(|s| Ok(s.manifest().id.clone()))
+    }
+
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         self.with(|s| s.backlinks(id))
     }
@@ -539,6 +570,10 @@ impl Backend for DirectBackend {
 
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change> {
         self.with(|s| s.undo(id, by, force))
+    }
+
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>> {
+        self.with(|s| s.deleted_nodes(limit))
     }
 
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node> {
@@ -760,6 +795,14 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
         (**self).links_from(id)
     }
 
+    fn references(&self, id: &NodeId) -> BackendResult<Vec<SpaceReference>> {
+        (**self).references(id)
+    }
+
+    fn space_id(&self) -> BackendResult<String> {
+        (**self).space_id()
+    }
+
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         (**self).backlinks(id)
     }
@@ -794,6 +837,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change> {
         (**self).undo(id, force, by)
+    }
+
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>> {
+        (**self).deleted_nodes(limit)
     }
 
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node> {

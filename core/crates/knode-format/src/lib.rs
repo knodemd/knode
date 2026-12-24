@@ -64,7 +64,9 @@ mod merge;
 mod moving;
 mod nearest;
 mod notice;
+mod others;
 mod projects;
+pub mod replica;
 mod schema;
 mod space;
 mod storage;
@@ -90,14 +92,15 @@ pub use loro::{LoroLock, SYNC_NODES_DIR};
 pub use manifest::{FORMAT_VERSION, Manifest};
 pub use moving::{CrossingLink, MovePreview, MovedProject, SpaceRef, Staying, UndoneMove};
 pub use notice::Notice;
+pub use others::FolderCapture;
 pub use projects::{AddedFolder, FolderProject, PassedOverProject, Project, folder_project_name};
 pub use schema::SCHEMA_VERSION;
 pub use space::Space;
 pub use storage::{DiskUsage, StoredBlob, StoredFile};
 pub use types::{
     ActorKind, Agent, AgentKey, Change, ChangeDetail, ChangeId, ChangeOp, DeletedNode, Folder,
-    FolderSpec, GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode, Node,
-    NodeId, NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
+    FolderSpec, Gone, GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode,
+    Node, NodeId, NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
 };
 pub use views::{
     GraphViewSpec, GroupSpec, Position, PositionSpec, View, ViewDisplay, ViewGroup, Viewport,
@@ -143,6 +146,9 @@ pub mod kinds {
 /// Properties hold structured metadata of a node, never written into its Markdown body. See
 /// [`Space::set_properties`].
 pub mod property_keys {
+    /// The id of the claude.ai project a note was imported from. Its body has the instructions of
+    /// the project and the text of its files, which nobody wrote as a note.
+    pub const CLAUDE_PROJECT: &str = "claude-ai.project";
     /// The agent of a `conversation` node, such as `claude-code` or `codex`.
     pub const CONVERSATION_AGENT: &str = "conversation.agent";
     /// The agent's id for the session of a `conversation` node.
@@ -172,6 +178,9 @@ pub mod property_keys {
 pub mod link_kinds {
     /// A `[[link]]` in the body of the source node. Only written by Knode, from the body.
     pub const MENTIONS: &str = "mentions";
+    /// A reference in the body of a node to a node of another space. It is never a row of
+    /// `links`: it lives in the body, and readers who can read both spaces see it as a link.
+    pub const REFERS_TO: &str = "refers-to";
     /// Related nodes. The default for links made by hand.
     pub const RELATED: &str = "related";
     /// The source node is a part of the target, such as a note of a project.

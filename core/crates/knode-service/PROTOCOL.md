@@ -55,8 +55,8 @@ grant takes effect on the next call:
 - `grants.mine` lists the spaces it may read, with its level in each, so it can search them all
   without knowing their paths beforehand.
 - With `read`, `space.open`, `space.set_up`, `settings.get`, `folders.list`, `node.get`, `node.find_by_title`, `links.from`, `links.back`,
-  `links.unresolved`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
-  `markdown.folder.get`, `doc.open`, `doc.updates` and `subscribe` are allowed; writes fail with
+  `links.unresolved`, `links.references`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
+  `markdown.folder.get`, `doc.open` and `subscribe` are allowed; writes fail with
   `forbidden`.
 - With `write`, `node.create`, `node.update`, `node.delete`, `link.create`, `link.delete`,
   `undo`, `restore`, `vault.import` and `doc.edit` are allowed too. An agent may only `undo` a change made by
@@ -75,7 +75,7 @@ grant takes effect on the next call:
   only. The same goes for `photos.*`: `photos.get`, `photos.pending` and `photos.failed` with
   `read`, the others for people only.
 - Creating and renaming spaces, changing settings and folders, managing agents, keys and grants,
-  `purge`, `markdown.folder.set`, `doc.peer`, `doc.merge` and every other method are for people
+  `deleted.list`, `purge`, `markdown.folder.set`, `doc.peer`, `doc.merge` and every other method are for people
   only and fail with `forbidden`. (The authorship of merged Loro updates comes from their peers,
   not from the key, so agents edit with `doc.edit` and `node.update` instead.)
 - An agent's changes are recorded with `kind` `agent` and, as `actor`, the name of the agent its
@@ -149,7 +149,7 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `onboarding.apply_into` | `space`, `plan` (a reviewed `knode onboard analyze` plan), `by` | The onboarding receipt. Applies the plan into this space instead of a new one, only while `space.set_up` is `false`: the source is checked against the plan, the plan is rehearsed in a throwaway space, then its documents, a `project` node per project with the documents `part-of` it and `onboarding.json` are written into the space, and `capture.enabled` is set to `off`. What the space held stays. Fails with `invalid` when the space is set up, the source changed or a note of the source has the id of a node already in the space, and then writes nothing. People only. |
 | `space.rename` | `space`, `name`, `by` | Space info, with the new name. Changes `name` in `manifest.json`; the package keeps its folder name. People only. |
 | `settings.get` | `space` | Every setting of the space, by key: `{ "space.id": "01K8…", "space.icon": "🌱" }`. A key left out has its default. Agents never get the settings of sources (`source.<id>`), whose exclusions name chats and mailboxes; `changes` and `change` give agents those changes without their values. |
-| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
+| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off, waiting for setup or waiting for a yes among other people also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
 | `folders.list` | `space` | The folders that feed the space, oldest first. See below. |
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
@@ -164,6 +164,7 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `links.from` | `space`, `id` | The links that start from the node. |
 | `links.back` | `space`, `id` | The links that point at the node. |
 | `links.unresolved` | `space`, `id` | The `[[links]]` in the node's text that name no node yet, as written. |
+| `links.references` | `space`, `id` | The references in the node's text to nodes of other spaces that the caller can follow now, each `{ "kind": "refers-to", "text", "space", "space_id", "space_name", "node", "title", "node_kind" }`. Those it cannot follow are not in it, and nothing says that there are any. See [References to other spaces](#references-to-other-spaces). |
 | `search` | `space`, `query`, `limit`? (default 20, at most 1000), `mode`? (`words`, `meaning` or `hybrid`) | With `mode`: `{ "mode", "hits", "note"? }`, where `mode` is the mode that ran. Without it: the bare list of hits, ranked as `hybrid`, as clients before `mode` expect. See Search. |
 | `recent` | `space`, `limit`? (default 20, at most 1000) | Node summaries, newest change first. |
 | `history` | `space`, `id` | Every version of the node, oldest first. |
@@ -171,8 +172,9 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `change` | `space`, `id` (a change id) | `{ "change", "versions", "links" }`: the change, the versions of nodes it wrote and the links it made or removed, or `null`. |
 | `undo` | `space`, `change`, `force`? (default `false`), `by` | The new change that undoes it. Fails with `undo_conflict` when later changes touched the same nodes or links, unless `force` is set; confirm with the person before forcing. |
 | `restore` | `space`, `id`, `version` (the `seq` of a row of its history), `by` | The node as it is now. Also recovers a deleted node: restore it to its `delete` version. |
-| `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge. |
-| `project.move` | `space`, `to` (the space it moves to), `project`, `dry_run`? (default `false`), `by` | With `dry_run`, the preview and nothing written: `{ "project", "from", "to", "projects", "notes", "versions", "attachments", "attachment_bytes", "links_kept", "crossing", "folders", "stays", "conflicts" }`. Otherwise `{ "preview", "from_change", "to_change" }`: the project, every project `part-of` it at any depth and every node `part-of` any of them move to `to` with their ids, history (who made each version, and when), tags, properties, attachments, Loro documents, the links among them and the project folders that hold them, in one `project.move` change in each space. Links to nodes that stay do not cross spaces (`crossing` lists them): typed links are removed, `[[links]]` stay as their text. Canvases stay. Fails with `invalid` when `conflicts` is not empty, and with `invalid_params` when `to` is `space`. Sends `changed` for every node in both spaces and `space` (`folders`) for both. People only. |
+| `deleted.list` | `space`, `limit`? (default 20, at most 1000) | Recently Deleted, the last deleted first: `[{ "id", "title", "kind", "deleted_at", "change", "version", "until"?, "may_erase" }]`. `restore` with the `version` brings one back. `until` is when it goes by itself, only for the copy of a note erased for good on another device: any other stays until a person purges it, and `may_erase` says whether this person can. Nodes moved to another space are not here. For people only. |
+| `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge, and in a space with other people only its owner and admins: anyone else deletes the node instead. If the space syncs, the other devices move what they have of it to Recently Deleted, where each keeps it for 30 days; anyone may purge such a copy. |
+| `project.move` | `space`, `to` (the space it moves to), `project`, `dry_run`? (default `false`), `by` | With `dry_run`, the preview and nothing written: `{ "project", "from", "to", "projects", "notes", "versions", "attachments", "attachment_bytes", "links_kept", "crossing", "folders", "stays", "conflicts" }`. Otherwise `{ "preview", "from_change", "to_change", "renamed"? }` (`renamed` has, by its old id, the new id of each node that `to` had erased for good, and is absent when there is none): the project, every project `part-of` it at any depth and every node `part-of` any of them move to `to` with their ids, history (who made each version, and when), tags, properties, attachments, Loro documents, the links among them and the project folders that hold them, in one `project.move` change in each space. Links to nodes that stay do not cross spaces (`crossing` lists them): typed links are removed, `[[links]]` stay as their text. Canvases stay. Fails with `invalid` when `conflicts` is not empty, and with `invalid_params` when `to` is `space`. Sends `changed` for every node in both spaces and `space` (`folders`) for both. People only. |
 | `project.move.undo` | `space`, `change` (the `project.move` change in `space`), `other` (the other space of the move), `by` | `{ "project", "from", "to", "from_change", "to_change", "nodes" }`, with both `undo` changes. Puts the nodes, links, properties and folders back in the space they left and removes them, with what they brought, from the space they went to. Fails with `undo_conflict` when they changed since in either space (move the project back instead) and with `already_undone`. `undo` refuses a `project.move` change, which must be undone in both spaces at once. People only. |
 | `vault.export` | `space`, `dir` (absolute) | `{ "written", "unchanged", "removed", "files" }`. Writes the space to `dir` as Markdown files; see below. |
 | `vault.import` | `space`, `dir` (absolute), `by` | `{ "created", "updated", "unchanged", "skipped", "attachments", "links" }`. Reads every `.md` file under `dir`, written by `vault.export` or from an Obsidian vault. `skipped` lists `{ "path", "reason" }`. |
@@ -184,8 +186,8 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `doc.edit` | `space`, `id`, `version`?, `splices` or `text`, `by` | `{ "version", "seen", "text"? }`. Edits the body at `version`, merged with what others wrote since. |
 | `doc.peer` | `space`, `by` | `{ "peer" }`: a new Loro peer id, in decimal, for an editor that keeps its own copy of documents. People only. |
 | `doc.merge` | `space`, `id`, `update` (base64) | `{ "version" }`. Merges Loro updates made as recorded peers. People only. |
-| `doc.updates` | `space`, `id`, `since`? | `{ "update", "version" }`: the Loro updates made since the version `since` (the whole document without it), in base64. |
-| `subscribe` | `space`?, `updates`? (default `false`) | `true`. Starts `changed` notifications; see below. With `updates`, those of body writes carry the Loro updates. |
+| `doc.updates` | `space`, `id`, `since`? | `{ "update", "version" }`: the Loro updates made since the version `since` (the whole document without it), in base64. People only: they hold the text as it is stored, with the ids of references an agent may not follow. |
+| `subscribe` | `space`?, `updates`? (default `false`) | `true`. Starts `changed` notifications; see below. With `updates`, those of body writes carry the Loro updates, for people only. |
 | `unsubscribe` | none | `true`. Stops them. |
 | `service.status` | none | `{ "version", "pid", "spaces", "clients", "connections"?, "capture", "capture_waits", "index" }`. `capture` is the default space while capture runs (where conversations of no folder go), or `null`; `capture_waits` is true while that space is new and takes nothing until it is set up. `index` is as `index.status` answers it, from what the index last saw. An agent only sees the spaces it may read. `connections` is returned to the person only: authenticated connections as `{ "id", "identity", "space" }`, with the identity from `auth` and the last space successfully used, or `null` before using one. A successful request updates its space; a refused request does not. Entries disappear on disconnect; ids are unique until restart. Older clients may ignore the field and older servers omit it. |
 | `index.status` | none | How far the open spaces are indexed for search by meaning, and the model. See Search. People only. |
@@ -239,7 +241,9 @@ Space info is:
 ```
 
 `waits_for_setup` is true while the space is new and takes no captured conversations until it is
-set up, although its `capture.enabled` is not off.
+set up, although its `capture.enabled` is not off. `capture_asks` is true when other people have the
+space and capture is off on this device until its person turns it on (`settings.set`
+`capture.enabled` `on`), whatever the setting says elsewhere.
 
 ### Link kinds, views, canvases and attachments
 
@@ -536,6 +540,25 @@ whole, as before.
   document is brought in step before the next edit (section 21.5). `purge` removes the node's
   document; `node.delete` keeps it, for an undo.
 
+### References to other spaces
+
+The text of a node may refer to a node of another space: `[[knode:<space id>/<node id>|text]]`
+(section 7.6 of the [.knode specification](https://github.com/knodemd/format)). It has the words the
+author wrote, never the title of the node or the name of its space.
+
+- **Writing.** In `node.create`, `node.update` and `doc.edit`, a `[[Space name:Title]]` that the
+  writer adds becomes a reference when it names exactly one node of a space the writer can read, and
+  the space it is written in has nothing of that name. Otherwise it stays as typed, and nothing says
+  why. `doc.edit` stores it as a second edit, so the answer has the new `text`.
+- **Reading, a person.** Texts come as they are stored; `links.references` says which references lead
+  to a node of a space of this device. Show the others as their words, with no link.
+- **Reading, an agent.** Every answer and error has only the words of the references the agent cannot
+  follow, and no ids. No access, a deleted node and a space that is not on this device look the same.
+- **An agent that writes back** what it read does not lose them: where the words of a hidden reference
+  are still in its new text, with the same text around them, the reference stays.
+- **`vault.export`** writes the references its caller can follow as they are stored, and the words of
+  the rest. A live Markdown folder has them all, since it is read back.
+
 ## Markdown
 
 `vault.export` writes one `.md` file per node, with YAML frontmatter for its id, kind, tags,
@@ -588,6 +611,14 @@ service records the time in the setting `capture.since` (RFC 3339, UTC), and tha
 only conversations started at or after it: "from now on" does not bring every earlier one. When
 the wait ends any other way (onboarding, a folder, a note), earlier sessions are caught up as
 before.
+
+In a space other people have, a person is asked first, on each device: it takes nothing until they turn
+capture on, and then only conversations started since. A folder of it takes nothing until they add it
+or change it themselves, on this device. A folder that has not been agreed to, or whose space can only
+be read, is left out of the matching above, so what is done there goes where it would without it.
+Bringing a space never sends anything. The first invitation stops capture and pauses the connectors of
+the space until the person turns them on again. If one space refuses a conversation, the others still
+get theirs.
 
 The service knows the spaces named in `$KNODE_HOME/config.toml` (`default_space` and `spaces`,
 which `knode init` and the app keep) and every space it has open. It reads the file and the
@@ -893,6 +924,135 @@ the album, or an album no longer picked) is marked `removed` in `photos_library.
 the body, which readings and transcripts rewrite, is never changed for it; it is never deleted,
 and one that comes back is restored.
 
+## Sync
+
+Keeps spaces the same on every device of a person, through a carrier that can read nothing. The
+service does it in the background: when something changes here, when the carrier has something new,
+and again after an error, further apart each time (5 seconds to 5 minutes). Nothing syncs until the
+person sets it up, and then only the spaces they add. All `sync.*` methods are for people only.
+
+`sync.json` in the Knode home says the carriers and the spaces of each. The person's secret is only in the
+system's credential store, like the keys of [sources](#sources). A carrier is
+`{ "kind": "folder", "path" }`, an existing folder all the devices reach, or
+`{ "kind": "cloud", "url" }`, a Knode Cloud server. Its address must be `https`, except on this
+computer.
+
+A device can have several carriers, such as a folder for the person's own spaces and the server of
+a team. Each has an `id`, a worker of its own and its own errors: one that is slow or does not
+answer delays no other. A space goes through one of them. All use one recovery phrase, so the person
+is the same `account` on every carrier. Where a method takes `carrier`? it is the id of one: with only one
+that can do it, it can be left out, and with several it is the error `sync_which_carrier`. `sync.devices`,
+`sync.sign_out`, `sync.name` and links to notes count only servers.
+
+| Method | Params | Result |
+|---|---|---|
+| `sync.status` | none | `{ "account"?, "code"?, "error"?, "carriers", "spaces", "phrase_kept"? }`. `carriers` is empty when sync is not set up; `error` is only for a `sync.json` that cannot be read. `phrase_kept` is true when sync is off and the recovery phrase is still on this device. Each carrier is `{ "id", "kind", "path" or "url", "account", "device", "error"?, "error_kind"?, "links"? }`; its `error` says what keeps all its spaces from syncing, and `links` how many read-only links made on this device work there, as far as it knows. Each space is `{ "id", "space", "carrier", "state", "error"?, "error_kind"?, "role"?, "synced_at"?, "to_send", "waiting", "missing", "lost", "missing_files", "refused"?, "people_waiting", "kept_here", "kept_notes"?, "left_out", "snapshot_refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, `lost` ones of this device are gone from the carrier and are sent again in a while, or some were refused), `offline` (tried again; changes wait here), `failed`, or `gone` (it does not sync any more: an owner deleted it on the server, `sync_space_deleted`, or the person was taken out, `sync_gone`; `sync.remove` takes it off the list). `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again at once, after an hour, 6 hours and a day, and then only when something new is refused or who is in the space changes. It also names a note that is too large for the carrier. `role` is what the person may do: the copy of a `reader` refuses changes with the kind `read_only_space`. `people_waiting` counts who accepted an invitation and waits to be let in; `kept_here`, updates that nobody else gets because the person may only read the space now. `kept_notes` are `{ "id", "title" }` of notes that someone erased for good on another device and the person had written in: what this device had of each is in Recently Deleted under that id, on this device only, for 30 days. They are listed until `sync.kept_seen`. `left_out` counts things that do not travel because another program wrote something Knode never would, such as a tag with a space. `snapshot_refused` says why the carrier does not take a snapshot; everything else is sent and received anyway. `error_kind` is as `data.kind` of an error, below. |
+| `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase"?, "status" }`. Adds a carrier. The first time it makes the account and gives its recovery phrase, 24 words: show it once and never keep it in a file. After that there is no `phrase`, as the carrier uses the same one. When sync is off and a phrase is still on this device (`phrase_kept`), it uses that one and gives it again. Here `carrier` is what to add, not an id. |
+| `sync.join` | `carrier`, `phrase`? | The status. Adds a carrier that already knows the person. Without `phrase` it uses the one this device has; another one is refused with `sync_other_phrase` or, when sync is off, `sync_phrase_kept`. |
+| `sync.phrase` | none | The recovery phrase, also when sync is off and it is still here. |
+| `sync.spaces` | `carrier`? | `[{ "id", "carrier", "name", "role", "waiting"?, "refused"?, "space"?, "error"? }]`: what the carrier has, and where it is on this device. With `waiting`, the person accepted an invitation and nobody has let them in yet: it has no name and no role. With `refused`, they were told no; it is said for 30 days. |
+| `sync.add` | `space`, `carrier`? | The status. When the carrier has the space, both are merged. A space that syncs through another carrier is refused with `sync_other_carrier`. |
+| `sync.bring` | `id`, `space`, `carrier`? | The status, after making a package at the path `space`. Its content comes after. |
+| `sync.remove` | `space` | The status. The content stays here and on the carrier. |
+| `sync.now` | none | The status. Tries every space without waiting. |
+| `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachment.read` fails and `missing_files` counts them. |
+| `sync.kept_seen` | `space`, `ids` | The status, without these notes in `kept_notes`: the person was told. They stay in Recently Deleted. |
+| `sync.remove_carrier` | `id` | The status, after stopping its spaces and signing this device out of it. The others go on. Content stays here and there. After the last one sync is off and the recovery phrase stays: `phrase_kept`. Links that wait to end are ended first, if the server answers. `links_left`?, only in this answer, is how many links made on this device go on working: nothing here can end them any more, so say it before too, with `links` of the carrier, and offer `share.revoke` for each. |
+| `sync.stop` | none | The status, after stopping every carrier, forgetting the recovery phrase, which nothing else does, and signing this device out of the servers. `links_left`? as in `sync.remove_carrier`. |
+| `sync.delete_space` | `space`, `name`, `anyway`? | The status, after deleting the space from the server for everyone and for good. Owners only, and `name` must be its name, or it is `team_wrong_name`. Every copy stays on its device. First it brings what this device lacks, which may take long: while something could not come nothing is deleted, `team_files_missing`, unless `anyway` is true. Files the other people never downloaded are lost for them. |
+| `sync.delete_account` | `carrier`, `anyway`? | The status, after deleting the account from that server with the spaces only the person is in, leaving those of others, and removing the carrier. Refused with `team_owns_shared`, which names them, while they own a space with other people: pass each on and leave it, or delete it. Copies stay here. First it brings what the spaces here lack: while something could not come it is `team_files_missing`, and while the server has a space of the person that does not sync here, `team_spaces_missing`, which names them. With `anyway` true it goes on. One that failed half way can be called again until it ends. |
+| `sync.devices` | `carrier`? | `[{ "id", "name", "created_at", "last_seen_at", "current" }]`: the devices of the person on the server. Times are in seconds since 1970. |
+| `sync.sign_out` | `id`, `carrier`? | The devices left. Not for this one, which is `sync.remove_carrier`. A device that is signed out keeps what it has. |
+| `sync.name` | `name`?, `carrier`? | The name the others see, after changing it if there is a new one. |
+
+A long round, as the first one, leaves the space free every 300 ms for others to write. `sync.add`,
+`sync.remove`, `sync.remove_carrier` and `sync.stop` end the round of that carrier. If one that does not
+answer keeps it for 10 seconds, `sync.add` fails and can be tried again; the others do not wait for it.
+A `sync.bring` that
+ended before anything arrived can be asked for again: it goes on in the same empty package.
+
+There is no call to move a space to another carrier, because its other devices would go on through
+the old one without knowing. By hand: wait until every device is up to date with every file here,
+`sync.remove` it on all of them, and then `sync.add` it on each through the new carrier.
+
+`sync-copies` in the Knode home tells the packages of
+this device from their copies: without it they go on as new devices, and nothing is lost.
+
+An error of these methods has code -32040 and one of these in `data.kind`. For any other code of the
+server, `sync_` and the code.
+
+| `data.kind` | What it means, and what to offer |
+|---|---|
+| `sync_unreachable`, `sync_wait` | The carrier does not answer, or asks to wait. It is tried again. |
+| `sync_signed_out` | This device was signed out. Stop sync and join again with the phrase. |
+| `sync_unknown_account` | The server has no account for this phrase. |
+| `sync_invite_required` | The server only takes people with a code. |
+| `sync_wrong_host` | The server goes by another address. |
+| `sync_disk_full`, `sync_limit_reached` | The server has no room, or the person used up theirs. |
+| `sync_gone` | The space is not there any more, or the person was taken out. Their copy stays: `sync.remove`. |
+| `sync_space_deleted` | An owner deleted the space on the server. Copies stay, and it cannot be added there again. |
+| `sync_no_carrier` | There is no carrier with that id. |
+| `sync_which_carrier` | There are several: say which. |
+| `sync_carrier_exists` | This device already uses that carrier. |
+| `sync_other_phrase` | This device has another recovery phrase, and all its carriers use one. |
+| `sync_phrase_kept` | Sync is off, and this device still has another recovery phrase, maybe the only copy. Leave the phrase out to use it, or write it down and call `sync.stop`. |
+| `team_files_missing`, `team_spaces_missing` | Deleting would lose files, changes or whole spaces that are only on the server. Nothing was deleted; `anyway` goes on. |
+| `sync_other_carrier` | The space syncs through another carrier. |
+| `sync_not_let_in` | The person accepted an invitation, and nobody has let them in. |
+| `sync_log` | The server shows a log that breaks the rules or is not the one this device saw. Nothing is taken from it. |
+| `sync_update_needed` | A newer Knode made an entry of the log of the space. It waits until Knode is updated here. |
+| `sync_key` | A phrase or a key is wrong. |
+| `sync` | Anything else; the message says it. |
+
+What arrives is told like any other change: `changed` for nodes and `space` for the name, settings,
+folders, kinds of link and views, with the author who made it on the other device.
+
+### Other people
+
+A space that syncs through a server can have several people. An `owner` does everything, an `admin`
+invites and removes editors and readers, an `editor` writes and a `reader` reads. Each device checks
+every change of the log that says who is in, and refuses what its author could not do, whatever the
+server says. People only, and an agent never does more than its person: in the space of a reader its
+grant counts as `read`.
+
+| Method | Params | Result |
+|---|---|---|
+| `team.people` | `space` | The team: `{ "id", "role", "people": [{ "account", "name", "role"?, "waiting", "you" }] }`. `role` is the person's. Names come from the server and two may be the same; an account is unique. |
+| `team.invite` | `space`, `role`, `expires_in`? (seconds; a week) | `{ "link", "invite": { "id", "role", "created_by", "expires_at" }, "capture", "paused_sources"? }`. The link lets one person in, once, and is not kept: it cannot be shown again. `capture` is `off`, `stopped` (conversations were captured into the space, and this first invitation stopped that until the person turns it on again) or `on` (they said yes, and others read what is captured). `paused_sources` are the connectors it paused. |
+| `team.invites` | `space` | The invitations nobody has used. |
+| `team.cancel_invite` | `space`, `id` | The invitations left. |
+| `team.look` | `link` | `{ "server", "invited"? }`, where `invited` is `{ "space", "role", "account", "name", "expires_at" }` with who invites. Without it, this device does not use that server yet: asking it takes an account. |
+| `team.accept` | `link`, `name`? | `{ "invited", "phrase"? }`. When this device does not use the server of the link, it needs `name`, opens an account there and adds the carrier. `phrase` is there only if the person had none. The space comes to `sync.spaces`, `waiting` until a device of an owner or an admin lets the guest in. |
+| `team.let_in` | `space`, `account`, `role` | The team. For who is still `waiting`: they could not prove that they had the link, so a person decides. |
+| `team.refuse` | `space`, `account` | The team. For who is still `waiting`, by an owner or an admin: they see `refused` in `sync.spaces`. They can come back with another invitation. |
+| `team.set_role` | `space`, `account`, `role` | The team. |
+| `team.remove` | `space`, `account` | The team. What comes next has a new key; what they had, they keep. |
+| `team.change_key` | `space` | The team, after making a new key, as when one is missing. Owners and admins. |
+| `team.leave` | `space` | The status of sync. The copy stays, does not sync any more and can be changed. |
+| `team.pass_ownership` | `space`, `account` | The team. The person stays as an admin. |
+| `team.authors` | `space`, `changes` | `[{ "change", "account", "name", "you" }]`: whose signature brought each change. One made here and never sent is not in it. |
+| `share.create` | `space`, `id`, `expires_in`? (seconds), `carrier`? | `{ "id", "link" }`: a link that shows the title and the text of one note, as it is now, to whoever has it. The key is after the `#`, which a browser does not send. It is not kept. |
+| `share.preview` | `space`, `project`?, `everything`? | `{ "name", "notes", "documents", "document_titles", "others", "left_out", "too_large", "too_long"?, "digest" }`: what `share.create_space` would show now. `notes` counts all of it; `documents` are the imported ones among them, claude.ai projects included, with the titles of the first five, and `others` the conversations, messages and the rest. `too_long` is the title of a note of more than 1,000,000 characters, and no link is made then. `digest` stands for the name and for the id, kind, title and text of all it shows. It asks no server. |
+| `share.create_space` | `space`, `project`?, `everything`?, `digest`, `expires_in`?, `carrier`? | `{ "id", "link", "contents" }`: a link that lists the notes of the space, or of a project with the projects inside it, and shows the title and the text of each **as they are now**. What changes later does not show. `digest` is the one `share.preview` answered: if the link would show anything else by now, also another text of the same notes, none is made (`team_contents_changed`). Without `everything` it only has notes, decisions, ideas and projects; `left_out` counts the rest: imported documents, web pages and books (`source`), the projects imported from claude.ai, which have the text of their files (the property `claude-ai.project`), conversations, messages, events, people, photos, recordings and kinds Knode does not know. Canvases never go. Up to 5000 notes and 8 MiB; a note that is too long for its page is `team_note_too_long`, which names it. |
+| `share.showing` | `space`, `id` | The links made on this device that show a note now, as items of `share.list`. It asks no server, and knows of no link made elsewhere. |
+| `share.list` | `carrier`? | `[{ "id", "carrier", "shows"?, "title"?, "space"?, "node"?, "deleted"?, "over"?, "created_at", "expires_at"?, "unchecked"? }]`. `shows` is `note`, `space` or `project`, and `title` the name of what it shows. Only the device that made a link knows that. `deleted`: something it shows is not in the space any more, nor in one of this device where it was moved, or the space is not where it was, and the link still shows it. `over`: a note it shows was erased for good, here or on another device, so the link is `ending` until the server answers and `ended` after. One that ended stays in the list for 30 days, or until `share.revoke`. `unchecked` says why the server could not be asked: then the list has only the links made on this device, as it knows them, and one may have ended since. With none, it is an error. |
+| `share.revoke` | `id`, `carrier`? | The links left. The server deletes its copy. Whoever had opened the link may have kept the text. One leaves the list only when the server says that it has no such link, also one that ended. |
+
+No link carries files, history, properties, dates or who wrote what, nor anything of another space: a
+reference to one is only the words of the author. The text is as written, so it may name notes that are not
+shared. The server has the size of a link, when it was made and ends, whose it is and which addresses open
+it, and cannot tell a note from a space.
+
+Anyone in a space, whatever their role, can make a link that shows all of it. The others in the space are
+not told and cannot list or end it. Erasing a note for good ends the links made on this device that show it, also when it had moved to another space of this device and also if the service stopped meanwhile. A link is `ended` only when the server itself says so (`not_found`), not with any other 404;
+the other devices of the person end theirs when the erasure reaches them. Those made by other people go on.
+
+Their errors have in `data.kind`: `team_no_teams` (the carrier is a folder), `team_bad_link`,
+`team_wrong_space` (the server shows
+another space than the link says), `team_already_member`, `team_not_member`, `team_not_waiting`,
+`team_not_allowed`, `team_owners_only`, `team_bad_role`, `team_last_owner`, `team_already_owner`,
+`team_too_large`, `team_note_too_long`, `team_contents_changed`, `team_nothing_to_share`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
+
 ## Storage
 
 How much room a space takes and what fills it, and its limits. Sizes are computed on the device;
@@ -901,7 +1061,8 @@ blobs are counted once. All `storage.*` methods are for people only.
 | Method | Params | Result |
 | --- | --- | --- |
 | `storage.summary` | `space`, `top`? (20, at most 200) | `{ "total", "kinds": { "notes", "photos", "videos", "audio", "other", "deleted" }, "nodes", "files", "photos", "recordings", "sources": [{ "actor", "kind", "size", "files" }], "largest": [{ "node", "title", "kind", "name", "size", "media_type", "added_by" }], "limits", "over" }`. `total` is the whole package on disk; `notes` the database (text, history, index) and `sync/`; `photos`, `videos`, `audio` and `other` the attached files by media type; `deleted` the files only deleted nodes use (a purge frees them). `sources` says who attached how much, largest first; `largest` lists the largest files of nodes that are not deleted. `over` is whether `total` is past the soft limit. |
-| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. |
+| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn", "cloud"?, "past_cloud" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. `cloud` is what `storage.cloud` says, as the server last said it (it is asked every 10 minutes): this method waits for no server. `past_cloud` is whether the bytes would not fit there. |
+| `storage.cloud` | `space` | `null` when the space goes through no server, or the server is from before it could say. Else `{ "server", "space", "yours", "counts_for_you", "used", "limit"?, "almost_full" }`: `space` is what it takes there, encrypted; `yours`, what this person sent. `used` is what counts against `limit`: all the spaces and links of the account if the space counts for it, `yours` if someone else made the space. No `limit`: whoever runs the server set none. `almost_full` from nine tenths. It asks the server now, and fails as the `sync.*` methods do. |
 | `storage.configure` | `space`, `warn_at`?, `by` | The limits after the change. |
 | `storage.files` | `space`, `source`? | `[{ "node", "title", "name", "hash", "size", "media_type", "added_by", "has_text", "is_smaller" }]`: the photos, videos and audio of the space's photos and recordings, largest first; with `source`, only those it added. `has_text`: it was read or transcribed. |
 | `storage.keep` | `space`, `node`, `name`, `hash`?, `keep` (`smaller` or `text`), `copy`?, `by` | The bytes that will be freed. Keeps `copy` (a smaller file the caller made) in place of the file, or only the text read in it. Fails with `invalid`, changing nothing, when its text was not read yet, the copy is not smaller or the file is not the one with `hash` any more. The file stays in the space for 30 days, listed by `storage.discarded`; no import, agent or property of the node changes that. |
@@ -914,6 +1075,19 @@ than that keeps only the audio taken from it, with the original left where it wa
 limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` never warns): past
 it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
 room is `attachment.remove`, which can be undone.
+
+### Media between devices
+
+- The device that has a file sends it as it is, encrypted, once. A smaller copy is only what a person chose
+  with `storage.keep`; nothing is made smaller to send it.
+- The other devices get the name, the type and the size of every file with the notes, and its bytes when
+  someone opens it (`sync.fetch`). `missing_files` of `sync.status` counts those that are not here. A device
+  that lacks a file cannot make it smaller.
+- What a person keeps of a file, a smaller copy or only the text, is so on every device.
+- Every file counts for the account of whoever made the space, by its encrypted size. An original that was
+  replaced or removed still counts on the server: keeping a smaller copy makes room on the devices, not there.
+- A file the server does not take, because it is too large or there is no room, stays on its device and is
+  tried again. The notes and the other files go on, and `sync.status` says `incomplete` and why in `refused`.
 
 ## Remote access
 
@@ -1083,6 +1257,7 @@ match on.
 | -32025 | `no_access` | macOS keeps Knode Service from reading another app's notes (Apple Notes, Bear). The message says how to turn on Full Disk Access for the app that runs Knode, or to import an export instead. |
 | -32030 | `unknown_version` | An edit was based on a version of a document the service does not have. Open it again with `doc.open`. |
 | -32031 | `missing_history` | Loro updates depend on edits the document does not have yet. Send them from an earlier version. |
+| -32040 | `sync`, `sync_unreachable`, `sync_unknown_account`, `sync_key`, `sync_log`, `sync_update_needed` | Sync is not set up, or its carrier cannot be reached or said no; the recovery phrase or a key is wrong; or the log that says who is in the space cannot be believed. |
 
 ```json
 {"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"node 01K83N6V4W5D2XQJ0Y7RZ9T1AB not found","data":{"kind":"not_found"}}}

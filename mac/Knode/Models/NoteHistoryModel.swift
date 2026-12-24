@@ -49,6 +49,11 @@ final class NoteHistoryModel {
     /// Runs after the project went back to the space it came from.
     @ObservationIgnored var didUndoMove: (@MainActor () async -> Void)?
 
+    /// Who signed each change of a shared space, by the id of the change.
+    private(set) var authors: [Int64: ChangeAuthor] = [:]
+    /// Asks who signed some changes, in a space with other people.
+    @ObservationIgnored var signers: (([Int64]) async -> [ChangeAuthor])?
+
     @ObservationIgnored private let store: any SpaceStore
     /// The title and text in the editor, which may not be saved yet.
     @ObservationIgnored var currentTitle: @MainActor () -> String = { "" }
@@ -68,6 +73,19 @@ final class NoteHistoryModel {
         versions.first { $0.id == selectedVersionID }
     }
 
+    /// Who made a version, by the name people know them by in a shared space: the author it says
+    /// is only what their computer calls them.
+    func author(of version: NoteVersion) -> Author {
+        guard let change = version.changeID, let signer = authors[change], !signer.name.isEmpty else { return version.author }
+        var author = version.author
+        switch author.kind {
+        case .person: author.name = signer.name
+        case .agent: author.name = String(localized: "\(author.name), of \(signer.name)")
+        case .system: break
+        }
+        return author
+    }
+
     /// The newest version: the note as last saved.
     var latest: NoteVersion? { versions.first }
 
@@ -80,6 +98,12 @@ final class NoteHistoryModel {
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+        }
+        if let signers {
+            let unknown = versions.compactMap(\.changeID).filter { authors[$0] == nil }
+            if !unknown.isEmpty {
+                for author in await signers(unknown) { authors[author.change] = author }
+            }
         }
         // Only projects move, and only Knode Service moves them: without either there is none.
         move = try? await (store as? any ProjectMovingStore)?.lastMove(of: nodeID, in: spaceID)
@@ -118,7 +142,7 @@ final class NoteHistoryModel {
     /// The lines of a version compared with the note as it is now: removed lines are in the
     /// version only, added lines in the note only.
     func diff(_ version: NoteVersion) -> [LineDiff.Line] {
-        LineDiff.lines(from: version.body, to: currentBody())
+        LineDiff.lines(from: CrossReference.hidden(in: version.body), to: CrossReference.hidden(in: currentBody()))
     }
 
     /// Whether a version already holds what the note holds now.

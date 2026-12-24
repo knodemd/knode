@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
 use crate::attachments::{
     add_attachment, blob_file_exists, purge_node_attachments, remove_attachment, remove_blob_files,
@@ -116,6 +116,7 @@ impl Space {
         let write = Write { prov, now, change };
 
         // Versions first, so links can be made again between nodes that come back.
+        let mut back = Vec::new();
         for step in &plan.nodes {
             if let Step::Put {
                 node,
@@ -123,8 +124,14 @@ impl Space {
                 from,
             } = step
             {
+                if read_node(&tx, node)?.is_none() {
+                    back.push(*node);
+                }
                 put_version(&tx, node, content, *from, &write, false)?;
             }
+        }
+        for node in &back {
+            put_links_back(&tx, node, &write)?;
         }
         for entry in plan.links.iter().rev() {
             let exists = link_exists(&tx, &entry.from, &entry.kind, &entry.to)?;
@@ -185,32 +192,9 @@ impl Space {
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_RESTORE, &id.to_string(), None)?;
         let write = Write { prov, now, change };
-        let deleted_in: Option<ChangeId> = if current.is_none() {
-            tx.query_row(
-                "SELECT change_id FROM history WHERE node_id = ?1 AND op = 'delete'
-                 ORDER BY seq DESC LIMIT 1",
-                [id.to_string()],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten()
-        } else {
-            None
-        };
         put_version(&tx, id, &content, seq, &write, true)?;
-        if let Some(deleted_in) = deleted_in {
-            let removed = query_link_history(
-                &tx,
-                "change_id = ?1 AND op = 'delete' AND (source_id = ?2 OR target_id = ?2)",
-                params![deleted_in, id.to_string()],
-            )?;
-            for entry in removed {
-                if !link_exists(&tx, &entry.from, &entry.kind, &entry.to)?
-                    && both_exist(&tx, &entry)?
-                {
-                    insert_link(&tx, &entry.from, &entry.kind, &entry.to, &write)?;
-                }
-            }
+        if current.is_none() {
+            put_links_back(&tx, id, &write)?;
         }
         tx.commit()?;
         self.get_node(id)?.ok_or(Error::NotFound(*id))
@@ -224,47 +208,62 @@ impl Space {
     /// hashes in the change's `detail`). The changes made to it stay, without content. A purged node cannot be restored, and undoing a change
     /// that needs its versions fails. Only a person can purge: any other provenance fails with
     /// [`Error::PersonOnly`].
+    ///
+    /// In a space that syncs the node is over on every device, where what each one had goes to
+    /// its Recently Deleted for 30 days. Purging it there is about that device only.
     pub fn purge(&mut self, id: &NodeId, by: &Provenance) -> Result<Change> {
+        self.purge_at(id, None, by)
+    }
+
+    /// Like [`purge`](Self::purge), of a deleted node as a list showed it: `version` is the one of
+    /// its delete, as in [`DeletedNode`](crate::DeletedNode). When the node is back, or was deleted
+    /// again since, nothing is erased: the person said yes to another thing.
+    pub fn purge_deleted(&mut self, id: &NodeId, version: i64, by: &Provenance) -> Result<Change> {
+        self.purge_at(id, Some(version), by)
+    }
+
+    fn purge_at(&mut self, id: &NodeId, version: Option<i64>, by: &Provenance) -> Result<Change> {
         if by.kind != ActorKind::Person {
             return Err(Error::PersonOnly("purge a node and its history".into()));
         }
-        let node = self.get_node(id)?;
-        let has_history: bool = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM history WHERE node_id = ?1)",
+        let may = self.may_purge()?;
+        // Read inside the transaction: another program may bring the node back at this moment.
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let copy = crate::replica::is_copy(&tx, id)?;
+        if !copy && !may {
+            return Err(Error::Invalid(
+                "in a space with other people only its owners and admins erase a note for good: \
+                 delete it instead"
+                    .into(),
+            ));
+        }
+        let node = read_node(&tx, id)?;
+        let last: Option<i64> = tx.query_row(
+            "SELECT MAX(seq) FROM history WHERE node_id = ?1",
             [id.to_string()],
             |row| row.get(0),
         )?;
-        if node.is_none() && !has_history {
+        if node.is_none() && last.is_none() {
             return Err(Error::NotFound(*id));
         }
+        if version.is_some() && (node.is_some() || last != version) {
+            return Err(Error::Invalid(
+                "this note changed after the list was read, so it was not erased: look again"
+                    .into(),
+            ));
+        }
         let now = Timestamp::now();
-        let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_PURGE, &id.to_string(), None)?;
-        if let Some(node) = node {
-            tx.execute(
-                "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
-                 SELECT source_id, ?2, ?3 FROM links
-                 WHERE target_id = ?1 AND kind = ?4 AND source_id <> ?1",
-                params![
-                    id.to_string(),
-                    knode_md::title_key(&node.title),
-                    node.title,
-                    link_kinds::MENTIONS
-                ],
-            )?;
-            tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
-        }
-        tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
-        forget_deleted_properties(&tx, id)?;
-        tx.execute(
-            "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
-            [id.to_string()],
-        )?;
-        // Whatever was purged must not stay in the package: its canvas, its positions, its
-        // attachments and the files no other node uses.
-        purge_node_views(&tx, id)?;
-        let blobs = purge_node_attachments(&tx, id)?;
+        let blobs = if copy {
+            crate::replica::erase_copy(&tx, id)?
+        } else {
+            let blobs = purge_in(&tx, id, node.as_ref())?;
+            crate::replica::note_purge(&tx, id, now, by)?;
+            blobs
+        };
         if !blobs.is_empty() {
             tx.execute(
                 "UPDATE changes SET detail = ?2 WHERE id = ?1",
@@ -273,6 +272,8 @@ impl Space {
         }
         tx.commit()?;
         remove_blob_files(self.path(), &blobs);
+        let _ = std::fs::remove_dir_all(self.loro_dir(id));
+        self.clear_erased();
         read_change(&self.conn, change)?.ok_or(Error::ChangeNotFound(change))
     }
 
@@ -619,6 +620,7 @@ pub(crate) fn put_version(
                 write.now,
             )?;
             write_properties(tx, id, &properties, write.prov, write.now)?;
+            crate::replica::restored(tx, id)?;
             record(
                 tx,
                 id,
@@ -631,6 +633,45 @@ pub(crate) fn put_version(
         }
     }
     Ok(())
+}
+
+/// Erases a node, its history and everything it left in the space. Returns the blobs to remove.
+pub(crate) fn purge_in(
+    tx: &Transaction<'_>,
+    id: &NodeId,
+    node: Option<&Node>,
+) -> Result<Vec<String>> {
+    if let Some(node) = node {
+        tx.execute(
+            "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
+             SELECT source_id, ?2, ?3 FROM links
+             WHERE target_id = ?1 AND kind = ?4 AND source_id <> ?1",
+            params![
+                id.to_string(),
+                knode_md::title_key(&node.title),
+                node.title,
+                link_kinds::MENTIONS
+            ],
+        )?;
+        tx.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])?;
+    }
+    tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
+    forget_deleted_properties(tx, id)?;
+    // The names of its files.
+    tx.execute(
+        "UPDATE changes SET detail = '{}'
+         WHERE subject = ?1 AND substr(action, 1, 11) = 'attachment.'",
+        [id.to_string()],
+    )?;
+    tx.execute(
+        "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
+        [id.to_string()],
+    )?;
+    // Whatever was purged must not stay in the package: its canvas, its positions, its
+    // attachments and the files no other node uses.
+    purge_node_views(tx, id)?;
+    crate::replica::forget_erased(tx, &id.to_string())?;
+    purge_node_attachments(tx, id)
 }
 
 /// Removes the properties of a purged node from the `detail` of the changes that deleted it.
@@ -661,6 +702,29 @@ fn forget_deleted_properties(tx: &Transaction<'_>, id: &NodeId) -> Result<()> {
             "UPDATE changes SET detail = ?2 WHERE id = ?1",
             params![change, detail.to_string()],
         )?;
+    }
+    Ok(())
+}
+
+/// Links a node that comes back again to the nodes that are there: every link that went because
+/// one of its two ends was deleted, whichever went or came back first. A link someone removed
+/// stays removed.
+fn put_links_back(tx: &Transaction<'_>, id: &NodeId, write: &Write) -> Result<()> {
+    let gone = query_link_history(
+        tx,
+        "op = 'delete' AND (source_id = ?1 OR target_id = ?1)
+         AND seq = (SELECT MAX(l.seq) FROM link_history l
+                    WHERE l.source_id = link_history.source_id AND l.kind = link_history.kind
+                      AND l.target_id = link_history.target_id)
+         AND EXISTS (SELECT 1 FROM history h
+                     WHERE h.change_id = link_history.change_id AND h.op = 'delete'
+                       AND h.node_id IN (link_history.source_id, link_history.target_id))",
+        [id.to_string()],
+    )?;
+    for entry in gone {
+        if !link_exists(tx, &entry.from, &entry.kind, &entry.to)? && both_exist(tx, &entry)? {
+            insert_link(tx, &entry.from, &entry.kind, &entry.to, write)?;
+        }
     }
     Ok(())
 }

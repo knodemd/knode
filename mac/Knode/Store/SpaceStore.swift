@@ -169,3 +169,9 @@ public struct SpaceChange: Sendable, Hashable {
         self.nodes = nodes
     }
 }
+
+/// A store of spaces other people may have too.
+public protocol SharedSpaceStore: Sendable {
+    /// Whether capture into the space waits for this person's yes on this Mac.
+    func captureAsks(in space: Space.ID) async throws -> Bool
+}

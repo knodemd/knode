@@ -105,7 +105,11 @@ final class MediaImporter {
         let size = urls.filter { MediaKind.of($0) != nil }.reduce(Int64(0)) { sum, url in
             sum + ((try? self.size(of: url)) ?? 0)
         }
-        guard size > 0, let check = try? await storage.storageCheck(adding: size, in: space), check.warn else { return nil }
+        guard size > 0, let check = try? await storage.storageCheck(adding: size, in: space) else { return nil }
+        if check.pastCloud == true, let cloud = check.cloud {
+            return String(localized: "Adding \(StorageText.size(size)) does not fit in the server of this space, which has \(StorageText.size(cloud.left)) left for you. The files that do not fit stay on this Mac only.")
+        }
+        guard check.warn else { return nil }
         return String(localized: "Adding \(StorageText.size(size)) takes this space to \(StorageText.size(check.after)), past its limit of \(StorageText.size(check.warnAt)). You can change the limit or remove large files in Settings > Spaces > Storage.")
     }
 

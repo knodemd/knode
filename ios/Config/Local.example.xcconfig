@@ -4,3 +4,10 @@ DEVELOPMENT_TEAM = YOURTEAMID
 // A personal team cannot use Knode's own identifiers: uncomment these and choose your own.
 // KNODE_BUNDLE_ID = com.example.Knode
 // KNODE_APP_GROUP = group.com.example.knode
+
+// iCloud, with a container of your team that this app id may use. The second line adds the
+// entitlements it needs: a build with one and not the other ends when iCloud is turned on.
+// KNODE_ICLOUD_CONTAINER = iCloud.com.example.knode
+// KNODE_ENTITLEMENTS = Config/iCloud.entitlements
+// The same one in the Mac app, so that a person types nothing on their next device.
+// KNODE_KEYCHAIN_GROUP = YOURTEAMID.md.knode.shared

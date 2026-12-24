@@ -48,6 +48,7 @@ jobs:
       - run: cargo test -p knode-cli --no-default-features --test search --test cli
       # knode-ffi as the iPhone and iPad app has it, without the desktop feature.
       - run: cargo clippy -p knode-ffi --no-default-features --all-targets -- -D warnings
+      - run: cargo clippy -p knode-ffi --no-default-features --features meaning --all-targets -- -D warnings
       - run: cargo test -p knode-ffi --no-default-features
       # `cargo test` runs the conformance suite of the format; this says it is still knodemd/format's.
       - name: The conformance suite was not changed here

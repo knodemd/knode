@@ -72,7 +72,30 @@ impl Discarded {
     /// Counts the time since it was last counted, a day at most. A clock set wrong, forward or
     /// back, does not make its time run out.
     fn count(&mut self, now: i64) -> bool {
-        let passed = now - self.counted;
+        let mut time = Waited {
+            waited: self.waited,
+            counted: self.counted,
+        };
+        let changed = time.count(now);
+        (self.waited, self.counted) = (time.waited, time.counted);
+        changed
+    }
+
+    fn is_over(&self) -> bool {
+        self.waited >= KEEP_DAYS * DAY_MS
+    }
+}
+
+/// How long something has waited to be freed, and when that was last counted.
+pub(crate) struct Waited {
+    pub waited: i64,
+    pub counted: i64,
+}
+
+impl Waited {
+    /// See [`Discarded::count`].
+    pub fn count(&mut self, now: i64) -> bool {
+        let passed = now.saturating_sub(self.counted);
         if (0..HOUR_MS).contains(&passed) {
             return false;
         }
@@ -81,7 +104,7 @@ impl Discarded {
         true
     }
 
-    fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         self.waited >= KEEP_DAYS * DAY_MS
     }
 }
@@ -141,6 +164,15 @@ pub(crate) fn put(tx: &Transaction<'_>, node: &NodeId, list: &[Discarded]) -> Re
             params![key, value],
         )?;
     }
+    Ok(())
+}
+
+/// Gives what was discarded from a deleted node the id its copy has.
+pub(crate) fn rename(conn: &Connection, node: &str, copy: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET key = ?1 || ?3 WHERE key = ?1 || ?2",
+        params![SETTING_PREFIX, node, copy],
+    )?;
     Ok(())
 }
 
@@ -396,6 +428,9 @@ impl Space {
     ///
     /// The days are those counted here, one at most each time: call it at least once a day. A
     /// wrong clock can only make a file stay longer.
+    ///
+    /// It also erases the notes of Recently Deleted that are the copy of one erased for good on
+    /// another device, 30 days after the news came, counted in the same way.
     pub fn free_expired(&mut self, now: Timestamp, by: &Provenance) -> Result<Vec<String>> {
         let tx = self.conn.transaction()?;
         let mut hashes = BTreeSet::new();
@@ -419,6 +454,10 @@ impl Space {
                 hashes.remove(&hash);
             }
         }
+        let over = crate::replica::copies_over(&tx, now)?;
+        for node in &over {
+            hashes.extend(crate::replica::erase_copy(&tx, node)?);
+        }
         let dropped = drop_unused(&tx, hashes)?;
         if !dropped.is_empty() {
             let prov = provenance_id(&tx, by)?;
@@ -427,6 +466,9 @@ impl Space {
         }
         tx.commit()?;
         remove_blob_files(self.path(), &dropped);
+        if !over.is_empty() || crate::replica::residue_waits(&self.conn)? {
+            self.clear_erased();
+        }
         Ok(dropped)
     }
 }

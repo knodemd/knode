@@ -15,21 +15,32 @@ use knode_format::NodeId;
 
 mod attachments;
 mod calendar;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../knode-sync/tests/common/cloud.rs"]
+mod cloud;
 mod library;
 mod maps;
+#[cfg(any(feature = "meaning", test))]
+mod meaning;
 mod photos;
 mod recordings;
+mod references;
 #[cfg(feature = "desktop")]
 mod spaces;
 mod storage;
+mod sync;
 
 pub use attachments::*;
 pub use library::*;
 pub use maps::*;
+#[cfg(any(feature = "meaning", test))]
+pub use meaning::*;
 pub use photos::*;
 pub use recordings::*;
 #[cfg(feature = "desktop")]
 pub use spaces::*;
+pub use sync::*;
 
 uniffi::setup_scaffolding!();
 
@@ -72,6 +83,12 @@ pub enum KnodeError {
         /// What is wrong.
         message: String,
     },
+    /// The person may only read this space, which others share with them.
+    #[error("{message}")]
+    ReadOnly {
+        /// The same, for a person.
+        message: String,
+    },
     /// A file or the database could not be read or written.
     #[error("{message}")]
     Storage {
@@ -106,6 +123,21 @@ pub enum KnodeError {
     #[error("{message}")]
     PersonOnly {
         /// What was refused, written for people.
+        message: String,
+    },
+    /// What carries sync cannot be reached now: changes wait, and trying again later is enough.
+    #[error("{message}")]
+    SyncOffline {
+        /// What went wrong.
+        message: String,
+    },
+    /// Sync of the space stopped: a wrong recovery phrase, a carrier that said no, or a log or a
+    /// key that cannot be believed.
+    #[error("{message}")]
+    Sync {
+        /// A short code, such as `signed_out` or `not_allowed`, to choose what to show.
+        code: String,
+        /// What went wrong, written for people.
         message: String,
     },
     /// The Knode settings (`config.toml`) could not be found, read or written.
@@ -144,6 +176,9 @@ impl From<format::Error> for KnodeError {
                     message,
                 }
             }
+            e @ E::ReadOnly => KnodeError::ReadOnly {
+                message: e.to_string(),
+            },
             e @ E::PersonOnly(_) => KnodeError::PersonOnly {
                 message: e.to_string(),
             },
@@ -840,7 +875,8 @@ fn parse_id(id: &str) -> Result<NodeId> {
 /// The first line of plain text in a Markdown body, without heading, quote, list or task
 /// markers, emphasis or table pipes, at most 140 characters.
 fn excerpt(body: &str) -> String {
-    body.lines()
+    knode_md::hide_references(body, |_| true)
+        .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with("```"))
         // Table delimiter rows, such as `|---|:--|`.

@@ -733,6 +733,62 @@ impl Space {
     }
 }
 
+/// Moves the canvas of a node that was erased for good elsewhere to its copy, with an id of its own
+/// too, and takes the node out of the other views.
+pub(crate) fn set_aside(conn: &Connection, id: &str, copy: &str) -> Result<()> {
+    let view: Option<String> = conn
+        .query_row("SELECT id FROM views WHERE node_id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if let Some(view) = view {
+        let new = crate::space::new_id().to_string();
+        conn.execute("UPDATE views SET node_id = NULL WHERE id = ?1", [&view])?;
+        conn.execute(
+            "INSERT INTO views (id, kind, name, node_id, settings, created_at, created_by,
+                                updated_at, updated_by)
+             SELECT ?2, kind, name, ?3, settings, created_at, created_by, updated_at, updated_by
+             FROM views WHERE id = ?1",
+            params![view, new, copy],
+        )?;
+        for table in ["view_groups", "positions"] {
+            conn.execute(
+                &format!("UPDATE {table} SET view_id = ?2 WHERE view_id = ?1"),
+                [&view, &new],
+            )?;
+        }
+        conn.execute(
+            "UPDATE positions SET node_id = ?3 WHERE view_id = ?2 AND node_id = ?1",
+            [id, &new, copy],
+        )?;
+        // Its groups are its own too: the same ones may come back on the canvas of a copy that was
+        // restored on another device.
+        let groups: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT id FROM view_groups WHERE view_id = ?1")?;
+            let rows = stmt.query_map([&new], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for group in groups {
+            let own = crate::space::new_id().to_string();
+            conn.execute(
+                "INSERT INTO view_groups (id, view_id, label, x, y, width, height, display,
+                                          updated_at, updated_by)
+                 SELECT ?2, view_id, label, x, y, width, height, display, updated_at, updated_by
+                 FROM view_groups WHERE id = ?1",
+                [&group, &own],
+            )?;
+            conn.execute(
+                "UPDATE positions SET group_id = ?2 WHERE group_id = ?1",
+                [&group, &own],
+            )?;
+            conn.execute("DELETE FROM view_groups WHERE id = ?1", [&group])?;
+        }
+        conn.execute("DELETE FROM views WHERE id = ?1", [&view])?;
+    }
+    conn.execute("DELETE FROM positions WHERE node_id = ?1", [id])?;
+    Ok(())
+}
+
 /// Removes what a purged node leaves in views: its canvas, with the canvas's positions and
 /// groups, and its positions in every view.
 pub(crate) fn purge_node_views(tx: &Transaction<'_>, id: &NodeId) -> Result<()> {

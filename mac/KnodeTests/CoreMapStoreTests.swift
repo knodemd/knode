@@ -37,6 +37,26 @@ import Testing
         #expect(try await store.links(of: plan.id, in: space).count == 2)
     }
 
+    @Test func aReferenceLeadsToAnotherSpaceWhileItIsThere() async throws {
+        let store = CoreSpaceStore(person: "Ada")
+        let team = try await store.createSpace(at: spaceURL, name: "Team").id
+        let personalURL = folder.appending(path: "Mine.knode", directoryHint: .isDirectory)
+        let personal = try await store.createSpace(at: personalURL, name: "Mine").id
+        let take = try await store.createNode(in: personal, title: "Take", body: "")
+        let note = try await store.createNode(in: team, title: "Pricing", body: "See [[Mine:Take|my take]].")
+        #expect(note.body == "See [[knode:\(personal)/\(take.id)|my take]].")
+
+        let found = try #require(try await store.references(of: note.id, in: team).first)
+        #expect(found.target == .init(space: personal, node: take.id))
+        #expect(found.title == "Take")
+        #expect(found.spaceName == "Mine")
+        #expect(found.spaceURL.lastPathComponent == "Mine.knode")
+        #expect(try await store.links(of: note.id, in: team).isEmpty)
+
+        try await store.deleteNode(take.id, in: personal)
+        #expect(try await store.references(of: note.id, in: team).isEmpty)
+    }
+
     @Test func graphViewsAndPositionsAddNoChanges() async throws {
         let store = CoreSpaceStore(person: "Ada")
         let space = try await store.createSpace(at: spaceURL, name: "Map").id

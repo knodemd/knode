@@ -26,6 +26,7 @@ knode-config = { path = "../knode-config", version = "=0.0.0" }
 knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true }
 knode-format = { path = "../knode-format", version = "=0.0.0" }
 knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
+knode-md = { path = "../knode-md", version = "=0.0.0" }
 knode-sync = { path = "../knode-sync", version = "=0.0.0" }
 knode-vault = { path = "../knode-vault", version = "=0.0.0" }
 libc = "=0.2.191"

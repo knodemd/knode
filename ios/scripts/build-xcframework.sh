@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the Knode core for iPhone and iPad: KnodeCore.xcframework (the Rust static library for
 # devices and for the simulator on Apple silicon) and KnodeCore.swift (its Swift bindings, generated
-# with UniFFI). It is knode-ffi without its `desktop` feature: no agents, no capture, no folders.
+# with UniFFI). It is knode-ffi without its `desktop` feature (no agents, no capture, no folders) and
+# with `meaning`: the app searches by meaning itself.
 #
 # Usage: build-xcframework.sh [output folder]   (default: ios/build/KnodeCore)
 #
@@ -47,7 +48,7 @@ fi
 
 cd "$core_dir"
 for target in $device $simulator; do
-    cargo build --locked --release --package knode-ffi --lib --no-default-features --target "$target"
+    cargo build --locked --release --package knode-ffi --lib --no-default-features --features meaning --target "$target"
 done
 
 device_lib="$CARGO_TARGET_DIR/$device/release/libknode_ffi.a"

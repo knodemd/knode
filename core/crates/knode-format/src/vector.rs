@@ -69,4 +69,35 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         assert!(!load(&conn));
     }
+
+    /// Its tables are found by row id, which compacting a database may change in others.
+    #[test]
+    #[cfg(feature = "vector-search")]
+    fn vectors_stay_whose_they_are_when_the_database_is_written_again() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert!(load(&conn));
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE v USING vec0 (embedding float[2]);
+             WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+             INSERT INTO v (rowid, embedding) SELECT i, '[' || i || ', 1]' FROM n;
+             DELETE FROM v WHERE rowid <= 1100;
+             VACUUM;
+             INSERT INTO v (rowid, embedding) VALUES (5000, '[5000, 1]');",
+        )
+        .unwrap();
+        let wrong: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM v WHERE vec_to_json(embedding) ->> 0 <> rowid",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(wrong, 0);
+        let count = "SELECT count(*) FROM v";
+        let left: i64 = conn.query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 1901);
+        let nearest = "SELECT rowid FROM v WHERE embedding MATCH '[2500, 1]' AND k = 1";
+        let nearest: i64 = conn.query_row(nearest, [], |row| row.get(0)).unwrap();
+        assert_eq!(nearest, 2500);
+    }
 }

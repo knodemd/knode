@@ -74,7 +74,7 @@ struct SpaceStorageModelTests {
         let storage = FakeSpaceStorage(summary: summary())
         let attachments = FakeAttachmentRemover(storage: storage)
         let shown = ShownNodes()
-        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: attachments) { await shown.add($0) }
+        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: attachments, show: { await shown.add($0) })
         await model.load()
         #expect(model.summary?.total == 3_000)
         #expect(model.kinds.map(\.name) == ["Photos", "Notes", "Audio"])
@@ -87,6 +87,21 @@ struct SpaceStorageModelTests {
         #expect(await attachments.removed.map(\.name) == ["IMG_1.HEIC"])
         #expect(model.summary?.largest.map(\.name) == ["Talk.m4a"])
         #expect(model.errorMessage == nil)
+    }
+
+    @Test func saysWhatIsLeftOnTheServer() async throws {
+        let full = CloudStorage(server: "https://cloud.example.com", space: 900, yours: 100, countsForYou: true, used: 950, limit: 1000, almostFull: true)
+        #expect(full.left == 50)
+        let storage = FakeSpaceStorage(summary: summary())
+        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: nil, cloud: { full })
+        await model.load()
+        #expect(model.cloud == full)
+        // What a service from before sends still reads.
+        let old = Data(#"{"total":1,"after":2,"warnAt":3,"warn":false}"#.utf8)
+        #expect(try JSONDecoder().decode(StorageCheck.self, from: old).pastCloud == nil)
+        try Screens.render("space-storage-cloud", width: 640, height: 700) {
+            KSettingsPane { SpaceStorageSection(model: model) }
+        }
     }
 
     @Test func changesTheLimits() async throws {

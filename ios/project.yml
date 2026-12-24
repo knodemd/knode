@@ -32,6 +32,9 @@ settings:
 packages:
   KnodeBrand:
     path: "../brand/12 Code/swift/KnodeBrand"
+  # The folder of sync in the iCloud of the person.
+  KnodeCloudMirror:
+    path: ../apple/KnodeCloudMirror
 targetTemplates:
   # What the app and the share extension have in common: the store over the core, the design system
   # and the files taken as they are from the Mac app.
@@ -69,7 +72,8 @@ targetTemplates:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
-        OTHER_LDFLAGS: "$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a"
+        # Accelerate is the matrix maths of search by meaning.
+        OTHER_LDFLAGS: "$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate"
 targets:
   Knode:
     type: application
@@ -83,6 +87,8 @@ targets:
       - path: ../mac/Knode/Markdown/MarkdownBlock.swift
         group: FromMac
       - path: ../mac/Knode/Editor/MarkdownSyntax.swift
+        group: FromMac
+      - path: ../mac/Knode/Editor/TextDiff.swift
         group: FromMac
       - path: ../mac/Knode/Recordings/MeetingTypes.swift
         group: FromMac
@@ -102,6 +108,7 @@ targets:
         group: Theme
     dependencies:
       - target: KnodeShare
+      - package: KnodeCloudMirror
     info:
       path: Knode/Info.plist
       properties:
@@ -110,6 +117,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [en, es]
         KnodeAppGroup: $(KNODE_APP_GROUP)
+        KnodeICloudContainer: $(KNODE_ICLOUD_CONTAINER)
+        KnodeKeychainGroup: $(KNODE_KEYCHAIN_GROUP)
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
         UILaunchScreen:
@@ -119,7 +128,11 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # A recording goes on with the screen locked or another app in front.
-        UIBackgroundModes: [audio]
+        # iCloud tells of changes from other devices with silent notifications.
+        # Now and then iOS lets the app sync without opening it.
+        # While the device charges, iOS lets it index notes to search them by meaning.
+        UIBackgroundModes: [audio, remote-notification, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync, md.knode.index]
         UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
         CFBundleURLTypes:
           - CFBundleURLName: md.knode
@@ -135,6 +148,9 @@ targets:
       base:
         PRODUCT_NAME: Knode
         PRODUCT_BUNDLE_IDENTIFIER: $(KNODE_BUNDLE_ID)
+        # Config/iCloud.entitlements in a build with iCloud: see Config/Local.example.xcconfig.
+        # The condition is always true: XcodeGen writes the setting without one by itself.
+        "CODE_SIGN_ENTITLEMENTS[sdk=*]": $(KNODE_ENTITLEMENTS)
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
   # Knode in the share sheet of every app: it writes into the space itself, with the app closed.
@@ -209,9 +225,15 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - KnodeTests
+      - path: KnodeTests
+        excludes: [Fixtures]
+      - path: KnodeTests/Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Knode
+      - package: KnodeCloudMirror
+        product: KnodeCloudMirrorTesting
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: md.knode.KnodeTests

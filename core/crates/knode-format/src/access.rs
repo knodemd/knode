@@ -63,6 +63,11 @@ pub(crate) fn write_folder(
         ..
     } = write;
     let rules = rules.to_string();
+    let before: Option<String> = tx
+        .query_row("SELECT capture FROM folders WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?;
     if write.exists {
         tx.execute(
             "UPDATE folders SET kind = ?2, path = ?3, capture = ?4, rules = ?5,
@@ -78,6 +83,7 @@ pub(crate) fn write_folder(
             params![id, kind, path, capture, rules, now.0, prov],
         )?;
     }
+    crate::others::folder_chosen(tx, id, before.as_deref() == Some("on"), *capture == "on")?;
     add_change(tx, now, prov, actions::FOLDER_SET, id, None)?;
     Ok(())
 }
@@ -95,15 +101,16 @@ impl Space {
     }
 
     /// Every setting of the space, by key, `space.id` included, but not the lists of discarded
-    /// files ([`discarded`](Self::discarded)).
+    /// files ([`discarded`](Self::discarded)) nor how capture stands for each folder
+    /// ([`folder_capture`](Self::folder_capture)).
     pub fn settings(&self) -> Result<std::collections::BTreeMap<String, String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT key, value FROM settings
-             WHERE substr(key, 1, length(?1)) <> ?1 ORDER BY key",
+             WHERE substr(key, 1, length(?1)) <> ?1 AND substr(key, 1, length(?2)) <> ?2
+             ORDER BY key",
         )?;
-        let rows = stmt.query_map([crate::discard::SETTING_PREFIX], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?;
+        let hidden = [crate::discard::SETTING_PREFIX, crate::others::FOLDER_PREFIX];
+        let rows = stmt.query_map(hidden, |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -129,6 +136,9 @@ impl Space {
             )?,
             None => tx.execute("DELETE FROM settings WHERE key = ?1", [key])?,
         };
+        if key == setting_keys::CAPTURE_ENABLED && value.is_some_and(|v| v != "on") {
+            crate::others::ask_again(&tx)?;
+        }
         let detail = serde_json::json!({ "value": value }).to_string();
         add_change_with_detail(&tx, now, prov, actions::SETTINGS_SET, key, None, &detail)?;
         tx.commit()?;
@@ -229,6 +239,7 @@ impl Space {
         if tx.execute("DELETE FROM folders WHERE id = ?1", [id])? == 0 {
             return Ok(false);
         }
+        crate::others::forget_folder(&tx, id)?;
         let prov = provenance_id(&tx, by)?;
         add_change(&tx, now, prov, actions::FOLDER_REMOVE, id, None)?;
         tx.commit()?;

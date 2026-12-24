@@ -45,7 +45,7 @@ struct HistoryPanel: View {
                             KRow(isSelected: history.selectedVersionID == version.id, action: {
                                 history.selectedVersionID = history.selectedVersionID == version.id ? nil : version.id
                             }) {
-                                VersionRow(version: version, summary: history.changeSummary(version), isLatest: version == history.latest)
+                                VersionRow(version: version, author: history.author(of: version), summary: history.changeSummary(version), isLatest: version == history.latest)
                             }
                         }
                     }
@@ -66,6 +66,7 @@ struct HistoryPanel: View {
 /// One version: who, when, and what the change did.
 struct VersionRow: View {
     let version: NoteVersion
+    var author: Author?
     let summary: LineDiff.Summary
     let isLatest: Bool
     @Environment(\.kTheme) private var theme
@@ -73,7 +74,7 @@ struct VersionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                AuthorLabel(author: version.author)
+                AuthorLabel(author: author ?? version.author)
                 Spacer(minLength: 4)
                 if isLatest { KChip(String(localized: "Current"), kind: .accent) }
             }
@@ -147,6 +148,7 @@ struct AuthorLabel: View {
 struct VersionComparisonView: View {
     @Bindable var history: NoteHistoryModel
     let version: NoteVersion
+    @Environment(AppModel.self) private var model
     @Environment(\.kTheme) private var theme
 
     var body: some View {
@@ -171,7 +173,7 @@ struct VersionComparisonView: View {
                     HStack(spacing: 6) {
                         Text(VersionRow.action(of: version))
                         Text("by")
-                        AuthorLabel(author: version.author)
+                        AuthorLabel(author: history.author(of: version))
                         Text(version.changedAt, format: .relative(presentation: .named))
                     }
                     .font(KFont.ui(12))
@@ -187,26 +189,17 @@ struct VersionComparisonView: View {
                 .buttonStyle(KButtonStyle(kind: .ghost, size: .small))
                 .keyboardShortcut(.cancelAction)
             }
-            HStack(spacing: KSpace.x3) {
-                KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
-                    .fixedSize()
-                Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
-                    .kLineStyle(10)
-                    .foregroundStyle(theme.muted)
-                    .lineLimit(1)
-                Spacer(minLength: KSpace.x2)
-                KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
-                    Task { await history.undo(version) }
+            // In one line when it fits. The buttons of some languages are long, and never leave the window.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: KSpace.x3) {
+                    comparison
+                    Spacer(minLength: KSpace.x2)
+                    actions
                 }
-                .fixedSize()
-                .disabled(!history.canUndo(version))
-                .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
-                KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
-                    Task { await history.restore(version) }
+                VStack(alignment: .leading, spacing: KSpace.x3) {
+                    comparison
+                    actions
                 }
-                .fixedSize()
-                .disabled(history.isCurrent(version))
-                .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
             }
             if let error = history.errorMessage {
                 KBanner(.error, title: error, onClose: { history.errorMessage = nil })
@@ -214,6 +207,33 @@ struct VersionComparisonView: View {
         }
         .padding(.horizontal, KSpace.x6)
         .padding(.vertical, KSpace.x4)
+    }
+
+    private var comparison: some View {
+        HStack(spacing: KSpace.x3) {
+            KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
+            Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
+                .kLineStyle(10)
+                .foregroundStyle(theme.muted)
+                .lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    private var actions: some View {
+        HStack(spacing: KSpace.x3) {
+            KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
+                Task { await history.undo(version) }
+            }
+            .disabled(!history.canUndo(version) || model.isReadOnly)
+            .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
+            KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
+                Task { await history.restore(version) }
+            }
+            .disabled(history.isCurrent(version) || model.isReadOnly)
+            .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
+        }
+        .fixedSize()
     }
 
     private var changes: some View {
@@ -230,9 +250,9 @@ struct VersionComparisonView: View {
 
     private var sideBySide: some View {
         HStack(spacing: 0) {
-            column(String(localized: "This version"), text: version.body)
+            column(String(localized: "This version"), text: CrossReference.hidden(in: version.body))
             Rectangle().fill(theme.line).frame(width: 1)
-            column(String(localized: "Now"), text: history.currentBody())
+            column(String(localized: "Now"), text: CrossReference.hidden(in: history.currentBody()))
         }
     }
 

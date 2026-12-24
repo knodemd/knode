@@ -17,9 +17,13 @@ final class NoteModel {
     private(set) var node: Node?
     private(set) var attachments: [Attachment] = []
     private(set) var links: [NodeLink] = []
+    /// Who made the last change, when other people write in the space.
+    private(set) var author: ChangeAuthor?
     /// The note is not in the space, or not any more.
     private(set) var isMissing = false
     var title: String { didSet { if title != oldValue { edited() } } }
+    /// The references to notes of other spaces that lead somewhere, with where each space is.
+    private(set) var followed: [CrossReference.Target: URL] = [:]
     var body: String { didSet { if body != oldValue { edited() } } }
     var isEditing: Bool
     /// Where the editor puts the cursor when it opens, after a tap on the text.
@@ -71,6 +75,7 @@ final class NoteModel {
             let fresh = try await store.node(id)
             let attachments = try await store.attachments(of: id)
             let links = try await store.links(of: id)
+            followed = try await references(of: id)
             self.attachments = attachments
             self.links = links
             isMissing = false
@@ -88,10 +93,31 @@ final class NoteModel {
                 node = fresh
                 show(fresh)
             }
+            await findAuthor(of: id)
         } catch StoreError.notFound {
             // Deleted while it was being written: what was typed becomes a note again.
             if isDirty { await save() } else { isMissing = true }
         } catch { app.show(error) }
+    }
+
+    private func references(of id: Node.ID) async throws -> [CrossReference.Target: URL] {
+        let found = try await store.references(of: id)
+        return Dictionary(found.map {
+            (CrossReference.Target(space: $0.spaceId, node: $0.node), URL(filePath: $0.spacePath, directoryHint: .isDirectory))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func findAuthor(of id: Node.ID) async {
+        guard app.sync.isShared(space), let change = try? await store.lastChange(of: id) else { author = nil; return }
+        author = await app.sync.authors(of: [change], in: space)[change]
+    }
+
+    /// The versions of the note, and who made each when other people write in the space.
+    func history() async throws -> (versions: [NoteVersion], authors: [Int64: ChangeAuthor]) {
+        await save()
+        guard let id = node?.id else { return ([], [:]) }
+        let versions = try await store.history(of: id)
+        return (versions, await app.sync.authors(of: versions.compactMap(\.changeId), in: space))
     }
 
     /// The note as the space has it, with nothing left to save.
@@ -185,10 +211,18 @@ final class NoteModel {
             }
             app.changed()
             links = (try? await store.links(of: saved.id)) ?? links
+            followed = (try? await references(of: saved.id)) ?? followed
         } catch {
             app.couldNotSave(sent, error)
-            saveLater(Self.retry)
+            // A space that can only be read now takes it no better in a moment.
+            if error as? StoreError == .readOnly { isEditing = false } else { saveLater(Self.retry) }
         }
+    }
+
+    /// Forgets what is not saved, once the person has it somewhere else.
+    func discard() {
+        pending?.cancel()
+        if let node { show(node) } else { savedTitle = ""; savedBody = ""; title = ""; body = "" }
     }
 
     /// Ends a visit to the note: whatever is not saved yet is.
@@ -209,8 +243,12 @@ final class NoteModel {
         } catch { app.show(error) }
     }
 
+    /// Whether the person may change it.
+    var canWrite: Bool { app.sync.canWrite(in: space) }
+
     /// Ticks or clears the task at `index`, counted from the top of the note.
     func toggleTask(_ index: Int) async {
+        guard canWrite else { return app.sayReadOnly() }
         guard let changed = TaskList.toggle(index, in: body) else { return }
         UISelectionFeedbackGenerator().selectionChanged()
         body = changed

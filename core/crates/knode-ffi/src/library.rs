@@ -14,6 +14,15 @@ pub struct TagCount {
     pub nodes: u64,
 }
 
+/// The nodes of a list that are not in the space any more.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GoneNodes {
+    /// Those that may come back: deleted, or moved to another space.
+    pub deleted: Vec<String>,
+    /// Those a person erased for good, here or on another device.
+    pub erased: Vec<String>,
+}
+
 /// A node that was deleted and can be brought back.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DeletedNode {
@@ -25,8 +34,15 @@ pub struct DeletedNode {
     pub kind: String,
     /// When it was deleted, in Unix milliseconds.
     pub deleted_at: i64,
-    /// The change that deleted it: `undo` takes it and brings the node back.
+    /// The change that deleted it.
     pub change: i64,
+    /// Its last version: `restore` takes it and brings the node back.
+    pub version: i64,
+    /// When it goes by itself, in Unix milliseconds, for the copy of a note erased for good on
+    /// another device. Any other deleted node stays until a person erases it.
+    pub until: Option<i64>,
+    /// Whether the person may erase it for good.
+    pub may_erase: bool,
 }
 
 #[uniffi::export]
@@ -83,6 +99,15 @@ impl KnodeSpace {
         Ok(nodes.into_iter().map(NodeSummary::from).collect())
     }
 
+    /// Erases a node and every version of it for good, as its person: nothing brings it back. If
+    /// the space syncs, the other devices move their copy to Recently Deleted for 30 days. Only if
+    /// it is still in Recently Deleted with this `version`, the one `deleted_nodes` gave.
+    pub fn purge(&self, id: String, version: i64, by: Provenance) -> Result<()> {
+        let id = parse_id(&id)?;
+        self.lock().purge_deleted(&id, version, &by.into())?;
+        Ok(())
+    }
+
     /// The nodes that are deleted and can be brought back, most recently deleted first.
     pub fn deleted_nodes(&self, limit: u32) -> Result<Vec<DeletedNode>> {
         let nodes = self.lock().deleted_nodes(limit as usize)?;
@@ -94,7 +119,22 @@ impl KnodeSpace {
                 kind: n.kind,
                 deleted_at: n.deleted_at.as_millis(),
                 change: n.change,
+                version: n.version,
+                until: n.until.map(|at| at.as_millis()),
+                may_erase: n.may_erase,
             })
             .collect())
+    }
+
+    /// Which of these nodes are not in the space any more, as those a link shows. An id that is
+    /// not one is left out.
+    pub fn gone(&self, ids: Vec<String>) -> Result<GoneNodes> {
+        let ids: Vec<_> = ids.iter().filter_map(|id| id.parse().ok()).collect();
+        let gone = self.lock().gone(&ids)?;
+        let text = |ids: Vec<format::NodeId>| ids.iter().map(ToString::to_string).collect();
+        Ok(GoneNodes {
+            deleted: text(gone.deleted),
+            erased: text(gone.erased),
+        })
     }
 }

@@ -16,6 +16,8 @@ mod service;
 mod sign_in;
 mod sources;
 mod spaces;
+mod sync;
+mod team;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -233,12 +235,22 @@ enum Command {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Put a node back to an earlier version, or recover it after a delete.
+    /// List the nodes in Recently Deleted. `knode restore <node>` brings one back.
+    Deleted {
+        /// How many to show at most.
+        #[arg(long, short = 'n', default_value_t = 50)]
+        limit: usize,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put a node back to an earlier version, or bring it back from Recently Deleted.
     Restore {
         /// A node id or exact title.
         node: String,
-        /// The version, from `knode history <node>`.
-        version: i64,
+        /// The version, from `knode history <node>`. A deleted node needs none: it comes back as
+        /// it was.
+        version: Option<i64>,
     },
     /// The live Markdown folder: a folder Knode Service keeps current with every note.
     Markdown {
@@ -292,6 +304,23 @@ enum Command {
     Sources {
         #[command(subcommand)]
         action: sources::Action,
+    },
+    /// Keep spaces the same on all your devices, through a folder or a server that can read
+    /// nothing.
+    Sync {
+        #[command(subcommand)]
+        action: sync::Action,
+    },
+    /// Share a space with other people through a server: invite them, say what each may do, or
+    /// take them out.
+    Team {
+        #[command(subcommand)]
+        action: team::Action,
+    },
+    /// Links that show a note, a project or a space to whoever has them.
+    Share {
+        #[command(subcommand)]
+        action: team::ShareAction,
     },
     /// Keep or forget the Readwise access token `knode import --from readwise-api` uses.
     Readwise {
@@ -461,7 +490,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::History { node, limit, json } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::history(backend.as_ref(), node.as_deref(), limit, json)
+            let names = |changes: &[_]| team::others(&paths, &space, changes);
+            history::history(backend.as_ref(), node.as_deref(), limit, json, &names)
         }
         Command::Undo { change, force } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
@@ -477,12 +507,20 @@ fn run(cli: Cli) -> Result<()> {
         Command::Delete { node, yes } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::delete(backend.as_ref(), &node, yes, &person())
+            history::delete(backend.as_ref(), &space, &node, yes, &person())
+        }
+        Command::Deleted { limit, json } => {
+            let space = existing_space(&paths, cli.space.as_deref())?;
+            let backend = service::backend(&space)?;
+            history::deleted(backend.as_ref(), limit, json)
         }
         Command::Restore { node, version } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::restore(backend.as_ref(), &node, version, &person())
+            match version {
+                Some(version) => history::restore(backend.as_ref(), &node, version, &person()),
+                None => history::bring_back(backend.as_ref(), &node, &person()),
+            }
         }
         Command::Markdown {
             action: MarkdownAction::Folder { dir, off },
@@ -551,6 +589,12 @@ fn run(cli: Cli) -> Result<()> {
         Command::Sources { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             sources::run(&paths, &space, action, &person())
+        }
+        Command::Sync { action } => sync::run(&paths, action),
+        Command::Team { action } => team::run(&paths, action),
+        Command::Share { action } => {
+            let space = cli.space.as_deref();
+            team::share(|| existing_space(&paths, space), space.is_some(), action)
         }
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),

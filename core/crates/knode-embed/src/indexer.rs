@@ -2,7 +2,10 @@
 
 use std::ops::ControlFlow;
 
-use knode_format::{ChunkVector, EmbeddingModel, Provenance, Space, StaleNode, embedding_text};
+use knode_format::{
+    ChunkVector, EmbeddingModel, EmbeddingModelSpec, Provenance, Space, StaleNode, TextChunk,
+    embedding_text,
+};
 
 use crate::{Embedder, Result};
 
@@ -189,16 +192,7 @@ impl<'a> Indexer<'a> {
     /// deletes the older model's data, and deletes orphan vectors. Returns whether it switched
     /// models and how many orphans it deleted, or `None` when nodes still wait.
     pub fn finish(&self, space: &mut Space, model: &EmbeddingModel) -> Result<Option<(bool, u64)>> {
-        if space.stale_node_count(model.id)? > 0 {
-            return Ok(None);
-        }
-        let in_use = space.embedding_model()?.map(|m| m.id);
-        let switched = in_use != Some(model.id);
-        if switched {
-            space.use_embedding_model(model.id, &self.by)?;
-        }
-        let orphans = space.delete_orphan_vectors(model.id)?;
-        Ok(Some((switched, orphans)))
+        finish(space, model, &self.by)
     }
 
     /// Embeds every node of the space that waits, in batches, then [`finish`](Self::finish)es.
@@ -252,6 +246,126 @@ impl<'a> Indexer<'a> {
             report.complete = true;
             report.switched = switched;
             report.orphans_deleted = orphans;
+        }
+        Ok(report)
+    }
+}
+
+fn finish(
+    space: &mut Space,
+    model: &EmbeddingModel,
+    by: &Provenance,
+) -> Result<Option<(bool, u64)>> {
+    if space.stale_node_count(model.id)? > 0 {
+        return Ok(None);
+    }
+    let in_use = space.embedding_model()?.map(|m| m.id);
+    let switched = in_use != Some(model.id);
+    if switched {
+        space.use_embedding_model(model.id, by)?;
+    }
+    let orphans = space.delete_orphan_vectors(model.id)?;
+    Ok(Some((switched, orphans)))
+}
+
+/// A few nodes that wait, embedded one chunk at a time: for a phone, where the system may stop the
+/// app at any moment and a long note takes many seconds.
+///
+/// It holds no space, so whoever has it can close the space, be suspended and go on later from the
+/// chunk where it stopped, with the same model loaded again.
+#[derive(Debug)]
+pub struct GradualBatch {
+    model: EmbeddingModel,
+    nodes: Vec<StaleNode>,
+    /// The chunks of every node, node after node.
+    chunks: Vec<TextChunk>,
+    /// How many chunks each node has.
+    counts: Vec<usize>,
+    /// What is embedded for each chunk.
+    texts: Vec<String>,
+    /// The vectors of the first chunks.
+    vectors: Vec<Vec<f32>>,
+}
+
+impl GradualBatch {
+    /// Reads at most `size` nodes that wait for the model `spec`, which is added to the space when
+    /// it is not there. With none left it [finishes](Indexer::finish) and returns `None`.
+    pub fn read(
+        space: &mut Space,
+        spec: &EmbeddingModelSpec,
+        size: usize,
+    ) -> Result<Option<GradualBatch>> {
+        let by = Provenance::system();
+        let model = space.add_embedding_model(spec, &by)?;
+        let nodes = space.stale_nodes(model.id, size.max(1))?;
+        if nodes.is_empty() {
+            finish(space, &model, &by)?;
+            return Ok(None);
+        }
+        let mut batch = GradualBatch {
+            model,
+            nodes: Vec::new(),
+            chunks: Vec::new(),
+            counts: Vec::new(),
+            texts: Vec::new(),
+            vectors: Vec::new(),
+        };
+        for node in nodes {
+            let chunks = node.chunks();
+            batch.counts.push(chunks.len());
+            batch.texts.extend(
+                chunks
+                    .iter()
+                    .map(|chunk| embedding_text(&node.title, chunk)),
+            );
+            batch.chunks.extend(chunks);
+            batch.nodes.push(node);
+        }
+        Ok(Some(batch))
+    }
+
+    /// Embeds the chunks left, asking `go_on` before each one, and returns whether all are
+    /// embedded. Called again, it goes on where it stopped.
+    pub fn embed(&mut self, embedder: &Embedder, go_on: impl Fn() -> bool) -> Result<bool> {
+        if embedder.model_spec() != self.model.spec {
+            return Err(crate::Error::invalid(
+                embedder.model_id(),
+                "it is not the model these notes wait for",
+            ));
+        }
+        while self.vectors.len() < self.texts.len() {
+            if !go_on() {
+                return Ok(false);
+            }
+            let text = self.texts[self.vectors.len()].as_str();
+            self.vectors.extend(embedder.embed(&[text])?);
+        }
+        Ok(true)
+    }
+
+    /// Stores the nodes whose chunks are all embedded, each in its own transaction. One that
+    /// changed since it was read is skipped and waits again.
+    pub fn store(&self, space: &mut Space) -> Result<BatchReport> {
+        let mut report = BatchReport::default();
+        let mut at = 0;
+        for (node, &count) in self.nodes.iter().zip(&self.counts) {
+            let range = at..at + count;
+            at += count;
+            let Some(vectors) = self.vectors.get(range.clone()) else {
+                break;
+            };
+            let chunks: Vec<ChunkVector> = self.chunks[range]
+                .iter()
+                .cloned()
+                .zip(vectors.iter().cloned())
+                .map(|(chunk, vector)| ChunkVector { chunk, vector })
+                .collect();
+            if space.store_chunks(self.model.id, node, &chunks)? {
+                report.stored += 1;
+                report.chunks += count as u64;
+            } else {
+                report.skipped += 1;
+            }
         }
         Ok(report)
     }
@@ -478,5 +592,74 @@ mod tests {
                 .len(),
             ids.len()
         );
+    }
+
+    #[test]
+    fn a_gradual_batch_goes_on_where_it_stopped() {
+        let (_model, embedder) = tiny("test");
+        let dir = tempfile::tempdir().unwrap();
+        let by = Provenance::person("Ada");
+        let mut space = Space::create(dir.path().join("a.knode"), "A").unwrap();
+        let long = "the cat sat far away from a dog. ".repeat(200);
+        space.create_node(NewNode::note("Long", long), &by).unwrap();
+        let path = space.path().to_path_buf();
+        let spec = embedder.model_spec();
+
+        let mut batch = GradualBatch::read(&mut space, &spec, 4).unwrap().unwrap();
+        drop(space);
+        let asked = std::cell::Cell::new(0);
+        let twice = || {
+            asked.set(asked.get() + 1);
+            asked.get() <= 2
+        };
+        assert!(!batch.embed(&embedder, twice).unwrap());
+        assert_eq!(batch.vectors.len(), 2);
+
+        let mut space = Space::open(&path).unwrap();
+        // A note half embedded is not stored.
+        assert_eq!(batch.store(&mut space).unwrap(), BatchReport::default());
+        assert!(batch.embed(&embedder, || true).unwrap());
+        let report = batch.store(&mut space).unwrap();
+        assert_eq!((report.stored, report.skipped), (1, 0));
+        assert!(report.chunks > 3);
+        assert!(GradualBatch::read(&mut space, &spec, 4).unwrap().is_none());
+
+        // The same vectors as the indexer of a computer.
+        let model = space.embedding_model().unwrap().unwrap();
+        let query = embedder.embed_query("a dog").unwrap();
+        let gradual = space.vector_search(model.id, &query, 5).unwrap();
+        let mut other = Space::create(dir.path().join("b.knode"), "B").unwrap();
+        let long = "the cat sat far away from a dog. ".repeat(200);
+        other.create_node(NewNode::note("Long", long), &by).unwrap();
+        Indexer::new(&embedder)
+            .run(&mut other, |_| ControlFlow::Continue(()))
+            .unwrap();
+        let model = other.embedding_model().unwrap().unwrap();
+        let whole = other.vector_search(model.id, &query, 5).unwrap();
+        assert!((gradual[0].distance - whole[0].distance).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_note_changed_while_a_gradual_batch_runs_waits_again() {
+        let (_model, embedder) = tiny("test");
+        let dir = tempfile::tempdir().unwrap();
+        let by = Provenance::person("Ada");
+        let mut space = Space::create(dir.path().join("a.knode"), "A").unwrap();
+        let node = space
+            .create_node(NewNode::note("Cat", "the cat sat"), &by)
+            .unwrap();
+        let spec = embedder.model_spec();
+        let mut batch = GradualBatch::read(&mut space, &spec, 4).unwrap().unwrap();
+        let update = NodeUpdate {
+            body: Some("the dog ran".into()),
+            ..Default::default()
+        };
+        space.update_node(&node.id, update, &by).unwrap();
+        assert!(batch.embed(&embedder, || true).unwrap());
+        assert_eq!(batch.store(&mut space).unwrap().skipped, 1);
+        assert!(GradualBatch::read(&mut space, &spec, 4).unwrap().is_some());
+
+        let (_other, other) = tiny("other");
+        assert!(batch.embed(&other, || true).is_err());
     }
 }

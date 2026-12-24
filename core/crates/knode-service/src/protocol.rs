@@ -53,6 +53,8 @@ pub mod methods {
     pub const LINKS_BACK: &str = "links.back";
     /// The `[[links]]` of a node that name no node yet.
     pub const LINKS_UNRESOLVED: &str = "links.unresolved";
+    /// The references in a node's text to other spaces that the caller can follow.
+    pub const LINKS_REFERENCES: &str = "links.references";
     /// Search by words, by meaning or both.
     pub const SEARCH: &str = "search";
     /// How far the open spaces are indexed for search by meaning. People only.
@@ -80,6 +82,8 @@ pub mod methods {
     pub const UNDO: &str = "undo";
     /// Puts a node back to one of its versions, or recovers a deleted node.
     pub const RESTORE: &str = "restore";
+    /// The nodes in Recently Deleted. People only.
+    pub const DELETED_LIST: &str = "deleted.list";
     /// Erases a node and every version of it, for good. People only.
     pub const PURGE: &str = "purge";
     /// Moves a project, the projects inside it and their nodes, with their history, to another
@@ -294,6 +298,8 @@ pub mod methods {
     pub const STORAGE_SUMMARY: &str = "storage.summary";
     /// What a space would take after adding some bytes, and whether to ask first.
     pub const STORAGE_CHECK: &str = "storage.check";
+    /// How much a space takes on the server it syncs through, and the limit there.
+    pub const STORAGE_CLOUD: &str = "storage.cloud";
     /// Changes the limits of a space.
     pub const STORAGE_CONFIGURE: &str = "storage.configure";
     /// The photos, videos and audio of a space, or those a source added, and what can be done.
@@ -306,6 +312,97 @@ pub mod methods {
     pub const STORAGE_DISCARDED: &str = "storage.discarded";
     /// Frees at once every file that was discarded or removed.
     pub const STORAGE_FREE: &str = "storage.free";
+
+    // Sync between a person's devices, people only.
+
+    /// What every `sync.*` method starts with.
+    pub const SYNC_PREFIX: &str = "sync.";
+    /// How sync is set up on this device, and how each space is doing.
+    pub const SYNC_STATUS: &str = "sync.status";
+    /// Adds a carrier with a new account. The first one gives the recovery phrase.
+    pub const SYNC_SET_UP: &str = "sync.set_up";
+    /// Adds a carrier that knows the account of the recovery phrase.
+    pub const SYNC_JOIN: &str = "sync.join";
+    /// The recovery phrase.
+    pub const SYNC_PHRASE: &str = "sync.phrase";
+    /// The spaces of the person that the carrier has.
+    pub const SYNC_SPACES: &str = "sync.spaces";
+    /// Starts syncing a space of this device.
+    pub const SYNC_ADD: &str = "sync.add";
+    /// Makes a package for a space the carrier has, and starts syncing it.
+    pub const SYNC_BRING: &str = "sync.bring";
+    /// Stops syncing a space on this device.
+    pub const SYNC_REMOVE: &str = "sync.remove";
+    /// Tries every space now.
+    pub const SYNC_NOW: &str = "sync.now";
+    /// Brings the file of an attachment that is not on this device yet.
+    pub const SYNC_FETCH: &str = "sync.fetch";
+    /// Notes that the person was told of the copies in Recently Deleted of notes erased elsewhere.
+    pub const SYNC_KEPT_SEEN: &str = "sync.kept_seen";
+    /// Stops one carrier on this device. Its spaces stay.
+    pub const SYNC_REMOVE_CARRIER: &str = "sync.remove_carrier";
+    /// Deletes a space from its server, for everyone. Its copies stay.
+    pub const SYNC_DELETE_SPACE: &str = "sync.delete_space";
+    /// Deletes the account of the person from a server, and stops that carrier.
+    pub const SYNC_DELETE_ACCOUNT: &str = "sync.delete_account";
+    /// Stops sync on this device, with every carrier, and forgets its secret.
+    pub const SYNC_STOP: &str = "sync.stop";
+    /// The devices of the person on the server.
+    pub const SYNC_DEVICES: &str = "sync.devices";
+    /// Signs another device of the person out of the server.
+    pub const SYNC_SIGN_OUT: &str = "sync.sign_out";
+    /// The name the others see, after changing it if there is a new one.
+    pub const SYNC_NAME: &str = "sync.name";
+
+    // The people of a space that syncs through a server, people only.
+
+    /// What every `team.*` method starts with.
+    pub const TEAM_PREFIX: &str = "team.";
+    /// Who is in a space, and who waits to be let in.
+    pub const TEAM_PEOPLE: &str = "team.people";
+    /// Makes an invitation for one person, and gives its link.
+    pub const TEAM_INVITE: &str = "team.invite";
+    /// The invitations nobody has used yet.
+    pub const TEAM_INVITES: &str = "team.invites";
+    /// Ends an invitation.
+    pub const TEAM_CANCEL_INVITE: &str = "team.cancel_invite";
+    /// What the link of an invitation is for.
+    pub const TEAM_LOOK: &str = "team.look";
+    /// Accepts an invitation, adding its server first when it is not a carrier.
+    pub const TEAM_ACCEPT: &str = "team.accept";
+    /// Lets in someone who waits.
+    pub const TEAM_LET_IN: &str = "team.let_in";
+    /// Says no to someone who waits.
+    pub const TEAM_REFUSE: &str = "team.refuse";
+    /// Changes what someone may do.
+    pub const TEAM_SET_ROLE: &str = "team.set_role";
+    /// Takes someone out, and locks what comes next with a new key.
+    pub const TEAM_REMOVE: &str = "team.remove";
+    /// Locks what comes next in a space with a new key, for when the one in use is missing.
+    pub const TEAM_CHANGE_KEY: &str = "team.change_key";
+    /// Leaves a space and stops syncing it here. Its content stays.
+    pub const TEAM_LEAVE: &str = "team.leave";
+    /// Makes someone else the owner; who asks stays as an admin.
+    pub const TEAM_PASS_OWNERSHIP: &str = "team.pass_ownership";
+    /// Who made some changes, by the signature that brought them.
+    pub const TEAM_AUTHORS: &str = "team.authors";
+
+    // Read-only links to a note or a space, people only.
+
+    /// What every `share.*` method starts with.
+    pub const SHARE_PREFIX: &str = "share.";
+    /// Makes a link that shows one note as it is now.
+    pub const SHARE_CREATE: &str = "share.create";
+    /// What the link of a space would show.
+    pub const SHARE_PREVIEW: &str = "share.preview";
+    /// Makes a link that shows the notes of a space, or of a project, as they are now.
+    pub const SHARE_CREATE_SPACE: &str = "share.create_space";
+    /// The links made here that show a note.
+    pub const SHARE_SHOWING: &str = "share.showing";
+    /// The links that work.
+    pub const SHARE_LIST: &str = "share.list";
+    /// Ends a link.
+    pub const SHARE_REVOKE: &str = "share.revoke";
 
     // Sources: importers and connectors, people only.
 
@@ -390,6 +487,9 @@ pub mod codes {
     /// Loro updates depend on edits the document does not have yet: send them from an earlier
     /// version.
     pub const MISSING_HISTORY: i64 = -32031;
+    /// Sync is not set up, or the folder or the server that carries it said no; `data.kind`
+    /// says which.
+    pub const SYNC: i64 = -32040;
 }
 
 /// An error answered by the service: a JSON-RPC error object.
@@ -505,6 +605,7 @@ impl From<knode_format::Error> for RpcError {
             }
             E::Io(_) | E::Sqlite(_) | E::Manifest(_) => (codes::STORAGE, "storage"),
             E::PersonOnly(_) => (codes::FORBIDDEN, "forbidden"),
+            E::ReadOnly => (codes::FORBIDDEN, "read_only_space"),
             _ => (codes::INTERNAL_ERROR, "internal"),
         };
         RpcError::new(code, message).with_kind(kind)
@@ -654,6 +755,10 @@ pub struct SpaceInfo {
     /// until it is, although its `capture.enabled` is not off.
     #[serde(default)]
     pub waits_for_setup: bool,
+    /// Whether other people have the space and capture is off on this device until its person
+    /// turns it on (`settings.set`, `capture.enabled` `on`).
+    #[serde(default)]
+    pub capture_asks: bool,
 }
 
 impl SpaceInfo {
@@ -667,6 +772,8 @@ impl SpaceInfo {
             created_at: manifest.created_at.clone(),
             nodes: space.node_count()?,
             waits_for_setup: crate::spaces::capture_waits_for_setup(space)?,
+            capture_asks: crate::spaces::capture_enabled(space)?
+                && space.capture_among_others()? == Some(false),
         })
     }
 }
@@ -801,6 +908,16 @@ pub(crate) struct NodeUpdateParams {
 pub(crate) struct NodeDeleteParams {
     pub space: PathBuf,
     pub id: NodeId,
+    pub by: Provenance,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PurgeParams {
+    pub space: PathBuf,
+    pub id: NodeId,
+    /// Erase it only if it is still in Recently Deleted with this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
     pub by: Provenance,
 }
 
@@ -956,6 +1073,13 @@ pub(crate) struct RecentParams {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct ProjectsParams {
     pub space: PathBuf,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct DeletedListParams {
+    pub space: PathBuf,
+    #[serde(default = "default_limit")]
+    pub limit: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

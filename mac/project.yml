@@ -17,6 +17,12 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
+    # The iCloud container, such as iCloud.com.example.knode. Empty: this build does not offer
+    # iCloud. One that has it also needs its entitlements and a provisioning profile: see
+    # apple/README.md.
+    KNODE_ICLOUD_CONTAINER: ""
+    # The keychain access group both apps have, for the recovery phrase in iCloud Keychain.
+    KNODE_KEYCHAIN_GROUP: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -29,6 +35,9 @@ settings:
 packages:
   KnodeBrand:
     path: "../brand/12 Code/swift/KnodeBrand"
+  # The folder of sync in the iCloud of the person.
+  KnodeCloudMirror:
+    path: ../apple/KnodeCloudMirror
   # whisper.cpp, for the languages Apple's speech recognition does not know.
   Whisper:
     path: Packages/Whisper
@@ -52,6 +61,7 @@ targets:
     dependencies:
       - package: KnodeBrand
       - package: Whisper
+      - package: KnodeCloudMirror
       - target: KnodeCore
       - target: KnodeCLI
       - target: KnodeShare
@@ -70,6 +80,13 @@ targets:
         CFBundleLocalizations: [en, es]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # `knode:` and the link of an invitation, for a page of a server that opens it in the app.
+        CFBundleURLTypes:
+          - CFBundleURLName: md.knode.Knode
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [knode]
+        KnodeICloudContainer: $(KNODE_ICLOUD_CONTAINER)
+        KnodeKeychainGroup: $(KNODE_KEYCHAIN_GROUP)
         NSContactsUsageDescription: Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac.
         NSMicrophoneUsageDescription: Knode records your microphone only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.
         NSCalendarsFullAccessUsageDescription: Knode reads the events of the calendars you choose, only after you connect the Calendar source to a space. It never changes your calendars, and the events stay on this Mac.
@@ -194,6 +211,8 @@ targets:
       - KnodeTests
     dependencies:
       - target: Knode
+      - package: KnodeCloudMirror
+        product: KnodeCloudMirrorTesting
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: md.knode.KnodeTests

@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use knode_format::{
-    ActorKind, ChangeOp, Error, FolderSpec, GrantLevel, ImportedNode, NewNode, NodeId, NodeUpdate,
-    Properties, Provenance, SCHEMA_VERSION, Space, Timestamp, actions, folder_kinds, link_kinds,
-    property_keys, setting_keys,
+    ActorKind, ChangeOp, Error, FolderSpec, Gone, GrantLevel, ImportedNode, NewNode, NodeId,
+    NodeUpdate, Properties, Provenance, SCHEMA_VERSION, Space, Timestamp, actions, folder_kinds,
+    link_kinds, property_keys, setting_keys,
 };
 use tempfile::TempDir;
 
@@ -531,15 +531,23 @@ fn purge_erases_a_node_and_its_versions() {
         space.purge(&node.id, &Provenance::system()),
         Err(Error::PersonOnly(_))
     ));
+    let ids = [node.id, other.id];
+    assert_eq!(space.gone(&ids).unwrap(), Gone::default());
+    space.delete_node(&node.id, &ada()).unwrap();
+    let delete = last_change(&space);
+    assert_eq!(space.gone(&ids).unwrap().deleted, [node.id]);
+    space.undo(delete, &ada(), false).unwrap();
     let purge = space.purge(&node.id, &ada()).unwrap();
     assert_eq!(purge.action, actions::NODE_PURGE);
+    let gone = space.gone(&ids).unwrap();
+    assert_eq!((gone.deleted, gone.erased), (vec![], vec![node.id]));
     assert_eq!(purge.detail, serde_json::json!({}));
     assert!(space.get_node(&node.id).unwrap().is_none());
     assert!(space.history(&node.id).unwrap().is_empty());
     assert!(space.link_history(&node.id).unwrap().is_empty());
     assert_eq!(space.unresolved_links(&other.id).unwrap(), ["Secret"]);
     // The changes stay, without content.
-    assert_eq!(space.changes_of(&node.id.to_string(), 10).unwrap().len(), 3);
+    assert_eq!(space.changes_of(&node.id.to_string(), 10).unwrap().len(), 5);
     assert!(space.change(edit).unwrap().unwrap().versions.is_empty());
 
     assert!(matches!(
@@ -978,4 +986,58 @@ fn undo_and_restore_bring_a_deleted_node_back_with_its_properties() {
             "{change:?}"
         );
     }
+}
+
+#[test]
+fn links_come_back_when_both_ends_were_deleted_in_any_order() {
+    for note_first in [true, false] {
+        let (_dir, mut space) = new_space();
+        let note = space
+            .create_node(NewNode::note("Note", ""), &ada())
+            .unwrap()
+            .id;
+        let other = space
+            .create_node(NewNode::note("Other", ""), &ada())
+            .unwrap()
+            .id;
+        let third = space
+            .create_node(NewNode::note("Third", ""), &ada())
+            .unwrap()
+            .id;
+        space.link(&note, &other, "related", &ada()).unwrap();
+        space.link(&note, &third, "related", &ada()).unwrap();
+        space.unlink_by(&note, &third, "related", &ada()).unwrap();
+        space.delete_node(&note, &ada()).unwrap();
+        space.delete_node(&other, &ada()).unwrap();
+        let mut back = [note, other];
+        if !note_first {
+            back.reverse();
+        }
+        for id in back {
+            let version = space.history(&id).unwrap().last().unwrap().seq;
+            space.restore(&id, version, &ada()).unwrap();
+        }
+        assert!(space.unlink_by(&note, &other, "related", &ada()).unwrap());
+        // The one a person took away stays away.
+        assert!(!space.unlink_by(&note, &third, "related", &ada()).unwrap());
+    }
+}
+
+#[test]
+fn erasing_from_an_old_list_erases_nothing() {
+    let (_dir, mut space) = new_space();
+    let id = space
+        .create_node(NewNode::note("Note", "one"), &ada())
+        .unwrap()
+        .id;
+    space.delete_node(&id, &ada()).unwrap();
+    let listed = space.deleted_nodes(10).unwrap()[0].version;
+    space.restore(&id, listed, &ada()).unwrap();
+    assert!(space.purge_deleted(&id, listed, &ada()).is_err());
+    assert_eq!(space.get_node(&id).unwrap().unwrap().body, "one");
+    space.delete_node(&id, &ada()).unwrap();
+    assert!(space.purge_deleted(&id, listed, &ada()).is_err());
+    let now = space.deleted_nodes(10).unwrap()[0].version;
+    space.purge_deleted(&id, now, &ada()).unwrap();
+    assert!(space.deleted_nodes(10).unwrap().is_empty());
 }

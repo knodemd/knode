@@ -171,6 +171,9 @@ fn a_project_moves_with_its_notes_links_history_files_and_folders() {
         .move_project(&s.acme, &mut s.team, &ada())
         .unwrap();
 
+    // They are not deleted: they live on there.
+    assert!(s.personal.deleted_nodes(10).unwrap().is_empty());
+
     // Same ids, bodies, tags and properties in the team space.
     for id in [s.acme, s.app, s.spec, s.plan] {
         assert!(s.team.get_node(&id).unwrap().is_some(), "{id}");

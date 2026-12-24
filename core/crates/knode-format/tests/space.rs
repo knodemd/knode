@@ -1120,7 +1120,8 @@ fn lists_what_was_deleted_until_it_is_back_or_purged() {
         deleted.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(),
         ["B", "A"]
     );
-    space.undo(deleted[1].change, &me(), false).unwrap();
+    assert!(deleted.iter().all(|d| d.until.is_none() && d.may_erase));
+    space.restore(&a.id, deleted[1].version, &me()).unwrap();
     assert_eq!(space.get_node(&a.id).unwrap().unwrap().title, "A");
     let left = space.deleted_nodes(10).unwrap();
     assert_eq!(left.iter().map(|d| d.id).collect::<Vec<_>>(), [b.id]);

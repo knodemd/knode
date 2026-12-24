@@ -95,6 +95,12 @@ final class SpaceStore: Sendable {
         try await run { try $0.search(query: query, limit: limit) }
     }
 
+    /// The same by words and by meaning together, when there is a meaning to look for and the space
+    /// is indexed.
+    func search(_ query: String, meaning: MeaningQuery?, limit: UInt32 = searchLimit) async throws -> MeaningResults {
+        try await run { try $0.searchByMeaning(query: query, meaning: meaning, limit: limit) }
+    }
+
     // MARK: Notes
 
     func node(_ id: Node.ID) async throws -> Node {
@@ -112,7 +118,10 @@ final class SpaceStore: Sendable {
         var by = author
         by.source = source
         let title = Self.linkable(title)
-        return try await run { [by] in try $0.createNode(title: title, body: body, by: by) }
+        let spaces = spaces
+        return try await run { [by] in
+            try $0.createNode(title: title, body: try $0.storingReferences(id: nil, body: body, spaces: spaces()), by: by)
+        }
     }
 
     /// A title as the core takes it: what `[[links]]` are written with cannot be in one.
@@ -125,7 +134,13 @@ final class SpaceStore: Sendable {
     func update(_ id: Node.ID, title: String?, body: String, over base: String) async throws -> Node {
         let author = author
         let title = title.flatMap(Self.title)
-        return try await run { try $0.updateNodeFrom(id: id, base: base, title: title, body: body, by: author) }
+        let spaces = spaces
+        return try await run {
+            let body = try $0.storingReferences(id: id, body: body, spaces: spaces())
+            // What was just stored by id is so in the text the writer started from too.
+            let base = try $0.storingReferences(id: id, body: base, spaces: spaces())
+            return try $0.updateNodeFrom(id: id, base: base, title: title, body: body, by: author)
+        }
     }
 
     /// A title to write, or nil for an empty one: the note keeps the one it has.
@@ -137,7 +152,26 @@ final class SpaceStore: Sendable {
     func update(_ id: Node.ID, title: String? = nil, body: String? = nil) async throws -> Node {
         let author = author
         let title = title.flatMap(Self.title)
-        return try await run { try $0.updateNode(id: id, title: title, body: body, by: author) }
+        let spaces = spaces
+        return try await run { core in
+            let body = try body.map { try core.storingReferences(id: id, body: $0, spaces: spaces()) }
+            return try core.updateNode(id: id, title: title, body: body, by: author)
+        }
+    }
+
+    /// Every space on this device, which a reference may lead to: they are all in one folder.
+    private var spaces: @Sendable () -> [String] {
+        let folder = url.deletingLastPathComponent()
+        return {
+            let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            return entries.filter { $0.pathExtension == "knode" }.map { $0.path(percentEncoded: false) }
+        }
+    }
+
+    /// The references in a note's text to notes of other spaces that lead somewhere on this device.
+    func references(of id: Node.ID) async throws -> [SpaceReference] {
+        let spaces = spaces
+        return try await run { try $0.references(id: id, spaces: spaces()) }
     }
 
     func setTags(_ tags: [String], of id: Node.ID) async throws -> Node {
@@ -163,6 +197,11 @@ final class SpaceStore: Sendable {
         try await run { try $0.nodeLinks(id: id) }
     }
 
+    /// The id of the last change to a note.
+    func lastChange(of id: Node.ID) async throws -> Int64? {
+        try await run { try $0.changesOf(id: id, limit: 1).first?.id }
+    }
+
     /// Every version of a note, newest first.
     func history(of id: Node.ID) async throws -> [NoteVersion] {
         try await run { try $0.history(id: id).reversed() }
@@ -171,6 +210,13 @@ final class SpaceStore: Sendable {
     func restore(_ id: Node.ID, to version: Int64) async throws -> Node {
         let author = author
         return try await run { try $0.restore(id: id, seq: version, by: author) }
+    }
+
+    /// Erases a deleted note, with every version of it, for good: nothing brings it back. Only
+    /// if it is still deleted at this version, the one the list gave.
+    func erase(_ id: Node.ID, version: Int64) async throws {
+        let author = author
+        try await run { try $0.purge(id: id, version: version, by: author) }
     }
 
     func createProject(named title: String) async throws -> Node {

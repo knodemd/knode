@@ -69,6 +69,10 @@ private struct ColumnsView: View {
         .onChange(of: model.section) { _, section in
             if section != nil, compact == .sidebar { compact = .content }
         }
+        .onChange(of: model.sheet) { _, sheet in
+            // An invitation opened from a link takes the place of the first run, which then goes on.
+            if sheet == nil, !model.library.settings.welcomed { model.sheet = .welcome }
+        }
         .sheet(item: $model.sheet) { sheet in
             Group {
                 switch sheet {
@@ -76,12 +80,17 @@ private struct ColumnsView: View {
                 case .settings: SettingsView()
                 case .newSpace: NewSpaceView()
                 case .record: RecordView()
+                case .sync: SyncView()
+                case .space: SpaceSheet { SpaceSyncScreen(space: model.space) }
+                case .people: SpaceSheet { PeopleScreen(space: model.space) }
+                case .invitation: OpenInvitationView()
                 }
             }
             .environment(model)
             .errorAlert(model)
             .knodeStyle()
         }
+        .offersToEndLinks(model)
         .errorAlert(model)
     }
 }
@@ -100,7 +109,8 @@ private struct ErrorAlert: ViewModifier {
         content
             .onAppear { model.screens.append(id) }
             .onDisappear { model.screens.removeAll { $0 == id } }
-            .alert("Something went wrong", isPresented: Binding { model.error != nil && model.screens.last == id } set: { if !$0 { model.error = nil } }) {
+            .alert(model.linksGoOn > 0 ? Text("\(model.linksGoOn) links go on working") : Text("Something went wrong"),
+                   isPresented: Binding { model.error != nil && model.screens.last == id } set: { if !$0 { model.error = nil; model.linksGoOn = 0 } }) {
                 Button("OK") {}
             } message: { Text(model.error ?? "") }
     }
@@ -111,7 +121,20 @@ private struct UnsavedBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let waiting = model.unsaved.failed.count
+        let stranded = model.stranded.count
+        let waiting = model.unsaved.failed.count - stranded
+        if stranded > 0 {
+            HStack(spacing: 10) {
+                Glyph(.show, points: 16, beside: .subheadline).foregroundStyle(Color.kMuted).accessibilityHidden(true)
+                Text("\(stranded) texts were written in a space you can only read now.").font(KFont.text(.subheadline, .medium))
+                Spacer(minLength: 0)
+                Button("Copy") { model.copyStranded() }.font(KFont.text(.subheadline, .semibold))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Color.kPanel)
+            .accessibilityElement(children: .contain)
+        }
         if waiting > 0 {
             HStack(spacing: 10) {
                 Glyph(.warning, points: 16, beside: .subheadline).foregroundStyle(Color.kDanger).accessibilityHidden(true)

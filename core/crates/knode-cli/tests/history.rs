@@ -290,6 +290,38 @@ fn notes_deleted_from_the_live_markdown_folder() {
 }
 
 #[test]
+fn recently_deleted_is_listed_and_a_note_brought_back() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    assert_eq!(sb.ok(&["deleted"]).trim(), "Nothing deleted.");
+    let (one, two) = {
+        let mut space = Space::open(sb.space("work")).unwrap();
+        let ada = Provenance::person("Ada");
+        let mut make = || {
+            let new = NewNode::note("Plan", "Ship.");
+            space.create_node(new, &ada).unwrap().id
+        };
+        (make(), make())
+    };
+    sb.ok(&["delete", &one.to_string(), "--yes"]);
+    let out = sb.ok(&["deleted"]);
+    assert!(line_with(&out, "\"Plan\"").contains(&one.to_string()));
+    let json: Value = serde_json::from_str(&sb.ok(&["deleted", "--json"])).unwrap();
+    assert_eq!(json[0]["id"], one.to_string());
+    assert!(json[0].get("until").is_none());
+
+    sb.ok(&["delete", &two.to_string(), "--yes"]);
+    let err = sb.fails(&["restore", "plan"]);
+    assert!(err.contains("2 deleted notes have the title"), "{err}");
+    let out = sb.ok(&["restore", &one.to_string()]);
+    assert_eq!(out.trim(), format!("Brought back \"Plan\" ({one})."));
+    sb.ok(&["restore", "plan"]);
+    assert_eq!(sb.ok(&["deleted"]).trim(), "Nothing deleted.");
+    let err = sb.fails(&["restore", "Plan"]);
+    assert!(err.contains("no deleted note"), "{err}");
+}
+
+#[test]
 fn delete_asks_first_and_undo_brings_the_note_back() {
     let sb = Sandbox::new();
     sb.ok(&["init", "work"]);

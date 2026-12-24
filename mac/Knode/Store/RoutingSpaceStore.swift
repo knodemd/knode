@@ -7,7 +7,7 @@ import Foundation
 /// Each open space remembers which of the two holds it. A space held by the service moves to the
 /// core when the service stops, and back when it starts again (`serviceDidStart()`); each move
 /// sends a `reload` change.
-public actor RoutingSpaceStore: SpaceStore {
+public actor RoutingSpaceStore: SpaceStore, SharedSpaceStore {
     enum Backend: Equatable { case service, core }
 
     private let service: ServiceSpaceStore
@@ -137,6 +137,12 @@ public actor RoutingSpaceStore: SpaceStore {
         try await route(space) { store in try await store.captureEnabled(in: space) }
     }
 
+    /// Only Knode Service captures, so without it there is nothing to ask.
+    public func captureAsks(in space: Space.ID) async throws -> Bool {
+        guard open[space]?.backend == .service else { return false }
+        return try await service.captureAsks(in: space)
+    }
+
     public func captureWaits(in space: Space.ID) async throws -> Bool {
         try await route(space) { store in try await store.captureWaits(in: space) }
     }
@@ -261,6 +267,10 @@ extension RoutingSpaceStore: MapStore, AttachmentStore {
         try await map(space) { store in try await store.links(of: node, in: space) }
     }
 
+    public func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference] {
+        try await map(space) { store in try await store.references(of: node, in: space) }
+    }
+
     public func link(from: Node.ID, to: Node.ID, kind: String, in space: Space.ID) async throws {
         try await map(space, retry: false) { store in try await store.link(from: from, to: to, kind: kind, in: space) }
     }
@@ -359,6 +369,14 @@ extension RoutingSpaceStore: DeletedNotesStore {
 
     public func deleteNode(_ id: Node.ID, in space: Space.ID) async throws {
         try await deleted(space, retry: false) { store in try await store.deleteNode(id, in: space) }
+    }
+
+    public func recentlyDeleted(in space: Space.ID) async throws -> [RecentlyDeletedNote] {
+        try await deleted(space) { store in try await store.recentlyDeleted(in: space) }
+    }
+
+    public func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws {
+        try await deleted(space, retry: false) { store in try await store.eraseNode(id, version: version, in: space) }
     }
 
     private func deleted<T: Sendable>(_ space: Space.ID, retry: Bool = true, _ work: (any DeletedNotesStore) async throws -> T) async throws -> T {

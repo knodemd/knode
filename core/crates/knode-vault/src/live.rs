@@ -546,6 +546,18 @@ impl LiveFolder {
             }
         }
 
+        if space.is_read_only()? {
+            // The folder goes on showing what others write. An edited file stays as it is, and
+            // is read if the person can write in the space again.
+            let reason = "you can only read this space: the change stays in the file";
+            report
+                .skipped
+                .extend(changed.into_iter().map(|(path, ..)| Skipped {
+                    path,
+                    reason: reason.into(),
+                }));
+            return Ok(report);
+        }
         let mut import = ImportReport::default();
         let mut batch = Batch::new(&dir, &others);
         let mut claimed: HashSet<String> = HashSet::new();

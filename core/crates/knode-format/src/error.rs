@@ -11,7 +11,7 @@ pub enum Error {
     Io(#[from] std::io::Error),
     /// `knode.db` returned an error.
     #[error("database error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
+    Sqlite(#[source] rusqlite::Error),
     /// `manifest.json` is missing a field or is not valid JSON.
     #[error("invalid manifest.json: {0}")]
     Manifest(String),
@@ -97,6 +97,38 @@ pub enum Error {
     /// Only a person may do this, never an agent.
     #[error("only a person can {0}")]
     PersonOnly(String),
+    /// The person may only read this space, which others share with them.
+    #[error("you can read this space but not change it: ask its owner to make you an editor")]
+    ReadOnly,
+}
+
+/// What the triggers of a space that is only read say (see [`Space::set_read_only`]).
+///
+/// [`Space::set_read_only`]: crate::Space::set_read_only
+pub(crate) const READ_ONLY: &str = "knode: read only";
+
+impl Error {
+    /// Whether it is about what was to be written, and not about the disk, the database or
+    /// another program: it would be the same the next time.
+    pub(crate) fn is_of_content(&self) -> bool {
+        use rusqlite::ErrorCode::{ConstraintViolation, TooBig, TypeMismatch};
+        match self {
+            Error::Invalid(_) => true,
+            Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)) => {
+                matches!(e.code, ConstraintViolation | TooBig | TypeMismatch)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        match &e {
+            rusqlite::Error::SqliteFailure(_, Some(why)) if why == READ_ONLY => Error::ReadOnly,
+            _ => Error::Sqlite(e),
+        }
+    }
 }
 
 /// A `Result` whose error is [`Error`].

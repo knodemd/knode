@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 import Observation
 
 /// A sheet over the main window.
@@ -16,6 +17,10 @@ enum SpaceSheet: Identifiable, Hashable {
     case access(URL)
     /// The folders that feed the space, and whether it captures.
     case folders(URL)
+    /// Whether the space goes to other devices, and the people in it.
+    case sync(URL)
+    /// Recently Deleted: the notes of the space that can be brought back.
+    case deleted(URL)
 
     var id: Self { self }
 }
@@ -93,6 +98,8 @@ final class AppModel {
     var parentToChange: ParentChoice?
     /// The note the person asked to delete, while they confirm.
     var noteToDelete: NoteDeletion?
+    /// A note just deleted that some links still show.
+    var linksLeft: LinksLeft?
     /// The note deleted last in the selected space, which `undoDeleteNote()` brings back.
     private(set) var lastDeletedNote: NoteDeletion?
     private(set) var selectedSpaceID: Space.ID?
@@ -134,26 +141,32 @@ final class AppModel {
     /// Whether projects of the selected space can move: not those of the example space, which is
     /// kept in memory, and only when there is another space.
     var canMoveProjects: Bool {
-        guard let space = selectedSpaceID, !exampleSpaceIDs.contains(space) else { return false }
+        guard !isReadOnly, let space = selectedSpaceID, !exampleSpaceIDs.contains(space) else { return false }
         return !moveDestinations.isEmpty
     }
 
+    /// The spaces something can be put into: a shared one the person can only read is not among them.
+    var writableSpaces: [SpaceItem] {
+        sidebarSpaces.filter { !$0.isExample && !$0.isMissing && sync?.isReadOnly($0.url) != true }
+    }
+
     private var moveDestinations: [SpaceItem] {
-        sidebarSpaces.filter { !$0.isExample && !$0.isMissing && $0.url.standardizedFileURL != selectedSpace?.url?.standardizedFileURL }
+        writableSpaces.filter { $0.url.standardizedFileURL != selectedSpace?.url?.standardizedFileURL }
     }
 
     /// Opens the sheet that moves a project to another space.
     func askToMove(_ project: ProjectSummary) {
         guard canMoveProjects, let space = selectedSpace, let url = space.url,
               let store = store(for: space.id) as? any ProjectMovingStore else { return }
-        let move = ProjectMoveModel(project: project, space: space, url: url, destinations: moveDestinations, store: store)
+        let syncs = sync?.entry(for: url).map { !$0.isGone } ?? false
+        let move = ProjectMoveModel(project: project, space: space, url: url, destinations: moveDestinations, syncs: syncs, store: store)
         move.didChange = { [weak self] in if self?.selectedSpaceID == space.id { await self?.reload() } }
         projectToMove = move
     }
 
     /// Whether the project a node is part of can be changed.
     var canChangeParent: Bool {
-        guard let space = selectedSpaceID else { return false }
+        guard !isReadOnly, let space = selectedSpaceID else { return false }
         return !projects.isEmpty && !exampleSpaceIDs.contains(space) && mapStore(for: space) != nil
     }
 
@@ -250,6 +263,25 @@ final class AppModel {
     var selectedSpace: Space? { spaces.first { $0.id == selectedSpaceID } }
 
     /// True when the selected space is the example space, kept in memory.
+    /// Sync on this Mac, when the app has it.
+    @ObservationIgnored var sync: SyncModel?
+
+    /// An invitation to open, such as one the system handed over.
+    var invitation: OpenInviteModel?
+    /// The note a link to share is made for.
+    var noteToShare: NoteDeletion?
+    /// Whether a server of the person makes links to notes.
+    var canShareNotes: Bool { !isShowingExample && sync?.sharesNotes.isEmpty == false }
+
+    /// Opens the link of an invitation. The link is a secret: it is not written anywhere.
+    func openInvitation(_ link: String) {
+        guard let sync else { return }
+        invitation = OpenInviteModel(link: link, sync: sync)
+    }
+
+    /// Whether the person may only read the selected space, because of their role in it.
+    var isReadOnly: Bool { sync?.isReadOnly(selectedSpace?.url) ?? false }
+
     var isShowingExample: Bool {
         selectedSpaceID.map(exampleSpaceIDs.contains) ?? false
     }
@@ -351,9 +383,8 @@ final class AppModel {
             errorMessage = SpaceStoreError.invalid(String(localized: "a space needs a name")).localizedDescription
             return
         }
-        // A file name cannot hold `/` or `:`; the space keeps the name as typed.
-        let fileName = name.replacing("/", with: "-").replacing(":", with: "-")
-        let url = folder.appending(path: "\(fileName).knode", directoryHint: .isDirectory)
+        // The space keeps the name as typed, also what a file name cannot hold.
+        let url = folder.appending(path: KnodeCore.packageName(name: name), directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -774,7 +805,7 @@ final class AppModel {
 
     /// Creates an empty note at the top of the list and opens it.
     func createNode() async {
-        guard let space = selectedSpaceID else { return }
+        guard !isReadOnly, let space = selectedSpaceID else { return }
         do {
             let node = try await store(for: space).createNode(in: space, title: String(localized: "Untitled"), body: "")
             searchText = ""
@@ -786,8 +817,27 @@ final class AppModel {
         }
     }
 
+    /// The references of a note to notes of other spaces that lead somewhere on this Mac.
+    func references(of node: Node.ID, in space: Space.ID) async -> [CrossReference] {
+        (try? await mapStore(for: space)?.references(of: node, in: space)) ?? []
+    }
+
+    /// Opens the note of another space a reference of the open note leads to. Looked up again: it
+    /// may be gone since the note was drawn, and then nothing opens.
+    func openReference(_ target: CrossReference.Target) async {
+        guard let from = editor?.nodeID, let space = editor?.spaceID,
+              let found = await references(of: from, in: space).first(where: { $0.target == target }) else { return }
+        await selectSpace(at: found.spaceURL)
+        guard selectedSpace?.id == found.target.space else { return }
+        await openNode(found.target.node)
+    }
+
     /// Opens the note a `[[Title]]` link points to, if there is one.
     func openLinkedNode(titled title: String) async {
+        if let target = CrossReference.target(of: title) {
+            await openReference(target)
+            return
+        }
         guard let space = selectedSpaceID else { return }
         // `[[Transcript#00:12:03]]` opens the transcript at that moment of the audio.
         let (title, moment) = Moment.split(title)
@@ -834,7 +884,7 @@ final class AppModel {
 
     /// Whether notes of the selected space can be deleted: not those of the example space.
     var canDeleteNotes: Bool {
-        guard let space = selectedSpaceID else { return false }
+        guard !isReadOnly, let space = selectedSpaceID else { return false }
         return store(for: space) is any DeletedNotesStore
     }
 
@@ -854,12 +904,29 @@ final class AppModel {
             try await deleter.deleteNode(id, in: space)
             guard space == selectedSpaceID else { return }
             lastDeletedNote = deletion
+            if let sync, let url = selectedSpace?.url {
+                let links = await sync.links(showing: id, in: url)
+                if !links.isEmpty { linksLeft = LinksLeft(note: deletion, links: links) }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
         await reload()
         graph?.reloadSoon()
         await deletedNotes?.load()
+    }
+
+    /// Recently Deleted of a space, which is selected first.
+    func recentlyDeleted(at url: URL) async -> RecentlyDeletedModel? {
+        await selectSpace(at: url)
+        guard let space = selectedSpace, space.url == url, let store = store(for: space.id) as? any DeletedNotesStore & SpaceStore else { return nil }
+        let model = RecentlyDeletedModel(spaceID: space.id, store: store)
+        model.onChange = { [weak self] in
+            await self?.reload()
+            self?.graph?.reloadSoon()
+        }
+        await model.load()
+        return model
     }
 
     /// Undoes the last delete through the history and opens the note again.
@@ -895,14 +962,16 @@ final class AppModel {
     /// Undo Last Change. Returns false when there was nothing of theirs to undo.
     @discardableResult
     func undoLastChange() async -> Bool {
-        await history?.undoLastChange() ?? false
+        guard !isReadOnly else { return false }
+        return await history?.undoLastChange() ?? false
     }
 
     /// Redoes the change this person undid last in the open note: Edit > Redo Last Change.
     /// Returns false when there was nothing to redo.
     @discardableResult
     func redoLastChange() async -> Bool {
-        await history?.redoLastChange() ?? false
+        guard !isReadOnly else { return false }
+        return await history?.redoLastChange() ?? false
     }
 
     private func makeHistory() {
@@ -916,6 +985,12 @@ final class AppModel {
         // Unsaved edits are saved first, so the history has them and an undo sees them.
         history.willChange = { [weak editor] in await editor?.save() }
         history.didChange = { [weak self] in await self?.reloadEditor() }
+        if let sync, let url = knownSpaceURL(editor.spaceID) {
+            history.signers = { changes in
+                guard sync.server(for: url) != nil else { return [] }
+                return (try? await sync.client.authors(of: changes, in: url)) ?? []
+            }
+        }
         history.spaceURL = { [weak self] id in self?.knownSpaceURL(id) }
         history.didUndoMove = { [weak self] in
             await self?.openNode(nil)
@@ -964,6 +1039,7 @@ final class AppModel {
         guard mode == .graph, let space = selectedSpaceID, let store = mapStore(for: space) else { return }
         if graph == nil || graph?.spaceID != space {
             let graph = GraphModel(spaceID: space, store: store)
+            graph.isReadOnly = { [weak self] in self?.isReadOnly ?? false }
             graph.onOpen = { [weak self] id in
                 guard let self else { return }
                 Task {
@@ -980,7 +1056,7 @@ final class AppModel {
 
     /// Creates an empty canvas and opens it.
     func createCanvas() async {
-        guard let space = selectedSpaceID, let store = mapStore(for: space) else { return }
+        guard !isReadOnly, let space = selectedSpaceID, let store = mapStore(for: space) else { return }
         do {
             let view = try await store.createCanvas(title: String(localized: "Untitled Canvas"), in: space)
             searchText = ""
@@ -996,6 +1072,7 @@ final class AppModel {
     private func makeCanvas(for node: Node, in space: Space.ID) -> CanvasModel? {
         guard node.kind == NodeKind.canvas, let store = mapStore(for: space) else { return nil }
         let canvas = CanvasModel(spaceID: space, nodeID: node.id, store: store)
+        canvas.isReadOnly = { [weak self] in self?.isReadOnly ?? false }
         canvas.onOpen = { [weak self] id in Task { await self?.openNode(id) } }
         Task { await canvas.load() }
         return canvas
@@ -1007,6 +1084,7 @@ final class AppModel {
             return
         }
         let links = NoteLinksModel(spaceID: editor.spaceID, nodeID: editor.nodeID, store: store)
+        links.isReadOnly = { [weak self] in self?.isReadOnly ?? false }
         links.didChange = { [weak self] in
             self?.graph?.reloadSoon()
             await self?.canvas?.load()
@@ -1035,13 +1113,17 @@ final class AppModel {
             return
         }
         let attachments = NoteAttachmentsModel(spaceID: editor.spaceID, nodeID: editor.nodeID, store: store)
+        attachments.isReadOnly = { [weak self] in self?.isReadOnly ?? false }
+        if let sync, let url = knownSpaceURL(editor.spaceID), sync.entry(for: url) != nil {
+            attachments.fetch = { hash in (try? await sync.client.fetch(hash, in: url)) ?? false }
+        }
         self.attachments = attachments
         // The preview shows the attached images and PDFs where the body names them.
         Task { await attachments.load() }
     }
 
     /// Whether files can be attached to the open note: not in the example space.
-    var canAttach: Bool { attachments != nil }
+    var canAttach: Bool { attachments != nil && !isReadOnly }
 
     /// Attaches files to the open note and returns the names to show them by, those the body
     /// does not show yet. Files dropped in the text go where they were dropped; elsewhere, use
@@ -1201,7 +1283,8 @@ final class AppModel {
             let space = try await openedSpace(at: url)
             let store = store(for: space.id)
             guard let storage = store as? any SpaceStorage else { return nil }
-            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore, media: store as? any SpaceMediaStore) { [weak self] node in
+            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore, media: store as? any SpaceMediaStore,
+                                     cloud: { [weak self] in await self?.sync?.cloudStorage(of: url) }) { [weak self] node in
                 await self?.selectSpace(at: url)
                 await self?.openNode(node)
             }
@@ -1217,6 +1300,7 @@ final class AppModel {
             let space = try await openedSpace(at: url)
             let folders = SpaceFoldersModel(space: space, store: store(for: space.id))
             folders.spaceURL = url
+            folders.isShared = sync?.server(for: url) != nil
             folders.captureSpaces = { [settings] in settings.captureSpaces() }
             folders.projectsChanged = { [weak self] in
                 if self?.selectedSpaceID == space.id { await self?.reload() }
@@ -1269,6 +1353,13 @@ extension AppModel {
         guard let space = selectedSpaceID else { return "" }
         return (try? await store(for: space).node(id, in: space).body) ?? ""
     }
+}
+
+/// The links of this Mac that still show a note that was deleted.
+struct LinksLeft: Identifiable, Hashable {
+    var note: NoteDeletion
+    var links: [SharedNote]
+    var id: Node.ID { note.id }
 }
 
 /// A note to delete, or deleted last: its id and its title when it was deleted.

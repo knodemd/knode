@@ -64,6 +64,9 @@ struct SpacesSettingsView: View {
                     .padding(.horizontal, KSpace.x1)
                     if let folders, folders.spaceID == model.space(at: selection ?? URL(filePath: "/"))?.id {
                         SpaceFoldersForm(folders: folders)
+                        if let sync = model.sync, let selection {
+                            SpaceSyncForm(sync: sync, space: selection, name: folders.spaceName)
+                        }
                         if let storage, storage.spaceID == folders.spaceID {
                             SpaceStorageSection(model: storage)
                         }
@@ -95,7 +98,11 @@ struct SpaceFoldersForm: View {
         VStack(alignment: .leading, spacing: KSpace.x6) {
             KSettingsSection(String(localized: "Capture")) {
                 KSettingToggle(String(localized: "Capture agent conversations into this space"),
-                               detail: folders.captureWaits
+                               detail: folders.captureAsks
+                                   ? String(localized: "Off, because other people have this space. If you turn it on, they can read the conversations with agents you keep in it from now on.")
+                                   : folders.captures && folders.isShared
+                                   ? String(localized: "On. The other people in \(folders.spaceName) can read what is captured into it.")
+                                   : folders.captureWaits
                                    ? String(localized: "Waiting until \(folders.spaceName) is set up. Turn it on to keep your conversations from now on, or add a folder or a note.")
                                    : String(localized: "Off, nothing captured is written to \(folders.spaceName), whatever its folders say."),
                                isOn: Binding(get: { folders.captures }, set: { on in Task { await folders.setCaptureEnabled(on) } }))

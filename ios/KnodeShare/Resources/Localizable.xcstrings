@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ could not be read as an image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer %@ como imagen."
+          }
+        }
+      }
+    },
     "%lld of %lld items couldn't be read, and will not be saved." : {
       "localizations" : {
         "en" : {
@@ -234,12 +244,22 @@
         }
       }
     },
-    "%@ could not be read as an image." : {
+    "You can only read the spaces on this device. Make one of your own in Knode to save here." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha podido leer %@ como imagen."
+            "value" : "Solo puedes leer los espacios de este dispositivo. Crea uno tuyo en Knode para guardar aquí."
+          }
+        }
+      }
+    },
+    "You can only read this space. Ask someone who owns it to let you edit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo puedes leer este espacio. Pide a quien sea propietario que te deje editar."
           }
         }
       }

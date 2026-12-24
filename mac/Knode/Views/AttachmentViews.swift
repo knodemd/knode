@@ -125,7 +125,7 @@ private struct AttachmentCard: View {
                     NSPasteboard.general.setString(attachment.embed, forType: .string)
                 },
                 .divider,
-                .action(String(localized: "Remove attachment"), icon: .delete, isDestructive: true) {
+                .action(String(localized: "Remove attachment"), icon: .delete, isDestructive: true, isEnabled: !attachments.isReadOnly()) {
                     Task { await attachments.remove(attachment) }
                 },
             ]
@@ -133,7 +133,7 @@ private struct AttachmentCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: "Open") { attachments.open(attachment) }
         .accessibilityAction(named: "Show in Finder") { attachments.reveal(attachment) }
-        .accessibilityAction(named: "Remove") { Task { await attachments.remove(attachment) } }
+        .accessibilityAction(named: "Remove") { if !attachments.isReadOnly() { Task { await attachments.remove(attachment) } } }
     }
 }
 

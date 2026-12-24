@@ -59,14 +59,14 @@ struct MediaMenuItems: View {
             guard !urls.isEmpty else { return }
             Task { await media.addToSelectedSpace(urls, model: model) }
         }
-        .disabled(model.selectedSpace?.url == nil || media.isAdding)
+        .disabled(model.selectedSpace?.url == nil || model.isReadOnly || media.isAdding)
 
         Button("Add Recording or Video…") {
             let urls = MediaPanels.chooseRecordings()
             guard !urls.isEmpty else { return }
             Task { await media.addToSelectedSpace(urls, model: model) }
         }
-        .disabled(model.selectedSpace?.url == nil || media.isAdding)
+        .disabled(model.selectedSpace?.url == nil || model.isReadOnly || media.isAdding)
     }
 }
 
@@ -82,7 +82,7 @@ struct MediaDropTarget: ViewModifier {
                 if isTargeted { DropHighlight() }
             }
             .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
-                guard model.selectedSpace?.url != nil, DroppedItems.hasFiles(providers) else { return false }
+                guard model.selectedSpace?.url != nil, !model.isReadOnly, DroppedItems.hasFiles(providers) else { return false }
                 Task {
                     let urls = await DroppedItems.fileURLs(providers)
                     guard MediaImporter.accepts(urls) else { return }

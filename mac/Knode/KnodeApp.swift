@@ -42,6 +42,16 @@ struct KnodeApp: App {
             preferences: testing ? nil : .standard
         )
         _model = State(initialValue: model)
+        // Sync is done by Knode Service; the app shows it and mirrors its folder in iCloud.
+        let sync = SyncModel(cloud: .live(), preferences: testing ? nil : .standard)
+        sync.spacesFolder = { [model] in model.settings.spacesFolder }
+        sync.didBring = { [weak model] url in
+            guard let model else { return }
+            try? model.settings.rememberSpace(url)
+            model.refreshKnownSpaces()
+        }
+        model.sync = sync
+        if !testing { sync.start() }
         // The one pipeline that transcribes and summarises recordings on this Mac: the meetings
         // recorded here and those that connectors bring in, such as voice memos.
         let recordings = RecordingsProcessor(
@@ -157,7 +167,9 @@ struct KnodeApp: App {
                     appDelegate.installer.whenReadyOnFirstRun { [model] in model.showConnectAgents() }
                 }
                 .onOpenURL { url in
-                    if !model.incoming.take(url) { Task { await model.openSpace(at: url) } }
+                    if url.scheme?.lowercased() == "knode" {
+                        if let link = OpenInviteModel.link(in: url.absoluteString) { model.openInvitation(link) }
+                    } else if !model.incoming.take(url) { Task { await model.openSpace(at: url) } }
                 }
                 // Back from the terminal or an agent: list the spaces made meanwhile.
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -370,18 +382,21 @@ struct SpaceCommands: Commands {
                 Task { await model.createNode() }
             }
             .keyboardShortcut("n")
-            .disabled(model.selectedSpaceID == nil)
+            .disabled(model.selectedSpaceID == nil || model.isReadOnly)
 
             Button("New Canvas") {
                 Task { await model.createCanvas() }
             }
             .keyboardShortcut("n", modifiers: [.command, .option])
-            .disabled(!model.hasMap)
+            .disabled(!model.hasMap || model.isReadOnly)
 
             Button("New Space…") {
                 model.sheet = .newSpace
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
+
+            Button("Open Invitation…") { model.openInvitation("") }
+                .disabled(model.sync == nil)
 
             Divider()
             MediaMenuItems(model: model, media: media)
@@ -431,13 +446,13 @@ struct SpaceCommands: Commands {
                 Task { if await !model.undoLastChange() { NSSound.beep() } }
             }
             .keyboardShortcut("z", modifiers: [.command, .option])
-            .disabled(model.editor == nil)
+            .disabled(model.editor == nil || model.isReadOnly)
 
             Button("Redo Last Change to Note") {
                 Task { if await !model.redoLastChange() { NSSound.beep() } }
             }
             .keyboardShortcut("z", modifiers: [.command, .option, .shift])
-            .disabled(model.editor == nil)
+            .disabled(model.editor == nil || model.isReadOnly)
 
             Button(model.lastDeletedNote.map { String(localized: "Undo Delete of “\($0.title)”") } ?? String(localized: "Undo Delete Note")) {
                 Task { await model.undoDeleteNote() }

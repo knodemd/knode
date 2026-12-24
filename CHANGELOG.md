@@ -14,6 +14,87 @@ belongs to, newest first.
 
 #### Added
 
+- **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
+  another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
+  add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.
+  Knode Service keeps them the same, also after days offline: edits of the same note on two devices
+  are both kept, and the history says who made each one, everywhere.
+- **What carries your spaces can read nothing**: everything is encrypted and signed on your device,
+  and a signed log says who is in a space and with which keys, so a carrier cannot add anyone or
+  choose a key. Agents cannot set sync up, stop it or see the recovery phrase.
+- **A copy is never taken for the original**: a space put back from a backup, a package copied to
+  another computer, or a folder that is still downloading neither brings old text back nor loses new
+  one. `knode sync status` says up to date only when everything the other devices made is here.
+- **Recently Deleted on the Mac and in the command**: Space > Recently Deleted lists the notes you
+  deleted, with their text, and brings one back or erases it for good. `knode deleted` lists them
+  and `knode restore <note>` brings one back. When someone erases for good a note you had changed on
+  this device, Knode tells you and your copy is there for 30 days.
+- **Erase a note for good on the iPhone**, from Recently Deleted, after asking. On every device,
+  nothing is erased if the note came back while the list was open.
+- **Links come back when both notes were deleted**, whichever is brought back first.
+- **A first run on the iPhone for people new to Knode**: start a space with the name you want, bring
+  the one of your Mac, or open an invitation.
+- **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the
+  Mac, or the sync of a space on the iPhone. It opens in a browser without an account and shows a copy of the
+  titles and the text of that moment, never the attached files. Only notes, decisions, ideas and projects go
+  in. The text of imported documents, web pages and books stays out, like projects imported from claude.ai
+  (they have the text of their files), conversations, messages, events, people, photos and recordings, unless
+  you include them; then Knode counts them and names the first documents. The link is made only of what you
+  saw: if a word of it changed meanwhile, you look again. A note too long for a link is named, never cut. The
+  key is only in the link. Anyone in a space, also a reader, can make such a link, and its owners do not see it: Knode
+  says so where you share, invite and give a role.
+- **Links do not outlive what you erase**: deleting a note says which links made on that device still show it
+  and offers to end them. Erasing a note for good ends them, as soon as the server answers, also when you erase
+  it on another device or after moving it to another space. A link counts as ended only when its server says
+  so. With the server away, the list still shows the links made on that device. Before you stop sync or
+  remove a server, Knode says how many links go on working, which that device can't end after, and
+  offers to end them first (`--end-links`). Links made on other devices are not known when you delete, and those of other
+  people never.
+- **How much room your spaces take on their server**, and how much is left, in `knode spaces storage`, Settings
+  > Spaces on the Mac and the sync of a space on the iPhone. `knode import` and adding files on the Mac ask first
+  when they would not fit there.
+- **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
+  Changes arrive within seconds. If the server is put back from an old backup, your devices give it
+  what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.
+- **Several carriers at once**: your own spaces through a folder and those of a team through its server, on the
+  same device and with one recovery phrase. Each space goes through one, and a carrier that does not
+  answer delays no other. An invitation to a server you do not use yet adds it.
+- **Ways out**: `knode team refuse` says no to someone who waits, `knode sync delete-space` deletes a space from
+  its server for everyone, and `knode sync delete-account` deletes your account there. Copies stay on the
+  devices, and what was deleted says so and stops trying.
+- **Nobody comes into a space with the name of another**: each account has a short code, and Knode asks you to
+  compare it before you let someone in, make them an admin or pass the space on. An invitation lets in one
+  person, with the role you chose, whatever the server says.
+- **No single admin and no server can lock you out of a space**: a missing key holds back only what is locked
+  with it, `knode sync status` says who made it, and `knode team new-key` puts a new one.
+- **A text that is not one stops nobody**: what others send is checked before it is merged. Bytes made to end
+  Knode, or to take its memory, are left out once and the rest goes on syncing. If Knode gives up on a text for
+  another reason, it says so.
+- **No editor can silence a colleague**: someone who can write in a space, with a changed program, cannot make
+  what others write stop reaching the rest, write under their name, or make their devices send everything again. This
+  also holds after a server is put back from a backup, when what only an editor still has reaches everyone.
+- **A server put back from a backup repeats no text**: what it lost comes back once, whoever of the space has
+  it, in whatever order they come back and however late.
+- **Erasing a note for good also clears it from changes that were still waiting** on your devices.
+- **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
+  with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
+  out, leave, or pass the space on. Whoever is taken out gets nothing that comes next, which has a new
+  key. A reader's copy cannot be changed by the person or their agents. The history says who made each
+  change.
+- **A link to one note**: `knode share note <note>` makes a link that shows it in a browser to whoever
+  has it, with nothing to install. `knode share list` and `knode share stop` end it.
+- **Nothing of yours goes to others by accident**: in a space with other people, conversations are
+  captured only after each person says so on their own device, folder by folder. Inviting the first
+  person stops capture and connectors there, and says it, until you turn them on again.
+- **No work is lost when someone erases a note for good**: what they had not seen of your edits stays
+  with you as a new note. With other people in a space, only its owner and admins can erase for good.
+- Notes of any size sync, and one that a server does not take is named and does not stop the rest.
+- Someone who can only read a space goes on getting what others write in the live Markdown folder.
+- Agents go on writing during the first sync of a large space.
+- Attached files come when they are asked for: `knode sync fetch`. Two files with one name are both
+  kept.
+- `sync.*` in the protocol of Knode Service, and `KnodeSync` in the library of the apps, with a
+  carrier the app gives, such as iCloud.
 - **Knode for iPhone and iPad**: read, search and write your spaces with a native app on the same
   core as the Mac. Notes read with their links, backlinks, photos, audio, video and PDFs; tasks are
   ticked with a tap; writing saves itself. Tags, projects, the history of every note and Recently
@@ -25,7 +106,10 @@ belongs to, newest first.
 - **Nothing you write on the iPhone is lost**: when a note can't be saved, Knode says so, keeps the
   text and tries again. What reaches a note while you type in it, such as a transcript, stays too.
 
-Sync is not in yet: a space stays on the device it was made on.
+#### Changed
+
+- Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
+  after that. Several programs can do it at the same moment: one moves the space and the rest wait.
 
 ### v0.4 - Capture life (in progress)
 

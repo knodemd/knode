@@ -1,8 +1,15 @@
 //! The `knode.db` schema and its migrations.
 
+use std::time::Duration;
+
 use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{Error, Result};
+
+/// How long a write waits for the one of another program.
+const BUSY: Duration = Duration::from_secs(5);
+/// How long opening an old space waits for another program that is bringing it up to date.
+const MIGRATION_BUSY: Duration = Duration::from_secs(120);
 
 /// Every migration, in order. Migration `n` (from 1) takes the database from schema version
 /// `n - 1` to `n`; the schema version is SQLite's `user_version`.
@@ -12,13 +19,16 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0003-v02.sql"),
     include_str!("sql/0004-v03.sql"),
     include_str!("sql/0005-search-path.sql"),
+    include_str!("sql/0006-sync.sql"),
 ];
 
 /// The schema version this library writes: the `user_version` of an up to date `knode.db`.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-/// Sets the connection options every `knode.db` connection uses.
+/// Sets the connection options every `knode.db` connection uses. What is deleted is written over
+/// with zeros: a note erased for good is not in the file any more.
 pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
+    conn.busy_timeout(BUSY)?;
     // WebAssembly has no memory to share with other programs, which WAL uses to know who reads. A
     // connection that keeps the database for itself does without it.
     #[cfg(target_family = "wasm")]
@@ -31,8 +41,8 @@ pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     }
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA secure_delete = ON;
+         PRAGMA synchronous = NORMAL;",
     )?;
     // A transaction that read before it writes fails at once when another program wrote in
     // between, without waiting. Taking the write lock from the start, it waits for its turn.
@@ -47,28 +57,41 @@ pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
 }
 
-/// Brings a database up to [`SCHEMA_VERSION`], one migration per transaction.
+/// Brings a database up to [`SCHEMA_VERSION`], one migration per transaction. Programs that open
+/// an old space at the same moment take turns, and the ones after the first find it done.
 ///
 /// Fails with [`Error::NewerSchema`] when the database was written by a newer version.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
-    let found = version(conn)?;
-    if found > SCHEMA_VERSION {
-        return Err(Error::NewerSchema {
-            found,
-            supported: SCHEMA_VERSION,
-        });
-    }
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Another program that opened the space at the same time may have done it by now.
-        if version(&tx)? > index as u32 {
-            continue;
+    let check = |found: u32| {
+        if found > SCHEMA_VERSION {
+            return Err(Error::NewerSchema {
+                found,
+                supported: SCHEMA_VERSION,
+            });
         }
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", index as u32 + 1)?;
-        tx.commit()?;
+        Ok(found as usize)
+    };
+    if check(version(conn)?)? == MIGRATIONS.len() {
+        return Ok(());
     }
-    Ok(())
+    conn.busy_timeout(MIGRATION_BUSY)?;
+    let done = loop {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Read again: another program may have done it while this one waited.
+        let Some(sql) = MIGRATIONS.get(check(version(&tx)?)?) else {
+            break Ok(());
+        };
+        let next = version(&tx)? + 1;
+        let step = tx
+            .execute_batch(sql)
+            .and_then(|()| tx.pragma_update(None, "user_version", next))
+            .and_then(|()| tx.commit());
+        if let Err(e) = step {
+            break Err(e.into());
+        }
+    };
+    conn.busy_timeout(BUSY)?;
+    done
 }
 
 #[cfg(test)]
@@ -124,7 +147,7 @@ mod tests {
     fn a_fresh_database_has_every_table_of_the_latest_version() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
-        assert_eq!(SCHEMA_VERSION, 5);
+        assert_eq!(SCHEMA_VERSION, 6);
         for table in [
             "settings",
             "provenance",
@@ -369,5 +392,37 @@ mod tests {
         assert_eq!(hits, 1);
         assert!(trigger_exists(&conn, "nodes_fts_update"));
         assert!(!trigger_exists(&conn, "properties_fts_insert"));
+    }
+
+    /// The `secure-delete` of FTS5 breaks an index that has prefixes, as this one has.
+    #[test]
+    fn the_search_index_stays_whole_after_many_edits() {
+        let mut conn = version_3_database();
+        migrate(&mut conn).unwrap();
+        let mut dice: u64 = 7;
+        let mut roll = |sides: u64| {
+            dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (dice >> 33) % sides
+        };
+        for step in 0..1_500 {
+            let id = format!("01JABCDEFGHJKMNPQRSTVW{:04}", roll(25));
+            let long = if roll(8) == 0 { 1_000 } else { 25 };
+            let words: Vec<_> = (0..roll(long)).map(|_| format!("w{}", roll(900))).collect();
+            let text = words.join(" ");
+            let written = match roll(5) {
+                0 => conn.execute("DELETE FROM nodes WHERE id = ?1", [&id]),
+                _ => conn.execute(
+                    "INSERT INTO nodes (id, title, title_key, plain, created_at, updated_at,
+                                        created_by, updated_by)
+                     VALUES (?1, 'Plan', 'plan', ?2, 1, 1, 1, 1)
+                     ON CONFLICT (id) DO UPDATE SET plain = excluded.plain",
+                    [&id, &text],
+                ),
+            };
+            written.unwrap();
+            let check = "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('integrity-check', 1)";
+            conn.execute(check, [])
+                .unwrap_or_else(|e| panic!("step {step}: {e}"));
+        }
     }
 }

@@ -42,8 +42,20 @@
 
 #![warn(missing_docs)]
 
+mod bodies;
+mod copies;
+mod engine;
 mod error;
 mod files;
+mod folder;
+mod gate;
+mod http;
+pub mod keys;
+pub mod links;
+pub mod log;
+pub mod teams;
+mod transport;
+mod trying;
 mod version;
 
 use std::collections::{BTreeSet, HashMap};
@@ -51,12 +63,22 @@ use std::fs;
 use std::io;
 
 use knode_format::{Node, NodeId, Provenance, Space};
-use loro::{ExportMode, LoroDoc, LoroText, UpdateOptions};
+use loro::{ExportMode, LoroDoc, LoroError, LoroText, UpdateOptions};
 
+use gate::Bad;
+
+pub use bodies::LoroBodies;
+pub use engine::{Carried, Engine, MissingKey, Refusal, Report, SyncError, Unbrought};
 pub use error::{Error, Result};
 pub use files::{EXTENSION, SNAPSHOT_FILE, UPDATES_DIR};
+pub use folder::FolderTransport;
+pub use http::{HttpTransport, SignedDevice};
 /// The Loro crate this one uses, for editors that keep their own copy of a document.
 pub use loro;
+pub use transport::{
+    Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
+    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult, Usage,
+};
 pub use version::Version;
 
 /// The root container of a node's document: a `LoroText` holding its Markdown body.
@@ -71,6 +93,9 @@ const WRITE_ATTEMPTS: usize = 100;
 
 /// How long a character diff of a new full text may take before a line diff is used instead.
 const DIFF_TIMEOUT_MS: f64 = 50.0;
+/// How many new lines a text may have for its edits to be told apart. With more, applying each one
+/// takes seconds, and the part that changed is written again as a whole.
+const DIFF_LINES: usize = 3_000;
 
 /// A change to a node's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,12 +241,19 @@ impl Loaded {
     /// Imports the snapshot if it changed and the update files not read yet. Files that cannot be
     /// imported are skipped: SQLite stays the source of truth, and 21.5 repairs the document.
     fn refresh(&mut self, dir: &std::path::Path) -> io::Result<()> {
+        self.read_files(dir, true)
+    }
+
+    /// Reads the files, the updates all at once if `together`.
+    fn read_files(&mut self, dir: &std::path::Path, together: bool) -> io::Result<()> {
         let snapshot = files::snapshot_path(dir);
         let stamp = files::stamp(&snapshot)?;
         if stamp.is_some() && stamp != self.snapshot {
             match fs::read(&snapshot) {
                 Ok(bytes) => {
-                    let _ = self.doc.import(&bytes);
+                    if let Err(Bad::Emptied(_)) = gate::import(&mut self.doc, &[bytes]) {
+                        self.read.clear();
+                    }
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
@@ -244,17 +276,35 @@ impl Loaded {
         if batch.is_empty() {
             return Ok(());
         }
-        let bytes: Vec<Vec<u8>> = batch.iter().map(|(_, b)| b.clone()).collect();
-        if self.doc.import_batch(&bytes).is_ok() {
-            self.read.extend(batch.into_iter().map(|(name, _)| name));
-        } else {
-            for (name, bytes) in batch {
-                if self.doc.import(&bytes).is_ok() {
+        let mut emptied = false;
+        if together {
+            let bytes: Vec<Vec<u8>> = batch.iter().map(|(_, b)| b.clone()).collect();
+            match gate::import(&mut self.doc, &bytes) {
+                Ok(_) => {
+                    self.read.extend(batch.drain(..).map(|(name, _)| name));
+                }
+                Err(bad) => emptied = matches!(bad, Bad::Emptied(_)),
+            }
+        }
+        for (name, bytes) in batch {
+            if emptied {
+                break;
+            }
+            match gate::import(&mut self.doc, &[bytes]) {
+                Ok(_) => {
                     self.read.insert(name);
-                } else {
+                }
+                Err(bad) => {
+                    emptied = matches!(bad, Bad::Emptied(_));
                     self.bad.insert(name);
                 }
             }
+        }
+        if emptied {
+            // From the start, one at a time, without the file that did it.
+            self.read.clear();
+            self.snapshot = None;
+            return self.read_files(dir, false);
         }
         // A compaction elsewhere may have folded files in and removed them: re-read the
         // snapshot next time it changes.
@@ -325,6 +375,8 @@ impl Docs {
         edit: BodyEdit,
         by: &Provenance,
     ) -> Result<Written> {
+        // Before the file of the edit is written: the document would stay ahead of the body.
+        writable(space)?;
         self.guard(space, node, |docs, space| {
             docs.prepare(space, node)?;
             let current = docs.loaded(space, node).version();
@@ -376,11 +428,13 @@ impl Docs {
         node: &NodeId,
         bytes: &[u8],
     ) -> Result<Written> {
+        writable(space)?;
         self.guard(space, node, |docs, space| {
             docs.prepare(space, node)?;
             let loaded = docs.loaded(space, node);
             let before = loaded.doc.oplog_vv();
-            let status = loaded.doc.import(bytes)?;
+            let status =
+                gate::import(&mut loaded.doc, &[bytes.to_vec()]).map_err(LoroError::from)?;
             if status.pending.is_some() {
                 return Err(Error::MissingHistory);
             }
@@ -738,6 +792,13 @@ fn busy() -> Error {
     ))
 }
 
+fn writable(space: &Space) -> Result<()> {
+    match space.is_read_only()? {
+        true => Err(knode_format::Error::ReadOnly.into()),
+        false => Ok(()),
+    }
+}
+
 fn key(space: &Space, node: &NodeId) -> (String, NodeId) {
     (space.manifest().id.clone(), *node)
 }
@@ -782,23 +843,54 @@ fn apply_change(text: &LoroText, change: &BodyChange) -> Result<()> {
     }
 }
 
+/// How many lines of `new` are not in `old`.
+fn new_lines(old: &str, new: &str) -> usize {
+    let mut there: HashMap<&str, usize> = HashMap::new();
+    for line in old.lines() {
+        *there.entry(line).or_default() += 1;
+    }
+    let mut count = 0;
+    for line in new.lines() {
+        match there.get_mut(line) {
+            Some(left) if *left > 0 => *left -= 1,
+            _ => count += 1,
+        }
+    }
+    count
+}
+
 /// Turns `text` into `new` by the Loro operations of a character diff, or of a line diff when
-/// the character diff takes too long.
+/// the character diff takes too long. When that does too, as in a long note rewritten whole, the
+/// part between the first and the last difference is replaced.
 fn set_text(text: &LoroText, new: &str) -> Result<()> {
     if text.to_string() == new {
         return Ok(());
     }
-    let options = UpdateOptions {
+    let options = || UpdateOptions {
         timeout_ms: Some(DIFF_TIMEOUT_MS),
         use_refined_diff: true,
     };
-    if text.update(new, options).is_err() {
-        // What the character diff applied before it stopped is diffed again, by lines.
-        text.update_by_line(new, UpdateOptions::default())
-            .map_err(|e| Error::Loro(e.to_string()))?;
+    if new_lines(&text.to_string(), new) <= DIFF_LINES
+        && (text.update(new, options()).is_ok() || text.update_by_line(new, options()).is_ok())
+        && text.to_string() == new
+    {
+        return Ok(());
     }
-    if text.to_string() != new {
-        text.splice(0, text.len_unicode(), new)?;
-    }
+    // What a diff applied before it stopped stays, and the rest goes on from there.
+    let old = text.to_string();
+    let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+        a.zip(b).take_while(|(a, b)| a == b).count()
+    };
+    let (old_len, new_len) = (old.chars().count(), new.chars().count());
+    let start = same(&mut old.chars(), &mut new.chars());
+    let end = same(&mut old.chars().rev(), &mut new.chars().rev())
+        .min(old_len - start)
+        .min(new_len - start);
+    let middle: String = new
+        .chars()
+        .skip(start)
+        .take(new_len - start - end)
+        .collect();
+    text.splice(start, old_len - start - end, &middle)?;
     Ok(())
 }

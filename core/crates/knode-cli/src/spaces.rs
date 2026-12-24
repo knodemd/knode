@@ -11,7 +11,7 @@ use knode_format::{FolderProject, Manifest, Provenance, Space, setting_keys};
 use knode_ingest::storage as sizes;
 use knode_service::protocol::methods;
 use knode_service::spaces::{FolderOverlap, SpaceFolders};
-use knode_service::{Client, FolderInfo, FolderInput, spaces};
+use knode_service::{Client, CloudStorage, FolderInfo, FolderInput, spaces};
 
 use crate::service;
 
@@ -271,10 +271,18 @@ pub fn run(paths: &Paths, action: Option<SpacesAction>, json: bool) -> Result<()
             };
             set_setting(&path, setting_keys::CAPTURE_ENABLED, Some(value), &by)?;
             match state {
-                Switch::On => println!(
-                    "Agent conversations are captured into {} from now on.",
-                    name_of(&path)
-                ),
+                Switch::On => {
+                    println!(
+                        "Agent conversations are captured into {} from now on.",
+                        name_of(&path)
+                    );
+                    if Space::open(&path)?.capture_among_others()?.is_some() {
+                        println!(
+                            "Other people have this space and read them. A project folder someone \
+                             else added is off until you turn it on."
+                        );
+                    }
+                }
                 Switch::Off => println!(
                     "Agent conversations are no longer captured into {}; those of its projects \
                      are stored nowhere.",
@@ -339,7 +347,13 @@ fn storage(
             sizes::summary(&space, top)?
         }
     };
+    // A server that does not answer does not hide what the space takes here.
+    let cloud = service::client().map_or(Ok(None), |client| client.cloud_storage(path));
     if json {
+        let mut summary = serde_json::to_value(&summary)?;
+        if let Ok(Some(cloud)) = &cloud {
+            summary["cloud"] = serde_json::to_value(cloud)?;
+        }
         println!("{}", serde_json::to_string_pretty(&summary)?);
         return Ok(());
     }
@@ -382,7 +396,44 @@ fn storage(
         ),
         limit => println!("Imports ask first past {}.", sizes::human(limit)),
     }
+    match cloud {
+        Ok(Some(cloud)) => print!("{}", on_server(&cloud)),
+        Ok(None) => {}
+        Err(e) => eprintln!("Its server did not say how much it takes there: {e}"),
+    }
     Ok(())
+}
+
+/// What a space takes on its server, and what is left there.
+fn on_server(cloud: &CloudStorage) -> String {
+    let mut out = format!(
+        "On {} it takes {}, encrypted.",
+        cloud.server,
+        sizes::human(cloud.space)
+    );
+    if !cloud.counts_for_you {
+        out += &format!(" You sent {} of it.", sizes::human(cloud.yours));
+    }
+    out += "\n";
+    let Some(limit) = cloud.limit else {
+        return out + "That server sets you no limit.\n";
+    };
+    let what = if cloud.counts_for_you {
+        "All your spaces and links there use"
+    } else {
+        "What you sent to this space uses"
+    };
+    out += &format!(
+        "{what} {} of the {} you may.\n",
+        sizes::human(cloud.used),
+        sizes::human(limit)
+    );
+    if cloud.used >= limit {
+        out += "It is full: what is new stays on this device until there is room.\n";
+    } else if cloud.almost_full {
+        out += "It is almost full. When it is, what is new stays on this device.\n";
+    }
+    out
 }
 
 fn name_of(path: &Path) -> String {

@@ -162,15 +162,13 @@ struct MarkdownTextView: UIViewRepresentable {
         let hasNewPictures = view.pictures != pictures
         view.pictures = pictures
         if context.coordinator.shown != text {
-            let old = view.text as NSString, new = text as NSString
-            var selection = view.selectedRange
-            // Text added above the cursor moves it along.
-            let same = (old.commonPrefix(with: text) as NSString).length
-            if same < selection.location { selection.location += new.length - old.length }
+            // The cursor stays with the words it was at, whatever someone else changed around them.
+            let selection = TextDiff.transform(view.selectedRange, through: TextDiff.patches(from: view.text, to: text))
+            let length = (text as NSString).length
             view.text = text
             context.coordinator.shown = text
             MarkdownColours.apply(to: view)
-            view.selectedRange = NSRange(location: max(0, min(selection.location, new.length)), length: 0)
+            view.selectedRange = NSRange(location: max(0, min(selection.location, length)), length: 0)
         } else if hasNewPictures {
             MarkdownColours.apply(to: view)
         }

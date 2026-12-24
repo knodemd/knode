@@ -10,6 +10,8 @@ struct NoteListView: View {
     @State private var rows: [NoteRow] = []
     @State private var deleted: [DeletedNote] = []
     @State private var hits: [SearchHit] = []
+    /// The notes this search found by their words only, while they wait to be indexed.
+    @State private var waiting: UInt64 = 0
     @State private var loaded = false
     /// The space has more notes here than a list reads.
     @State private var isFull = false
@@ -46,7 +48,15 @@ struct NoteListView: View {
     @ViewBuilder private var list: some View {
         @Bindable var model = model
         List(selection: $model.route) {
+            SpaceNotice().listRowSeparator(.hidden).listRowBackground(Color.clear)
             if !query.isEmpty {
+                if waiting > 0 {
+                    Text("\(Int(waiting)) notes are still being indexed. Until then they are found by their words.")
+                        .kMeta()
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("still-indexing")
+                }
                 ForEach(hits, id: \.node.id) { hit in
                     NoteRowView(row: NoteRow(node: hit.node, excerpt: hit.snippet), query: query)
                         .noteActions(id: hit.node.id, title: hit.node.title)
@@ -105,12 +115,22 @@ struct NoteListView: View {
             case .project:
                 EmptyState(glyph: .folder, title: "No notes yet", message: "Notes you write here become part of this project.")
             default:
-                EmptyState(glyph: .knode, title: "Your memory starts here", message: "Write a note, record a thought, or save something from another app with Share.")
+                if !model.canWrite {
+                    EmptyState(glyph: .note, title: "Nothing here yet", message: "What the people of this space write shows here.")
+                } else { EmptyState(glyph: .knode, title: "Your memory starts here", message: "Write a note, record a thought, or save something from another app with Share.") }
             }
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // The letters of the title are wide: one that does not fit gets smaller before it is cut.
+        ToolbarItem(placement: .largeTitle) {
+            title.font(KFont.display(30)).foregroundStyle(Color.kText)
+                .lineLimit(1).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+        }
         if showsSpaces { ToolbarItem(placement: width == .compact ? .topBarTrailing : .topBarLeading) { SpaceMenu() } }
         if width == .compact {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
@@ -131,6 +151,7 @@ struct NoteListView: View {
 
     private var compose: some View {
         Button { model.newNote() } label: { Image(glyph: .edit) }
+            .opacity(model.canWrite ? 1 : 0.4)
             .accessibilityLabel("New Note")
             .accessibilityIdentifier("new-note")
     }
@@ -167,12 +188,16 @@ struct NoteListView: View {
     }
 
     private func search() async {
-        guard !query.isEmpty else { hits = []; return }
+        guard !query.isEmpty else { hits = []; waiting = 0; return }
         // A letter that is followed by another is not worth a search.
         try? await Task.sleep(for: .milliseconds(80))
         guard !Task.isCancelled else { return }
-        let found = (try? await model.store.search(query)) ?? []
-        if !Task.isCancelled { hits = found }
+        let found = try? await model.meaning.search(query, in: model.store) { early in
+            if !Task.isCancelled { hits = early.hits }
+        }
+        guard !Task.isCancelled else { return }
+        hits = found?.hits ?? []
+        waiting = model.meaning.isReady ? found?.waiting ?? 0 : 0
     }
 }
 
@@ -295,28 +320,122 @@ enum Excerpt {
     }
 }
 
-private struct DeletedRow: View {
+struct DeletedRow: View {
     @Environment(AppModel.self) private var model
     var note: DeletedNote
+    @State private var reads = false
+    @State private var erases = false
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
-                Text(Date(unixMilliseconds: note.deletedAt).ago)
-                    .kMeta()
+                Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
+                if let until = note.until {
+                    Text("Erased on another device. Your copy is here until \(Date(unixMilliseconds: until).formatted(date: .abbreviated, time: .omitted)).").kMeta()
+                } else {
+                    Text(Date(unixMilliseconds: note.deletedAt).ago).kMeta()
+                }
             }
-            Spacer()
-            Button("Bring Back") { Task { await model.bringBack(note) } }
-                .font(KFont.text(.subheadline, .semibold))
-                .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture { reads = true }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            if model.canWrite {
+                Button("Bring Back") { Task { await model.bringBack(note) } }
+                    .font(KFont.text(.subheadline, .semibold))
+                    .buttonStyle(.bordered)
+            }
         }
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Color.kLine)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if note.mayErase {
+                Button { erases = true } label: { KLabel("Erase for good", glyph: .delete) }.tint(Color.kDanger)
+            }
+        }
+        .erasing(note, isPresented: $erases) {}
+        .sheet(isPresented: $reads) { DeletedNoteView(note: note).environment(model).knodeStyle() }
+    }
+}
+
+/// The text a deleted note had, to read before bringing it back.
+struct DeletedNoteView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var note: DeletedNote
+    @State private var text: String?
+    @State private var erases = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let text {
+                    Text(text.isEmpty ? String(localized: "This note has no text.") : text)
+                        .foregroundStyle(text.isEmpty ? Color.kMuted : Color.kText)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                }
+            }
+            .background(Color.kBackground)
+            .navigationTitle(note.title.isEmpty ? String(localized: "Untitled") : note.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                if model.canWrite {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Bring Back") { Task { await model.bringBack(note); dismiss() } }
+                    }
+                }
+                if note.mayErase {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Erase for good", role: .destructive) { erases = true }.tint(Color.kDanger)
+                    }
+                }
+            }
+            .erasing(note, isPresented: $erases) { dismiss() }
+        }
+        .task {
+            do { text = try await model.store.history(of: note.id).first { $0.seq == note.version }?.body ?? "" } catch { model.show(error); dismiss() }
+        }
+    }
+}
+
+private struct ErasingNote: ViewModifier {
+    @Environment(AppModel.self) private var model
+    var note: DeletedNote
+    @Binding var isPresented: Bool
+    var done: () -> Void
+
+    /// A space the person is out of, or that was deleted, reaches no other device.
+    private var syncs: Bool {
+        switch model.sync.status(of: model.space.id) {
+        case .localOnly, .over: false
+        default: true
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Erase “\(note.title.isEmpty ? String(localized: "Untitled") : note.title)” for good?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Erase for good", role: .destructive) { Task { await model.erase(note); done() } }
+        } message: {
+            // The copy of a note erased on another device is only here.
+            if syncs, note.until == nil {
+                Text("Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone.")
+            } else {
+                Text("Its text, its earlier versions and its files go from this device now. This can't be undone.")
+            }
+        }
     }
 }
 
 extension View {
+    /// Asks before erasing a deleted note for good, and says what it does on the other devices.
+    func erasing(_ note: DeletedNote, isPresented: Binding<Bool>, done: @escaping () -> Void) -> some View {
+        modifier(ErasingNote(note: note, isPresented: isPresented, done: done))
+    }
+
     /// What a note in a list answers to: a swipe or a long press.
     func noteActions(id: Node.ID, title: String) -> some View { modifier(NoteActions(id: id, title: title)) }
 }
@@ -329,14 +448,18 @@ private struct NoteActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
-                    .tint(Color.kDanger)
+                if model.canWrite {
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                        .tint(Color.kDanger)
+                }
             }
             .contextMenu {
                 Button { model.openNote(id) } label: { KLabel("Open", glyph: .note) }
                 Button { UIPasteboard.general.string = "[[\(title)]]" } label: { KLabel("Copy Link", glyph: .link) }
-                Divider()
-                Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                if model.canWrite {
+                    Divider()
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                }
             }
     }
 
