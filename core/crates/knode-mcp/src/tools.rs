@@ -69,7 +69,8 @@ impl ToolOutput {
         }
     }
 
-    fn error(text: impl Into<String>) -> Self {
+    /// A call that failed, and why, for the agent.
+    pub fn error(text: impl Into<String>) -> Self {
         ToolOutput {
             text: text.into(),
             structured: None,

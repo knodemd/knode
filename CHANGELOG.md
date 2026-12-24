@@ -42,6 +42,13 @@ belongs to, newest first.
 
 #### Added
 
+- **Use Knode from claude.ai, Claude on your phone and ChatGPT**: `knode remote setup`, or
+  **Settings > Remote access** in the Mac app, gives your Knode an address on the internet with
+  Tailscale Funnel or a proxy of yours. It is off until you turn it on, and the connection is
+  encrypted up to your computer, with no server of Knode in the middle. You approve each agent by
+  typing the code its page shows, choose its spaces and whether it may write, and revoke it at any
+  time. Its name in Knode starts with `remote-`, so it is never taken for an agent of your computer.
+  The public address exists only while Knode is running. It works while your computer is on.
 - **Go to the moment in the audio**: a click on a time in a transcript plays the recording from
   there, and a link such as `[[Title#00:12:30]]` opens the note at that moment. (#229)
 - **Pause, retry and choose the language of a transcription**, and give Knode the names and terms

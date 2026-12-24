@@ -519,6 +519,7 @@ the values from GitHub Actions secrets; see the handbook, chapter 7.
 | `Knode/Calendar` | The calendar source: EventKit behind a protocol, the syncer that hands events to Knode Service, calendar access, and the recorder's event suggestion |
 | `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller, its menus, window, Dock badge and the commands they share |
 | `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
+| `Knode/Remote` | Settings > Remote access: `RemoteAccessModel` over `remote.*` of Knode Service (a fake in tests), the code, the spaces and the connections |
 | `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
 | `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |

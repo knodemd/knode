@@ -18,6 +18,7 @@ $(SRCROOT)/../core/crates/knode-cli/src/markdown.rs
 $(SRCROOT)/../core/crates/knode-cli/src/onboard.rs
 $(SRCROOT)/../core/crates/knode-cli/src/projects.rs
 $(SRCROOT)/../core/crates/knode-cli/src/readwise.rs
+$(SRCROOT)/../core/crates/knode-cli/src/remote.rs
 $(SRCROOT)/../core/crates/knode-cli/src/service.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sign_in.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sources.rs
@@ -132,6 +133,19 @@ $(SRCROOT)/../core/crates/knode-mcp/src/tools/excerpt.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/tools/maps.rs
 $(SRCROOT)/../core/crates/knode-md/Cargo.toml
 $(SRCROOT)/../core/crates/knode-md/src/lib.rs
+$(SRCROOT)/../core/crates/knode-remote/Cargo.toml
+$(SRCROOT)/../core/crates/knode-remote/src/api.rs
+$(SRCROOT)/../core/crates/knode-remote/src/clients.rs
+$(SRCROOT)/../core/crates/knode-remote/src/config.rs
+$(SRCROOT)/../core/crates/knode-remote/src/door.rs
+$(SRCROOT)/../core/crates/knode-remote/src/http.rs
+$(SRCROOT)/../core/crates/knode-remote/src/lib.rs
+$(SRCROOT)/../core/crates/knode-remote/src/limits.rs
+$(SRCROOT)/../core/crates/knode-remote/src/mcp.rs
+$(SRCROOT)/../core/crates/knode-remote/src/page.rs
+$(SRCROOT)/../core/crates/knode-remote/src/secret.rs
+$(SRCROOT)/../core/crates/knode-remote/src/tailscale.rs
+$(SRCROOT)/../core/crates/knode-remote/src/url.rs
 $(SRCROOT)/../core/crates/knode-service/Cargo.toml
 $(SRCROOT)/../core/crates/knode-service/build.rs
 $(SRCROOT)/../core/crates/knode-service/src/agents.rs
@@ -160,6 +174,7 @@ $(SRCROOT)/../core/crates/knode-service/src/photos.rs
 $(SRCROOT)/../core/crates/knode-service/src/protocol.rs
 $(SRCROOT)/../core/crates/knode-service/src/readwise.rs
 $(SRCROOT)/../core/crates/knode-service/src/recordings.rs
+$(SRCROOT)/../core/crates/knode-service/src/remote.rs
 $(SRCROOT)/../core/crates/knode-service/src/search.rs
 $(SRCROOT)/../core/crates/knode-service/src/server.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/calendar.rs

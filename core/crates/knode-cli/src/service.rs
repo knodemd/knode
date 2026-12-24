@@ -112,7 +112,8 @@ pub fn warn_direct(error: &knode_service::Error) {
 
 fn foreground() -> Result<()> {
     let config = knode_service::Config::from_env()?;
-    match knode_service::run(config) {
+    let remote = knode_remote::Remote::new(knode_remote::Options::from_env());
+    match knode_service::run_with(config, Some(std::sync::Arc::new(remote))) {
         Ok(()) => Ok(()),
         // Not an error: the service the person wants is running. launchd and systemd do not
         // start it again for this.
@@ -149,7 +150,22 @@ fn stop(paths: &Paths) -> Result<()> {
         }
         None => println!("Knode Service is not running."),
     }
-    Ok(())
+    take_away(paths)
+}
+
+/// Takes away the public port of remote access, when the service was killed or could not.
+fn take_away(paths: &Paths) -> Result<()> {
+    let tailscale = std::env::var_os(knode_remote::tailscale::TAILSCALE_VAR).map(PathBuf::from);
+    match knode_remote::take_away(&paths.home, tailscale.as_deref()) {
+        Ok(false) => Ok(()),
+        Ok(true) => {
+            println!("Took away the public port of remote access.");
+            Ok(())
+        }
+        Err(e) => bail!(
+            "The service is stopped, but the public port of remote access may still be there: {e}"
+        ),
+    }
 }
 
 fn login() -> Result<LoginService> {
@@ -265,5 +281,5 @@ fn uninstall(paths: &Paths) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(50));
     }
-    Ok(())
+    take_away(paths)
 }
