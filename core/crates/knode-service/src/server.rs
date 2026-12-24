@@ -1372,7 +1372,16 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         m if m.starts_with(methods::RECORDINGS_PREFIX) => recordings::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_PREFIX) => photos::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
-        m if m.starts_with(methods::SYNC_PREFIX) => sync::call(state, m, raw),
+        m if [
+            methods::SYNC_PREFIX,
+            methods::TEAM_PREFIX,
+            methods::SHARE_PREFIX,
+        ]
+        .iter()
+        .any(|p| m.starts_with(p)) =>
+        {
+            sync::call(state, m, raw)
+        }
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
         m if m.starts_with(methods::REMOTE_PREFIX) && state.remote.get().is_some() => state
             .remote

@@ -338,7 +338,12 @@ fn level_of(space: &Space, agent: &AgentSession) -> knode_format::Result<GrantLe
     if !valid {
         return Ok(GrantLevel::None);
     }
-    space.grant(&agent.id)
+    let level = space.grant(&agent.id)?;
+    // An agent never does more than its person.
+    Ok(match space.is_read_only()? {
+        true => level.min(GrantLevel::Read),
+        false => level,
+    })
 }
 
 /// Whether the agent may see the space the service opened at `path`.

@@ -1,10 +1,12 @@
-//! `sync.*`: sync of spaces between a person's devices ([`crate::sync`]). Blocking: called on a
+//! `sync.*`, `team.*` and `share.*`: sync of spaces between a person's devices and with other
+//! people ([`crate::sync`]). Blocking: called on a
 //! blocking thread, like [`super::call`]. People only: an agent never sees the recovery phrase
 //! nor decides where a space goes.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use knode_format::{ChangeId, NodeId};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -42,6 +44,65 @@ struct BringParams {
 struct FetchParams {
     space: PathBuf,
     hash: String,
+}
+
+#[derive(Deserialize)]
+struct PersonParams {
+    space: PathBuf,
+    account: String,
+}
+
+#[derive(Deserialize)]
+struct RoleParams {
+    space: PathBuf,
+    account: String,
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct InviteParams {
+    space: PathBuf,
+    role: String,
+    #[serde(default)]
+    expires_in: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct InviteIdParams {
+    space: PathBuf,
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct LinkParams {
+    link: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AuthorsParams {
+    space: PathBuf,
+    changes: Vec<ChangeId>,
+}
+
+#[derive(Deserialize)]
+struct ShareParams {
+    space: PathBuf,
+    id: NodeId,
+    #[serde(default)]
+    expires_in: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct IdParams {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct NameParams {
+    #[serde(default)]
+    name: Option<String>,
 }
 
 fn runtime(state: &State) -> Result<Arc<SyncRuntime>, RpcError> {
@@ -90,6 +151,75 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         methods::SYNC_STOP => {
             sync.stop()?;
             to_value(sync.status())
+        }
+        methods::SYNC_DEVICES => to_value(sync.devices()?),
+        methods::SYNC_SIGN_OUT => {
+            let p: IdParams = params(method, raw)?;
+            sync.sign_out(&p.id)?;
+            to_value(sync.devices()?)
+        }
+        methods::SYNC_NAME => {
+            let p: NameParams = params(method, raw)?;
+            to_value(sync.name(p.name.as_deref())?)
+        }
+        methods::TEAM_PEOPLE => {
+            let p: SpaceParams = params(method, raw)?;
+            to_value(sync.team(&p.space)?)
+        }
+        methods::TEAM_INVITE => {
+            let p: InviteParams = params(method, raw)?;
+            to_value(sync.invite(&p.space, &p.role, p.expires_in)?)
+        }
+        methods::TEAM_INVITES => {
+            let p: SpaceParams = params(method, raw)?;
+            to_value(sync.invites(&p.space)?)
+        }
+        methods::TEAM_CANCEL_INVITE => {
+            let p: InviteIdParams = params(method, raw)?;
+            sync.cancel_invite(&p.space, &p.id)?;
+            to_value(sync.invites(&p.space)?)
+        }
+        methods::TEAM_LOOK => {
+            let p: LinkParams = params(method, raw)?;
+            to_value(sync.look_at_invite(&p.link)?)
+        }
+        methods::TEAM_ACCEPT => {
+            let p: LinkParams = params(method, raw)?;
+            to_value(sync.accept_invite(&p.link, p.name.as_deref())?)
+        }
+        methods::TEAM_LET_IN => {
+            let p: RoleParams = params(method, raw)?;
+            to_value(sync.let_in(&p.space, &p.account, &p.role)?)
+        }
+        methods::TEAM_SET_ROLE => {
+            let p: RoleParams = params(method, raw)?;
+            to_value(sync.set_role(&p.space, &p.account, &p.role)?)
+        }
+        methods::TEAM_REMOVE => {
+            let p: PersonParams = params(method, raw)?;
+            to_value(sync.remove_person(&p.space, &p.account)?)
+        }
+        methods::TEAM_LEAVE => {
+            let p: SpaceParams = params(method, raw)?;
+            to_value(sync.leave(&p.space)?)
+        }
+        methods::TEAM_PASS_OWNERSHIP => {
+            let p: PersonParams = params(method, raw)?;
+            to_value(sync.pass_ownership(&p.space, &p.account)?)
+        }
+        methods::TEAM_AUTHORS => {
+            let p: AuthorsParams = params(method, raw)?;
+            to_value(sync.authors(&p.space, &p.changes)?)
+        }
+        methods::SHARE_CREATE => {
+            let p: ShareParams = params(method, raw)?;
+            to_value(sync.share(&p.space, p.id, p.expires_in)?)
+        }
+        methods::SHARE_LIST => to_value(sync.shared()?),
+        methods::SHARE_REVOKE => {
+            let p: IdParams = params(method, raw)?;
+            sync.unshare(&p.id)?;
+            to_value(sync.shared()?)
         }
         _ => Err(RpcError::new(
             codes::METHOD_NOT_FOUND,

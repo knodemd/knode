@@ -333,6 +333,52 @@ pub mod methods {
     pub const SYNC_FETCH: &str = "sync.fetch";
     /// Stops sync on this device and forgets its secret.
     pub const SYNC_STOP: &str = "sync.stop";
+    /// The devices of the person on the server.
+    pub const SYNC_DEVICES: &str = "sync.devices";
+    /// Signs another device of the person out of the server.
+    pub const SYNC_SIGN_OUT: &str = "sync.sign_out";
+    /// The name the others see, after changing it if there is a new one.
+    pub const SYNC_NAME: &str = "sync.name";
+
+    // The people of a space that syncs through a server, people only.
+
+    /// What every `team.*` method starts with.
+    pub const TEAM_PREFIX: &str = "team.";
+    /// Who is in a space, and who waits to be let in.
+    pub const TEAM_PEOPLE: &str = "team.people";
+    /// Makes an invitation for one person, and gives its link.
+    pub const TEAM_INVITE: &str = "team.invite";
+    /// The invitations nobody has used yet.
+    pub const TEAM_INVITES: &str = "team.invites";
+    /// Ends an invitation.
+    pub const TEAM_CANCEL_INVITE: &str = "team.cancel_invite";
+    /// What the link of an invitation is for.
+    pub const TEAM_LOOK: &str = "team.look";
+    /// Accepts an invitation, opening an account first when sync is off.
+    pub const TEAM_ACCEPT: &str = "team.accept";
+    /// Lets in someone who waits.
+    pub const TEAM_LET_IN: &str = "team.let_in";
+    /// Changes what someone may do.
+    pub const TEAM_SET_ROLE: &str = "team.set_role";
+    /// Takes someone out, and locks what comes next with a new key.
+    pub const TEAM_REMOVE: &str = "team.remove";
+    /// Leaves a space and stops syncing it here. Its content stays.
+    pub const TEAM_LEAVE: &str = "team.leave";
+    /// Makes someone else the owner; who asks stays as an admin.
+    pub const TEAM_PASS_OWNERSHIP: &str = "team.pass_ownership";
+    /// Who made some changes, by the signature that brought them.
+    pub const TEAM_AUTHORS: &str = "team.authors";
+
+    // Read-only links to one note, people only.
+
+    /// What every `share.*` method starts with.
+    pub const SHARE_PREFIX: &str = "share.";
+    /// Makes a link that shows one note as it is now.
+    pub const SHARE_CREATE: &str = "share.create";
+    /// The links that work.
+    pub const SHARE_LIST: &str = "share.list";
+    /// Ends a link.
+    pub const SHARE_REVOKE: &str = "share.revoke";
 
     // Sources: importers and connectors, people only.
 
@@ -535,6 +581,7 @@ impl From<knode_format::Error> for RpcError {
             }
             E::Io(_) | E::Sqlite(_) | E::Manifest(_) => (codes::STORAGE, "storage"),
             E::PersonOnly(_) => (codes::FORBIDDEN, "forbidden"),
+            E::ReadOnly => (codes::FORBIDDEN, "read_only_space"),
             _ => (codes::INTERNAL_ERROR, "internal"),
         };
         RpcError::new(code, message).with_kind(kind)

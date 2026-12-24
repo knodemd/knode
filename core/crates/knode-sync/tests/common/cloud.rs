@@ -118,8 +118,11 @@ impl Server {
         self.child = Some(command.spawn().unwrap());
         let start = Instant::now();
         // An answer, not only a connection: a test that starts another program holds, for a moment,
-        // the socket that looked for a free port.
+        // the socket that looked for a free port, and the server may find it taken.
         while !answers(self.port) {
+            if matches!(self.child.as_mut().unwrap().try_wait(), Ok(Some(_))) {
+                self.child = Some(command.spawn().unwrap());
+            }
             assert!(
                 start.elapsed() < Duration::from_secs(20),
                 "it did not start"

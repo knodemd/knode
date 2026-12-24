@@ -64,6 +64,7 @@ mod server;
 pub mod sources;
 pub mod spaces;
 pub mod sync;
+pub mod team;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, SpaceGrant};
 pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE, REMOTE_AGENT_KIND, REMOTE_AGENT_PREFIX};
@@ -96,6 +97,10 @@ pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
 pub use sync::{
     CarriedSpace, Carrier, SYNC_FILE, SyncOptions, SyncSetUp, SyncState, SyncStatus, SyncedSpace,
+};
+pub use team::{
+    ChangeAuthor, InviteAccepted, InviteLook, NewNoteLink, NewTeamInvite, NoteLink, SyncDevice,
+    Team, TeamInvite, TeamInvited, TeamPerson,
 };
 
 /// The version of this crate.

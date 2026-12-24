@@ -332,12 +332,39 @@ fn agents_cannot_touch_sync() {
     let agent =
         Client::connect_as_agent(one.service.as_ref().unwrap().socket_path(), &key).unwrap();
     for method in [
-        "status", "set_up", "join", "phrase", "spaces", "add", "bring", "remove", "now", "fetch",
-        "stop",
+        "sync.status",
+        "sync.set_up",
+        "sync.join",
+        "sync.phrase",
+        "sync.spaces",
+        "sync.add",
+        "sync.bring",
+        "sync.remove",
+        "sync.now",
+        "sync.fetch",
+        "sync.stop",
+        "sync.devices",
+        "sync.sign_out",
+        "sync.name",
+        "team.people",
+        "team.invite",
+        "team.invites",
+        "team.cancel_invite",
+        "team.look",
+        "team.accept",
+        "team.let_in",
+        "team.set_role",
+        "team.remove",
+        "team.leave",
+        "team.pass_ownership",
+        "team.authors",
+        "share.create",
+        "share.list",
+        "share.revoke",
     ] {
         let params = json!({ "space": one.space() });
-        let e = error(agent.call(&format!("sync.{method}"), params));
-        assert_eq!(e.code, codes::FORBIDDEN, "sync.{method}: {}", e.message);
+        let e = error(agent.call(method, params));
+        assert_eq!(e.code, codes::FORBIDDEN, "{method}: {}", e.message);
     }
 }
 

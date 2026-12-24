@@ -1,0 +1,366 @@
+//! Spaces shared by several people through a real `knode-cloud` server, as the apps and the CLI
+//! use them. Skipped, with a message, when `KNODE_CLOUD_BIN` does not say where the server is.
+
+#[allow(dead_code)]
+#[path = "../../knode-sync/tests/common/cloud.rs"]
+mod cloud;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use cloud::{Server, program};
+use knode_format::{GrantLevel, NewNode, NodeUpdate, Provenance};
+use knode_service::keys::{MemoryKeyStore, fingerprint, generate_key};
+use knode_service::protocol::codes;
+use knode_service::{
+    Carrier, Client, Config, Error, RpcError, ServiceHandle, SyncOptions, SyncState, Team, start,
+};
+
+struct Device {
+    service: Option<ServiceHandle>,
+    client: Client,
+    home: PathBuf,
+}
+
+impl Device {
+    fn new(dir: &Path, name: &str) -> Device {
+        let home = dir.join(name);
+        let options = SyncOptions {
+            every: Duration::from_millis(50),
+            backoff: Duration::from_millis(100),
+            max_backoff: Duration::from_millis(400),
+            listen: Duration::from_secs(2),
+            secrets: Some(Arc::new(MemoryKeyStore::new())),
+        };
+        let service = start(Config::new(&home).with_sync(options)).unwrap();
+        let client = Client::connect(service.socket_path()).unwrap();
+        Device {
+            service: Some(service),
+            client,
+            home: fs::canonicalize(home).unwrap(),
+        }
+    }
+
+    fn space(&self) -> PathBuf {
+        self.home.join("Garden.knode")
+    }
+
+    fn has(&self, title: &str) -> bool {
+        let found = self.client.recent(self.space(), 100).unwrap();
+        found.iter().any(|n| n.title == title)
+    }
+
+    fn write(&self, title: &str) -> Result<knode_format::Node, Error> {
+        self.client
+            .create_node(self.space(), NewNode::note(title, "Text"), &person())
+    }
+
+    fn bring(&self) {
+        until("the space to be given", || {
+            let there = self.client.sync_spaces().unwrap();
+            there.iter().any(|s| !s.waiting && s.name == "Garden")
+        });
+        let id = self.client.sync_spaces().unwrap()[0].id.clone();
+        self.client.sync_bring(&id, self.space()).unwrap();
+        until("the first round", || self.state() == SyncState::UpToDate);
+    }
+
+    fn state(&self) -> SyncState {
+        self.client.sync_status().unwrap().spaces[0].state
+    }
+
+    fn role(&self) -> Option<String> {
+        self.client.sync_status().unwrap().spaces[0].role.clone()
+    }
+
+    fn problem(&self) -> Option<String> {
+        self.client.sync_status().unwrap().spaces[0]
+            .error_kind
+            .clone()
+    }
+
+    fn account(&self) -> String {
+        self.client.sync_status().unwrap().account.unwrap()
+    }
+}
+
+impl Drop for Device {
+    fn drop(&mut self) {
+        if let Some(service) = self.service.take() {
+            let _ = service.stop();
+        }
+    }
+}
+
+fn person() -> Provenance {
+    Provenance::person("user")
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        let waited = start.elapsed();
+        assert!(waited < Duration::from_secs(30), "waited for {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn refused<T: std::fmt::Debug>(result: Result<T, Error>) -> RpcError {
+    match result {
+        Err(Error::Rpc(e)) => e,
+        other => panic!("expected an error from the service, got {other:?}"),
+    }
+}
+
+fn kind<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
+    refused(result).kind().unwrap_or_default().to_owned()
+}
+
+fn role_of(team: &Team, account: &str) -> Option<String> {
+    let found = team.people.iter().find(|p| p.account == account)?;
+    found.role.clone()
+}
+
+#[test]
+fn people_share_a_space_and_only_do_what_their_role_says() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let server = Server::start(&program, &dir.join("server"));
+    let url = server.url();
+    let mac = Device::new(dir, "mac");
+    let laptop = Device::new(dir, "laptop");
+
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let plums = mac.write("Plums").unwrap();
+    let carrier = Carrier::Cloud { url: url.clone() };
+    mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+    mac.client.sync_add(mac.space()).unwrap();
+    until("the first round", || mac.state() == SyncState::UpToDate);
+    assert_eq!(mac.role().unwrap(), "owner");
+
+    // Grace has never used sync: the link is all she needs.
+    let made = mac.client.team_invite(mac.space(), "editor", None).unwrap();
+    assert_eq!(mac.client.team_invites(mac.space()).unwrap().len(), 1);
+    let look = laptop.client.team_look(&made.link).unwrap();
+    assert_eq!((look.server, look.invited), (url.clone(), None));
+    let without_a_name = refused(laptop.client.team_accept(&made.link, None));
+    assert_eq!(without_a_name.code, codes::INVALID_PARAMS);
+    let done = laptop
+        .client
+        .team_accept(&made.link, Some("Grace"))
+        .unwrap();
+    assert_eq!(done.phrase.unwrap().split(' ').count(), 24);
+    assert_eq!(
+        (done.invited.name.as_str(), done.invited.role.as_str()),
+        ("Ada", "editor")
+    );
+    laptop.bring();
+    let (ada, grace) = (mac.account(), laptop.account());
+    let team = mac.client.team(mac.space()).unwrap();
+    assert_eq!(role_of(&team, &grace).unwrap(), "editor");
+    assert!(team.people.iter().any(|p| p.name == "Grace" && !p.you));
+    assert!(team.people.iter().any(|p| p.name == "Ada" && p.you));
+    assert!(mac.client.team_invites(mac.space()).unwrap().is_empty());
+
+    // Who changed what, whatever the change says of itself.
+    let mut update = NodeUpdate::default();
+    update.body = Some("Ripe in August".into());
+    laptop
+        .client
+        .update_node(laptop.space(), &plums.id, update, &person())
+        .unwrap();
+    let ripe = || {
+        let node = mac.client.get_node(mac.space(), &plums.id).unwrap();
+        node.unwrap().body == "Ripe in August"
+    };
+    until("her change", ripe);
+    let changes = mac.client.changes(mac.space(), 1, None).unwrap();
+    let by = mac
+        .client
+        .team_authors(mac.space(), &[changes[0].id])
+        .unwrap();
+    assert_eq!(
+        (by[0].name.as_str(), &by[0].account, by[0].you),
+        ("Grace", &grace, false)
+    );
+
+    // A reader reads, on every way in, and so do the agents of a reader.
+    let key = generate_key().unwrap();
+    let ada_there = person();
+    laptop
+        .client
+        .add_agent("writer", "claude-code", &fingerprint(&key), &ada_there)
+        .unwrap();
+    laptop
+        .client
+        .set_grant("writer", laptop.space(), GrantLevel::Write, &ada_there)
+        .unwrap();
+    let socket = laptop.service.as_ref().unwrap().socket_path().to_owned();
+    let agent = Client::connect_as_agent(&socket, &key).unwrap();
+    let by_agent = Provenance::agent("writer");
+    let note = |title| NewNode::note(title, "By an agent");
+    agent
+        .create_node(laptop.space(), note("One"), &by_agent)
+        .unwrap();
+    until("the note of the agent", || mac.has("One"));
+    let team = mac
+        .client
+        .team_set_role(mac.space(), &grace, "reader")
+        .unwrap();
+    assert_eq!(role_of(&team, &grace).unwrap(), "reader");
+    until("the role", || laptop.role().as_deref() == Some("reader"));
+    assert_eq!(kind(laptop.write("No")), "read_only_space");
+    let e = refused(agent.create_node(laptop.space(), note("No"), &by_agent));
+    assert_eq!(e.code, codes::FORBIDDEN);
+    assert_eq!(
+        agent.my_spaces().unwrap()[0].level,
+        GrantLevel::Read,
+        "an agent never does more than its person"
+    );
+    assert_eq!(
+        kind(laptop.client.team_invite(laptop.space(), "reader", None)),
+        "team_not_allowed"
+    );
+    mac.write("Still read").unwrap();
+    until("what others write", || laptop.has("Still read"));
+
+    mac.client
+        .team_set_role(mac.space(), &grace, "admin")
+        .unwrap();
+    until("the role", || laptop.role().as_deref() == Some("admin"));
+    laptop.write("Welcome").unwrap();
+    until("her note", || mac.has("Welcome"));
+    assert_eq!(
+        kind(laptop.client.team_invite(laptop.space(), "admin", None)),
+        "team_owners_only"
+    );
+
+    // Passing it on, and then leaving: the copy stays and is hers alone.
+    assert_eq!(kind(mac.client.team_leave(mac.space())), "team_last_owner");
+    mac.client.team_pass_ownership(mac.space(), &grace).unwrap();
+    until("the new owner", || {
+        laptop.role().as_deref() == Some("owner")
+    });
+    until("the old one", || mac.role().as_deref() == Some("admin"));
+    let left = mac.client.team_leave(mac.space()).unwrap();
+    assert!(left.spaces.is_empty());
+    mac.write("On my own").unwrap();
+    until("the others to know", || {
+        let team = laptop.client.team(laptop.space()).unwrap();
+        role_of(&team, &ada).is_none()
+    });
+    assert!(!laptop.has("On my own"));
+
+    // She comes back as a reader and is taken out.
+    let made = laptop
+        .client
+        .team_invite(laptop.space(), "reader", Some(600))
+        .unwrap();
+    let look = mac.client.team_look(&made.link).unwrap();
+    assert_eq!(look.invited.unwrap().name, "Grace");
+    mac.client.team_accept(&made.link, None).unwrap();
+    fs::remove_dir_all(mac.space()).unwrap();
+    mac.bring();
+    until("the role", || mac.role().as_deref() == Some("reader"));
+    laptop.client.team_remove(laptop.space(), &ada).unwrap();
+    until("the end", || mac.problem().as_deref() == Some("sync_gone"));
+    assert_eq!(mac.state(), SyncState::Failed);
+    assert!(mac.has("Plums"), "what she had stays");
+    mac.client.sync_remove(mac.space()).unwrap();
+    mac.write("Mine now").unwrap();
+}
+
+#[test]
+fn links_devices_and_names() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let server = Server::start(&program, &dir.join("server"));
+    let carrier = Carrier::Cloud { url: server.url() };
+    let mac = Device::new(dir, "mac");
+    let phone = Device::new(dir, "phone");
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let note = mac.write("Plums").unwrap();
+    let made = mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+    mac.client.sync_add(mac.space()).unwrap();
+    until("the first round", || mac.state() == SyncState::UpToDate);
+
+    let link = mac
+        .client
+        .share_note(mac.space(), &note.id, Some(3600))
+        .unwrap();
+    assert!(
+        link.link
+            .starts_with(&format!("{}/s/{}#", server.url(), link.id))
+    );
+    let links = mac.client.shared_notes().unwrap();
+    assert_eq!(links[0].title.as_deref(), Some("Plums"));
+    assert_eq!(links[0].node, Some(note.id));
+    assert!(links[0].expires_at.is_some());
+    let kept = fs::read_to_string(mac.home.join("sync.json")).unwrap();
+    let (_, key) = link.link.split_once('#').unwrap();
+    assert!(!kept.contains(key), "the key of a link is not kept");
+    assert!(mac.client.unshare_note(&link.id).unwrap().is_empty());
+
+    phone.client.sync_join(&carrier, &made.phrase).unwrap();
+    phone.bring();
+    assert_eq!(mac.client.sync_name(Some("Ada L.")).unwrap(), "Ada L.");
+    assert_eq!(phone.client.sync_name(None).unwrap(), "Ada L.");
+    let devices = mac.client.sync_devices().unwrap();
+    assert_eq!(devices.len(), 2, "one for each device, whatever it syncs");
+    let this = devices.iter().find(|d| d.current).unwrap();
+    assert_eq!(
+        refused(mac.client.sync_sign_out(&this.id)).code,
+        codes::INVALID_PARAMS
+    );
+    let other = devices.iter().find(|d| !d.current).unwrap();
+    assert_eq!(mac.client.sync_sign_out(&other.id).unwrap().len(), 1);
+    phone.write("Not sent").unwrap();
+    until("the phone to know", || {
+        phone.problem().as_deref() == Some("sync_signed_out")
+    });
+    assert!(phone.has("Plums"));
+    // It joins again, with the phrase, and nothing it wrote is lost.
+    phone.client.sync_stop().unwrap();
+    phone.client.sync_join(&carrier, &made.phrase).unwrap();
+    phone.client.sync_add(phone.space()).unwrap();
+    until("what it wrote", || mac.has("Not sent"));
+
+    // Whoever stops sync is not in the list of devices any more.
+    phone.client.sync_stop().unwrap();
+    until("the list", || mac.client.sync_devices().unwrap().len() == 1);
+}
+
+#[test]
+fn a_folder_has_no_teams_and_a_server_must_be_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let shared = dir.join("shared");
+    fs::create_dir(&shared).unwrap();
+    let mac = Device::new(dir, "mac");
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let unsafe_one = Carrier::Cloud {
+        url: "http://cloud.example.com".into(),
+    };
+    let e = refused(mac.client.sync_set_up(&unsafe_one, Some("Ada"), None));
+    assert!(e.message.contains("https"), "{}", e.message);
+    assert_eq!(mac.client.sync_status().unwrap().carrier, None);
+    assert_eq!(
+        kind(mac.client.team_look("https://example.com/i/x")),
+        "team_bad_link"
+    );
+
+    let folder = Carrier::Folder { path: shared };
+    mac.client.sync_set_up(&folder, None, None).unwrap();
+    mac.client.sync_add(mac.space()).unwrap();
+    until("the first round", || mac.state() == SyncState::UpToDate);
+    let team = mac.client.team(mac.space()).unwrap();
+    assert_eq!((team.role.as_str(), team.people.len()), ("owner", 1));
+    let invite = mac.client.team_invite(mac.space(), "editor", None);
+    assert_eq!(kind(invite), "team_no_teams");
+    assert_eq!(kind(mac.client.sync_devices()), "team_no_teams");
+    assert_eq!(kind(mac.client.shared_notes()), "team_no_teams");
+}

@@ -342,8 +342,13 @@ impl HttpTransport {
     pub fn sign_out(&self, device: &str) -> TransportResult<()> {
         let found = self.devices()?.into_iter().find(|d| d.id == device);
         let found = found.ok_or(TransportError::NotFound)?;
-        // Its own id first: it is the one that signs the rest in.
-        for id in std::iter::once(&found.id).chain(&found.others) {
+        let mut ids: Vec<_> = std::iter::once(&found.id).chain(&found.others).collect();
+        // The id of the device first, which is the one that signs the rest in; but this one last,
+        // because it is who asks.
+        if found.current {
+            ids.rotate_left(1);
+        }
+        for id in ids {
             self.ask(Method::DELETE, &format!("/v1/devices/{id}"), Value::Null)?;
         }
         Ok(())
