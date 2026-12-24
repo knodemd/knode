@@ -279,6 +279,9 @@ fn embeddings_off_searches_by_words() {
         .unwrap();
     assert_eq!(found.mode, SearchMode::Words);
     assert!(found.note.as_deref().unwrap().contains("off"), "{found:?}");
+    let notice = found.notice.as_ref().unwrap();
+    assert_eq!(notice.key, "search.words.off");
+    assert_eq!(Some(&notice.message), found.note.as_ref());
     let status = client.index_status().unwrap();
     assert!(!status.enabled);
     assert!(status.spaces.iter().all(|s| !s.indexing));

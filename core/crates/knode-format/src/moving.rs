@@ -24,8 +24,8 @@ use crate::space::{
 use crate::types::{ActorKind, ChangeOp};
 use crate::views::purge_node_views;
 use crate::{
-    Change, ChangeId, Discarded, Error, Folder, NodeId, NodeSummary, Provenance, Result, Space,
-    Timestamp, actions, folder_kinds, kinds, link_kinds, property_keys,
+    Change, ChangeId, Discarded, Error, Folder, NodeId, NodeSummary, Notice, Provenance, Result,
+    Space, Timestamp, actions, folder_kinds, kinds, link_kinds, property_keys,
 };
 
 /// A space, by id and name, as a move records it.
@@ -75,6 +75,20 @@ pub struct Staying {
     pub node: Option<NodeId>,
     /// Why it stays.
     pub reason: String,
+    /// The same reason with a key, for apps in other languages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<Notice>,
+}
+
+impl Staying {
+    fn new(what: String, node: NodeId, notice: Notice) -> Self {
+        Staying {
+            what,
+            node: Some(node),
+            reason: notice.message.clone(),
+            notice: Some(notice),
+        }
+    }
 }
 
 /// What moving a project would do, worked out without writing anything. See
@@ -108,6 +122,9 @@ pub struct MovePreview {
     pub stays: Vec<Staying>,
     /// Why the project cannot move now; empty when it can.
     pub conflicts: Vec<String>,
+    /// The same conflicts, in the same order, with keys for apps in other languages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflict_notices: Vec<Notice>,
 }
 
 /// A move made with [`Space::move_project`].
@@ -324,7 +341,11 @@ impl Space {
         }
         let mut conflicts = Vec::new();
         if self.manifest().id == target.manifest().id {
-            conflicts.push("it is already in that space".to_string());
+            conflicts.push(Notice::new(
+                "move.same_space",
+                [],
+                "it is already in that space",
+            ));
         }
 
         // The projects inside it, at any depth, and the nodes part of any of them.
@@ -348,11 +369,15 @@ impl Space {
                 let id = NodeId::parse(&id)?;
                 if kind == kinds::CANVAS {
                     if !stays.iter().any(|s: &Staying| s.node == Some(id)) {
-                        stays.push(Staying {
-                            what: title,
-                            node: Some(id),
-                            reason: "a canvas stays: its board belongs to the space".into(),
-                        });
+                        stays.push(Staying::new(
+                            title,
+                            id,
+                            Notice::new(
+                                "move.stays.canvas",
+                                [],
+                                "a canvas stays: its board belongs to the space",
+                            ),
+                        ));
                     }
                     continue;
                 }
@@ -390,10 +415,12 @@ impl Space {
                 continue;
             }
             if read_node(&target.conn, id)?.is_some() {
-                conflicts.push(format!(
-                    "{} already has {} ({id})",
-                    target.manifest().name,
-                    title_of(&self.conn, id)?
+                let name = &target.manifest().name;
+                let title = title_of(&self.conn, id)?;
+                conflicts.push(Notice::new(
+                    "move.already_there",
+                    [name.clone(), title.clone()],
+                    format!("{name} already has {title} ({id})"),
                 ));
                 continue;
             }
@@ -413,11 +440,17 @@ impl Space {
                 {
                     returning.push(*id);
                 }
-                Some(_) => conflicts.push(format!(
-                    "{} has a deleted node with the id of {} ({id}); recover or purge it there first",
-                    target.manifest().name,
-                    title_of(&self.conn, id)?
-                )),
+                Some(_) => {
+                    let name = &target.manifest().name;
+                    let title = title_of(&self.conn, id)?;
+                    conflicts.push(Notice::new(
+                        "move.deleted_there",
+                        [name.clone(), title.clone()],
+                        format!(
+                            "{name} has a deleted node with the id of {title} ({id}); recover or purge it there first"
+                        ),
+                    ));
+                }
             }
         }
 
@@ -456,11 +489,15 @@ impl Space {
         for id in &nodes {
             for attachment in self.attachments(id)? {
                 if !blob_file(self.path(), &attachment.hash).is_file() {
-                    stays.push(Staying {
-                        what: attachment.name,
-                        node: Some(*id),
-                        reason: "its file is not in this space on this device".into(),
-                    });
+                    stays.push(Staying::new(
+                        attachment.name,
+                        *id,
+                        Notice::new(
+                            "move.stays.file",
+                            [],
+                            "its file is not in this space on this device",
+                        ),
+                    ));
                     continue;
                 }
                 files.insert(attachment.hash.clone(), attachment.size);
@@ -487,14 +524,18 @@ impl Space {
                 })
                 .any(|f| f.id == folder.id || (f.kind == folder.kind && f.path == folder.path))
             {
-                stays.push(Staying {
-                    what: folder.path.clone(),
-                    node: Some(held.id),
-                    reason: format!(
-                        "{} already has this folder; its conversations go to both spaces",
-                        target.manifest().name
+                let name = &target.manifest().name;
+                stays.push(Staying::new(
+                    folder.path.clone(),
+                    held.id,
+                    Notice::new(
+                        "move.stays.folder",
+                        [name.clone()],
+                        format!(
+                            "{name} already has this folder; its conversations go to both spaces"
+                        ),
                     ),
-                });
+                ));
                 continue;
             }
             folders.push((folder, held.id));
@@ -534,7 +575,8 @@ impl Space {
             crossing,
             folders: folders.iter().map(|(f, _)| f.clone()).collect(),
             stays,
-            conflicts,
+            conflicts: conflicts.iter().map(|c| c.message.clone()).collect(),
+            conflict_notices: conflicts,
         };
         Ok(Plan {
             preview,

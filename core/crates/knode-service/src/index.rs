@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_embed::{Downloader, Embedder, Indexer, MANIFEST_FILE, ModelSpec, Progress};
-use knode_format::{EmbeddingModel, Space};
+use knode_format::{EmbeddingModel, Notice, Space};
 
 use crate::search::{IndexOptions, IndexStatus, Meaning, ModelState, ModelStatus, SpaceIndex};
 use crate::server::{State, lock_ignoring_poison};
@@ -52,7 +52,7 @@ struct Inner {
     /// Index now, even on battery, and retry a failure at once.
     force: bool,
     stop: bool,
-    paused: Option<String>,
+    paused: Option<Notice>,
     model: ModelState,
     downloaded: u64,
     error: Option<String>,
@@ -178,7 +178,8 @@ impl Engine {
                 size: self.spec.download_size(),
                 error: inner.error.clone(),
             },
-            paused: inner.paused.clone(),
+            paused: inner.paused.as_ref().map(|n| n.message.clone()),
+            paused_notice: inner.paused.clone(),
             spaces: inner
                 .spaces
                 .values()
@@ -279,11 +280,12 @@ impl Engine {
             (inner.enabled, inner.model, inner.downloaded)
         };
         if !enabled {
-            return Meaning::Unavailable(
+            return Meaning::Unavailable(Notice::new(
+                "search.words.off",
+                [],
                 "Search by meaning is off (embeddings = \"off\" in config.toml), so this search \
-                 was by words. `knode index run` turns it on."
-                    .into(),
-            );
+                 was by words. `knode index run` turns it on.",
+            ));
         }
         let embedder = match self.embedder() {
             Ok(Some(embedder)) => embedder,
@@ -296,13 +298,21 @@ impl Engine {
                 } else {
                     String::new()
                 };
-                return Meaning::Unavailable(format!(
-                    "The search model is downloading{progress}, once, so this search was by \
+                return Meaning::Unavailable(Notice::new(
+                    "search.words.downloading",
+                    [],
+                    format!(
+                        "The search model is downloading{progress}, once, so this search was by \
                      words. Search by meaning starts when it is ready."
+                    ),
                 ));
             }
             Err(message) => {
-                return Meaning::Unavailable(format!("{message}. This search was by words."));
+                return Meaning::Unavailable(Notice::new(
+                    "search.words.no_model",
+                    [],
+                    format!("{message}. This search was by words."),
+                ));
             }
         };
         let in_use = {
@@ -317,24 +327,28 @@ impl Engine {
         };
         let Some((model, waiting)) = in_use else {
             self.changed(&path);
-            return Meaning::Unavailable(
+            return Meaning::Unavailable(Notice::new(
+                "search.words.not_indexed",
+                [],
                 "This space is not indexed for search by meaning yet, so this search was by \
-                 words. Indexing runs in the background."
-                    .into(),
-            );
+                 words. Indexing runs in the background.",
+            ));
         };
         if model.spec != embedder.model_spec() {
             self.changed(&path);
-            return Meaning::Unavailable(
+            return Meaning::Unavailable(Notice::new(
+                "search.words.new_model",
+                [],
                 "This space is being indexed again with a new search model, so this search was \
-                 by words."
-                    .into(),
-            );
+                 by words.",
+            ));
         }
         match embedder.embed_query(query) {
             Ok(vector) => Meaning::Vector(vector, waiting),
-            Err(e) => Meaning::Unavailable(format!(
-                "The query could not be embedded ({e}), so this search was by words."
+            Err(e) => Meaning::Unavailable(Notice::new(
+                "search.words.failed",
+                [],
+                format!("The query could not be embedded ({e}), so this search was by words."),
             )),
         }
     }
@@ -383,9 +397,9 @@ impl Engine {
     }
 
     /// Why indexing should not run now, if it should not.
-    fn hold(&self, force: bool) -> Option<String> {
+    fn hold(&self, force: bool) -> Option<Notice> {
         if !force && self.options.pause_on_battery && power::on_battery() {
-            return Some("on battery".into());
+            return Some(Notice::new("search.paused.battery", [], "on battery"));
         }
         None
     }

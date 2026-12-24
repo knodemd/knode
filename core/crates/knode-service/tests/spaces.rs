@@ -491,6 +491,26 @@ fn overlapping_project_folders_are_reported_with_their_spaces() {
     assert_eq!(found[0].inner.path, docs.to_string_lossy());
     assert_eq!(found[0].inner.project.as_deref(), Some("docs"));
     assert_eq!(found[0].outer.project.as_deref(), Some("site"));
+    let notices: Vec<_> = found.iter().map(|o| o.notice.as_ref().unwrap()).collect();
+    let keys: Vec<_> = notices.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "folders.nested.captured",
+            "folders.same.both",
+            "folders.nested.one_space"
+        ]
+    );
+    assert_eq!(
+        notices[0].args,
+        [
+            docs.to_string_lossy().as_ref(),
+            site.to_string_lossy().as_ref(),
+            "Personal",
+            "Work"
+        ]
+    );
+    assert_eq!(notices[0].message, found[0].message);
     // One space alone: only its own folders are compared.
     assert!(f.person.folder_overlaps(&[f.space()]).unwrap().is_empty());
 

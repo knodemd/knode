@@ -120,6 +120,18 @@ Node ids are [ULIDs](https://github.com/ulid/spec). Timestamps are milliseconds 
 epoch, in UTC. The shapes of nodes, links, history entries and search hits are those of the
 [.knode specification](https://github.com/knodemd/format).
 
+### Text for people
+
+Text for people is in English. Where an app may want to say it in the person's language, the same
+text also comes as a *notice*: `{ "key", "args"?, "message" }`. `key` is stable
+(`move.stays.canvas`), `args` are the names, paths and numbers that fill it, in order, and
+`message` is the English text. An app that does not know the key shows `message`. A key keeps its
+meaning and the order of its `args`; a text that needs others gets a new key. Notices are in
+`search` (`notice`, beside `note`), `index.status` (`paused_notice`, beside `paused`), `folders.overlaps` (`notice`, beside `message`: the
+paths of the inner and the outer folder, then the names of their spaces) and `project.move`
+(`conflict_notices`, beside `conflicts`, and `notice` in each of `stays`). `knode onboard analyze`
+has `notices` beside `warnings`. A service older than this answers without them.
+
 ### Example
 
 ```json
