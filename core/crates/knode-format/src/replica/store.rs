@@ -212,7 +212,7 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The last update of each device that waits.
+    /// The last update of each device that waits, whole or some change of it.
     pub fn sync_waiting_last(&self) -> Result<Vec<(String, u64)>> {
         waiting_last(&self.conn)
     }
@@ -538,11 +538,15 @@ impl Replica<'_> {
         waiting_last(&self.tx)
     }
 
-    /// Forgets the waiting updates of a device past `seq`: the carrier lost them, and whoever has
-    /// what they said says it again.
+    /// Forgets the waiting updates of a device past `seq`, and the changes kept apart from them: the
+    /// carrier lost them, and whoever has what they said says it again under other names.
     pub fn forget_waiting(&mut self, device: &str, seq: u64) -> Result<()> {
         self.tx.execute(
             "DELETE FROM sync_inbox WHERE device = ?1 AND seq > ?2",
+            params![device, seq as i64],
+        )?;
+        self.tx.execute(
+            "DELETE FROM sync_held WHERE signer = ?1 AND seq > ?2",
             params![device, seq as i64],
         )?;
         Ok(())
@@ -574,6 +578,14 @@ impl Replica<'_> {
                     Timestamp::now().0
                 ])?;
         }
+        Ok(())
+    }
+
+    /// Notes the number of the update that the last changes kept apart came in.
+    pub fn note_held(&mut self, signer: &str, seq: u64) -> Result<()> {
+        self.tx
+            .prepare_cached("UPDATE sync_held SET seq = ?2 WHERE signer = ?1 AND seq = 0")?
+            .execute(params![signer, seq as i64])?;
         Ok(())
     }
 
@@ -659,8 +671,11 @@ impl Replica<'_> {
 }
 
 fn waiting_last(conn: &Connection) -> Result<Vec<(String, u64)>> {
-    let mut stmt =
-        conn.prepare_cached("SELECT device, max(seq) FROM sync_inbox GROUP BY device")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT device, max(seq) FROM (
+             SELECT device, seq FROM sync_inbox UNION ALL SELECT signer, seq FROM sync_held
+         ) GROUP BY device",
+    )?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

@@ -2442,6 +2442,44 @@ fn what_only_waited_here_after_a_restore_is_not_lost() {
     assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
 }
 
+/// The Mac keeps apart a change that builds on one it has not, and the server loses the update it came
+/// in. Nobody says it again under that name, so the Mac does not wait for it.
+#[test]
+fn what_was_kept_apart_before_a_restore_waits_for_nothing() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    let (clock, name, base) = doc_of(&mut laptop, &note);
+    let peer = mark(&garden.grace.account()) | 77;
+    let first = text_with(peer, &base, "ONE ", true);
+    let doc = loro::LoroDoc::new();
+    doc.import(&base).unwrap();
+    doc.import(&first).unwrap();
+    let data = text_with(
+        peer + 1,
+        &doc.export(loro::ExportMode::Snapshot).unwrap(),
+        "TWO ",
+        true,
+    );
+    let op = Op::Body {
+        node: note.to_string(),
+        clock,
+        device: 0,
+        edited: soon(),
+        data,
+    };
+    garden.forge(&mut laptop, None, &name, change(&name, vec![op]));
+    let _ = laptop.try_sync();
+    assert_eq!(mac.sync().waiting, 1);
+    garden.server.restore(Some(&backup));
+    let mut all = [&mut mac, &mut phone, &mut pad, &mut laptop];
+    assert_eq!(ends_the_same(&mut all, &note), "Start\n");
+}
+
 /// The server kept what the laptop sent, the answer was lost, and then the server too.
 #[test]
 fn what_was_sent_without_an_answer_before_a_restore_is_there_once() {

@@ -1332,13 +1332,14 @@ impl Engine {
             }
         }
         if gives {
-            // What came before the server lost it, and this device had not applied yet: maybe nobody
-            // else has it.
+            // What came before the server lost it, and this device had not applied yet, whole or some
+            // change of it: maybe nobody else has it.
             let past = |(device, seq): (String, u64)| there.last_of(&device) < seq;
             let past = space.sync_waiting_last()?.into_iter().any(past);
             let was_on = space.sync_was_on()?;
             if past || was_on {
                 self.drain(space, &trust, Erased::Last, &mut report)?;
+                self.try_held(space, &trust, &mut report)?;
             }
             if was_on {
                 // The texts of when it synced before are merged there.
@@ -1820,10 +1821,11 @@ impl Engine {
                 if replica.applied_of(&device)? < update.seq {
                     return Ok(false);
                 }
-                let Ok(update) = Update::decode(&payload) else {
+                let Ok(content) = Update::decode(&payload) else {
                     return Ok(false);
                 };
-                let applied = with.apply(replica, &update, &device, bodies)?;
+                let applied = with.apply(replica, &content, &device, bodies)?;
+                replica.note_held(&device, update.seq)?;
                 if applied {
                     replica.set_value(&key, Some("1"))?;
                 }
@@ -3281,6 +3283,7 @@ fn drain(
                 if !ready || !with.apply(replica, &update, &waiting.device, bodies)? {
                     continue;
                 }
+                replica.note_held(&waiting.device, waiting.seq)?;
                 *count += 1;
             }
             replica.prove(&waiting.device, waiting.seq)?;

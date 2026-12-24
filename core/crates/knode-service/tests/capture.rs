@@ -496,9 +496,12 @@ fn a_space_turned_off_and_on_again_does_not_bring_what_was_held_meanwhile() {
     client
         .set_setting(&space, setting_keys::CAPTURE_ENABLED, Some("off"), &me())
         .unwrap();
+    // Its folder is there before the watcher starts: on Linux one made in that moment is only found
+    // by the rescans, which are off here.
+    let off = fixture.session(PROJECT, "off-1");
     fixture.write_config("");
     append(
-        &fixture.session(PROJECT, "off-1"),
+        &off,
         &record(PROJECT, "off-1", "user", 0, "Held while capture was off"),
     );
     wait_until("capture to run", || {

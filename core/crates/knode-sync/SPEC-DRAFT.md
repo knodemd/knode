@@ -389,7 +389,8 @@ this device had applied, of any device, it goes on under a new id and sends its 
 would last only until somebody puts another in its place. From then on it does not say that it had the updates that were
 lost, so nothing it writes waits for them. A reader sends nothing.
 Before it compares, it applies what it had read and not applied yet, if the server does not have it any more: maybe
-nobody else has it. What it still cannot apply it forgets, since whoever wrote it says it again.
+nobody else has it. What it still cannot apply it forgets, also a change it kept apart (see below) from an update the
+server lost, since whoever wrote it says it again.
 
 Nobody takes from an editor what other people wrote. So in a space of several people everyone writes what the server
 lost of a text again under new Loro peers, before merging anything else. This is for the operations of a peer of someone
