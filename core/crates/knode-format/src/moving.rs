@@ -197,6 +197,10 @@ struct Leftover {
     folders: Vec<Folder>,
 }
 
+/// In the `detail` of the `node.delete` that other devices get for a move: the nodes are in another
+/// space, which is not said.
+pub(crate) const MOVED: &str = "moved";
+
 /// The `detail` of a `project.move` change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct MoveDetail {
@@ -456,23 +460,27 @@ impl Space {
                 ));
                 continue;
             }
-            let last: Option<(String, Option<String>)> = target
+            // It left with a move, made here or on another device.
+            let left: Option<bool> = target
                 .conn
                 .query_row(
-                    "SELECT h.op, c.action FROM history h LEFT JOIN changes c ON c.id = h.change_id
+                    "SELECT h.op = 'delete' AND (c.action IS ?2 OR c.action IS ?3
+                              AND json_valid(c.detail) AND json_extract(c.detail, ?4) IS 1)
+                     FROM history h LEFT JOIN changes c ON c.id = h.change_id
                      WHERE h.node_id = ?1 ORDER BY h.seq DESC LIMIT 1",
-                    [id.to_string()],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    params![
+                        id.to_string(),
+                        actions::PROJECT_MOVE,
+                        actions::NODE_DELETE,
+                        format!("$.{MOVED}")
+                    ],
+                    |row| row.get(0),
                 )
                 .optional()?;
-            match last {
+            match left {
                 None => {}
-                Some((op, Some(action)))
-                    if op == ChangeOp::Delete.as_str() && action == actions::PROJECT_MOVE =>
-                {
-                    returning.push(*id);
-                }
-                Some(_) => {
+                Some(true) => returning.push(*id),
+                Some(false) => {
                     let name = &target.manifest().name;
                     let title = title_of(&self.conn, old)?;
                     conflicts.push(Notice::new(

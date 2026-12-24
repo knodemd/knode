@@ -64,6 +64,7 @@ struct SpaceSettingsView: View {
     @State private var icon: String?
     @State private var size: Int64?
     @State private var removing = false
+    @State private var isElsewhere = false
 
     var body: some View {
         KForm {
@@ -81,10 +82,16 @@ struct SpaceSettingsView: View {
             if let size { Section { LabeledContent("Size on this device", value: size.formatted(.byteCount(style: .file))) } }
             if model.spaces.count > 1 {
                 Section {
-                    Button("Delete Space…", role: .destructive) { removing = true }.disabled(isRecordingHere)
+                    Button("Delete Space…", role: .destructive) {
+                        Task {
+                            isElsewhere = await model.sync.isElsewhere(space.id)
+                            removing = true
+                        }
+                    }.disabled(isRecordingHere)
                 } footer: { Text(isRecordingHere ? "A recording is going into this space. Stop it first."
                     : model.sync.carrier(of: space.id) == nil ? "Deletes every note and file in it from this device."
-                    : "Deletes it from this device only. It stays on your other devices and with the people in it.") }
+                    : isElsewhere ? "Deletes it from this device only. It stays on your other devices and with the people in it."
+                    : "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here.") }
             }
         }
         .navigationTitle(space.name)
@@ -95,6 +102,7 @@ struct SpaceSettingsView: View {
             let store = isOpen ? model.store : model.library.store(for: space)
             size = try? await store.size()
             if !isOpen { await store.release() }
+            isElsewhere = await model.sync.isElsewhere(space.id)
         }
         .onChange(of: icon) { old, new in
             if new != model.spaces.first(where: { $0.id == space.id })?.icon { Task { await model.setIcon(new, of: space) } }
@@ -105,7 +113,10 @@ struct SpaceSettingsView: View {
                 name = space.name
                 Task { await model.remove(space); dismiss() }
             }
-        } message: { Text("This can't be undone.") }
+        } message: {
+            Text(isElsewhere || model.sync.carrier(of: space.id) == nil ? "This can't be undone."
+                : "Not everything in it is somewhere else, so this may be the only copy. This can't be undone.")
+        }
     }
 
     private var isRecordingHere: Bool { model.recorder.isBusy(with: space.id) }

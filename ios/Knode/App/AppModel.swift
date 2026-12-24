@@ -312,6 +312,9 @@ final class AppModel {
         do {
             try await store.erase(note.id, version: note.version)
             changed()
+            // Also where sync is off, whose links go on working on the server.
+            let space = space.id
+            Task { await sync.endLinksOfErased(in: space) }
         } catch {
             show(error)
             // The note may be back, or gone already: the list shows what there is now.

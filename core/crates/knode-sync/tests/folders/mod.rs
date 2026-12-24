@@ -132,8 +132,10 @@ pub fn two(dir: &Path) -> (Device, Device, NodeId) {
     (mac, phone, plan)
 }
 
+/// The title and the text of each note, sorted: two written in the same millisecond have no order.
 pub fn texts(d: &Device) -> Vec<(String, String)> {
-    d.space
+    let mut all: Vec<_> = d
+        .space
         .recent(100)
         .unwrap()
         .into_iter()
@@ -141,7 +143,9 @@ pub fn texts(d: &Device) -> Vec<(String, String)> {
             let n = d.space.get_node(&n.id).unwrap().unwrap();
             (n.title, n.body)
         })
-        .collect()
+        .collect();
+    all.sort();
+    all
 }
 
 pub fn erase(device: &mut Device, id: &NodeId) {

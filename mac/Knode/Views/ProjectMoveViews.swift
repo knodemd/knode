@@ -54,6 +54,9 @@ struct MoveProjectSheet: View {
                     section(String(localized: "It cannot move now"), preview.conflictTexts)
                 }
                 section(String(localized: "What moves"), ProjectMoveModel.summary(of: preview))
+                if move.syncs {
+                    KExplanation(String(localized: "It leaves \(preview.from.name) on every device, also for the people in that space. They find its notes in Recently Deleted."), size: 13)
+                }
                 if !preview.crossing.isEmpty {
                     section(String(localized: "Links that will be lost"), preview.crossing.map { String(localized: "\($0.fromTitle) to \($0.toTitle) (\($0.kind))") })
                 }

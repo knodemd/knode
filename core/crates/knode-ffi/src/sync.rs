@@ -693,6 +693,19 @@ pub fn new_recovery_phrase() -> String {
     Person::generate().phrase().to_string()
 }
 
+#[uniffi::export]
+impl KnodeSpace {
+    /// Drops what the space knows of a sync this device has no record of, such as in one that
+    /// came from the backup of another device. Its content stays and can be changed again.
+    pub fn stop_sync(&self) -> Result<(), KnodeError> {
+        let mut space = self.lock();
+        if space.sync_device()?.is_some() {
+            space.disable_sync()?;
+        }
+        Ok(())
+    }
+}
+
 /// Keeps spaces the same on every device of a person through a carrier.
 #[derive(uniffi::Object)]
 pub struct KnodeSync {
@@ -1193,10 +1206,13 @@ impl KnodeSync {
     }
 
     /// Starts syncing a space. When the carrier has it already, both are merged. The content
-    /// travels with the next [`sync`](Self::sync).
+    /// travels with the next [`sync`](Self::sync). What the space knew of an earlier sync, such as
+    /// that of the device whose backup this one was made from, is dropped first.
     pub fn add(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
         let mut space = aside(space)?;
-        self.engine()
+        let mut engine = self.engine();
+        space.disable_sync()?;
+        engine
             .set_up(&mut space, &*self.carrier)
             .map_err(sync_error)
     }
@@ -1703,5 +1719,39 @@ mod tests {
         }
         grace.delete_account().unwrap();
         assert_eq!(code(grace.spaces()), "unknown_account");
+    }
+
+    #[test]
+    fn a_space_from_the_backup_of_another_device_syncs_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).display().to_string();
+        let carrier = Arc::new(Memory::default());
+        let phrase = new_recovery_phrase();
+        let ada = Provenance {
+            kind: ActorKind::Person,
+            actor: "Ada".into(),
+            session: None,
+            source: None,
+        };
+        let old = KnodeSync::new(phrase.clone(), path("old notes"), carrier.clone()).unwrap();
+        let here = KnodeSpace::create(path("phone.knode"), "Garden".into()).unwrap();
+        old.add(&here).unwrap();
+        old.sync(&here).unwrap();
+        here.create_node("Unsent".into(), "Plums".into(), ada)
+            .unwrap();
+        // The backup has the package, and nothing of the engine.
+        let new = KnodeSync::new(phrase.clone(), path("new notes"), carrier.clone()).unwrap();
+        here.stop_sync().unwrap();
+        here.stop_sync().unwrap();
+        assert!(!new.is_on(&here).unwrap());
+        for _ in 0..2 {
+            new.add(&here).unwrap();
+            new.sync(&here).unwrap();
+        }
+        let third = KnodeSync::new(phrase, path("third notes"), carrier).unwrap();
+        let id = here.info().unwrap().id;
+        let there = third.bring(id, path("mac.knode")).unwrap();
+        third.sync(&there).unwrap();
+        assert_eq!(there.recent(9).unwrap().len(), 1);
     }
 }

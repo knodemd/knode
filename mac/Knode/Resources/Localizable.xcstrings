@@ -17479,6 +17479,16 @@
         }
       },
       "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
+    },
+    "It leaves %@ on every device, also for the people in that space. They find its notes in Recently Deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sale de %@ en todos los dispositivos, también para las personas de ese espacio. Encontrarán sus notas en Borradas hace poco."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

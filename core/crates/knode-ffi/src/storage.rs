@@ -216,6 +216,14 @@ impl KnodeSpace {
         Ok(st::summary(&space, top as usize)?.into())
     }
 
+    /// Counts the days of what waits to be erased, and erases what is over: files not kept, and
+    /// the copies of notes erased on another device. Call it once a day.
+    pub fn free_expired(&self) -> Result<()> {
+        let system = knode_format::Provenance::system();
+        self.lock().free_expired(Timestamp::now(), &system)?;
+        Ok(())
+    }
+
     /// The photos, videos and audio of the space, or those `source` added, largest first.
     pub fn storage_files(&self, source: Option<String>) -> Result<Vec<StorageMediaFile>> {
         let files = kp::files(&self.lock(), source.as_deref())?;

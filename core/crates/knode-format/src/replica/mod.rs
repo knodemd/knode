@@ -15,7 +15,10 @@
 //! and the order of updates belong to the `knode-sync` crate; merging text does too, through
 //! [`Bodies`].
 
-pub(crate) use erased::{copies_over, erase_copy, forget_erased, is_copy, note_purge, restored};
+pub(crate) use erased::{
+    copies_over, erase_copy, forget_erased, has_residue, is_copy, note_purge, note_residue,
+    residue_waits, restored,
+};
 pub(crate) use state::is_purged;
 
 mod capture;
@@ -74,6 +77,9 @@ mod keys {
     pub const APPLYING: &str = "applying";
     /// Present while the person may not erase notes for good.
     pub const NO_PURGE: &str = "no_purge";
+    /// Present while the file may have content deleted before deletions were written over: `1`, or
+    /// `erased` when something was erased for good since. It is not about sync, and outlives it.
+    pub const RESIDUE: &str = "residue";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
     /// Before the name of a device a snapshot covers, the last update of it that was applied itself.
@@ -328,8 +334,8 @@ impl Space {
             store::set(&tx, keys::WAS, was.as_deref())?;
         }
         tx.execute(
-            "DELETE FROM sync_state WHERE key <> ?1 AND NOT (?3 AND key = ?2)",
-            rusqlite::params![keys::LOST_BRANCH, keys::WAS, again],
+            "DELETE FROM sync_state WHERE key NOT IN (?1, ?4) AND NOT (?3 AND key = ?2)",
+            rusqlite::params![keys::LOST_BRANCH, keys::WAS, again, keys::RESIDUE],
         )?;
         tx.execute_batch(
             "DELETE FROM sync_dirty;

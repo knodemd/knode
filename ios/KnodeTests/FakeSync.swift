@@ -20,6 +20,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         var authors: [ChangeAuthor] = []
         var hasAccount = false
         var hasFile = true
+        var hasChanges = false
         var news = 0
         /// Links that `stopSharing` does not find.
         var missing: Set<String> = []
@@ -76,7 +77,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     func deleteSpace(space: KnodeSpace, name: String) throws { try did("deleteSpace", name) }
     func devices() throws -> [SyncDevice] { try did("devices").devices }
     func fetchFile(space: KnodeSpace, hash: String) throws -> Bool { try did("fetchFile").hasFile }
-    func hasChanges(space: KnodeSpace) throws -> Bool { false }
+    func hasChanges(space: KnodeSpace) throws -> Bool { state.withLock(\.hasChanges) }
     func invite(space: KnodeSpace, role: String, expiresIn: Int64?) throws -> NewTeamInvite {
         try did("invite", role)
         return NewTeamInvite(link: "https://notes.example.com/i/abc#root.secret", invite: TeamInvite(id: "i1", role: role, createdBy: "me", expiresAt: 4_000_000_000), first: true)

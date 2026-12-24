@@ -8,7 +8,9 @@ use std::path::Path;
 
 use common::raw;
 use folders::*;
-use knode_format::{NewNode, NodeId, PositionSpec, Provenance, Space, Timestamp};
+use knode_format::{
+    NewNode, NodeId, PositionSpec, Provenance, Space, Timestamp, kinds, link_kinds,
+};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -302,4 +304,155 @@ fn the_canvas_of_a_board_never_seen_goes_with_it() {
     for device in [&mac, &pad] {
         assert_eq!(count(&device.space, "SELECT count(*) FROM views"), 0);
     }
+}
+
+/// Who syncs a space may not have the one its project went to: the notes were deleted for them.
+#[test]
+fn a_project_that_moves_away_can_be_brought_back_by_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let mut project = NewNode::note("Shed", "x");
+    project.kind = kinds::PROJECT.into();
+    let project = mac.space.create_node(project, &ada()).unwrap().id;
+    mac.space
+        .link(&plan, &project, link_kinds::PART_OF, &ada())
+        .unwrap();
+    settle(&mut mac, &mut phone);
+    let mut private = Space::create(dir.path().join("P.knode"), "Very private").unwrap();
+    mac.space
+        .move_project(&project, &mut private, &ada())
+        .unwrap();
+    settle(&mut mac, &mut phone);
+    assert!(texts(&phone).is_empty());
+    assert_eq!(trash(&phone).len(), 2);
+    // Here it lives on in the other space, and there nobody hears of it.
+    assert!(trash(&mac).is_empty());
+    let change = phone.space.changes(1, None).unwrap().remove(0);
+    assert_eq!(change.action, "node.delete");
+    let said = format!("{:?}", phone.space.change(change.id).unwrap().unwrap());
+    assert!(!said.contains("Very private"), "{said}");
+    assert!(!said.contains(&private.manifest().id), "{said}");
+
+    phone.space.undo(change.id, &ada(), false).unwrap();
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert_eq!(texts(device).len(), 2);
+        assert_eq!(device.space.links_from(&plan).unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn where_a_project_came_from_stays_on_the_device_that_moved_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, _) = two(dir.path());
+    let mut private = Space::create(dir.path().join("P.knode"), "Very private").unwrap();
+    let mut project = NewNode::note("Shed", "x");
+    project.kind = kinds::PROJECT.into();
+    let project = private.create_node(project, &ada()).unwrap().id;
+    let moved = private
+        .move_project(&project, &mut mac.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut phone);
+    assert_eq!(phone.space.node_count().unwrap(), 2);
+    let change = phone.space.changes(1, None).unwrap().remove(0);
+    let said = format!("{:?}", phone.space.change(change.id).unwrap().unwrap());
+    assert!(!said.contains("Very private"), "{said}");
+    // The one that moved it still can take it back in both.
+    private
+        .undo_move(moved.from_change, &mut mac.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut phone);
+    assert_eq!(phone.space.node_count().unwrap(), 1);
+    assert_eq!(private.node_count().unwrap(), 1);
+}
+
+#[test]
+fn a_link_removed_before_its_note_was_deleted_stays_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let note = mac.note("N", "n");
+    let part_of = link_kinds::PART_OF;
+    mac.space.link(&note, &plan, part_of, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    phone.space.unlink(&note, &plan, part_of).unwrap();
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    restore(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert!(device.space.links_from(&note).unwrap().is_empty());
+    }
+    // One that went only with its note comes back with it.
+    mac.space.link(&note, &plan, part_of, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    restore(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert_eq!(device.space.links_from(&note).unwrap().len(), 1);
+    }
+}
+
+/// The move back may be made on a device that did not make the first one.
+#[test]
+fn a_project_comes_back_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let (mut mac, mut imac, plan) = two(&one);
+    let (mut mac_work, mut imac_work, _) = two(&other);
+    let mut project = NewNode::note("Shed", "x");
+    project.kind = kinds::PROJECT.into();
+    let project = mac.space.create_node(project, &ada()).unwrap().id;
+    let part_of = link_kinds::PART_OF;
+    mac.space.link(&plan, &project, part_of, &ada()).unwrap();
+    settle(&mut mac, &mut imac);
+    mac.space
+        .move_project(&project, &mut mac_work.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut imac);
+    settle(&mut mac_work, &mut imac_work);
+    imac_work.write(&plan, "Changed at work");
+    imac_work
+        .space
+        .move_project(&project, &mut imac.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut imac);
+    settle(&mut mac_work, &mut imac_work);
+    for (home, work) in [(&mac, &mac_work), (&imac, &imac_work)] {
+        assert_eq!(with(home, "Changed at work"), 1);
+        assert_eq!(texts(home).len(), 2);
+        assert_eq!(texts(work).len(), 1);
+    }
+}
+
+/// The package of a device is copied to another with what is in its Recently Deleted, and the copy
+/// restores a note there: it is alive on both, and its days are not counted any more.
+#[test]
+fn a_copy_restored_by_a_twin_of_the_package_is_not_erased_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    erase(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    let copied = phone.space.deleted_nodes(9).unwrap().remove(0).id;
+    let twin = dir.path().join("twin.knode");
+    copy(phone.space.path(), &twin);
+    copy(&phone.folder, &dir.path().join("twin-carrier"));
+    let phrase = phone.person.phrase();
+    let mut space = Space::open(&twin).unwrap();
+    space.disable_sync().unwrap();
+    let mut twin = Device::new(dir.path(), phrase.as_ref(), "twin", space);
+    restore(&mut twin, &copied);
+    settle(&mut phone, &mut twin);
+    assert_eq!(texts(&phone), texts(&twin));
+    assert_eq!(count(&phone.space, "SELECT count(*) FROM sync_aside"), 0);
+    let now = Timestamp::now().0;
+    for day in 1..40 {
+        let at = Timestamp(now + day * DAY);
+        phone.space.free_expired(at, &Provenance::system()).unwrap();
+    }
+    assert!(!phone.space.history(&copied).unwrap().is_empty());
+    assert_eq!(phone.space.node_count().unwrap(), 1);
 }

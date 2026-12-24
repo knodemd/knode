@@ -25,11 +25,29 @@ pub(crate) fn is_copy(conn: &Connection, id: &NodeId) -> Result<bool> {
         .exists([id.to_string()])?)
 }
 
+/// Whether the file may still have content deleted before deletions were written over.
+pub(crate) fn has_residue(conn: &Connection) -> Result<bool> {
+    Ok(store::get(conn, keys::RESIDUE)?.is_some())
+}
+
+/// Whether something was erased for good and the file could not be written again then.
+pub(crate) fn residue_waits(conn: &Connection) -> Result<bool> {
+    Ok(store::get(conn, keys::RESIDUE)?.as_deref() == Some("erased"))
+}
+
+/// Notes whether, after an erasure, the file may still have old content.
+pub(crate) fn note_residue(conn: &Connection, left: bool) -> Result<()> {
+    store::set(conn, keys::RESIDUE, left.then_some("erased"))
+}
+
 /// Counts the days of the copies, as those of a discarded file, and returns the ones whose days are
 /// over.
 pub(crate) fn copies_over(conn: &Connection, now: Timestamp) -> Result<Vec<NodeId>> {
     let copies: Vec<(String, Waited)> = {
-        let mut stmt = conn.prepare("SELECT node_id, waited, counted FROM sync_aside")?;
+        let mut stmt = conn.prepare(
+            "SELECT node_id, waited, counted FROM sync_aside
+             WHERE node_id NOT IN (SELECT id FROM nodes)",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get(0)?,
