@@ -345,6 +345,7 @@ fn agents_cannot_touch_sync() {
         "sync.remove",
         "sync.now",
         "sync.fetch",
+        "sync.kept_seen",
         "sync.stop",
         "sync.devices",
         "sync.sign_out",

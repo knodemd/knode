@@ -97,6 +97,9 @@ pub(super) fn has_life(entity: Entity) -> bool {
     matches!(entity, Entity::Node | Entity::View | Entity::Folder)
 }
 
+/// The field of a node that says it was erased for good.
+pub(super) const PURGE: &str = "purged";
+
 /// Whether a node was erased for good.
 const PURGED: &str = "SELECT 1 FROM sync_fields
      WHERE entity = 'node' AND id = ?1 AND field = 'purged'";
@@ -190,6 +193,8 @@ pub(super) fn in_tables(
                 .optional()?;
             let Some((kind, title, created, updated)) = row else {
                 out.alive = false;
+                // A deleted node keeps its files.
+                out.members = files_here(conn, id)?;
                 return Ok(Some(out));
             };
             let mut put = |field: &str, v: Value, (at, by): &(i64, Who)| {
@@ -210,17 +215,7 @@ pub(super) fn in_tables(
                     held(r.get::<_, String>(1)?.into(), r.get(2)?, who(r, 3)?),
                 );
             }
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT x.name, x.hash, b.size, b.media_type, x.created_at, {BY}
-                 FROM attachments x JOIN blobs b ON b.hash = x.hash
-                 JOIN provenance p ON p.id = x.created_by WHERE x.node_id = ?1"
-            ))?;
-            let mut rows = stmt.query([id])?;
-            while let Some(r) = rows.next()? {
-                let member = file_member(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?);
-                let v = json!([r.get::<_, i64>(2)?, r.get::<_, String>(3)?]);
-                out.members.insert(member, held(v, r.get(4)?, who(r, 5)?));
-            }
+            out.members.extend(files_here(conn, id)?);
             let mut stmt = conn.prepare_cached("SELECT tag FROM tags WHERE node_id = ?1")?;
             let mut rows = stmt.query([id])?;
             while let Some(r) = rows.next()? {
@@ -409,6 +404,24 @@ pub(super) fn in_tables(
     Ok(Some(out))
 }
 
+/// The files of a node as the tables show them, also of a deleted one.
+fn files_here(conn: &Connection, id: &str) -> Result<BTreeMap<String, Held>> {
+    let mut out = BTreeMap::new();
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT x.name, x.hash, b.size, b.media_type, x.created_at, {BY}
+         FROM attachments x JOIN blobs b ON b.hash = x.hash
+         JOIN provenance p ON p.id = x.created_by WHERE x.node_id = ?1"
+    ))?;
+    let mut rows = stmt.query([id])?;
+    while let Some(r) = rows.next()? {
+        let member = file_member(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?);
+        let v = json!([r.get::<_, i64>(2)?, r.get::<_, String>(3)?]);
+        let (at, by) = (r.get(4)?, who(r, 5)?);
+        out.insert(member, Held { v, at, by });
+    }
+    Ok(out)
+}
+
 /// A thing as the replicated state has it.
 pub(super) fn in_state(conn: &Connection, entity: Entity, id: &str) -> Result<Shown> {
     let mut out = Shown {
@@ -546,7 +559,10 @@ pub(super) fn valid(op: &Op) -> bool {
                 Entity::Space => id.is_empty(),
                 Entity::LinkKind => check_link_kind(id).is_ok_and(|clean| clean == *id),
             };
+            let purge = *entity == Entity::Node && field == PURGE;
             let value_ok = match value.as_deref().map(Held::parse) {
+                // Never taken back, and it says nothing but who did it.
+                held if purge => matches!(held, Some(Some(held)) if held.v == true),
                 None => true,
                 Some(None) => false,
                 Some(Some(held)) => match (entity, field.as_str(), held.v.as_str()) {
@@ -563,6 +579,20 @@ pub(super) fn valid(op: &Op) -> bool {
             id_ok && value_ok && *clock <= MAX_CLOCK
         }
     }
+}
+
+/// Forgets all of a node that travels, but that it was erased.
+pub(super) fn forget_state(conn: &Connection, id: &str) -> Result<()> {
+    for sql in [
+        "DELETE FROM sync_fields
+         WHERE entity IN ('node', 'link') AND id = ?1 AND field <> 'purged'",
+        "DELETE FROM sync_members WHERE entity IN ('node', 'link') AND id = ?1",
+        "DELETE FROM sync_docs WHERE node_id = ?1",
+        "DELETE FROM sync_left WHERE node_id = ?1",
+    ] {
+        conn.prepare_cached(sql)?.execute([id])?;
+    }
+    Ok(())
 }
 
 /// Whether a node was erased for good: nothing about it comes back.
@@ -604,7 +634,7 @@ impl Replica<'_> {
                 ..
             } => {
                 self.clock = self.clock.max(*clock);
-                let purge = *entity == Entity::Node && field == "purged";
+                let purge = *entity == Entity::Node && field == PURGE;
                 if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? && !purge {
                     return Ok(None);
                 }
@@ -612,7 +642,7 @@ impl Replica<'_> {
                     && !self.is_purged(id)?
                     && let Some(held) = value.as_deref().and_then(Held::parse)
                 {
-                    self.meet_purge(id, &held.v, bodies)?;
+                    self.set_aside(id, &held.by, bodies)?;
                 }
                 let changed = self
                     .tx
@@ -636,19 +666,7 @@ impl Replica<'_> {
                         row
                     ])?;
                 if purge {
-                    self.tx.execute(
-                        "DELETE FROM sync_fields
-                         WHERE entity IN ('node', 'link') AND id = ?1 AND field <> 'purged'",
-                        [id],
-                    )?;
-                    self.tx.execute(
-                        "DELETE FROM sync_members WHERE entity IN ('node', 'link') AND id = ?1",
-                        [id],
-                    )?;
-                    for table in ["sync_docs", "sync_shown"] {
-                        self.tx
-                            .execute(&format!("DELETE FROM {table} WHERE node_id = ?1"), [id])?;
-                    }
+                    forget_state(&self.tx, id)?;
                 }
                 Ok((changed > 0).then(|| (*entity, id.clone())))
             }
@@ -850,4 +868,34 @@ pub(super) fn snapshot(conn: &Connection) -> Result<Update> {
         ops: ops.into_values().flatten().collect(),
     });
     Ok(update)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_purge_says_so_and_nothing_else_is_one() {
+        let purge = |value: Option<&str>| Op::Field {
+            entity: Entity::Node,
+            id: NodeId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+                .unwrap()
+                .to_string(),
+            field: PURGE.into(),
+            value: value.map(str::to_owned),
+            clock: 1,
+            device: 0,
+        };
+        assert!(valid(&purge(Some(r#"[true,1,["person","Ada","",""]]"#))));
+        for bad in [
+            None,
+            Some("true"),
+            Some("not JSON"),
+            Some(r#"[null,1,["person","Ada","",""]]"#),
+            Some(r#"[false,1,["person","Ada","",""]]"#),
+            Some(r#"[{"seen":[]},1,["person","Ada","",""]]"#),
+        ] {
+            assert!(!valid(&purge(bad)), "{bad:?}");
+        }
+    }
 }

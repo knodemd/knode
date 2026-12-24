@@ -49,38 +49,31 @@ CREATE TABLE sync_docs (
     device  INTEGER NOT NULL REFERENCES sync_devices (id),
     edited  INTEGER NOT NULL,
     doc     BLOB NOT NULL,
-    -- What proves that someone saw what this device wrote in it, as a JSON list of versions of
-    -- documents, `[clock, device, version]`: any of them does. NULL when it wrote nothing.
-    own     TEXT,
     PRIMARY KEY (node_id, clock, device)
 ) STRICT;
 
--- The version of each document this device last put on screen, and in which order. It stays when
--- sync stops: a document has the same name when it starts again.
-CREATE TABLE sync_shown (
+-- The documents of each note as they were when sync stopped, until the note goes in again: what
+-- was written since is an edit of them.
+CREATE TABLE sync_left (
     node_id TEXT NOT NULL,
     clock   INTEGER NOT NULL,
     device  INTEGER NOT NULL REFERENCES sync_devices (id),
-    version TEXT NOT NULL,
-    n       INTEGER NOT NULL,
+    edited  INTEGER NOT NULL,
+    doc     BLOB NOT NULL,
     PRIMARY KEY (node_id, clock, device)
-) STRICT, WITHOUT ROWID;
-
--- Texts this device wrote in a note that may be in no document here, from when it stopped syncing
--- or from before it began. A purge that had not seen one leaves it as a note of its author.
-CREATE TABLE sync_texts (
-    n       INTEGER PRIMARY KEY,
-    node_id TEXT NOT NULL,
-    title   TEXT NOT NULL,
-    -- One of the two: the text, or the document that has it.
-    body    TEXT,
-    doc     BLOB,
-    by      INTEGER NOT NULL REFERENCES provenance (id),
-    -- As in sync_docs.
-    own     TEXT NOT NULL
 ) STRICT;
 
-CREATE INDEX sync_texts_node ON sync_texts (node_id);
+-- The deleted notes that are the copy this device had of one erased for good on another. They are
+-- of this device only, whether it syncs or not. `at` is when the news came, and `unseen` whether
+-- the person wrote in it and has still to be told.
+CREATE TABLE sync_aside (
+    node_id TEXT PRIMARY KEY NOT NULL,
+    at      INTEGER NOT NULL,
+    unseen  INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- The words of a deleted note go from the index at once, not when it is next merged.
+INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 1);
 
 -- What the space had before sync and is not in the replicated state yet.
 CREATE TABLE sync_base (

@@ -15,10 +15,10 @@
 //! and the order of updates belong to the `knode-sync` crate; merging text does too, through
 //! [`Bodies`].
 
-pub(crate) use left::forget_erased;
+pub(crate) use erased::{copies_over, forget_erased, is_copy, note_purge, restored};
 
 mod capture;
-mod left;
+mod erased;
 mod materialise;
 mod state;
 mod store;
@@ -73,15 +73,12 @@ mod keys {
     pub const APPLYING: &str = "applying";
     /// Present while the person may not erase notes for good.
     pub const NO_PURGE: &str = "no_purge";
-    /// Before the id of a note made of what a purge had not seen, which is only here.
-    pub const KEPT: &str = "kept:";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
-    /// Before the id of a note: how its text was when sync stopped.
-    pub const LEFT: &str = "left:";
-    /// Before the id of a note that was deleted here, when sync starts again at once: which edits
-    /// the deletion had seen.
-    pub const GONE: &str = "gone:";
+    /// The id this device had, while sync stops only to start again.
+    pub const WAS: &str = "was";
+    /// What the engine knows of the entries of the log that lost, which outlives sync.
+    pub const LOST_BRANCH: &str = "engine.lost_branch";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -108,18 +105,7 @@ pub struct Replica<'a> {
     revived: BTreeSet<String>,
     purged_blobs: Vec<String>,
     purged_nodes: Vec<NodeId>,
-    /// What purges had not seen of what was written here.
-    kept: Vec<Kept>,
-    /// The notes made of it.
-    written: Vec<NodeId>,
     devices: BTreeMap<String, i64>,
-}
-
-/// The text of a note that was erased by someone who had not seen all of it.
-struct Kept {
-    title: String,
-    body: String,
-    by: i64,
 }
 
 #[derive(Default)]
@@ -201,23 +187,33 @@ impl Space {
         Ok(())
     }
 
-    /// The notes made here of what someone had not seen when they erased a note for good, with
-    /// their titles. They are only on this device until the person changes them.
+    /// The notes in Recently Deleted that are the copy this device had of one erased for good
+    /// somewhere else, and that its person had written in, with their titles, until they are
+    /// [seen](Self::sync_kept_seen).
     pub fn sync_kept(&self) -> Result<Vec<(NodeId, String)>> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT n.id, n.title FROM nodes n JOIN sync_state s ON s.key = ?1 || n.id
-             WHERE NOT EXISTS (SELECT 1 FROM sync_fields f
-                               WHERE f.entity = 'node' AND f.id = n.id) ORDER BY n.id",
+            "SELECT e.node_id, h.title FROM sync_aside e JOIN history h
+                 ON h.seq = (SELECT max(seq) FROM history WHERE node_id = e.node_id)
+             WHERE e.unseen ORDER BY e.at, e.node_id",
         )?;
-        let rows = stmt.query_map([keys::KEPT], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-        })?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         let mut out = Vec::new();
         for row in rows {
             let (id, title) = row?;
             out.push((NodeId::parse(&id)?, title));
         }
         Ok(out)
+    }
+
+    /// Notes that the person was told of these notes of [`sync_kept`](Self::sync_kept).
+    pub fn sync_kept_seen(&mut self, ids: &[NodeId]) -> Result<()> {
+        for id in ids {
+            self.conn.execute(
+                "UPDATE sync_aside SET unseen = 0 WHERE node_id = ?1",
+                [id.to_string()],
+            )?;
+        }
+        Ok(())
     }
 
     /// How many things of this space do not travel, because another program wrote in them
@@ -272,7 +268,6 @@ impl Space {
         }
         store::set(&tx, keys::DEVICE, Some(device))?;
         store::set(&tx, keys::FOUNDER, founder.then_some("1"))?;
-        left::note_deleted(&tx)?;
         tx.execute_batch(include_str!("../sql/sync-triggers.sql"))?;
         tx.execute_batch(
             "INSERT INTO sync_base (entity, id) VALUES ('space', '');
@@ -281,25 +276,22 @@ impl Space {
              INSERT INTO sync_base (entity, id) SELECT 'folder', id FROM folders;
              INSERT INTO sync_base (entity, id) SELECT 'node', id FROM nodes ORDER BY seq;
              INSERT OR IGNORE INTO sync_base (entity, id)
-                 SELECT 'node', id FROM sync_fields WHERE field = 'purged';
+                 SELECT 'node', id FROM sync_fields WHERE field = 'purged'
+                 UNION SELECT 'node', id FROM sync_members
+                 UNION SELECT 'node', node_id FROM sync_left;
              INSERT INTO sync_base (entity, id)
                  SELECT DISTINCT 'link', source_id FROM links WHERE kind <> 'mentions';
-             INSERT INTO sync_base (entity, id) SELECT 'view', id FROM views;",
-        )?;
-        // What this device deleted right before sync started again has its turn too.
-        tx.execute(
-            "INSERT OR IGNORE INTO sync_base (entity, id)
-             SELECT 'node', substr(key, length(?1) + 1) FROM sync_state
-             WHERE substr(key, 1, length(?1)) = ?1",
-            [keys::GONE],
+             INSERT INTO sync_base (entity, id) SELECT 'view', id FROM views
+                 WHERE node_id IS NULL OR node_id NOT IN (SELECT node_id FROM sync_aside);",
         )?;
         store::mark_seen(&tx)?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Forgets everything about sync but the nodes that were erased for good and what this device
-    /// had written in each note. The content of the space stays as it is.
+    /// Forgets everything about sync but what stays true when it starts again: the notes erased for
+    /// good, the edits each deletion had seen, and the documents of the notes. The content of the
+    /// space stays as it is.
     pub fn disable_sync(&mut self) -> Result<()> {
         let tx = self
             .conn
@@ -315,17 +307,32 @@ impl Space {
             tx.execute_batch(&format!("DROP TRIGGER \"{name}\""))?;
         }
         let again = crate::others::get(&tx, crate::others::AGAIN)?.is_some();
-        left::note_all(&tx, again)?;
+        // What was deleted here and not captured yet had seen all there was, unless the note was
+        // still waiting for its turn: what is in the state then was never on screen.
+        tx.execute_batch(
+            "UPDATE sync_members SET removed = max(added, removed)
+             WHERE entity = 'node' AND member = '' AND id NOT IN (SELECT id FROM nodes)
+                 AND id IN (SELECT id FROM sync_dirty WHERE entity = 'node')
+                 AND id NOT IN (SELECT id FROM sync_base WHERE entity = 'node');
+             INSERT OR REPLACE INTO sync_left (node_id, clock, device, edited, doc)
+                 SELECT node_id, clock, device, edited, doc FROM sync_docs
+                 WHERE node_id NOT IN (SELECT id FROM sync_base WHERE entity = 'node');",
+        )?;
+        if again {
+            let was = store::get(&tx, keys::DEVICE)?;
+            store::set(&tx, keys::WAS, was.as_deref())?;
+        }
         tx.execute(
-            "DELETE FROM sync_state WHERE substr(key, 1, length(?1)) <> ?1
-                 AND (NOT ?3 OR substr(key, 1, length(?2)) <> ?2)",
-            rusqlite::params![keys::LEFT, keys::GONE, again],
+            "DELETE FROM sync_state WHERE key <> ?1 AND NOT (?3 AND key = ?2)",
+            rusqlite::params![keys::LOST_BRANCH, keys::WAS, again],
         )?;
         tx.execute_batch(
             "DELETE FROM sync_dirty;
              DELETE FROM sync_base;
              DELETE FROM sync_fields WHERE NOT (entity = 'node' AND field = 'purged');
-             DELETE FROM sync_members;
+             DELETE FROM sync_members WHERE NOT (entity = 'node' AND member = '' AND removed > 0
+                                                 AND id NOT IN (SELECT id FROM nodes));
+             UPDATE sync_members SET added = 0;
              DELETE FROM sync_docs;
              DELETE FROM sync_changes;
              DELETE FROM sync_outbox;
@@ -333,7 +340,8 @@ impl Space {
              DELETE FROM sync_blobs;
              UPDATE sync_devices SET applied = 0;
              DELETE FROM sync_devices WHERE id NOT IN (SELECT device FROM sync_fields
-                                                       UNION SELECT device FROM sync_shown);",
+                                                       UNION SELECT device FROM sync_members
+                                                       UNION SELECT device FROM sync_left);",
         )?;
         tx.commit()?;
         Ok(())
@@ -442,8 +450,6 @@ impl<'a> Replica<'a> {
             revived: BTreeSet::new(),
             purged_blobs: Vec::new(),
             purged_nodes: Vec::new(),
-            kept: Vec::new(),
-            written: Vec::new(),
             devices: BTreeMap::new(),
             device: String::new(),
         };

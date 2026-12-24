@@ -77,6 +77,9 @@ const MENDED: &str = "mended";
 const FILES_CHECKED: &str = "files_checked";
 /// The hashes of the entries of the log this device had and gave up for those of another.
 const LOST_BRANCH: &str = "lost_branch";
+/// The id this device had in the branch it gave up and its last update, as JSON, until all it had
+/// is said again: the others may have no key for those updates.
+const GAVE_UP: &str = "gave_up";
 /// Present after the carrier came back from a backup, until its snapshot has everything in here:
 /// the last update of each device, as JSON. The carrier may have lost those.
 const SNAPSHOT_DUE: &str = "snapshot_due";
@@ -218,9 +221,6 @@ pub struct Report {
     pub keys_missing: Vec<MissingKey>,
     /// Whether who is in the space, or what they may do, changed.
     pub team_changed: bool,
-    /// Notes made here of what someone had not seen when they erased a note for good. They are
-    /// only on this device until the person changes them.
-    pub kept: Vec<NodeId>,
     /// Why the carrier did not take a snapshot. Everything was sent and received anyway.
     pub snapshot_refused: Option<String>,
     /// Things of the space that do not travel, because no device would take them as they are.
@@ -361,7 +361,6 @@ pub struct Engine {
     /// How long the space has been locked since others had their turn, and when it ended.
     held: (Duration, Option<Instant>),
     /// The notes made since the last round of what purges had not seen.
-    kept: Vec<NodeId>,
     /// How far the log of each space was checked already.
     checked: Mutex<BTreeMap<String, Position>>,
 }
@@ -413,7 +412,6 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
-            kept: Vec::new(),
             checked: Mutex::default(),
         }
     }
@@ -533,6 +531,7 @@ impl Engine {
         keep_log(space, &trust.log)?;
         keep_keys(space, &trust.keys, &remote)?;
         space.set_sync_value(ENDED, Some(&self.ended(&trust.log)))?;
+        space.set_may_purge(self.role(&trust.log)? >= Role::Admin)?;
         space.set_starts_sync_again(false)?;
         Ok(())
     }
@@ -1024,7 +1023,6 @@ impl Engine {
             trust,
         };
         let mut noted = None;
-        let mut kept = Vec::new();
         let start = Instant::now();
         let out = space.replicate(|replica| -> Result<T> {
             let mark = replica.value(MARK)?;
@@ -1044,11 +1042,9 @@ impl Engine {
                 replica.set_value(MARK, Some(&next))?;
                 noted = Some((name, next));
             }
-            kept.extend_from_slice(replica.kept());
             Ok(out)
         })?;
         self.held = (self.held.0 + start.elapsed(), Some(Instant::now()));
-        self.kept.append(&mut kept);
         if let Some((name, mark)) = noted {
             // If it fails, the note still has the mark, with the one before.
             let _ = self.copies.note(&name, vec![mark]);
@@ -1072,7 +1068,6 @@ impl Engine {
             self.start_again(space, transport)?;
         }
         let mut report = self.rounds(space, transport)?;
-        report.kept = std::mem::take(&mut self.kept);
         report.left_out = space.sync_left_out()?;
         Ok(report)
     }
@@ -1141,8 +1136,14 @@ impl Engine {
         }
         // Whatever stops it from here on, the next round goes on.
         space.set_starts_sync_again(true)?;
+        let was = space.sync_device()?;
+        let sent = space.sync_applied()?;
+        let was = sent
+            .into_iter()
+            .find(|(device, _)| Some(device) == was.as_ref());
         self.start_again(space, transport)?;
         space.set_sync_value(LOST_BRANCH, Some(&json!(lost).to_string()))?;
+        space.set_sync_value(GAVE_UP, was.map(|was| json!(was).to_string()).as_deref())?;
         Ok(true)
     }
 
@@ -1229,13 +1230,19 @@ impl Engine {
         }
         // After the server lost updates, what some device had of them is only in a snapshot, and
         // nothing else says that it is missing.
-        if let Some(state) = &state
-            && (state.restored_at.is_some() || space.sync_waiting()?.1 > 0)
-        {
-            self.see_snapshot(space, transport, &trust, state, &mut report)?;
+        // An update nobody has the key of any more may be there too.
+        let refused = report.refused.iter().any(|r| !r.device.is_empty());
+        let waits = space.sync_waiting()?.1 > 0;
+        match &state {
+            Some(state) if state.restored_at.is_some() || waits => {
+                self.see_snapshot(space, transport, &trust, state, &mut report)?;
+            }
+            None if (refused || waits) && !tried_snapshots => {
+                self.apply_snapshots(space, transport, &trust, &mut report)?;
+            }
+            _ => {}
         }
-        // A snapshot is read again whenever something is missing.
-        if report.refused.iter().any(|r| !r.device.is_empty()) {
+        if refused {
             space.set_sync_value(RECHECK, Some("1"))?;
             if space.sync_value(RECHECKING)?.is_none() {
                 space.set_sync_value(RECHECKED, None)?;
@@ -1259,8 +1266,29 @@ impl Engine {
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         report.waiting = space.sync_waiting()?.1;
         report.missing = missing(space, &heads)? + unseen;
+        if state.is_none() {
+            self.owe_lost(space, &heads)?;
+        }
         self.snapshot_if_due(space, transport, &id, &trust, &mut report)?;
         Ok(report)
+    }
+
+    /// A folder may lose what another device sent, or this one under an id it had before: whoever has
+    /// it makes a snapshot.
+    fn owe_lost(&self, space: &mut Space, heads: &[(String, u64)]) -> Result<()> {
+        let heads: BTreeMap<_, _> = heads.iter().cloned().collect();
+        let ours = space.sync_device()?;
+        let mut lost = space.sync_applied()?;
+        lost.retain(|(device, seq)| {
+            let there = heads.get(id_of(device)).copied().unwrap_or(0);
+            Some(device) != ours.as_ref() && there < *seq
+        });
+        if !lost.is_empty() {
+            let mut due = owed(space)?.unwrap_or_default();
+            owe(&mut due, lost);
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(due).to_string()))?;
+        }
+        Ok(())
     }
 
     /// Compares what a carrier that keeps track of it has with what was sent. One that came back
@@ -1299,6 +1327,9 @@ impl Engine {
                 return Ok((None, lost));
             }
             space.set_sync_value(MENDED, Some(&today.to_string()))?;
+            // What only a snapshot had of the old id, and of others, needs one again.
+            let owed: BTreeMap<_, _> = space.sync_applied()?.into_iter().collect();
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(owed).to_string()))?;
             self.send_everything(space)?;
             return Ok((None, 0));
         };
@@ -1532,9 +1563,21 @@ impl Engine {
                 Ok(more)
             })?;
             if !more {
-                return Ok(());
+                break;
             }
         }
+        if let Some(was) = space.sync_value(GAVE_UP)? {
+            let (device, last): (String, u64) = serde_json::from_str(&was).unwrap_or_default();
+            let mut owed: BTreeMap<_, _> = owed(space)?.unwrap_or_default();
+            self.write(space, trust, |replica, _, _| {
+                Ok(replica.set_applied(&device, last)?)
+            })?;
+            // A snapshot says it to the others.
+            owe(&mut owed, [(device, last)]);
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(owed).to_string()))?;
+            space.set_sync_value(GAVE_UP, None)?;
+        }
+        Ok(())
     }
 
     fn send(
@@ -1878,9 +1921,11 @@ impl Engine {
         // The carrier keeps only the last one, so this one must have what that has: it may be the
         // only place left with what a server lost.
         let mut cursor = cursor.to_owned();
+        let mut tracked = true;
         for _ in 0..3 {
             let device = space.sync_device()?.unwrap_or_default();
             let Some(state) = transport.state(id, id_of(&device))? else {
+                tracked = false;
                 break;
             };
             let due = space.sync_value(SNAPSHOT_DUE)?.is_some();
@@ -1894,6 +1939,11 @@ impl Engine {
         }
         let cursor = cursor.as_str();
         let update = space.sync_snapshot()?;
+        if self.role(&trust.log)? < Role::Admin && has_purges(&update) {
+            // Nobody would take the purges from this person, and would miss them: an owner or an
+            // admin makes it.
+            return Ok(true);
+        }
         let covers: Vec<(String, u64)> = update
             .covers
             .iter()
@@ -1927,6 +1977,10 @@ impl Engine {
         }
         space.set_sync_value(SNAPSHOT_AT, Some(&applied.to_string()))?;
         space.set_sync_value(SNAPSHOT_RETRY, None)?;
+        if !tracked {
+            // Nobody else will say that it is there.
+            space.set_sync_value(SNAPSHOT_DUE, None)?;
+        }
         Ok(true)
     }
 }
@@ -2105,19 +2159,29 @@ fn check(
 
 /// What an editor wrote, without the notes it erases for good: only owners and admins do that.
 fn without_purges(payload: &[u8]) -> Vec<u8> {
-    let purge =
-        |op: &Op| matches!(op, Op::Field { entity: Entity::Node, field, .. } if field == "purged");
     let Ok(mut update) = Update::decode(payload) else {
         return payload.to_vec();
     };
-    if !update.groups.iter().flat_map(|g| &g.ops).any(purge) {
+    if !has_purges(&update) {
         return payload.to_vec();
     }
+    drop_purges(&mut update);
+    update.encode().unwrap_or_else(|_| payload.to_vec())
+}
+
+fn is_purge(op: &Op) -> bool {
+    matches!(op, Op::Field { entity: Entity::Node, field, .. } if field == "purged")
+}
+
+fn has_purges(update: &Update) -> bool {
+    update.groups.iter().flat_map(|g| &g.ops).any(is_purge)
+}
+
+fn drop_purges(update: &mut Update) {
     for group in &mut update.groups {
-        group.ops.retain(|op| !purge(op));
+        group.ops.retain(|op| !is_purge(op));
     }
     update.groups.retain(|g| !g.ops.is_empty());
-    update.encode().unwrap_or_else(|_| payload.to_vec())
 }
 
 /// Checks a snapshot and decrypts it: its cursor and its content.
@@ -2139,7 +2203,12 @@ fn open_snapshot(
     let (len, rest) = rest.split_first_chunk::<4>()?;
     let (cursor, update) = rest.split_at_checked(u32::from_be_bytes(*len) as usize)?;
     let cursor = String::from_utf8(cursor.to_vec()).ok()?;
-    Some((cursor, Update::decode(update).ok()?))
+    let mut update = Update::decode(update).ok()?;
+    // As in an update, only owners and admins erase for good.
+    if !trust.log.held(&snapshot.account, Role::Admin, at.n) {
+        drop_purges(&mut update);
+    }
+    Some((cursor, update))
 }
 
 /// Whether someone could write in the space where they were in its log, with that key.

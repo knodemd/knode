@@ -207,8 +207,9 @@ pub struct SyncedSpace {
     /// wrong, and files the carrier would not take, with the reason. The first ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
-    /// Notes made here of what someone had not seen when they erased a note for good. Nobody else
-    /// gets them until the person changes them.
+    /// Notes someone erased for good on another device and the person had written in: what this
+    /// device had of each is in Recently Deleted, only here, for 30 days. `sync.kept_seen` takes
+    /// them off the list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_notes: Vec<KeptNote>,
     /// Things that do not travel, because another program wrote in them something Knode never
@@ -227,9 +228,9 @@ pub struct SyncedSpace {
 /// A note of [`SyncedSpace::kept_notes`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptNote {
-    /// Its id.
+    /// Its id in Recently Deleted.
     pub id: NodeId,
-    /// Its title, that of the note that was erased.
+    /// Its title.
     pub title: String,
 }
 

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cloud::{Server, program};
-use knode_format::{NewNode, Provenance};
+use knode_format::{NewNode, NodeUpdate, Provenance};
 use knode_service::keys::MemoryKeyStore;
 use knode_service::protocol::codes;
 use knode_service::{
@@ -256,6 +256,58 @@ fn a_space_goes_through_one_of_several_carriers() {
     assert!(mac.has("Notes", "Pears") && mac.has("Plans", "Fence"));
     phone.client.sync_stop().unwrap();
     assert_eq!(phone.status(), SyncStatus::default());
+}
+
+/// What this device had of a note erased on another one is told once, also after a restart.
+#[test]
+fn a_note_erased_elsewhere_is_told_until_it_is_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let home = folder(dir, "home");
+    let (mac, mut phone) = (Device::new(dir, "mac"), Device::new(dir, "phone"));
+    let notes = mac.make("Notes");
+    mac.write("Notes", "Plan");
+    let phrase = mac.client.sync_set_up(&home, None, None).unwrap().phrase;
+    mac.client.sync_add(&notes, None).unwrap();
+    phone.client.sync_join(&home, phrase.as_deref()).unwrap();
+    phone.bring("Notes", &phone.carrier(0));
+    until("the note", || phone.has("Notes", "Plan"));
+
+    let (ada, here) = (Provenance::person("user"), phone.path("Notes"));
+    let id = phone.client.recent(&here, 1).unwrap()[0].id;
+    let update = NodeUpdate {
+        title: Some("Plan B".into()),
+        body: Some("Plums".into()),
+        ..NodeUpdate::default()
+    };
+    phone.client.update_node(&here, &id, update, &ada).unwrap();
+    until("the edit", || mac.has("Notes", "Plan B"));
+    mac.client.delete_node(&notes, &id, &ada).unwrap();
+    mac.client.purge(&notes, &id, &ada).unwrap();
+    until("the news", || !phone.synced("Notes").kept_notes.is_empty());
+    assert!(!phone.has("Notes", "Plan B"));
+    assert!(mac.synced("Notes").kept_notes.is_empty());
+    phone.restart();
+    phone.settled("Notes");
+    let kept = phone.synced("Notes").kept_notes;
+    assert_eq!((kept.len(), kept[0].title.as_str()), (1, "Plan B"));
+    assert_ne!(kept[0].id, id);
+
+    let seen = phone.client.sync_kept_seen(&here, &[kept[0].id]).unwrap();
+    assert!(seen.spaces[0].kept_notes.is_empty());
+    phone.restart();
+    phone.settled("Notes");
+    assert!(phone.synced("Notes").kept_notes.is_empty());
+
+    // It is still there, and is a new note for everyone when someone puts it back.
+    let history = phone.client.history(&here, &kept[0].id).unwrap();
+    let last = history.last().unwrap().seq;
+    phone
+        .client
+        .restore(&here, &kept[0].id, last, &ada)
+        .unwrap();
+    until("the new note", || mac.has("Notes", "Plan B"));
+    assert_eq!(mac.client.recent(&notes, 1).unwrap()[0].id, kept[0].id);
 }
 
 #[test]

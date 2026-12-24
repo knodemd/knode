@@ -110,6 +110,8 @@ fn a_key_two_devices_changed_at_once_ends_as_one() {
         mirror(&mac, &phone);
         mac.sync();
         assert_eq!(mac.body(&after), "x");
+        // Nobody waits for what the phone sent under the key that lost.
+        settle(&mut mac, &mut phone);
     }
 }
 
@@ -306,12 +308,9 @@ fn purge(fork: bool) {
     }
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    assert!(
-        texts(&phone)
-            .iter()
-            .any(|(_, b)| b.contains("A WEEK OF WORK")),
-        "the text is gone"
-    );
+    assert_eq!(with(&phone, "Two"), 0);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), trash(&mac).len()), (0, 0));
 }
 
 /// Files the phone attached before it gave way.
@@ -381,12 +380,9 @@ fn purge_meets_an_edit_made_while_sync_was_off() {
     let c = phone.carrier();
     phone.engine.set_up(&mut phone.space, &c).unwrap();
     settle(&mut mac, &mut phone);
-    assert!(
-        texts(&phone)
-            .iter()
-            .any(|(_, b)| b.contains("A WEEK OF WORK")),
-        "the text is gone"
-    );
+    assert_eq!(with(&phone, "Two"), 0);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), trash(&mac).len()), (0, 0));
 }
 
 /// Deleted, not erased, by the winner while the other wrote.
@@ -495,11 +491,12 @@ fn a_late_purge_meets_what_was_written_before_sync_started_again() {
         mirror(&mac, &phone);
         settle(&mut mac, &mut phone);
         assert_eq!(
-            with(&phone, "A WEEK OF WORK"),
+            trash_with(&phone, "A WEEK OF WORK"),
             1,
             "written while off: {off}"
         );
-        assert_eq!(with(&mac, "A WEEK OF WORK"), 0);
+        assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+        assert!(trash(&mac).is_empty());
     }
 }
 
@@ -516,7 +513,8 @@ fn a_purge_meets_an_edit_in_a_note_deleted_here() {
     mirror(&mac, &phone);
     start(&mut phone);
     settle(&mut mac, &mut phone);
-    assert_eq!(with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
 }
 
 #[test]
@@ -723,6 +721,9 @@ fn what_the_folder_lost_twice_in_a_row_is_said() {
     assert_eq!(report.lost, 0);
     assert!(report.sent > 0);
     fs::remove_dir_all(&updates).unwrap();
+    // The first time left a snapshot, which has it all.
+    assert_eq!(phone.sync().lost, 0);
+    fs::remove_dir_all(phone.here().join("snapshots")).unwrap();
     assert!(phone.sync().lost > 0);
 }
 
@@ -758,4 +759,20 @@ fn only_the_first_line_of_the_mark_names_the_files() {
         fs::write(&mark, text).unwrap();
         assert_eq!(carrier.files_in().unwrap().as_deref(), Some("one"));
     }
+}
+
+/// The folder is replaced after the phone sent something, stopped and started again: what it sent
+/// under its old id reaches the others all the same.
+#[test]
+fn what_an_old_id_sent_and_the_folder_lost_is_sent_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    phone.write(&plan, "One. Two. PLUMS");
+    phone.sync();
+    stop(&mut phone);
+    start(&mut phone);
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "PLUMS"), with(&phone, "PLUMS")), (1, 1));
 }

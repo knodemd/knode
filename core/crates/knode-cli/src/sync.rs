@@ -299,6 +299,12 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&status)?);
             } else {
                 show(&status);
+                if std::io::stdout().is_terminal() {
+                    for space in status.spaces.iter().filter(|s| !s.kept_notes.is_empty()) {
+                        let told: Vec<_> = space.kept_notes.iter().map(|note| note.id).collect();
+                        client.sync_kept_seen(&space.space, &told)?;
+                    }
+                }
             }
         }
         Action::Now => {
@@ -583,8 +589,9 @@ fn show_spaces<'a>(spaces: impl Iterator<Item = &'a SyncedSpace>) {
         }
         for note in &space.kept_notes {
             println!(
-                "  \"{}\" was erased by someone who had not seen your last changes: they are in a \
-                 new note, {}, only on this device until you change it",
+                "  \"{}\" was erased for good on another device. What this one had of it is deleted \
+                 here, for 30 days: `knode history {1}` shows it, and `knode restore {1} <version>` \
+                 makes it a new note",
                 note.title, note.id
             );
         }

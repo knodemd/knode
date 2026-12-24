@@ -160,37 +160,19 @@ pub fn act(space: &mut Space, by: &Provenance, kept: &mut BTreeSet<NodeId>, dice
     }
 }
 
-/// Takes out, until `conn` closes, the notes made of what a purge had not seen: they are only on
-/// the device that made them.
-pub fn without_kept(space: &Space, conn: &rusqlite::Connection) {
-    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
-    for (id, _) in space.sync_kept().unwrap() {
-        // Whoever links to it by its title means the next oldest of that name, or waits for one.
-        let next = "(SELECT o.id FROM nodes o WHERE o.title_key = n.title_key AND o.id <> n.id
-                     ORDER BY o.created_at, o.id LIMIT 1)";
-        let from = "FROM links l JOIN nodes n ON n.id = l.target_id
-                    WHERE n.id = ?1 AND l.kind = 'mentions' AND l.source_id <> ?1";
-        for sql in [
-            format!(
-                "INSERT OR IGNORE INTO links (source_id, kind, target_id, created_at, created_by)
-                 SELECT l.source_id, l.kind, {next}, l.created_at, l.created_by {from}
-                 AND {next} IS NOT NULL"
-            ),
-            format!(
-                "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
-                 SELECT l.source_id, n.title_key, n.title {from} AND {next} IS NULL"
-            ),
-        ] {
-            conn.execute(&sql, [id.to_string()]).unwrap();
-        }
-        conn.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])
-            .unwrap();
-    }
+/// Takes out, until `conn` closes, the canvases of the notes erased for good on another device:
+/// this one keeps them with its copy.
+pub fn without_copies(conn: &rusqlite::Connection) {
+    conn.execute_batch(
+        "BEGIN IMMEDIATE;
+         DELETE FROM views WHERE node_id IN (SELECT node_id FROM sync_aside);",
+    )
+    .unwrap();
 }
 
 pub fn dump(space: &Space) -> BTreeMap<&'static str, Vec<String>> {
     let conn = raw(space);
-    without_kept(space, &conn);
+    without_copies(&conn);
     let mut out = BTreeMap::new();
     for (name, sql) in [
         (

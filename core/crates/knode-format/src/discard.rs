@@ -144,6 +144,15 @@ pub(crate) fn put(tx: &Transaction<'_>, node: &NodeId, list: &[Discarded]) -> Re
     Ok(())
 }
 
+/// Gives what was discarded from a deleted node the id its copy has.
+pub(crate) fn rename(conn: &Connection, node: &str, copy: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE settings SET key = ?1 || ?3 WHERE key = ?1 || ?2",
+        params![SETTING_PREFIX, node, copy],
+    )?;
+    Ok(())
+}
+
 /// Whether a discarded file names a blob.
 pub(crate) fn names_blob(conn: &Connection, hash: &str) -> Result<bool> {
     Ok(conn.query_row(
@@ -396,6 +405,9 @@ impl Space {
     ///
     /// The days are those counted here, one at most each time: call it at least once a day. A
     /// wrong clock can only make a file stay longer.
+    ///
+    /// It also erases the notes of Recently Deleted that are the copy of one erased for good on
+    /// another device, 30 days after the news came.
     pub fn free_expired(&mut self, now: Timestamp, by: &Provenance) -> Result<Vec<String>> {
         let tx = self.conn.transaction()?;
         let mut hashes = BTreeSet::new();
@@ -418,6 +430,9 @@ impl Space {
             for hash in hashes_removed_by_hand(&tx)? {
                 hashes.remove(&hash);
             }
+        }
+        for node in crate::replica::copies_over(&tx, now)? {
+            hashes.extend(crate::history::purge_in(&tx, &node, None)?);
         }
         let dropped = drop_unused(&tx, hashes)?;
         if !dropped.is_empty() {

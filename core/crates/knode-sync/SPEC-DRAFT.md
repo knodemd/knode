@@ -24,7 +24,7 @@ and then by the value.
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
 | Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
-| Purge | A value that is never taken back: the node, its history, its text and its files go on every device, except what 1.3 keeps. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
+| Purge | The field `purged` with the value `true`, never taken back: the node is over on every device (1.3). A purge with any other value is not one. Only owners and admins purge once a space has other people; one in an update or a snapshot of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
@@ -51,32 +51,36 @@ It is merged as what another device wrote, at the time it was really written: th
 a title or a text got its value. What has no date is older than anything with one. So the copy that
 joins last never wins by being last. A device takes in first what the carrier has.
 
-### 1.3 What may erase a text
+### 1.3 When a node is erased for good
 
-Text a person wrote on a device goes from that device only when the message that erases it proves that its
-author had been shown that text, in that note.
+A purge erases on the device where the person does it, and only there. It says nothing but which node is
+over, so nobody has to work out what its author had seen.
 
-1. A text is a document and a version of it. A document is named by `(clock, device)`, and by nothing else.
-2. A device notes, for each document, the version it last put on screen. That, and only that, is what its
-   person has seen: content that arrived for a document that is not the one shown is not seen.
-3. A purge says it: `{"seen": [[clock, device, version vector], ...]}`.
-4. A device notes, for each document, its whole version after its own last edit there. A text of its own is
-   seen when the purge has that document, at that version or past it.
-5. When sync stops, what is known of its own texts stays: the text on screen (as a hash, and what proves
-   it), and each other text whole. Starting again, or stopping again, adds to that and takes nothing away.
-   What changed since has no proof. The same text in two documents is seen in either.
-6. What is not seen, or cannot be told, becomes a new note of its author, which nobody else gets until it is
-   changed. A text that is whole inside another that is kept makes no note of its own.
-7. A deletion says which edits it had seen: for each device, the clock of its last one. Said again by a device
-   that gave way, it says the same, so an edit that is not there wins. Clocks of two devices are never
-   compared to decide that a text goes. A device that starts with a note others deleted lets it go only if
-   the state has its text.
-8. An edit goes into a document only if the device had shown all of it. Otherwise it starts another one.
-9. A Loro peer writes in one document, in one line: a document that does not end where the peer left it, gets
-   another peer. So no two operations have one name.
-10. After a purge nothing made from the note stays on the device, but its id and the versions in the purge.
+1. On that device the node goes at once: its text, its history, its files, its canvas and its words in the
+   search index. What stays is its id, that it was erased, when and by whom.
+2. Every other device moves its own copy, whole, to Recently Deleted: the text as it was on screen, edits
+   not sent yet, the history, the files and the canvas. The text of each other document of the node that
+   differs goes there too, in a node of its own.
+3. A copy has a new id and is of that device alone. It is never sent, compared or counted in a snapshot.
+   It goes 30 days after the purge arrived there, by the clock of the device, so a clock put back only makes
+   it last longer, or when the person erases it.
+4. Restoring a copy makes a node, with the id of the copy, that syncs like any new one. The node that
+   was erased never comes back.
+5. If the person of the device wrote any version of the node, they are told once.
+6. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
+   one of two branches of the log won, or when sync starts again.
 
-Nothing before this was released, so there is no reader for the older form of a purge or of the state.
+A device writes the purge down in the same step that erases the node, also while sync stops only to start
+again, and says it again whenever it starts.
+
+A deletion says which edits it had seen: for each device, the clock of its last one. Said again by a device
+that started again, it says the same, so an edit that is not there wins.
+
+When sync stops, a device keeps the documents of its nodes. When it starts again, what is on screen is an
+edit of the document it had, so what others wrote meanwhile and what this person wrote both stay.
+
+A Loro peer writes in one document, in one line: a document that does not end where the peer left it gets
+another peer. So no two operations have one name.
 
 ### What does not travel
 
@@ -222,7 +226,8 @@ A rule changes there first, and the file is copied here.
 The whole state as one update, made after every 500. `covers` says exactly, for each device, what it
 contains, and merging it is the same as applying that. A device that is behind in any of them
 applies it, also when nothing later of that device is left. A new device starts from the snapshots
-there are and goes on from their cursor. Only what is inside the signed bytes is believed.
+there are and goes on from their cursor. Only what is inside the signed bytes is believed. An editor makes no
+snapshot of a state with purges, which nobody would take from them: an owner or an admin does.
 
 A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
 another: a new one never covers less. If the carrier does not take a snapshot, the updates go on and it
@@ -274,7 +279,7 @@ spaces/<space id>/log/<n>               entry n, 20 digits, made once
 spaces/<space id>/cut/<n>-<mark>        entry n of a branch that lost, taken out of the log
 spaces/<space id>/keys/<epoch>-<ulid>   sealed keys of later epochs; the log says which is good
 spaces/<space id>/updates/<device>/<seq>-<mark>   account, a line feed, epoch, signature and bytes
-spaces/<space id>/snapshots/<device>    account, line feed, cursor, line feed and bytes
+spaces/<space id>/snapshots/<device>    account, cursor and mark, each with a line feed, and bytes
 spaces/<space id>/blobs/<ab>/<id>       files
 ```
 
@@ -289,8 +294,10 @@ written and read back, but the last one of each device always stays.
 
 Something may empty the folder, damage it or put it back as it was. Each round a device looks for its own
 updates: the names of all, and the content of those written since the last look, or of all once a day. A
-damaged one is removed. When one it sent is neither there nor under a snapshot, it goes on as a new device
-and sends its whole state again.
+damaged one is removed. The mark of a snapshot is of all the rest of its file: a damaged one of the device is
+removed at once, and one of another device after a day, since it may still be arriving. When one it sent is neither there nor under a snapshot, it goes on as a new device
+and sends its whole state again, and makes a snapshot. So does a device that has an update of any other id which is
+neither there nor under a snapshot, without a new id.
 
 Another program may fill the folder, and keep one of two entries of the log two devices of the person made
 at once. An entry is of the branch that lost only when the one it follows is: one this device had there, or
@@ -298,7 +305,8 @@ gave up before, or one that follows those. Only in a log nobody else was ever in
 `cut`, never deleted. That program takes an entry out of where it keeps its copy only when it is in `cut` with
 the same content; one that is missing for any other reason comes back, and one another device took out goes
 to `cut` here too. An entry its person signed that follows one that is not known waits, and the device goes on with the log
-before it. One of a kind the version does not know stops the space until Knode is updated. A device
+before it. A device whose branch lost goes on under a new id, sends all it has, and then makes a snapshot that
+covers the old id: nobody else may have the key of what it sent there. One of a kind the version does not know stops the space until Knode is updated. A device
 gives back every entry of its own log, whatever is in `cut`.
 
 That program leaves a file `.mirror` in the root: when its first line changes, every
@@ -344,9 +352,11 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 ## 6. What can still go wrong
 
 - Two unrelated copies of a note, both edited before sync, show the text edited last. The other one
-  is in the history of its device only, and becomes a note there if the note is erased.
-- A title changed on two devices at once keeps the last one, and a purge does not say which title it saw.
+  is in the history of its device only, and in Recently Deleted there if the note is erased elsewhere.
+- A title changed on two devices at once keeps the last one.
 - A note erased while the space does not sync says nothing to the others, and comes back when it does.
+- A device that was away applies the updates of a node before the purge that ends it, and so may put in Recently
+  Deleted a node its person never saw.
 - A computer cloned whole, disk and file numbers included, as with a copy of a virtual machine,
   writes as its twin until the carrier shows it. If their updates take more than 30 days to reach
   each other, so those of one are gone when those of the other come, or if one leaves sync before

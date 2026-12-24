@@ -316,7 +316,7 @@ fn what_only_one_device_has_after_a_restore_reaches_the_rest() {
 }
 
 #[test]
-fn a_purge_leaves_what_it_had_not_seen_to_its_author() {
+fn a_purge_moves_the_copy_of_the_others_to_recently_deleted() {
     let Some(program) = program() else { return };
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
@@ -329,32 +329,34 @@ fn a_purge_leaves_what_it_had_not_seen_to_its_author() {
     edit(&mut b, &id, "a week of work");
     let who = a.who.clone();
     a.space().purge(&id, &who).unwrap();
-    a.sync();
-    let report = b.sync();
-    assert_eq!(report.kept.len(), 1);
-    let kept = report.kept[0];
-    assert_eq!(b.body(&kept).as_deref(), Some("a week of work"));
-    assert_eq!(b.body(&id), None);
-    let listed = b.space().sync_kept().unwrap();
-    assert_eq!(listed, [(kept, "Thesis".to_owned())]);
-    // Only there, and only for whoever wrote it, until they do something with it.
-    for _ in 0..2 {
-        for x in [&mut a, &mut b, &mut c] {
-            x.sync();
-        }
+    settle(&mut [&mut a, &mut b, &mut c]);
+    assert!(a.space().deleted_nodes(9).unwrap().is_empty());
+    for (x, text) in [(&mut b, "a week of work"), (&mut c, "one line")] {
+        assert_eq!(x.body(&id), None);
+        let kept = x.space().sync_kept().unwrap();
+        assert_eq!(kept.len(), 1);
+        let (copy, title) = kept[0].clone();
+        assert_eq!(title, "Thesis");
+        assert_eq!(x.space().deleted_nodes(9).unwrap()[0].id, copy);
+        let versions = x.space().history(&copy).unwrap();
+        assert_eq!(versions.last().unwrap().body, text);
+        assert_eq!(versions[0].body, "one line");
+        x.space().sync_kept_seen(&[copy]).unwrap();
+        assert_eq!(x.space().sync_kept().unwrap(), []);
     }
-    assert_eq!((a.body(&kept), c.body(&kept)), (None, None));
-    assert_eq!(c.space().sync_kept().unwrap(), []);
-    edit(&mut b, &kept, "a week of work, and more");
+    // Put back, it is a new note, and everyone gets it.
+    let copy = b.space().deleted_nodes(9).unwrap()[0].id;
+    let last = b.space().history(&copy).unwrap().last().unwrap().seq;
+    let who = b.who.clone();
+    b.space().restore(&copy, last, &who).unwrap();
     settle(&mut [&mut b, &mut a, &mut c]);
-    assert_eq!(a.body(&kept).as_deref(), Some("a week of work, and more"));
-    assert_eq!(b.space().sync_kept().unwrap(), []);
-
-    // One that had seen everything leaves nothing.
-    let who = c.who.clone();
-    c.space().purge(&kept, &who).unwrap();
-    settle(&mut [&mut c, &mut b, &mut a]);
-    assert_eq!(b.space().sync_kept().unwrap(), []);
+    assert_eq!(a.body(&copy).as_deref(), Some("a week of work"));
+    // From then on it is as any other: erasing it is for everyone.
+    b.space().purge(&copy, &who).unwrap();
+    settle(&mut [&mut b, &mut a, &mut c]);
+    assert_eq!((a.body(&copy), b.body(&copy)), (None, None));
+    assert!(b.space().deleted_nodes(9).unwrap().is_empty());
+    assert_eq!(a.space().deleted_nodes(9).unwrap().len(), 1);
 }
 
 /// Ada's space with Grace in it.

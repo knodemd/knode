@@ -381,8 +381,9 @@ pub struct SyncReport {
     pub team_changed: bool,
     /// How many people accepted an invitation and wait for someone to let them in.
     pub people_waiting: u64,
-    /// The titles of the notes made here, in this round, of what someone had not seen when they
-    /// erased a note for good. They are only on this device until the person changes them.
+    /// The titles of the notes someone erased for good on another device and the person had written
+    /// in: what this device had of each is in Recently Deleted, only here, for 30 days. They are
+    /// listed until [`KnodeSync::kept_notes_seen`].
     pub kept_notes: Vec<String>,
     /// Why the carrier did not take a snapshot. The round was good anyway.
     pub snapshot_refused: Option<String>,
@@ -1180,6 +1181,13 @@ impl KnodeSync {
         Ok(space.lock().sync_device()?.is_some())
     }
 
+    /// Notes that the person was told of the notes of [`SyncReport::kept_notes`].
+    pub fn kept_notes_seen(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
+        let mut space = space.lock();
+        let ids: Vec<_> = space.sync_kept()?.into_iter().map(|(id, _)| id).collect();
+        Ok(space.sync_kept_seen(&ids)?)
+    }
+
     /// Stops syncing a space here. Its content stays, here and on the carrier.
     pub fn remove(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
         let _engine = self.engine();
@@ -1210,10 +1218,8 @@ impl KnodeSync {
         drop(shown);
         let report = done.map_err(sync_error)?;
         let (role, people_waiting) = standing.map_err(sync_error)?;
-        let mut kept_notes = Vec::new();
-        for id in &report.kept {
-            kept_notes.extend(other.get_node(id)?.map(|n| n.title));
-        }
+        let kept_notes = other.sync_kept()?.into_iter().map(|(_, title)| title);
+        let kept_notes = kept_notes.collect();
         let mut refused: Vec<String> = report.refused.into_iter().map(|r| r.reason).collect();
         refused.extend(report.files_refused.into_iter().map(|(_, reason)| reason));
         Ok(SyncReport {
@@ -1463,7 +1469,7 @@ mod tests {
 
         // The carrier knows of an update whose content has not arrived.
         carrier.0.lock().unwrap().late = 1;
-        here.create_node("Figs".into(), "September".into(), ada)
+        here.create_node("Figs".into(), "September".into(), ada.clone())
             .unwrap();
         mac.sync(&here).unwrap();
         let report = phone.sync(&there).unwrap();
@@ -1472,6 +1478,24 @@ mod tests {
         let report = phone.sync(&there).unwrap();
         assert_eq!((report.missing, report.received), (0, 1));
 
+        // What the phone had of a note erased on the Mac is told until it is seen.
+        phone.sync(&there).unwrap();
+        there
+            .update_node(note.id.clone(), None, Some("Figs".into()), ada.clone())
+            .unwrap();
+        phone.sync(&there).unwrap();
+        mac.sync(&here).unwrap();
+        here.delete_node(note.id.clone(), ada.clone()).unwrap();
+        let id = note.id.parse().unwrap();
+        here.lock().purge(&id, &ada.clone().into()).unwrap();
+        assert!(mac.sync(&here).unwrap().kept_notes.is_empty());
+        for _ in 0..2 {
+            assert_eq!(phone.sync(&there).unwrap().kept_notes, ["Plan"]);
+        }
+        phone.kept_notes_seen(&there).unwrap();
+        assert!(phone.sync(&there).unwrap().kept_notes.is_empty());
+        assert_eq!(there.deleted_nodes(10).unwrap().len(), 1);
+
         // A carrier of the app has no other people.
         assert_eq!(phone.people(&there).unwrap().len(), 1);
         let alone = phone.invite(&there, "editor".into(), None).err().unwrap();
@@ -1479,7 +1503,7 @@ mod tests {
 
         phone.remove(&there).unwrap();
         assert!(!phone.is_on(&there).unwrap());
-        assert_eq!(there.recent(10).unwrap().len(), 3);
+        assert_eq!(there.recent(10).unwrap().len(), 2);
     }
 
     fn code<T>(done: Result<T, KnodeError>) -> String {
