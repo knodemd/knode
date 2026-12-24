@@ -1,5 +1,6 @@
 //! [`Space`]: an open `.knode` package.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use ulid::{Generator, Ulid};
 
 use crate::merge::merge;
+use crate::nearest::Nearest;
 use crate::types::{ActorKind, ChangeOp};
 use crate::{
     BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION,
@@ -39,6 +41,8 @@ pub struct Space {
     manifest: Manifest,
     pub(crate) conn: Connection,
     pub(crate) ids: Generator,
+    /// What searches by meaning keep in memory.
+    pub(crate) nearest: RefCell<Option<Nearest>>,
 }
 
 impl Space {
@@ -100,6 +104,7 @@ impl Space {
             manifest,
             conn,
             ids,
+            nearest: RefCell::default(),
         })
     }
 
@@ -143,6 +148,7 @@ impl Space {
             manifest,
             conn,
             ids: Generator::new(),
+            nearest: RefCell::default(),
         })
     }
 

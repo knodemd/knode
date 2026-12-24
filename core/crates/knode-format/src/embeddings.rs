@@ -7,10 +7,12 @@
 
 use std::collections::HashMap;
 
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use crate::chunking::{CHUNKING, TextChunk, chunk_node_text};
+use crate::nearest::Nearest;
 use crate::space::{
     SUMMARY_COLUMNS, SUMMARY_PATH, add_change_with_detail, limit_param, provenance_id, summary,
 };
@@ -608,10 +610,19 @@ impl Space {
         }
         // 100 chunks for the 50 nodes of the recommendation; more when more nodes are asked for.
         let nearest = NEAREST_CHUNKS.max(limit.saturating_mul(2)).min(4096);
-        let sql = nearest_sql(&table);
-        let mut stmt = self.conn.prepare_cached(&sql)?;
+        let mut kept = self.nearest.borrow_mut();
+        let hits = Nearest::search(&mut kept, &self.conn, &model, query, nearest)?;
+        let (from, query) = match hits {
+            Some(hits) => {
+                let hits =
+                    serde_json::to_string(&hits).map_err(|e| Error::Invalid(e.to_string()))?;
+                (Hits::Memory, Value::Text(hits))
+            }
+            None => (Hits::Table(&table), Value::Blob(vector_blob(query))),
+        };
+        let mut stmt = self.conn.prepare_cached(&nearest_sql(from))?;
         let rows = stmt.query_map(
-            params![vector_blob(query), nearest as i64, id, limit_param(limit)],
+            params![query, nearest as i64, id, limit_param(limit)],
             |row| {
                 let text: String = row.get(14)?;
                 Ok(VectorHit {
@@ -751,23 +762,41 @@ fn best_rank(hit: &HybridHit) -> u32 {
         .min(hit.meaning_rank.unwrap_or(u32::MAX))
 }
 
-/// The query of [`Space::vector_search`]: the `?2` chunks nearest to `?1` in `table`, the
-/// nearest chunk of each node, at most `?4` nodes of model `?3`.
+/// Where the nearest chunks come from.
+#[derive(Clone, Copy)]
+enum Hits<'a> {
+    /// sqlite-vec finds them in this table: `?1` is the vector of the query.
+    Table(&'a str),
+    /// They were found in memory: `?1` is a JSON list of `[chunk, distance]`.
+    Memory,
+}
+
+/// The query of [`Space::vector_search`]: the `?2` nearest chunks, the nearest chunk of each
+/// node, at most `?4` nodes of model `?3`.
 ///
 /// `hits` is materialized so that sqlite-vec runs its search once. Left to the planner, the
 /// join can loop over `embedding_chunks` and run the whole search again for every chunk, which
-/// takes minutes in a space of a few thousand notes.
-fn nearest_sql(table: &str) -> String {
+/// takes minutes in a space of a few thousand notes. `CROSS JOIN` and `+` keep the order too: with the
+/// statistics of a large space the planner went through every chunk of the model (#176).
+fn nearest_sql(from: Hits<'_>) -> String {
+    let hits = match from {
+        Hits::Table(table) => {
+            format!("SELECT rowid, distance FROM {table} WHERE embedding MATCH ?1 AND k = ?2")
+        }
+        Hits::Memory => "SELECT value ->> 0 AS rowid, value ->> 1 AS distance
+                         FROM json_each(?1) LIMIT ?2"
+            .into(),
+    };
     // A bare column next to min() comes from the row with the minimum (SQLite), so each
     // node keeps its nearest chunk.
     format!(
         "WITH hits AS MATERIALIZED (
-                 SELECT rowid, distance FROM {table} WHERE embedding MATCH ?1 AND k = ?2
+                 {hits}
              ),
              best AS (
                  SELECT c.node_id, min(hits.distance) AS distance, c.ord, c.text_start,
                         c.text_end, c.heading
-                 FROM hits JOIN embedding_chunks c ON c.id = hits.rowid AND c.model_id = ?3
+                 FROM hits CROSS JOIN embedding_chunks c ON c.id = hits.rowid AND +c.model_id = ?3
                  GROUP BY c.node_id
              )
              SELECT {SUMMARY_COLUMNS}, best.distance, best.ord, best.text_start, best.text_end,
@@ -818,24 +847,34 @@ mod tests {
         let model = space
             .add_embedding_model(&spec, &Provenance::person("Test"))
             .unwrap();
-        let mut stmt = space
+        // What SQLite knows of a space with 10,000 notes, where it chose another way.
+        space
             .conn
-            .prepare(&format!(
-                "EXPLAIN QUERY PLAN {}",
-                nearest_sql(&model.vector_table())
-            ))
+            .execute_batch(
+                "ANALYZE;
+                 INSERT INTO sqlite_stat1 VALUES
+                     ('embedding_chunks', 'embedding_chunks_model', '40000 40000 4'),
+                     ('nodes', 'sqlite_autoindex_nodes_1', '10000 1');
+                 ANALYZE sqlite_schema;",
+            )
             .unwrap();
-        let plan: Vec<String> = stmt
-            .query_map(params![vector_blob(&[0.0; 4]), 100, model.id, 10], |row| {
-                row.get(3)
-            })
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        assert!(
-            plan.iter().any(|step| step.starts_with("MATERIALIZE hits")),
-            "{plan:#?}"
-        );
+        for hits in [Hits::Table(&model.vector_table()), Hits::Memory] {
+            let mut stmt = space
+                .conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {}", nearest_sql(hits)))
+                .unwrap();
+            let plan: Vec<String> = stmt
+                .query_map(params![vector_blob(&[0.0; 4]), 100, model.id, 10], |row| {
+                    row.get(3)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            let step = |start: &str| plan.iter().any(|step| step.starts_with(start));
+            assert!(step("MATERIALIZE hits"), "{plan:#?}");
+            // Only the chunks that were found are read, not all there are.
+            assert!(step("SEARCH c USING INTEGER PRIMARY KEY"), "{plan:#?}");
+        }
     }
 
     #[test]
