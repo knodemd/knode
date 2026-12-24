@@ -99,6 +99,15 @@ struct Limits {
     mcp: Mutex<Limiter>,
 }
 
+/// The text of an error, without its last period: the apps add their own.
+fn sentence(message: impl Into<String>) -> String {
+    let mut message = message.into();
+    if message.ends_with('.') {
+        message.pop();
+    }
+    message
+}
+
 /// What the HTTP server and the `remote.*` methods share.
 pub(crate) struct Shared {
     host: Arc<dyn RemoteHost>,
@@ -112,11 +121,11 @@ pub(crate) struct Shared {
 }
 
 fn failed(message: impl Into<String>) -> RpcError {
-    RpcError::new(codes::INTERNAL_ERROR, message)
+    RpcError::new(codes::INTERNAL_ERROR, sentence(message))
 }
 
 fn invalid(message: impl Into<String>) -> RpcError {
-    RpcError::new(codes::INVALID_PARAMS, message)
+    RpcError::new(codes::INVALID_PARAMS, sentence(message))
 }
 
 fn no_request() -> RpcError {

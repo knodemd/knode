@@ -70,11 +70,11 @@ pub fn waiting(code: &str, pending: &Pending) -> String {
     };
     let back = if pending.returns_to_this_computer {
         format!(
-            "Then this browser goes back to a program on this computer (<b>{host}</b>). Go on \
+            "When you approve it, this browser goes back to a program on this computer (<b>{host}</b>). Go on \
              only if you have just started it here."
         )
     } else {
-        format!("Then this browser goes back to <b>{host}</b>.")
+        format!("When you approve it, this browser goes back to <b>{host}</b>.")
     };
     let body = format!(
         "<h1>{name} wants to use your Knode</h1>\

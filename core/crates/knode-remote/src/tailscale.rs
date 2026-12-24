@@ -226,7 +226,7 @@ pub fn plan(given: Option<&Path>, port: u16) -> Plan {
             Readiness::NotInstalled,
             None,
             "Install Tailscale from https://tailscale.com/download, open it and sign in. It is \
-             free for personal use. Then run this again.",
+             free for personal use. Then try again.",
         );
     };
     let status = match json(&program, &["status", "--json", "--peers=false"]) {
@@ -281,7 +281,7 @@ pub fn plan(given: Option<&Path>, port: u16) -> Plan {
             Readiness::NoFreePort,
             Some(program),
             "Tailscale already uses its public ports 443, 8443 and 10000 for other things. \
-             Free one of them, then run this again.",
+             Free one of them, then try again.",
         );
     };
     let public_url = if https_port == 443 {
@@ -337,7 +337,7 @@ pub fn publish(program: &Path, https_port: u16, port: u16) -> Result<bool, Strin
         .find(|word| word.starts_with("https://login.tailscale.com/"));
     Err(match page {
         Some(page) => format!(
-            "Your tailnet does not allow Funnel yet. Open {page} to allow it, then run this again."
+            "Your tailnet does not allow Funnel yet. Open {page} to allow it, then try again."
         ),
         None => format!("Tailscale did not publish Knode. It said: {text}"),
     })
