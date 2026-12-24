@@ -114,8 +114,9 @@ final class AppModel {
         } else if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) {
             let first = space
             await open(brought)
-            // Someone who can only read there keeps a space of their own to write in.
-            if !library.settings.welcomed, first.id != brought.id, sync.canWrite(in: brought.id), await isUntouched(first) { await remove(first) }
+            // Someone who can only read there keeps a space of their own to write in, and so does
+            // one whose role is not known yet.
+            if !library.settings.welcomed, first.id != brought.id, let role = sync.role(in: brought.id), role != .reader, await isUntouched(first) { await remove(first) }
         }
         library.settings.welcomed = true
         sheet = nil

@@ -580,19 +580,22 @@ final class SyncCenter {
     // MARK: Spaces
 
     /// Starts syncing a space.
-    func turnOn(_ space: SpaceRef.ID, through carrier: SyncCarrierInfo) async throws {
+    func turnOn(_ space: SpaceRef.ID, through carrier: SyncCarrierInfo, as role: Role? = nil) async throws {
         if let there = book.spaces[space], there.carrier != carrier.id, there.over == nil { throw SyncProblem("other_carrier") }
         guard let client = client(carrier.id) else { throw problems[carrier.id] ?? SyncProblem("offline") }
         try await inLane(space) { try client.add(space: $0) }
-        begin(space, carrier.id)
+        begin(space, carrier.id, as: role)
         await sync(space)
         await refresh(carrier.id)
     }
 
-    private func begin(_ space: SpaceRef.ID, _ carrier: SyncCarrierInfo.ID) {
+    /// `role` is what the server says until the first round, so that nobody writes where they
+    /// only read.
+    private func begin(_ space: SpaceRef.ID, _ carrier: SyncCarrierInfo.ID, as role: Role?) {
         reports[space] = nil
         failures[space] = nil
         book.spaces[space] = .init(carrier: carrier)
+        book.spaces[space]?.role = role
     }
 
     /// Stops syncing a space here. Its notes stay, here and there.
@@ -619,7 +622,7 @@ final class SyncCenter {
     func bring(_ offer: Offer) async throws -> SpaceRef.ID {
         let id = offer.space.id
         if library.spaces().contains(where: { $0.id == id }) {
-            try await turnOn(id, through: offer.carrier)
+            try await turnOn(id, through: offer.carrier, as: Role(rawValue: offer.space.role))
             return id
         }
         guard let client = client(offer.carrier.id) else { throw problems[offer.carrier.id] ?? SyncProblem("offline") }
@@ -629,7 +632,7 @@ final class SyncCenter {
                 do { _ = try client.bring(id: id, path: path) } catch let error as KnodeError { throw StoreError(error) }
             }
         } catch { throw SyncProblem(error) }
-        begin(id, offer.carrier.id)
+        begin(id, offer.carrier.id, as: Role(rawValue: offer.space.role))
         await sync(id)
         return id
     }

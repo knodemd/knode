@@ -109,7 +109,11 @@ struct FirstSpaceForm: View {
         .bottomButton {
             Button("Start") {
                 isWorking = true
-                Task { await start(name) }
+                Task {
+                    await start(name)
+                    // Still here: it could not be made, and they may try again.
+                    isWorking = false
+                }
             }
             .buttonStyle(KPrimaryButtonStyle())
             .disabled(isWorking || name.trimmingCharacters(in: .whitespaces).isEmpty)

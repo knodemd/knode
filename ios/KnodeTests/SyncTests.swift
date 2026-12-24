@@ -93,6 +93,28 @@ struct SyncTests {
         await #expect(throws: SyncProblem("other_phrase")) { try await app.sync.setUpServer("b.example.com", name: "", typed: newRecoveryPhrase()) }
     }
 
+    @Test func aReaderKeepsASpaceToWriteInAlsoBeforeTheFirstRound() async throws {
+        let test = try TestLibrary()
+        let (fake, secrets) = (FakeSync(), MemorySecrets())
+        let garden = try await test.library.create(named: "Garden")
+        let app = try await start(test, .fake(fake, secrets: secrets))
+        let own = try await test.library.create(named: AppModel.firstSpaceName)
+        app.reloadSpaces()
+        await app.open(own)
+        fake.set {
+            $0.hasAccount = true
+            $0.spaces = [CarriedSpace(id: garden.id, name: "Garden", role: "reader", waiting: false, refused: false)]
+            $0.fails["sync"] = .SyncOffline(message: "")
+        }
+        _ = try await app.sync.setUpServer("a.example.com", name: "", typed: newRecoveryPhrase())
+        _ = try await app.sync.bring(#require(app.sync.offers.first))
+        #expect(!app.sync.canWrite(in: garden.id))
+        app.library.settings.welcomed = false
+        await app.welcome(person: "Ada")
+        #expect(app.space.id == garden.id)
+        #expect(app.spaces.contains { $0.id == own.id })
+    }
+
     @Test func everyReportHasItsState() async throws {
         let test = try TestLibrary()
         let fake = FakeSync()
