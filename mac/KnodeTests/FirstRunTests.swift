@@ -107,6 +107,65 @@ import Testing
         #expect(model.defaultSpaceURL == nil)
     }
 
+    /// The only space is on a disk that is not connected: it stays the one for agents, and Get
+    /// started does not offer a first one.
+    @Test func aSpaceThatIsAwayIsNotReplaced() async throws {
+        let away = folder.appending(path: "away/Main.knode", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: away, withIntermediateDirectories: true)
+        let settings = MemoryKnodeSettings(spacesFolder: folder)
+        let model = makeModel(settings: settings)
+        await model.createSpace(at: away)
+        model.setDefaultSpace(away)
+        try FileManager.default.removeItem(at: away)
+
+        let later = makeModel(settings: settings)
+        #expect(later.usableSpaces.isEmpty)
+        #expect(later.awaySpaces.map(\.isDefault) == [true])
+        _ = await later.createFirstSpace(named: "Memory")
+        #expect(later.defaultSpaceURL?.isSameSpace(as: away) == true)
+    }
+
+    // MARK: What a step does to the access
+
+    @Test func aStepNeverGivesAccessWithoutSayingIt() throws {
+        func step(_ kind: String, _ rest: String) throws -> String {
+            let json = #"{"kind": "\#(kind)", "args": [], "space": {"space": "/tmp/Main.knode", "name": "Main"}\#(rest)}"#
+            return try JSONDecoder().decode(AgentFix.self, from: Data(json.utf8)).explanation(for: "Codex")
+        }
+        for kind in ["follow", "fix", "connect"] {
+            #expect(try step(kind, #", "grants": true, "access": "write""#).contains("It will also read and write all of"))
+            #expect(try step(kind, #", "grants": false, "access": "none""#).contains("It may not see"))
+            #expect(try step(kind, #", "grants": false, "access": "read""#).contains("It may only read"))
+            #expect(try step(kind, #", "grants": false, "access": "write""#).contains("does not change"))
+            // Knode Service did not say, or a knode that does not tell.
+            #expect(try step(kind, "").contains("If it has no access to any space yet"))
+        }
+    }
+
+    @Test func theCheckOfAnAgentTakesTheStepThenChecksAgain() async throws {
+        let script = Script()
+        script.answers = ["connect": #"""
+        {"agent": "codex", "name": "codex", "ok": false, "notes": [], "problems": [{"code": "no_access", "message": "codex may not see it.",
+          "fix": {"kind": "grant", "args": ["agents", "grant", "codex", "/tmp/Work.knode", "write"], "space": {"space": "/tmp/Work.knode", "name": "Work"}, "grants": true, "access": "write"}}]}
+        """#]
+        let checks = AgentChecks(refusal: "Move Knode first.") { try await script.run($0) }
+        await checks.check("codex", project: URL(filePath: "/tmp/site"))
+        guard case .checked(let check) = checks.results["codex"] else { Issue.record("not checked"); return }
+        let first = script.calls
+        let fix = try #require(check.problems.first?.fix)
+        await checks.apply(fix, for: "codex")
+        #expect(script.calls == first + [fix.args] + first)
+        #expect(checks.errors["codex"] == nil)
+
+        // Settings are not written from a copy that goes away, and a failure is said.
+        await checks.apply(AgentFix(kind: .connect, args: ["connect", "codex"]), for: "codex")
+        #expect(checks.errors["codex"] == "Move Knode first.")
+        #expect(script.calls.count == 3)
+        script.failure = "error: no agent named codex\n"
+        await checks.apply(fix, for: "codex")
+        #expect(checks.errors["codex"] == "error: no agent named codex")
+    }
+
     @Test func importingTheMemorySaysWhatItDid() throws {
         #expect(MemoryImport.arguments(into: URL(filePath: "/tmp/Work.knode")).starts(with: ["--space", "/tmp/Work.knode", "import"]))
         let some = try MemoryImport.decode("warning: x\n{\"created\": 2, \"updated\": 1, \"unchanged\": 4, \"edited\": 0}")
@@ -137,7 +196,7 @@ import Testing
         let fix = try #require(project.agents[1].check?.problems.first?.fix)
         #expect(!fix.writesSettings)
         #expect(fix.title(for: "Codex").contains("Work"))
-        #expect(fix.explanation(for: "Codex").contains("not only this project"))
+        #expect(fix.explanation(for: "Codex").contains("not only one project"))
         await model.apply(fix)
         #expect(script.calls == [ProjectsCheck.arguments, ["agents", "grant", "codex", "/tmp/Work.knode", "write"], ProjectsCheck.arguments])
     }

@@ -12,7 +12,7 @@ struct SpaceFoldersSheet: View {
         KSheetSurface(width: 580) {
             KSheetTitle(kicker: String(localized: "Folders and capture"), title: folders?.spaceName ?? url.deletingPathExtension().lastPathComponent, close: close)
             if let folders {
-                SpaceFoldersForm(folders: folders)
+                KSheetScroll { SpaceFoldersForm(folders: folders) }
             } else {
                 HStack { Spacer(); KSpinner(); Spacer() }.frame(minHeight: 200)
             }

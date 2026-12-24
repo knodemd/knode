@@ -125,7 +125,7 @@ private struct ProjectCheckRow: View {
                     }
                 case .current:
                     KButton(String(localized: "Remove"), kind: .ghost, size: .small) { confirmRemoval(of: one, for: agent) }
-                case .broken, .overridden:
+                case .broken, .unreadable, .overridden:
                     EmptyView()
                 }
             }
@@ -133,11 +133,7 @@ private struct ProjectCheckRow: View {
     }
 
     private func confirm(_ fix: AgentFix, for agent: ProjectCheck.Agent) {
-        overlays?.confirmation = KConfirmation(
-            title: fix.title(for: agent.title) + "?",
-            message: fix.explanation(for: agent.title),
-            confirmTitle: fix.confirmTitle
-        ) { [checks] in Task { await checks.apply(fix) } }
+        overlays?.confirmation = fix.confirmation(for: agent.title) { [checks] in await checks.apply(fix) }
     }
 
     private func confirmRemoval(of one: ProjectCheck.Instructions, for agent: ConnectableAgent) {
@@ -147,6 +143,13 @@ private struct ProjectCheckRow: View {
             confirmTitle: String(localized: "Remove"),
             isDestructive: true
         ) { [checks, project] in Task { await checks.removeInstructions(agent, in: project) } }
+    }
+}
+
+extension AgentFix {
+    /// Asks the person before `take` does it, saying what it changes.
+    @MainActor func confirmation(for agent: String, take: @escaping @MainActor () async -> Void) -> KConfirmation {
+        KConfirmation(title: title(for: agent) + "?", message: explanation(for: agent), confirmTitle: confirmTitle) { Task { await take() } }
     }
 }
 

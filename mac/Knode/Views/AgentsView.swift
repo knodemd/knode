@@ -10,7 +10,7 @@ struct AgentsSettingsView: View {
     @State private var checks: AgentChecks
 
     init() {
-        _checks = State(initialValue: AgentChecks { arguments in
+        _checks = State(initialValue: AgentChecks(refusal: ConnectAgentsModel.refusalHere) { arguments in
             try await KnodeCommand.withShellPath().run(arguments)
         })
     }
@@ -344,7 +344,7 @@ struct ConnectAgentsPanel: View {
     /// - Parameter run: runs `knode` with these arguments and returns what it printed.
     init(run: @escaping @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath) {
         _connect = State(initialValue: ConnectAgentsModel(refusal: ConnectAgentsModel.refusalHere, run: run))
-        _checks = State(initialValue: AgentChecks(run: run))
+        _checks = State(initialValue: AgentChecks(refusal: ConnectAgentsModel.refusalHere, run: run))
     }
 
     /// What the checks depend on: the chosen space and the agents connected.
@@ -352,7 +352,15 @@ struct ConnectAgentsPanel: View {
         [space?.path(percentEncoded: false) ?? ""] + connect.agents.filter(\.connected).map(\.agent)
     }
 
-    private var spaces: [SpaceItem] { model.sidebarSpaces.filter { !$0.isExample && !$0.isMissing } }
+    private var spaces: [SpaceItem] { model.usableSpaces }
+
+    /// Why no agent can be connected now, if so.
+    private var waitsForSpace: String? {
+        guard spaces.isEmpty else { return nil }
+        return model.awaySpaces.isEmpty
+            ? String(localized: "Create the space first: an agent connects to a space.")
+            : String(localized: "You can connect agents once the space is back.")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
@@ -365,7 +373,12 @@ struct ConnectAgentsPanel: View {
                 })
             }
             if spaces.isEmpty {
-                FirstSpaceField { space = $0 }
+                if let away = model.awaySpaces.first(where: \.isDefault) ?? model.awaySpaces.first {
+                    KBanner(.warning, title: String(localized: "\u{201C}\(away.name)\u{201D} is not on this Mac now"),
+                            message: String(localized: "Connect the disk it is on, then come back to Knode. If it is gone for good, remove it from the list of spaces and create another."), actions: { EmptyView() })
+                } else {
+                    FirstSpaceField { space = $0 }
+                }
             } else {
                 KSettingRow(String(localized: "Space")) {
                     KDropdown(selection: $space, options: spaces.map { KOption(Optional($0.url), $0.isDefault ? String(localized: "\($0.name) (space for agents)") : $0.name) }, size: .small)
@@ -384,21 +397,29 @@ struct ConnectAgentsPanel: View {
             case .loaded:
                 ForEach(connect.agents) { agent in row(agent) }
                 HStack {
+                    if let waitsForSpace { KExplanation(waitsForSpace) }
                     Spacer()
                     KButton(String(localized: "Connect all detected"), icon: .connect, kind: .primary, size: .small) {
                         Task { await connect.connectAllDetected(space: space, defaultSpace: model.defaultSpaceURL) }
                     }
-                    .disabled(connect.isBusy || connect.refusal != nil || connect.detectedNotConnected.isEmpty)
+                    .disabled(connect.isBusy || waitsForSpace != nil || connect.refusal != nil || connect.detectedNotConnected.isEmpty)
                 }
             }
         }
         .task { await connect.load() }
         .task(id: checkKey) {
+            // Without a space there is nothing to reach: creating one is what helps.
+            guard !spaces.isEmpty else { return }
             for agent in connect.agents where agent.connected {
                 await checks.check(agent.agent, space: space, defaultSpace: model.defaultSpaceURL)
             }
         }
-        .onAppear { if space == nil { space = model.defaultSpaceURL ?? spaces.first?.url } }
+        .onChange(of: spaces.map(\.url), initial: true) { _, urls in
+            // The space for agents may be away: one that is here, then.
+            if space == nil || !urls.contains(where: { $0.isSameSpace(as: space) }) {
+                space = spaces.first(where: \.isDefault)?.url ?? urls.first
+            }
+        }
     }
 
     private func row(_ agent: AgentOnThisMachine) -> some View {
@@ -415,14 +436,14 @@ struct ConnectAgentsPanel: View {
                     KButton(String(localized: "Connect"), icon: .connect, size: .small) {
                         Task { await connect.connect(agent, space: space, defaultSpace: model.defaultSpaceURL) }
                     }
-                    .disabled(connect.isBusy || connect.refusal != nil)
+                    .disabled(connect.isBusy || waitsForSpace != nil || connect.refusal != nil)
                 }
             }
             if connect.connectedNow.contains(agent.agent) {
                 KExplanation(ConnectAgentsModel.nextStep(for: agent.title))
             }
-            if agent.connected {
-                AgentCheckView(result: checks.results[agent.agent])
+            if agent.connected, !spaces.isEmpty {
+                AgentCheckView(checks: checks, agent: agent.agent, title: agent.title)
             }
             switch connect.outcomes[agent.agent] {
             case .notConnected(let text), .failed(let text):
@@ -443,7 +464,7 @@ struct ConnectAgentsSheet: View {
     var body: some View {
         KSheetSurface(width: 560) {
             KSheetTitle(kicker: String(localized: "Get started"), title: String(localized: "Connect your agents"), close: { model.sheet = nil })
-            ConnectAgentsPanel(run: run)
+            KSheetScroll { ConnectAgentsPanel(run: run) }
             HStack {
                 Spacer()
                 KButton(String(localized: "Done"), icon: .done, kind: .primary) { model.sheet = nil }
@@ -472,19 +493,40 @@ struct AgentCheckSection: View {
                 KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await checks.check(agent.rawValue) } }
             }
             .disabled(checks.results[agent.rawValue] == .checking)
-            AgentCheckView(result: checks.results[agent.rawValue])
+            AgentCheckView(checks: checks, agent: agent.rawValue, title: agent.title)
         }
     }
 }
 
-/// What `knode connect <agent> --check` found: OK, or each problem with the command that fixes
-/// it, to run in Terminal. The app runs none of them.
+/// What `knode connect <agent> --check` found: OK, or each problem with the button that solves
+/// it, which asks first. A problem no single step solves shows its commands, to run in Terminal.
 struct AgentCheckView: View {
-    let result: AgentChecks.Result?
+    let checks: AgentChecks
+    /// What to type after `knode connect`.
+    let agent: String
+    /// Its name for people.
+    let title: String
+    @Environment(AgentsModel.self) private var agents: AgentsModel?
     @Environment(\.kTheme) private var theme
+    @Environment(\.kOverlays) private var overlays
 
     var body: some View {
-        switch result {
+        VStack(alignment: .leading, spacing: KSpace.x2) {
+            result
+            if let error = checks.errors[agent] { KErrorText(error).textSelection(.enabled) }
+        }
+        .disabled(checks.applying.contains(agent))
+    }
+
+    private func confirm(_ fix: AgentFix) {
+        overlays?.confirmation = fix.confirmation(for: title) { [checks, agents, agent] in
+            await checks.apply(fix, for: agent)
+            await agents?.load()
+        }
+    }
+
+    @ViewBuilder private var result: some View {
+        switch checks.results[agent] {
         case nil:
             EmptyView()
         case .checking:
@@ -502,12 +544,17 @@ struct AgentCheckView: View {
                 }
                 ForEach(Array(check.problems.enumerated()), id: \.offset) { _, problem in
                     KWarningText(problem.text)
-                    ForEach(problem.commands, id: \.self) { command in
-                        SuggestedCommand(command: command)
+                    if let fix = problem.fix {
+                        KButton(fix.title(for: title), icon: fix.kind == .grant ? .key : .connect, size: .small) { confirm(fix) }
+                            .padding(.leading, 14 + KSpace.x2)
+                    } else {
+                        ForEach(problem.commands, id: \.self) { command in
+                            SuggestedCommand(command: command)
+                        }
                     }
                 }
                 ForEach(check.noteTexts, id: \.self) { note in KExplanation(note) }
-                if !check.ok {
+                if check.problems.contains(where: { $0.fix == nil && !$0.commands.isEmpty }) {
                     KExplanation(String(localized: "Nothing was changed. Run the command in Terminal, then check again."))
                 }
             }

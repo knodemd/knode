@@ -4,6 +4,136 @@
     "" : {
       "shouldTranslate" : false
     },
+    "%@ will read and write all of “%@”, not only one project. You can change it in Settings > Agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ podrá leer y escribir en todo «%2$@», no solo en un proyecto. Puedes cambiarlo en Ajustes > Agentes."
+          }
+        }
+      }
+    },
+    "%@ will use “%@” wherever it works." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usará «%2$@» trabaje donde trabaje."
+          }
+        }
+      }
+    },
+    "Adds Knode to the settings of %@, with a key of its own." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade Knode a los ajustes de %@, con una clave propia."
+          }
+        }
+      }
+    },
+    "Connect the disk it is on, then come back to Knode. If it is gone for good, remove it from the list of spaces and create another." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta el disco donde está y vuelve a Knode. Si ya no existe, quítalo de la lista de espacios y crea otro."
+          }
+        }
+      }
+    },
+    "Create the space first: an agent connects to a space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea primero el espacio: un agente se conecta a un espacio."
+          }
+        }
+      }
+    },
+    "If it has no access to any space yet, it can read and write the space for agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si aún no tiene acceso a ningún espacio, podrá leer y escribir en el espacio para agentes."
+          }
+        }
+      }
+    },
+    "If it has no access to any space yet, it will also read and write all of “%@”." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si aún no tiene acceso a ningún espacio, también podrá leer y escribir en todo «%@»."
+          }
+        }
+      }
+    },
+    "It may not see “%@” and this does not change that: there it can read and save nothing until you allow it in Settings > Agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puede ver «%@» y esto no lo cambia: ahí no podrá leer ni guardar nada hasta que lo permitas en Ajustes > Agentes."
+          }
+        }
+      }
+    },
+    "It may only read “%@” and this does not change that: it cannot save there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo puede leer «%@» y esto no lo cambia: no puede guardar ahí."
+          }
+        }
+      }
+    },
+    "It will also read and write all of “%@”, which it may not do now." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También podrá leer y escribir en todo «%@», cosa que ahora no puede."
+          }
+        }
+      }
+    },
+    "Knode cannot read %@ here, or it is a link to a file outside the project, so it leaves it alone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no puede leer %@ aquí, o es un enlace a un archivo de fuera del proyecto, así que no lo toca."
+          }
+        }
+      }
+    },
+    "What it may do in each space does not change." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que puede hacer en cada espacio no cambia."
+          }
+        }
+      }
+    },
+    "You can connect agents once the space is back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrás conectar agentes cuando el espacio vuelva a estar."
+          }
+        }
+      }
+    },
     "“%@”" : {
       "localizations" : {
         "es" : {
@@ -630,38 +760,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@. Antes, Knode te pide acceso."
-          }
-        }
-      }
-    },
-    "%@ will read and write all of “%@”, not only this project. You can change it in Settings > Agents." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ will read and write all of “%2$@”, not only this project. You can change it in Settings > Agents."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ leerá y escribirá todo «%2$@», no solo este proyecto. Puedes cambiarlo en Ajustes > Agentes."
-          }
-        }
-      }
-    },
-    "%@ will save to “%@” wherever it works. What it may do in each space does not change." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ will save to “%2$@” wherever it works. What it may do in each space does not change."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ guardará en «%2$@» trabaje donde trabaje. Lo que puede hacer en cada espacio no cambia."
           }
         }
       }
@@ -2282,16 +2380,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dirección para tus agentes"
-          }
-        }
-      }
-    },
-    "Adds Knode to the settings of %@, with a key of its own. If it has no access to any space yet, it can read and write the space for agents." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade Knode a los ajustes de %@, con una clave propia. Si aún no tiene acceso a ningún espacio, podrá leer y escribir el espacio para agentes."
           }
         }
       }
@@ -13705,6 +13793,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alejar"
+          }
+        }
+      }
+    },
+    "“%@” is not on this Mac now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» no está ahora en este Mac"
           }
         }
       }

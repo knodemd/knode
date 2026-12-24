@@ -1,11 +1,18 @@
 import Foundation
 
 extension AppModel {
+    /// The spaces agents can use now.
+    var usableSpaces: [SpaceItem] { sidebarSpaces.filter { !$0.isExample && !$0.isMissing } }
+
+    /// The spaces that are not on this Mac now, such as those on a disk that is not connected.
+    var awaySpaces: [SpaceItem] { sidebarSpaces.filter { !$0.isExample && $0.isMissing } }
+
     /// Creates the first space, in the folder for spaces, as the one for agents and capture, so
-    /// the agents connected next have somewhere to save. Returns where it is.
+    /// the agents connected next have somewhere to save. Returns where it is. A space that is
+    /// away keeps being the one for agents.
     func createFirstSpace(named name: String) async -> URL? {
         let before = Set(spaces.map(\.id))
-        await createSpace(named: name, in: settings.spacesFolder, makeDefault: true)
+        await createSpace(named: name, in: settings.spacesFolder, makeDefault: awaySpaces.isEmpty)
         guard let space = selectedSpace, !before.contains(space.id) else { return nil }
         return space.url
     }

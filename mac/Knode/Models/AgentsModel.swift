@@ -456,19 +456,54 @@ final class AgentChecks {
     }
 
     private(set) var results: [String: Result] = [:]
+    /// Why the last step taken for an agent failed.
+    private(set) var errors: [String: String] = [:]
+    /// The agents a step is being taken for.
+    private(set) var applying: Set<String> = []
 
+    /// The arguments of the last check of each agent, to check the same again after a step.
+    @ObservationIgnored private var last: [String: [String]] = [:]
+    @ObservationIgnored private let refusal: String?
     @ObservationIgnored private let run: @MainActor ([String]) async throws -> String
 
-    /// - Parameter run: runs `knode` with these arguments and returns what it printed.
-    init(run: @escaping @MainActor ([String]) async throws -> String) {
+    /// - Parameters:
+    ///   - refusal: why agents' settings must not be written from here, if so.
+    ///   - run: runs `knode` with these arguments and returns what it printed.
+    init(refusal: String? = nil, run: @escaping @MainActor ([String]) async throws -> String) {
+        self.refusal = refusal
         self.run = run
+    }
+
+    /// Takes the step the core offered for `agent`, once the person confirmed it, then checks
+    /// again.
+    func apply(_ fix: AgentFix, for agent: String) async {
+        guard !applying.contains(agent) else { return }
+        if fix.writesSettings, let refusal {
+            errors[agent] = refusal
+            return
+        }
+        applying.insert(agent)
+        defer { applying.remove(agent) }
+        do {
+            _ = try await run(fix.args)
+            errors[agent] = nil
+        } catch {
+            errors[agent] = KnodeOutput.message(error)
+        }
+        await check(agent, arguments: last[agent] ?? AgentCheck.arguments(agent: agent))
     }
 
     /// Runs `knode connect <agent> --check --json` and keeps its report. Nothing is changed.
     func check(_ agent: String, space: URL? = nil, defaultSpace: URL? = nil, project: URL? = nil) async {
+        errors[agent] = nil
+        await check(agent, arguments: AgentCheck.arguments(agent: agent, space: space, defaultSpace: defaultSpace, project: project))
+    }
+
+    private func check(_ agent: String, arguments: [String]) async {
+        last[agent] = arguments
         results[agent] = .checking
         do {
-            let output = try await run(AgentCheck.arguments(agent: agent, space: space, defaultSpace: defaultSpace, project: project))
+            let output = try await run(arguments)
             results[agent] = .checked(try AgentCheck.decode(output))
         } catch let failure as KnodeCommand.Failure where failure.output.contains("unexpected argument '--check'") {
             results[agent] = .failed(Self.updateKnode)

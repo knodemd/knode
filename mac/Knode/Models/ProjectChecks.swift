@@ -72,7 +72,7 @@ struct ProjectCheck: Decodable, Equatable, Identifiable, Sendable {
 
     struct Instructions: Decodable, Equatable, Identifiable, Sendable {
         enum State: String, Decodable, Sendable {
-            case missing, current, outdated, broken, overridden
+            case missing, current, outdated, broken, unreadable, overridden
         }
 
         /// What to type after `knode instructions`.
@@ -90,6 +90,7 @@ struct ProjectCheck: Decodable, Equatable, Identifiable, Sendable {
             case .current: String(localized: "\(fileName) has Knode's instructions.")
             case .outdated: String(localized: "\(fileName) has another version of Knode's instructions.")
             case .broken: String(localized: "Knode cannot tell which part of \(fileName) is its own. Repair its markers by hand.")
+            case .unreadable: String(localized: "Knode cannot read \(fileName) here, or it is a link to a file outside the project, so it leaves it alone.")
             case .overridden: String(localized: "\(title) reads AGENTS.override.md here, not \(fileName).")
             }
         }
@@ -137,6 +138,10 @@ struct AgentFix: Decodable, Equatable, Sendable {
     /// The arguments of `knode` that do it.
     var args: [String]
     var space: Space?
+    /// Whether taking it also lets the agent read and write `space`.
+    var grants: Bool?
+    /// What the agent may do in `space` once it is taken, or `nil` when that is not known.
+    var access: GrantLevel?
 
     /// Whether it writes the agent's settings, which must not point at a copy of Knode that goes
     /// away (see `ConnectAgentsModel.moveFirst`).
@@ -162,10 +167,28 @@ struct AgentFix: Decodable, Equatable, Sendable {
     func explanation(for agent: String) -> String {
         let space = space?.shown ?? ""
         return switch kind {
-        case .connect: String(localized: "Adds Knode to the settings of \(agent), with a key of its own. If it has no access to any space yet, it can read and write the space for agents.")
-        case .follow: String(localized: "Takes the fixed space out of the settings of \(agent). From then on it saves to \u{201C}\(space)\u{201D}, and in a project folder to the space of that folder when it may write there.")
-        case .fix: String(localized: "\(agent) will save to \u{201C}\(space)\u{201D} wherever it works. What it may do in each space does not change.")
-        case .grant: String(localized: "\(agent) will read and write all of \u{201C}\(space)\u{201D}, not only this project. You can change it in Settings > Agents.")
+        case .connect: String(localized: "Adds Knode to the settings of \(agent), with a key of its own.") + " " + accessExplanation(for: agent)
+        case .follow: String(localized: "Takes the fixed space out of the settings of \(agent). From then on it saves to \u{201C}\(space)\u{201D}, and in a project folder to the space of that folder when it may write there.") + " " + accessExplanation(for: agent)
+        case .fix: String(localized: "\(agent) will use \u{201C}\(space)\u{201D} wherever it works.") + " " + accessExplanation(for: agent)
+        case .grant: String(localized: "\(agent) will read and write all of \u{201C}\(space)\u{201D}, not only one project. You can change it in Settings > Agents.")
+        }
+    }
+
+    /// What a step that writes the agent's settings does to what it may do.
+    private func accessExplanation(for agent: String) -> String {
+        guard let space = space?.shown else {
+            return String(localized: "If it has no access to any space yet, it can read and write the space for agents.")
+        }
+        guard let access else {
+            return String(localized: "If it has no access to any space yet, it will also read and write all of \u{201C}\(space)\u{201D}.")
+        }
+        if grants == true {
+            return String(localized: "It will also read and write all of \u{201C}\(space)\u{201D}, which it may not do now.")
+        }
+        return switch access {
+        case .none: String(localized: "It may not see \u{201C}\(space)\u{201D} and this does not change that: there it can read and save nothing until you allow it in Settings > Agents.")
+        case .read: String(localized: "It may only read \u{201C}\(space)\u{201D} and this does not change that: it cannot save there.")
+        case .write: String(localized: "What it may do in each space does not change.")
         }
     }
 }
@@ -206,6 +229,7 @@ final class ProjectChecksModel {
     /// The instructions of one project, shown before they are written.
     struct Preview: Equatable {
         var project: ProjectCheck.ID
+        var folder: URL
         var agent: ConnectableAgent
         var text: InstructionsPreview
     }
@@ -248,10 +272,10 @@ final class ProjectChecksModel {
 
     /// Shows what installing or updating the instructions writes. Writes nothing.
     func showInstructions(_ agent: ConnectableAgent, in project: ProjectCheck) async {
-        guard let folder = project.local else { return }
+        guard let folder = project.local.map({ URL(filePath: $0) }) else { return }
         await perform(thenLoad: false) {
-            let text = try await self.run(InstructionsPreview.arguments(agent: agent, project: URL(filePath: folder), apply: false))
-            self.preview = Preview(project: project.id, agent: agent, text: try InstructionsPreview.decode(text))
+            let text = try await self.run(InstructionsPreview.arguments(agent: agent, project: folder, apply: false))
+            self.preview = Preview(project: project.id, folder: folder, agent: agent, text: try InstructionsPreview.decode(text))
         }
     }
 
@@ -260,9 +284,8 @@ final class ProjectChecksModel {
     /// Writes the instructions shown.
     func installInstructions() async {
         guard let preview else { return }
-        let folder = URL(filePath: preview.text.file).deletingLastPathComponent()
         await perform {
-            _ = try await self.run(InstructionsPreview.arguments(agent: preview.agent, project: folder, apply: true))
+            _ = try await self.run(InstructionsPreview.arguments(agent: preview.agent, project: preview.folder, apply: true))
             self.preview = nil
         }
     }
