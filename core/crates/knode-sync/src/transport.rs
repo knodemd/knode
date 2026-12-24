@@ -317,6 +317,20 @@ pub trait Transport: Send + Sync {
         Ok(None)
     }
 
+    /// How many of the first `sent` updates of a device are neither there nor in a snapshot, for a
+    /// carrier that keeps no track of them (see [`state`](Self::state)). Something may have
+    /// emptied it, or put it back as it was before.
+    fn lacks(&self, _space: &str, _device: &str, _sent: u64) -> TransportResult<u64> {
+        Ok(0)
+    }
+
+    /// Takes the entries after the first `after` out of a log, if the next one is still `entry`:
+    /// they do not follow those before them. Only for a carrier that lets anything be written in
+    /// its log.
+    fn cut_log(&self, _space: &str, _after: u64, _entry: &[u8]) -> TransportResult<()> {
+        Ok(())
+    }
+
     /// What it does for several people, or `None` when it is for the devices of one.
     fn teams(&self) -> Option<&dyn Teams> {
         None

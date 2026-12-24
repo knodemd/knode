@@ -193,6 +193,10 @@ pub struct SyncedSpace {
     /// Updates other devices made that have not arrived, or were refused.
     #[serde(default)]
     pub missing: u64,
+    /// Updates this device sent that are not in the carrier any more. What they had is sent again
+    /// in a while.
+    #[serde(default)]
+    pub lost: u64,
     /// Attached files that are not on this device yet: `sync.fetch` brings one.
     #[serde(default)]
     pub missing_files: u64,
@@ -264,6 +268,10 @@ pub struct SyncStatus {
     /// The spaces that sync here, of every carrier.
     #[serde(default)]
     pub spaces: Vec<SyncedSpace>,
+    /// Whether sync is off and the recovery phrase is still on this device: `sync.set_up` uses
+    /// it, `sync.phrase` shows it and only `sync.stop` forgets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub phrase_kept: bool,
 }
 
 /// A space of the person, as the carrier has it: an item of `sync.spaces`.
@@ -365,6 +373,8 @@ struct Shared {
     options: SyncOptions,
     secrets: Arc<dyn KeyStore>,
     kept: Mutex<Kept>,
+    /// Whether the key store has a phrase, once it was asked.
+    phrase_kept: Mutex<Option<bool>>,
 }
 
 impl Shared {
@@ -419,6 +429,33 @@ impl Shared {
                 ))
             })?;
         Ok(Person::from_phrase(&phrase).map_err(SyncError::from)?)
+    }
+
+    /// The person of the phrase that is kept, also when no file says that sync is set up.
+    fn kept_person(&self) -> Result<Option<Person>, RpcError> {
+        let phrase = self
+            .secrets
+            .get(SECRET)
+            .map_err(|e| failure(format!("the secret of sync cannot be read: {e}")))?;
+        *lock_ignoring_poison(&self.phrase_kept) = Some(phrase.is_some());
+        Ok(match phrase {
+            Some(phrase) => Some(Person::from_phrase(&phrase).map_err(SyncError::from)?),
+            None => None,
+        })
+    }
+
+    fn keep_person(&self, person: &Person) -> Result<(), RpcError> {
+        self.secrets
+            .set(SECRET, &person.phrase())
+            .map_err(|e| failure(format!("the secret of sync cannot be kept: {e}")))?;
+        *lock_ignoring_poison(&self.phrase_kept) = Some(true);
+        Ok(())
+    }
+
+    /// Whether the phrase is still here although sync is off. Asks the key store once.
+    fn has_phrase(&self) -> bool {
+        let known = *lock_ignoring_poison(&self.phrase_kept);
+        known.unwrap_or_else(|| self.kept_person().is_ok_and(|person| person.is_some()))
     }
 
     /// The person, if the secret is still that of the file.
@@ -523,6 +560,23 @@ fn no_carrier(id: &str) -> RpcError {
     .with_kind("sync_no_carrier")
 }
 
+fn other_phrase() -> RpcError {
+    failure(
+        "that is not the recovery phrase of this device, and one phrase opens all its carriers: \
+         leave it out to use the one there is, or stop sync first",
+    )
+    .with_kind("sync_other_phrase")
+}
+
+fn phrase_kept() -> RpcError {
+    failure(
+        "this device still keeps another recovery phrase, and it may be the only copy: write it \
+         down, then stop sync, which forgets it, and try again. Leave the phrase out to use the \
+         one there is",
+    )
+    .with_kind("sync_phrase_kept")
+}
+
 fn same_carrier(a: &Carrier, b: &Carrier) -> bool {
     let real = |path: &PathBuf| std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
     match (a, b) {
@@ -611,6 +665,7 @@ impl SyncRuntime {
             options,
             secrets,
             kept: Mutex::new(kept),
+            phrase_kept: Mutex::default(),
         });
         let mut lanes = Vec::new();
         for held in &held {
@@ -703,17 +758,16 @@ impl SyncRuntime {
     }
 
     pub(crate) fn status(&self) -> SyncStatus {
-        let file = {
+        let (file, damaged) = {
             let kept = lock_ignoring_poison(&self.shared.kept);
-            match &kept.file {
-                Some(file) => file.clone(),
-                None => {
-                    return SyncStatus {
-                        error: kept.damaged.clone(),
-                        ..SyncStatus::default()
-                    };
-                }
-            }
+            (kept.file.clone(), kept.damaged.clone())
+        };
+        let Some(file) = file else {
+            return SyncStatus {
+                phrase_kept: self.shared.has_phrase(),
+                error: damaged,
+                ..SyncStatus::default()
+            };
         };
         let lanes = self.lanes();
         let (mut carriers, mut spaces) = (Vec::new(), Vec::new());
@@ -735,6 +789,7 @@ impl SyncRuntime {
                     to_send: p.to_send,
                     waiting: p.waiting,
                     missing: p.missing,
+                    lost: p.lost,
                     missing_files: p.missing_files,
                     refused: p.refused,
                     kept_notes: p.kept_notes,
@@ -759,6 +814,7 @@ impl SyncRuntime {
             error: None,
             carriers,
             spaces,
+            phrase_kept: false,
         }
     }
 
@@ -810,7 +866,7 @@ impl SyncRuntime {
         Ok(self.status())
     }
 
-    /// Returns the recovery phrase when it was made for this carrier.
+    /// Returns the recovery phrase when sync was off.
     fn add_carrier(
         &self,
         carrier: Carrier,
@@ -819,36 +875,8 @@ impl SyncRuntime {
         check: impl FnOnce(&Account) -> Result<(), RpcError>,
     ) -> Result<Option<String>, RpcError> {
         check_carrier(&carrier)?;
-        let _adding = lock_ignoring_poison(&self.adding);
-        let before = {
-            let kept = lock_ignoring_poison(&self.shared.kept);
-            if let Some(why) = &kept.damaged {
-                return Err(failure(why));
-            }
-            kept.file.clone()
-        };
-        let mut made = None;
-        let person = match (&before, given) {
-            (Some(file), Some(given)) if given.account_id() != file.account => {
-                return Err(failure(
-                    "that is not the recovery phrase of this device, and one phrase opens all \
-                     its carriers: leave it out to use the one there is, or stop sync first",
-                )
-                .with_kind("sync_other_phrase"));
-            }
-            (_, Some(given)) => given,
-            (Some(_), None) => self.shared.person()?,
-            (None, None) if make => {
-                let person = Person::generate();
-                made = Some(person.phrase().to_string());
-                person
-            }
-            (None, None) => {
-                return Err(RpcError::invalid_params(
-                    "give the recovery phrase: this device has none yet",
-                ));
-            }
-        };
+        let was_given = given.is_some();
+        let (before, person) = self.person_for(given, make)?;
         let mut held = Held {
             id: ulid::Ulid::generate().to_string(),
             carrier,
@@ -856,7 +884,10 @@ impl SyncRuntime {
             spaces: Vec::new(),
             links: Vec::new(),
         };
-        let (account_id, phrase) = (person.account_id(), person.phrase());
+        let account_id = person.account_id();
+        let words = person.phrase();
+        // From here on it may wait for a server that does not answer, so it holds nothing that
+        // another carrier needs.
         let account = Account::connect(&self.shared, &held.carrier, person, &held.device)?;
         if let Some(server) = &account.server {
             // As the links of its invitations write it.
@@ -864,40 +895,40 @@ impl SyncRuntime {
                 url: Teams::address(&**server).to_owned(),
             };
         }
+        let exists = |there: &Held| {
+            let why = format!("this device already syncs through {}", there.carrier);
+            failure(why).with_kind("sync_carrier_exists")
+        };
         let mut there = before.iter().flat_map(|f| &f.carriers);
         if let Some(there) = there.find(|h| same_carrier(&h.carrier, &held.carrier)) {
-            return Err(failure(format!(
-                "this device already syncs through {}",
-                there.carrier
-            ))
-            .with_kind("sync_carrier_exists"));
+            return Err(exists(there));
         }
-        // Kept before the server is told: an account whose secret was lost is of no use.
-        self.shared
-            .secrets
-            .set(SECRET, &phrase)
-            .map_err(|e| failure(format!("the secret of sync cannot be kept: {e}")))?;
-        let added = check(&account).and_then(|()| {
+        check(&account)?;
+        {
+            let _adding = lock_ignoring_poison(&self.adding);
             let mut kept = lock_ignoring_poison(&self.shared.kept);
-            let mut file = match (&kept.file, &before) {
-                (Some(file), _) => file.clone(),
-                (None, None) => File {
+            match self.shared.kept_person()? {
+                Some(there) if there.account_id() != account_id => return Err(phrase_kept()),
+                Some(_) => {}
+                None if was_given => self.shared.keep_person(&account.person)?,
+                None => return Err(failure("sync was stopped meanwhile")),
+            }
+            let mut file = match &kept.file {
+                Some(file) if file.account != account_id => return Err(other_phrase()),
+                Some(file) => file.clone(),
+                None => File {
                     version: VERSION,
                     account: account_id,
                     carriers: Vec::new(),
                 },
-                (None, Some(_)) => return Err(failure("sync was stopped meanwhile")),
             };
+            // Another call may have added the same one meanwhile.
+            if let Some(there) = file.carriers.iter().find(|h| h.carrier == held.carrier) {
+                return Err(exists(there));
+            }
             file.carriers.push(held.clone());
             self.shared.save(Some(&file))?;
             kept.file = Some(file);
-            Ok(())
-        });
-        if let Err(e) = added {
-            if self.shared.file().is_none() {
-                let _ = self.shared.secrets.delete(SECRET);
-            }
-            return Err(e);
         }
         let state = self.state.upgrade().ok_or_else(not_set_up)?;
         let lane = Lane::start(state, self.shared.clone(), &held, Some(account))
@@ -907,15 +938,64 @@ impl SyncRuntime {
             self.end(&lane, true);
             return Err(failure("sync was stopped meanwhile"));
         }
-        Ok(made)
+        // Also one that was here already: whoever starts from nothing has to be able to note it.
+        Ok(before.is_none().then(|| words.to_string()))
+    }
+
+    /// The person of a new carrier, and what `sync.json` says now. The phrase that is on this
+    /// device is the one that counts, also when the file is not there: it may be the only copy.
+    fn person_for(
+        &self,
+        given: Option<Person>,
+        make: bool,
+    ) -> Result<(Option<File>, Person), RpcError> {
+        let _adding = lock_ignoring_poison(&self.adding);
+        let before = {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            if let Some(why) = &kept.damaged {
+                return Err(failure(why));
+            }
+            kept.file.clone()
+        };
+        if let Some(file) = &before {
+            let person = match given {
+                Some(given) if given.account_id() != file.account => return Err(other_phrase()),
+                Some(given) => given,
+                None => self.shared.person()?,
+            };
+            return Ok((before, person));
+        }
+        let person = match (self.shared.kept_person()?, given) {
+            (Some(there), Some(given)) if there.account_id() != given.account_id() => {
+                return Err(phrase_kept());
+            }
+            (Some(there), _) => there,
+            (None, Some(given)) => given,
+            (None, None) if make => {
+                // Kept before a server is told: an account whose secret was lost is of no use.
+                let person = Person::generate();
+                self.shared.keep_person(&person)?;
+                person
+            }
+            (None, None) => {
+                return Err(RpcError::invalid_params(
+                    "give the recovery phrase: this device has none yet",
+                ));
+            }
+        };
+        Ok((None, person))
     }
 
     /// The recovery phrase, to write it down again.
     pub(crate) fn phrase(&self) -> Result<String, RpcError> {
-        let damaged = lock_ignoring_poison(&self.shared.kept).damaged.is_some();
-        let person = match damaged {
-            true => self.shared.read_person()?,
-            false => self.shared.person()?,
+        let (damaged, off) = {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            (kept.damaged.is_some(), kept.file.is_none())
+        };
+        let person = match (damaged, off) {
+            (true, _) => self.shared.read_person()?,
+            (false, true) => self.shared.kept_person()?.ok_or_else(not_set_up)?,
+            (false, false) => self.shared.person()?,
         };
         Ok(person.phrase().to_string())
     }
@@ -1026,22 +1106,21 @@ impl SyncRuntime {
     /// Stops sync on this device and forgets its secret. Every space keeps its content, here and
     /// on the carriers.
     pub(crate) fn stop(&self) -> Result<(), RpcError> {
-        self.end_all(true)
-    }
-
-    fn end_all(&self, sign_out: bool) -> Result<(), RpcError> {
         {
+            // Whoever adds a carrier meanwhile finds that the phrase is gone, and stops.
             let kept = lock_ignoring_poison(&self.shared.kept);
-            if kept.file.is_none() && kept.damaged.is_none() {
+            let off = kept.file.is_none() && kept.damaged.is_none();
+            if off && self.shared.secrets.get(SECRET).is_ok_and(|s| s.is_none()) {
                 return Ok(());
             }
+            self.shared
+                .secrets
+                .delete(SECRET)
+                .map_err(|e| failure(format!("the secret of sync cannot be removed: {e}")))?;
+            *lock_ignoring_poison(&self.shared.phrase_kept) = Some(false);
         }
-        self.shared
-            .secrets
-            .delete(SECRET)
-            .map_err(|e| failure(format!("the secret of sync cannot be removed: {e}")))?;
         for lane in self.lanes() {
-            self.end(&lane, sign_out);
+            self.end(&lane, true);
         }
         let mut kept = lock_ignoring_poison(&self.shared.kept);
         self.shared.save(None)?;
@@ -1055,8 +1134,8 @@ impl SyncRuntime {
         lock_ignoring_poison(&self.ended).push(Arc::downgrade(lane));
     }
 
-    /// Stops one carrier. Its spaces keep their content, here and there. Stopping the last one is
-    /// the same as stopping sync.
+    /// Stops one carrier. Its spaces keep their content, here and there. After the last one sync
+    /// is off, and the recovery phrase stays: what is there opens with nothing else.
     pub(crate) fn remove_carrier(&self, id: &str) -> Result<SyncStatus, RpcError> {
         let lane = self.choose(Some(id), false)?;
         self.forget(&lane, true)?;
@@ -1065,30 +1144,33 @@ impl SyncRuntime {
 
     fn forget(&self, lane: &Arc<Lane>, sign_out: bool) -> Result<(), RpcError> {
         let _adding = lock_ignoring_poison(&self.adding);
-        if self.lanes().iter().all(|l| l.id == lane.id) {
-            return self.end_all(sign_out);
-        }
         self.end(lane, sign_out);
         let mut kept = lock_ignoring_poison(&self.shared.kept);
         let mut file = kept.file.clone().ok_or_else(not_set_up)?;
         file.carriers.retain(|h| h.id != lane.id);
-        self.shared.save(Some(&file))?;
-        kept.file = Some(file);
+        let file = (!file.carriers.is_empty()).then_some(file);
+        self.shared.save(file.as_ref())?;
+        kept.file = file;
         Ok(())
     }
 
     /// Deletes the account of the person from a server and stops that carrier. What is on this
     /// device stays.
-    pub(crate) fn delete_account(&self, id: &str) -> Result<SyncStatus, RpcError> {
+    pub(crate) fn delete_account(&self, id: &str, anyway: bool) -> Result<SyncStatus, RpcError> {
         let lane = self.choose(Some(id), false)?;
-        lane.delete_account()?;
+        lane.delete_account(anyway)?;
         self.forget(&lane, false)?;
         Ok(self.status())
     }
 
     /// Deletes a space from its server, for everyone, and stops syncing it here.
-    pub(crate) fn delete_space(&self, path: &Path, name: &str) -> Result<SyncStatus, RpcError> {
-        self.of(path)?.delete_space(path, name)?;
+    pub(crate) fn delete_space(
+        &self,
+        path: &Path,
+        name: &str,
+        anyway: bool,
+    ) -> Result<SyncStatus, RpcError> {
+        self.of(path)?.delete_space(path, name, anyway)?;
         Ok(self.status())
     }
 

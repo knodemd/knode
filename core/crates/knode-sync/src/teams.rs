@@ -682,48 +682,88 @@ impl Engine {
     /// Deletes a space from the server, for everyone and for good, as its owner. `name` is its
     /// name, which the person wrote to say that they mean it. Every copy stays where it is, also
     /// this one, which the caller stops syncing.
+    ///
+    /// First it brings what this device lacks: the server may have the only copy of a file.
+    /// Unless `anyway`, nothing is deleted while something could not come.
     pub fn delete_space(
-        &self,
+        &mut self,
         space: &mut Space,
         transport: &dyn Transport,
         name: &str,
+        anyway: bool,
     ) -> Result<()> {
         let teams = teams(transport)?;
         let trust = self.refresh(space, transport, &mut Report::default())?;
         if self.role(&trust.log)? != Role::Owner {
             return refuse("owners_only", "only an owner can delete the space");
         }
-        let manifest = space.manifest();
+        let manifest = space.manifest().clone();
         if ![manifest.name.trim(), &plain_text(&manifest.name)].contains(&name.trim()) {
             return refuse(
                 "wrong_name",
                 "that is not the name of the space: nothing was deleted",
             );
         }
+        match self.bring_all(space, transport) {
+            Err(e) if !anyway => return Err(e),
+            Ok(left) if !anyway && !left.is_nothing() => {
+                let others = match trust.log.members().len() > 1 {
+                    true => {
+                        ". Files the others never downloaded would be lost for them too, wherever \
+                         they are"
+                    }
+                    false => "",
+                };
+                return refuse(
+                    "files_missing",
+                    format!(
+                        "{left} of this space could not be brought to this device and would be \
+                         lost: nothing was deleted. Sync it on the device that has them first, or \
+                         delete it anyway{others}"
+                    ),
+                );
+            }
+            _ => {}
+        }
         Ok(teams.delete_space(&manifest.id)?)
     }
 
     /// Deletes the account of the person from the server, with the spaces only they are in, after
     /// leaving those of others. Not while they own one with other people. What is on their devices
-    /// stays.
-    pub fn delete_account(&self, transport: &dyn Transport) -> Result<()> {
+    /// stays. One that was cut short can be asked for again until it ends.
+    ///
+    /// `here` are the spaces that sync on this device. First it brings what they lack: the server
+    /// may have the only copy of a file. Unless `anyway`, nothing is deleted while something could
+    /// not come, or while the server has a space of the person that is not here.
+    pub fn delete_account(
+        &mut self,
+        transport: &dyn Transport,
+        here: &mut [&mut Space],
+        anyway: bool,
+    ) -> Result<()> {
         let teams = teams(transport)?;
-        let (mut owned, mut others) = (Vec::new(), Vec::new());
-        for remote in transport.spaces()?.into_iter().filter(|s| !s.waiting) {
+        let there = match transport.spaces() {
+            // The answer to an earlier try did not arrive.
+            Err(TransportError::UnknownAccount) => return Ok(()),
+            there => there?,
+        };
+        let (mut owned, mut others, mut all) = (Vec::new(), Vec::new(), Vec::new());
+        for remote in there.into_iter().filter(|s| !s.waiting) {
             // One that cannot be believed cannot be left either: the server says if it matters.
             let Ok(log) = Log::read(&remote.id, transport.log(&remote.id, 0)?) else {
+                all.push(remote);
                 continue;
             };
-            if log.members().len() < 2 {
-                continue;
+            let role = log.member(&self.me()).map(|m| m.role);
+            match role {
+                Some(Role::Owner) if log.members().len() > 1 => {
+                    owned.push(self.name_of(&remote, transport))
+                }
+                Some(_) if log.members().len() > 1 => others.push(remote.id.clone()),
+                _ => {}
             }
-            match log.member(&self.me()).map(|m| m.role) {
-                Some(Role::Owner) => owned.push(match self.look(&remote, transport) {
-                    Ok(space) => space.name,
-                    Err(_) => remote.id,
-                }),
-                Some(_) => others.push(remote.id),
-                None => {}
+            if role.is_some() {
+                all.push(remote);
             }
         }
         if !owned.is_empty() {
@@ -736,10 +776,58 @@ impl Engine {
                 ),
             );
         }
+        let (mut away, mut lacking) = (Vec::new(), Vec::new());
+        for remote in &all {
+            let Some(space) = here.iter_mut().find(|s| s.manifest().id == remote.id) else {
+                away.push(self.name_of(remote, transport));
+                continue;
+            };
+            // This also sends what the others in it do not have yet.
+            match self.bring_all(space, transport) {
+                Err(e) if !anyway => return Err(e),
+                Ok(left) if !left.is_nothing() => {
+                    lacking.push(format!("{left} of {}", plain_text(&space.manifest().name)));
+                }
+                _ => {}
+            }
+        }
+        if !anyway && !away.is_empty() {
+            return refuse(
+                "spaces_missing",
+                format!(
+                    "{} of your spaces on the server {} not on this device and would be lost: {}. \
+                     Nothing was deleted. Bring them here first, or delete the account anyway",
+                    away.len(),
+                    if away.len() == 1 { "is" } else { "are" },
+                    away.join(", ")
+                ),
+            );
+        }
+        if !anyway && !lacking.is_empty() {
+            return refuse(
+                "files_missing",
+                format!(
+                    "{} could not be brought to this device and would be lost: nothing was \
+                     deleted. Sync on the device that has them first, or delete the account anyway",
+                    lacking.join(", ")
+                ),
+            );
+        }
         for id in others {
             self.leave_unseen(&id, transport)?;
         }
-        Ok(teams.delete_account()?)
+        match teams.delete_account() {
+            Err(TransportError::UnknownAccount) => Ok(()),
+            done => Ok(done?),
+        }
+    }
+
+    /// What to call a space of the carrier.
+    fn name_of(&self, remote: &crate::RemoteSpace, transport: &dyn Transport) -> String {
+        match self.look(remote, transport) {
+            Ok(space) => plain_text(&space.name),
+            Err(_) => remote.id.clone(),
+        }
     }
 
     /// Leaves a space that may have no copy on this device.

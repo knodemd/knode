@@ -107,7 +107,9 @@ impl Client {
     }
 
     /// Deletes a space from its server, for everyone and for good, as its owner. `name` is its
-    /// name, that the person wrote. Every copy stays on its device.
+    /// name, that the person wrote. Every copy stays on its device. First what this device lacks
+    /// is brought: it is refused with the kind `team_files_missing` while something could not
+    /// come. Files the other people never downloaded are lost for them.
     pub fn sync_delete_space(&self, space: impl AsRef<Path>, name: &str) -> Result<SyncStatus> {
         self.sync_call(
             methods::SYNC_DELETE_SPACE,
@@ -115,13 +117,38 @@ impl Client {
         )
     }
 
+    /// As [`sync_delete_space`](Self::sync_delete_space), also when something of it could not be
+    /// brought to this device and is lost.
+    pub fn sync_delete_space_anyway(
+        &self,
+        space: impl AsRef<Path>,
+        name: &str,
+    ) -> Result<SyncStatus> {
+        self.sync_call(
+            methods::SYNC_DELETE_SPACE,
+            json!({ "space": space_path(space.as_ref())?, "name": name, "anyway": true }),
+        )
+    }
+
     /// Deletes the account of the person from a server, with the spaces only they are in, and
-    /// stops that carrier. What is on this device stays.
+    /// stops that carrier. What is on this device stays. First what this device lacks is brought:
+    /// it is refused with the kind `team_files_missing` or `team_spaces_missing` while something
+    /// could not come.
     pub fn sync_delete_account(&self, carrier: &str) -> Result<SyncStatus> {
         self.sync_call(methods::SYNC_DELETE_ACCOUNT, json!({ "carrier": carrier }))
     }
 
-    /// Stops sync on this device, with every carrier, and forgets its secret. The spaces keep their content.
+    /// As [`sync_delete_account`](Self::sync_delete_account), also when something could not be
+    /// brought to this device and is lost.
+    pub fn sync_delete_account_anyway(&self, carrier: &str) -> Result<SyncStatus> {
+        self.sync_call(
+            methods::SYNC_DELETE_ACCOUNT,
+            json!({ "carrier": carrier, "anyway": true }),
+        )
+    }
+
+    /// Stops sync on this device, with every carrier, and forgets the recovery phrase: without
+    /// it nobody opens what is on the carriers. The spaces keep their content.
     pub fn sync_stop(&self) -> Result<SyncStatus> {
         self.sync_call(methods::SYNC_STOP, json!({}))
     }

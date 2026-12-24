@@ -706,3 +706,196 @@ fn a_note_deleted_by_who_gives_way_comes_back_if_it_changed_after() {
     settle(&mut mac, &mut phone);
     assert_eq!((with(&mac, "Three"), with(&phone, "Three")), (1, 1));
 }
+
+/// What this device sent vanished from the folder before anything mirrored it.
+#[test]
+fn own_updates_lost_from_the_folder_are_sent_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, _) = two(dir.path());
+    // The mirror puts back what the store had; the last updates never got there.
+    let store = dir.path().join("store");
+    copy(&phone.folder, &store);
+    let id = phone.note("Lost", "only on the phone");
+    assert!(phone.sync().sent > 0);
+    fs::remove_dir_all(&phone.folder).unwrap();
+    copy(&store, &phone.folder);
+    fs::write(phone.folder.join(".mirror"), "another").unwrap();
+    for _ in 0..4 {
+        phone.sync();
+        mirror(&mac, &phone);
+        mac.sync();
+    }
+    assert!(
+        mac.space.get_node(&id).unwrap().is_some(),
+        "it never reaches the Mac"
+    );
+}
+
+/// An entry of the lost branch after one of the other: a mirror that swaps while the core appends.
+#[test]
+fn an_entry_of_the_lost_branch_after_the_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, _) = two(dir.path());
+    mac.change_key();
+    phone.change_key();
+    phone.change_key();
+    let e3 = format!("log/{:020}", 3);
+    let kept = dir.path().join("e3");
+    fs::copy(phone.here().join(&e3), &kept).unwrap();
+    replace(&mac, &phone);
+    fs::copy(&kept, phone.here().join(&e3)).unwrap();
+    mirror(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    let id = phone.note("After", "it goes on");
+    settle(&mut mac, &mut phone);
+    assert_eq!(mac.body(&id), "it goes on");
+}
+
+/// A carrier that, while a file is brought from it, sees the space go to another carrier.
+struct Slow<'a>(
+    FolderTransport,
+    Mutex<Option<Box<dyn FnOnce() + Send + 'a>>>,
+);
+impl Transport for Slow<'_> {
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+    fn spaces(&self) -> TransportResult<Vec<RemoteSpace>> {
+        self.0.spaces()
+    }
+    fn create_space(&self, a: &str, b: &[u8], c: &[u8], d: &[u8]) -> TransportResult<()> {
+        self.0.create_space(a, b, c, d)
+    }
+    fn log(&self, s: &str, a: u64) -> TransportResult<Vec<Vec<u8>>> {
+        self.0.log(s, a)
+    }
+    fn append_log(&self, s: &str, a: u64, e: &[Vec<u8>], k: &[SealedKey]) -> TransportResult<()> {
+        self.0.append_log(s, a, e, k)
+    }
+    fn push(&self, s: &str, u: &[SealedUpdate]) -> TransportResult<()> {
+        self.0.push(s, u)
+    }
+    fn pull(&self, s: &str, c: &str, l: usize) -> TransportResult<Page> {
+        self.0.pull(s, c, l)
+    }
+    fn cursor_of(&self, a: &[(String, u64)]) -> Option<String> {
+        self.0.cursor_of(a)
+    }
+    fn join_cursors(&self, a: &str, b: &str) -> String {
+        self.0.join_cursors(a, b)
+    }
+    fn has_blob(&self, s: &str, i: &str) -> TransportResult<bool> {
+        self.0.has_blob(s, i)
+    }
+    fn put_blob(&self, s: &str, i: &str, b: &[u8]) -> TransportResult<()> {
+        self.0.put_blob(s, i, b)
+    }
+    fn get_blob(&self, s: &str, i: &str) -> TransportResult<Option<Vec<u8>>> {
+        let out = self.0.get_blob(s, i);
+        if let Some(then) = self.1.lock().unwrap().take() {
+            then();
+        }
+        out
+    }
+    fn put_snapshot(&self, s: &str, d: &str, e: u32, n: &SealedSnapshot) -> TransportResult<()> {
+        self.0.put_snapshot(s, d, e, n)
+    }
+    fn snapshots(&self, s: &str) -> TransportResult<Vec<SealedSnapshot>> {
+        self.0.snapshots(s)
+    }
+    fn listen(&self, a: Duration) -> TransportResult<bool> {
+        self.0.listen(a)
+    }
+}
+
+#[test]
+fn a_file_brought_while_the_space_moves_reaches_the_new_carrier() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let hash = mac
+        .space
+        .attach(
+            &plan,
+            "map.txt",
+            &b"North is up"[..],
+            &Provenance::person("Ada"),
+        )
+        .unwrap()
+        .hash;
+    settle(&mut mac, &mut phone);
+    let other = dir.path().join("other");
+    fs::create_dir_all(&other).unwrap();
+    let path = phone.space.path().to_owned();
+    let words = phone.person.phrase().to_string();
+    // Lane::fetch opens the space for itself and says nothing in `at`, so nobody waits for it.
+    let old = Slow(
+        phone.carrier(),
+        Mutex::new(Some(Box::new(|| {
+            let me = Person::from_phrase(&words).unwrap();
+            let mut space = Space::open(&path).unwrap();
+            space.disable_sync().unwrap();
+            let to = FolderTransport::new(&other, &me);
+            let mut engine = Engine::new(me);
+            engine.set_up(&mut space, &to).unwrap();
+            engine.sync(&mut space, &to).unwrap();
+        }))),
+    );
+    assert!(
+        phone
+            .engine
+            .fetch_blob(&mut phone.space, &old, &hash)
+            .unwrap()
+    );
+    drop(old);
+    let to = FolderTransport::new(&other, &phone.person);
+    let mut space = Space::open(&path).unwrap();
+    let mut engine = Engine::new(Person::from_phrase(&words).unwrap());
+    for _ in 0..3 {
+        engine.sync(&mut space, &to).unwrap();
+    }
+    let blobs = other
+        .join("spaces")
+        .join(&space.manifest().id)
+        .join("blobs");
+    assert!(
+        blobs.exists(),
+        "the new carrier never gets the file, and nothing says so"
+    );
+}
+
+/// While it cannot be sent again, it is not up to date.
+#[test]
+fn what_the_folder_lost_twice_in_a_row_is_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut phone, _) = two(dir.path());
+    let updates = phone.here().join("updates");
+    phone.note("One", "Text.");
+    phone.sync();
+    assert_eq!(phone.sync().lost, 0);
+    fs::remove_dir_all(&updates).unwrap();
+    let report = phone.sync();
+    assert_eq!(report.lost, 0);
+    assert!(report.sent > 0);
+    fs::remove_dir_all(&updates).unwrap();
+    assert!(phone.sync().lost > 0);
+}
+
+#[test]
+fn what_a_snapshot_covers_is_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut phone, _) = two(dir.path());
+    for n in 0..4 {
+        phone.note(&format!("Note {n}"), "Text.");
+        phone.sync();
+    }
+    let carrier = phone.carrier().keeping(Duration::ZERO);
+    phone.engine.compact(&mut phone.space, &carrier).unwrap();
+    let report = phone.sync();
+    assert_eq!((report.lost, report.sent), (0, 0));
+    // Nor does losing the updates it covers matter.
+    fs::remove_dir_all(phone.here().join("updates")).unwrap();
+    let report = phone.sync();
+    assert_eq!((report.lost, report.sent), (0, 0));
+    fs::remove_dir_all(phone.here().join("snapshots")).unwrap();
+    assert!(phone.sync().sent > 0);
+}

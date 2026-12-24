@@ -76,6 +76,9 @@ pub enum Action {
         /// The space: its name or its .knode path.
         #[arg(value_name = "SPACE")]
         target: String,
+        /// Also when something of it could not be brought to this device and is lost.
+        #[arg(long)]
+        anyway: bool,
     },
     /// Delete your account from a server, with the spaces only you are in. Asks first. What is on
     /// your devices stays.
@@ -84,6 +87,9 @@ pub enum Action {
         /// when this device has several.
         #[arg(long, value_name = "CARRIER")]
         carrier: Option<String>,
+        /// Also when something could not be brought to this device and is lost.
+        #[arg(long)]
+        anyway: bool,
     },
     /// Show how each space is doing.
     Status {
@@ -129,7 +135,8 @@ pub enum Action {
         #[arg(long, value_name = "CARRIER")]
         carrier: Option<String>,
     },
-    /// Stop sync on this device, with every carrier, and forget its keys. The spaces keep their content.
+    /// Stop sync on this device, with every carrier, and forget its recovery phrase. The spaces
+    /// keep their content.
     Stop,
 }
 
@@ -248,28 +255,42 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             println!(
                 "This device does not sync through it any more. Your spaces are as they were."
             );
+            if client.sync_status()?.phrase_kept {
+                println!(
+                    "It was the last one. Your recovery phrase is still on this device: \
+                     `knode sync phrase` shows it, and only `knode sync stop` forgets it."
+                );
+            }
         }
-        Action::DeleteSpace { target } => {
+        Action::DeleteSpace { target, anyway } => {
             let space = find_synced(&client, paths, &target)?;
             println!(
                 "This deletes the space from the server for everyone in it, for good. The copies on \
-                 your devices and on theirs stay, and do not sync any more."
+                 your devices and on theirs stay, and do not sync any more. The files missing here \
+                 are brought first; the ones the others never downloaded are lost for them."
             );
             let name = ask("Write the name of the space to delete it: ")?;
-            client.sync_delete_space(&space, &name)?;
+            match anyway {
+                true => client.sync_delete_space_anyway(&space, &name)?,
+                false => client.sync_delete_space(&space, &name).map_err(or_anyway)?,
+            };
             println!("Deleted. {} stays on this device.", space.display());
         }
-        Action::DeleteAccount { carrier } => {
+        Action::DeleteAccount { carrier, anyway } => {
             let carrier = one_server(&client, carrier)?;
             println!(
                 "This deletes your account from {} for good, with the spaces only you are in, and \
-                 takes you out of the others. What is on your devices stays.",
+                 takes you out of the others. What is on your devices stays. What is missing here is \
+                 brought first.",
                 carrier.carrier
             );
             if ask("Write \"delete\" to go on: ")? != "delete" {
                 bail!("nothing was done");
             }
-            client.sync_delete_account(&carrier.id)?;
+            match anyway {
+                true => client.sync_delete_account_anyway(&carrier.id)?,
+                false => client.sync_delete_account(&carrier.id).map_err(or_anyway)?,
+            };
             println!("Your account there is gone. Your spaces stay on this device.");
         }
         Action::Status { json } => {
@@ -323,6 +344,13 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             println!("{name}");
         }
         Action::Stop => {
+            println!(
+                "This also forgets the recovery phrase on this device. Whoever has it nowhere else \
+                 never opens again what is on the carriers: `knode sync phrase` shows it."
+            );
+            if std::io::stdin().is_terminal() && ask("Write \"stop\" to go on: ")? != "stop" {
+                bail!("nothing was done");
+            }
             client.sync_stop()?;
             println!("Sync is off on this device. Your spaces are as they were.");
         }
@@ -383,6 +411,21 @@ fn all_spaces(client: &Client, carrier: Option<String>) -> Result<Vec<CarriedSpa
 }
 
 /// Asks a person something that is not a secret.
+/// Says how to go on when something would be lost.
+fn or_anyway(e: knode_service::Error) -> anyhow::Error {
+    let lost = match &e {
+        knode_service::Error::Rpc(e) => {
+            matches!(e.kind(), Some("team_files_missing" | "team_spaces_missing"))
+        }
+        _ => false,
+    };
+    let e = anyhow::Error::from(e);
+    match lost {
+        true => anyhow::anyhow!("{e} (with `--anyway`)"),
+        false => e,
+    }
+}
+
 fn ask(question: &str) -> Result<String> {
     let stdin = std::io::stdin();
     if !stdin.is_terminal() {
@@ -511,6 +554,10 @@ fn show_spaces<'a>(spaces: impl Iterator<Item = &'a SyncedSpace>) {
             (space.to_send, "updates to send"),
             (space.waiting, "updates wait for an earlier one"),
             (space.missing, "updates of other devices have not arrived"),
+            (
+                space.lost,
+                "updates of this device are gone from the carrier and are sent again in a while",
+            ),
             (space.missing_files, "files are not on this device yet"),
             (
                 space.kept_here,

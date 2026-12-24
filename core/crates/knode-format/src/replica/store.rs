@@ -159,11 +159,13 @@ impl Space {
         Ok(out)
     }
 
-    /// Notes that the carrier has a blob.
-    pub fn blob_sent(&mut self, hash: &str) -> Result<()> {
+    /// Notes that the carrier `device` syncs through has a blob. When the space goes on as another
+    /// device by now it may be with another carrier, so nothing is noted.
+    pub fn blob_sent(&mut self, hash: &str, device: &str) -> Result<()> {
         self.conn.execute(
-            "INSERT OR IGNORE INTO sync_blobs (hash) VALUES (?1)",
-            [hash],
+            "INSERT OR IGNORE INTO sync_blobs (hash)
+             SELECT ?1 WHERE EXISTS (SELECT 1 FROM sync_state WHERE key = ?2 AND value = ?3)",
+            [hash, keys::DEVICE, device],
         )?;
         Ok(())
     }

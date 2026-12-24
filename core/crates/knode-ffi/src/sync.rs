@@ -362,6 +362,10 @@ pub struct SyncReport {
     /// Updates others made that have not arrived, or were refused. The space is up to date only
     /// when nothing waits, is missing or was refused.
     pub missing: u64,
+    /// Updates this device sent that are not in the carrier any more. What they had is sent again
+    /// in a while, and until then the space is not up to date.
+    #[uniffi(default = 0)]
+    pub lost: u64,
     /// Attached files that are not on this device yet.
     pub missing_files: u64,
     /// Whether the content of the space changed here.
@@ -637,10 +641,10 @@ impl KnodeSync {
     fn on<T>(
         &self,
         space: &KnodeSpace,
-        act: impl FnOnce(&Engine, &mut format::Space, &dyn Transport) -> Result<T, SyncError>,
+        act: impl FnOnce(&mut Engine, &mut format::Space, &dyn Transport) -> Result<T, SyncError>,
     ) -> Result<T, KnodeError> {
         let mut space = aside(space)?;
-        act(&self.engine(), &mut space, &*self.carrier).map_err(sync_error)
+        act(&mut self.engine(), &mut space, &*self.carrier).map_err(sync_error)
     }
 
     fn engine(&self) -> std::sync::MutexGuard<'_, Engine> {
@@ -877,10 +881,21 @@ impl KnodeSync {
     }
 
     /// Deletes a space from the server, for everyone and for good, and stops syncing it here. For
-    /// owners. `name` is its name, that the person wrote. Every copy stays on its device.
+    /// owners. `name` is its name, that the person wrote. Every copy stays on its device. First it
+    /// brings every file this device lacks: refused with `files_missing` while one could not come.
+    /// Files the other people never downloaded are lost for them.
     pub fn delete_space(&self, space: &KnodeSpace, name: String) -> Result<(), KnodeError> {
         self.on(space, |engine, space, carrier| {
-            engine.delete_space(space, carrier, &name)
+            engine.delete_space(space, carrier, &name, false)
+        })?;
+        self.remove(space)
+    }
+
+    /// As [`delete_space`](Self::delete_space), also when something could not be brought to this
+    /// device and is lost.
+    pub fn delete_space_anyway(&self, space: &KnodeSpace, name: String) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.delete_space(space, carrier, &name, true)
         })?;
         self.remove(space)
     }
@@ -889,9 +904,27 @@ impl KnodeSync {
     /// leaves the others. Refused with `owns_shared` while they own a space with other people.
     /// Afterwards the app calls [`remove`](Self::remove) for each space that synced through this
     /// server. What is on the devices stays.
+    ///
+    /// It takes no space of this device for safe, so it is refused with `spaces_missing` while the
+    /// server has any: see [`delete_account_with`](Self::delete_account_with).
     pub fn delete_account(&self) -> Result<(), KnodeError> {
+        self.delete_account_with(Vec::new(), false)
+    }
+
+    /// As [`delete_account`](Self::delete_account), told which spaces sync here through this
+    /// server. First it brings every file they lack. Unless `anyway`, it is refused with
+    /// `files_missing` while one could not come and with `spaces_missing` while the server has a
+    /// space that is not here. One that failed half way can be called again until it ends.
+    pub fn delete_account_with(
+        &self,
+        spaces: Vec<Arc<KnodeSpace>>,
+        anyway: bool,
+    ) -> Result<(), KnodeError> {
+        let here: Result<Vec<format::Space>, _> = spaces.iter().map(|space| aside(space)).collect();
+        let mut here = here?;
+        let mut here: Vec<&mut format::Space> = here.iter_mut().collect();
         self.engine()
-            .delete_account(&*self.carrier)
+            .delete_account(&*self.carrier, &mut here, anyway)
             .map_err(sync_error)
     }
 
@@ -1079,6 +1112,7 @@ impl KnodeSync {
             files_sent: report.blobs_sent,
             waiting: report.waiting,
             missing: report.missing,
+            lost: report.lost,
             missing_files: other.missing_blobs()?.len() as u64,
             changed: report.changed,
             refused,
@@ -1449,7 +1483,13 @@ mod tests {
         grace.delete_space(&hers, "Garden".into()).unwrap();
         assert!(!grace.is_on(&hers).unwrap());
         assert_eq!(code(ada.sync(&garden)), "space_deleted");
-        ada.delete_account().unwrap();
+        let shed = KnodeSpace::create(path("shed.knode"), "Shed".into()).unwrap();
+        ada.add(&shed).unwrap();
+        ada.sync(&shed).unwrap();
+        assert_eq!(code(ada.delete_account()), "spaces_missing");
+        for _ in 0..2 {
+            ada.delete_account_with(vec![shed.clone()], false).unwrap();
+        }
         grace.delete_account().unwrap();
         assert_eq!(code(grace.spaces()), "unknown_account");
     }

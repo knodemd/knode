@@ -62,12 +62,18 @@ struct DeleteSpaceParams {
     space: PathBuf,
     /// The name of the space, as the person wrote it to say that they mean it.
     name: String,
+    /// Also when something of it could not be brought to this device.
+    #[serde(default)]
+    anyway: bool,
 }
 
 /// What cannot be undone always says which.
 #[derive(Deserialize)]
 struct DeleteAccountParams {
     carrier: String,
+    /// Also when something could not be brought to this device.
+    #[serde(default)]
+    anyway: bool,
 }
 
 #[derive(Deserialize)]
@@ -194,11 +200,11 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         }
         methods::SYNC_DELETE_SPACE => {
             let p: DeleteSpaceParams = params(method, raw)?;
-            to_value(sync.delete_space(&p.space, &p.name)?)
+            to_value(sync.delete_space(&p.space, &p.name, p.anyway)?)
         }
         methods::SYNC_DELETE_ACCOUNT => {
             let p: DeleteAccountParams = params(method, raw)?;
-            to_value(sync.delete_account(&p.carrier)?)
+            to_value(sync.delete_account(&p.carrier, p.anyway)?)
         }
         methods::SYNC_STOP => {
             sync.stop()?;

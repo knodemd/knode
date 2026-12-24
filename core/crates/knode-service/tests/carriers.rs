@@ -149,6 +149,14 @@ fn kind<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
     refused(result).kind().unwrap_or_default().to_owned()
 }
 
+/// Sync is off, and the phrase is still on the device.
+fn only_the_phrase() -> SyncStatus {
+    SyncStatus {
+        phrase_kept: true,
+        ..SyncStatus::default()
+    }
+}
+
 fn folder(dir: &Path, name: &str) -> Carrier {
     let path = dir.join(name);
     fs::create_dir(&path).unwrap();
@@ -228,7 +236,7 @@ fn a_space_goes_through_one_of_several_carriers() {
         mac.has("Notes", "Pears") && mac.has("Plans", "Fence")
     });
 
-    // One stops and the other does not notice. The last one takes the secret with it.
+    // One stops and the other does not notice. After the last one the phrase is still here.
     let left = mac.client.sync_remove_carrier(&at_team).unwrap();
     assert_eq!((left.carriers.len(), left.spaces.len()), (1, 1));
     assert_eq!(mac.client.sync_phrase().unwrap(), phrase);
@@ -241,7 +249,9 @@ fn a_space_goes_through_one_of_several_carriers() {
     mac.settled("Plans");
     assert_eq!(mac.synced("Plans").carrier, at_home);
     let off = mac.client.sync_remove_carrier(&at_home).unwrap();
-    assert_eq!(off, SyncStatus::default());
+    assert_eq!(off, only_the_phrase());
+    assert_eq!(mac.client.sync_phrase().unwrap(), phrase);
+    assert_eq!(mac.client.sync_stop().unwrap(), SyncStatus::default());
     assert!(mac.client.sync_phrase().is_err());
     assert!(mac.has("Notes", "Pears") && mac.has("Plans", "Fence"));
     phone.client.sync_stop().unwrap();
@@ -437,7 +447,7 @@ fn ways_out_of_a_space_and_of_a_server() {
     until("her note", || ada.has("Garden", "Hers"));
     let hers = grace.account();
     let off = grace.client.sync_delete_account(&grace.carrier(0));
-    assert_eq!(off.unwrap(), SyncStatus::default());
+    assert_eq!(off.unwrap(), only_the_phrase());
     assert!(grace.has("Garden", "Hers"));
     grace.write("Garden", "Mine now");
     until("her to be out", || {
@@ -477,15 +487,297 @@ fn ways_out_of_a_space_and_of_a_server() {
     ada.client.sync_add(&attic, None).unwrap();
     ada.settled("Attic");
     let off = ada.client.sync_delete_account(&ada.carrier(0)).unwrap();
-    assert_eq!(off, SyncStatus::default());
+    assert_eq!(off, only_the_phrase());
     assert!(attic.exists());
     let back = ada.client.sync_join(&cloud, Some(&phrase));
     assert_eq!(kind(back), "sync_unknown_account");
-    assert_eq!(ada.status(), SyncStatus::default());
+    assert_eq!(ada.status(), only_the_phrase());
 
     // A folder has no accounts.
     let home = folder(dir, "home");
     ada.client.sync_set_up(&home, None, None).unwrap();
     let nothing = ada.client.sync_delete_account(&ada.carrier(0));
     assert_eq!(kind(nothing), "team_no_teams");
+}
+
+/// The only device left deletes the space while a file is only on the server.
+#[test]
+fn deleting_a_space_or_an_account_with_files_only_there() {
+    for account in [false, true] {
+        let Some(program) = program() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let server = Server::start(&program, &dir.join("server"));
+        let cloud = Carrier::Cloud { url: server.url() };
+        let old = Device::new(dir, "old");
+        let garden = old.make("Garden");
+        old.write("Garden", "Plan");
+        let phrase = old
+            .client
+            .sync_set_up(&cloud, Some("Ada"), None)
+            .unwrap()
+            .phrase
+            .unwrap();
+        old.client.sync_add(&garden, None).unwrap();
+        old.settled("Garden");
+        let id = old.client.recent(&garden, 10).unwrap()[0].id;
+        let hash = {
+            let mut s = knode_format::Space::open(&garden).unwrap();
+            s.attach(
+                &id,
+                "map.txt",
+                &b"North is up"[..],
+                &Provenance::person("Ada"),
+            )
+            .unwrap()
+            .hash
+        };
+        old.client.sync_now().unwrap();
+        std::thread::sleep(Duration::from_secs(1));
+        old.settled("Garden");
+        let new = Device::new(dir, "new");
+        new.client.sync_join(&cloud, Some(&phrase)).unwrap();
+        new.bring("Garden", &new.carrier(0));
+        until("the file to be known", || {
+            new.synced("Garden").missing_files == 1
+        });
+        drop(old); // sold, and wiped
+        let done = match account {
+            true => new.client.sync_delete_account(&new.carrier(0)),
+            false => new.client.sync_delete_space(new.path("Garden"), "Garden"),
+        };
+        let here = knode_format::Space::open(new.path("Garden"))
+            .unwrap()
+            .read_blob(&hash)
+            .unwrap();
+        assert!(
+            done.is_err() || here.is_some(),
+            "deleted the only copy of a file, without a word"
+        );
+    }
+}
+
+/// `sync.json` is gone, the phrase is not.
+#[test]
+fn a_missing_file_does_not_cost_the_phrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ada = Device::new(dir.path(), "ada");
+    let one = folder(dir.path(), "one");
+    let phrase = ada
+        .client
+        .sync_set_up(&one, None, None)
+        .unwrap()
+        .phrase
+        .unwrap();
+    let file = ada.home.join("sync.json");
+    ada.service.take().unwrap().stop().unwrap();
+    fs::remove_file(file).unwrap();
+    let (service, client) = serve(&ada.home, &ada.secrets);
+    (ada.service, ada.client) = (Some(service), client);
+    let two = folder(dir.path(), "two");
+    assert!(ada.status().phrase_kept);
+    // Another one does not take its place by itself.
+    let other = knode_sync::keys::Person::generate().phrase().to_string();
+    let joined = ada.client.sync_join(&two, Some(&other));
+    assert_eq!(kind(joined), "sync_phrase_kept");
+    let again = ada.client.sync_set_up(&two, None, None).unwrap();
+    assert_eq!(again.phrase.as_ref(), Some(&phrase));
+    let now = ada.client.sync_phrase().unwrap();
+    assert_eq!(
+        now, phrase,
+        "the only copy of the old phrase was written over"
+    );
+}
+
+#[test]
+fn the_last_carrier_leaves_the_phrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = Device::new(dir.path(), "ada");
+    ada.client
+        .sync_set_up(&folder(dir.path(), "one"), None, None)
+        .unwrap();
+    ada.client.sync_remove_carrier(&ada.carrier(0)).unwrap();
+    assert!(
+        ada.client.sync_phrase().is_ok(),
+        "the phrase is gone, and nothing said so"
+    );
+}
+
+/// Adding and stopping at once, many times: `sync.json` and the lanes agree at the end.
+#[test]
+fn races_of_carriers_and_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ada = Device::new(dir.path(), "ada");
+    let folders: Vec<Carrier> = (0..3)
+        .map(|n| folder(dir.path(), &format!("f{n}")))
+        .collect();
+    ada.client.sync_set_up(&folders[0], None, None).unwrap();
+    let spaces: Vec<PathBuf> = (0..3).map(|n| ada.make(&format!("S{n}"))).collect();
+    let socket = ada.service.as_ref().unwrap().socket_path().to_owned();
+    for _ in 0..12 {
+        std::thread::scope(|scope| {
+            for (n, carrier) in folders.iter().enumerate().skip(1) {
+                let (socket, spaces) = (&socket, &spaces);
+                scope.spawn(move || {
+                    let c = Client::connect(socket).unwrap();
+                    let _ = c.sync_set_up(carrier, None, None);
+                    let ids: Vec<String> = c
+                        .sync_status()
+                        .unwrap()
+                        .carriers
+                        .iter()
+                        .map(|c| c.id.clone())
+                        .collect();
+                    for (at, space) in spaces.iter().enumerate() {
+                        let _ = c.sync_add(
+                            space,
+                            ids.get((at + n) % ids.len().max(1)).map(String::as_str),
+                        );
+                    }
+                    let _ = c.sync_remove(&spaces[n]);
+                    if let Some(id) = ids.get(n) {
+                        let _ = c.sync_remove_carrier(id);
+                    }
+                });
+            }
+        });
+        let status = ada.status();
+        let mut seen = std::collections::BTreeSet::new();
+        for s in &status.spaces {
+            assert!(seen.insert(s.id.clone()), "one space in two carriers");
+        }
+        assert!(!status.carriers.is_empty());
+        ada.client.sync_phrase().unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&fs::read(ada.home.join("sync.json")).unwrap()).unwrap();
+        assert_eq!(
+            file["carriers"].as_array().unwrap().len(),
+            status.carriers.len()
+        );
+    }
+    let before = ada.status().carriers.len();
+    ada.restart();
+    assert_eq!(ada.status().carriers.len(), before);
+}
+
+/// A file nobody can bring any more, because it was damaged or never sent.
+#[test]
+fn a_file_that_cannot_come_stops_the_deletion_until_someone_insists() {
+    let Some(program) = program() else { return };
+    for account in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let server = Server::start(&program, &dir.join("server"));
+        let cloud = Carrier::Cloud { url: server.url() };
+        let ada = Device::new(dir, "ada");
+        let garden = ada.make("Garden");
+        ada.write("Garden", "Plan");
+        ada.client.sync_set_up(&cloud, Some("Ada"), None).unwrap();
+        ada.client.sync_add(&garden, None).unwrap();
+        ada.settled("Garden");
+        let id = ada.client.recent(&garden, 10).unwrap()[0].id;
+        let mut space = knode_format::Space::open(&garden).unwrap();
+        let grace = Provenance::person("Ada");
+        let hash = space
+            .attach(&id, "map.txt", &b"North is up"[..], &grace)
+            .unwrap()
+            .hash;
+        // Gone before it was sent.
+        fs::remove_file(space.blob_path(&hash).unwrap().unwrap()).unwrap();
+        let carrier = ada.carrier(0);
+        let refusal = match account {
+            true => refused(ada.client.sync_delete_account(&carrier)),
+            false => refused(ada.client.sync_delete_space(&garden, "Garden")),
+        };
+        assert_eq!(refusal.kind(), Some("team_files_missing"));
+        assert!(refusal.message.contains("1 file"), "{}", refusal.message);
+        assert_eq!(ada.client.sync_spaces(None).unwrap().len(), 1);
+        let left = match account {
+            true => ada.client.sync_delete_account_anyway(&carrier),
+            false => ada.client.sync_delete_space_anyway(&garden, "Garden"),
+        };
+        assert!(left.unwrap().spaces.is_empty());
+    }
+}
+
+#[test]
+fn an_account_with_a_space_that_is_not_here_is_not_deleted() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let server = Server::start(&program, &dir.join("server"));
+    let cloud = Carrier::Cloud { url: server.url() };
+    let old = Device::new(dir, "old");
+    let garden = old.make("Garden");
+    old.write("Garden", "Plan");
+    let made = old.client.sync_set_up(&cloud, Some("Ada"), None).unwrap();
+    old.client.sync_add(&garden, None).unwrap();
+    old.settled("Garden");
+    let new = Device::new(dir, "new");
+    new.client
+        .sync_join(&cloud, made.phrase.as_deref())
+        .unwrap();
+    let carrier = new.carrier(0);
+    let refusal = refused(new.client.sync_delete_account(&carrier));
+    assert_eq!(refusal.kind(), Some("team_spaces_missing"));
+    assert!(refusal.message.contains("Garden"), "{}", refusal.message);
+    new.bring("Garden", &carrier);
+    let off = new.client.sync_delete_account(&carrier).unwrap();
+    assert_eq!(off, only_the_phrase());
+    assert!(new.has("Garden", "Plan"));
+}
+
+/// The phrase was made for a carrier that was never added: nobody has seen it yet.
+#[test]
+fn a_first_try_that_fails_leaves_a_phrase_the_next_one_shows() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = Device::new(dir.path(), "ada");
+    let nobody = Carrier::Cloud {
+        url: "http://127.0.0.1:1".into(),
+    };
+    ada.client
+        .sync_set_up(&nobody, Some("Ada"), None)
+        .unwrap_err();
+    let kept = ada.client.sync_phrase().unwrap();
+    let home = folder(dir.path(), "home");
+    let made = ada.client.sync_set_up(&home, None, None).unwrap();
+    assert_eq!(made.phrase, Some(kept));
+    // Stopping forgets it, also with no carrier left.
+    ada.client.sync_remove_carrier(&ada.carrier(0)).unwrap();
+    assert_eq!(ada.client.sync_stop().unwrap(), SyncStatus::default());
+    assert!(ada.client.sync_phrase().is_err());
+}
+
+/// A phrase that opens nothing is not kept.
+#[test]
+fn a_phrase_that_was_mistaken_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = Device::new(dir.path(), "ada");
+    let home = folder(dir.path(), "home");
+    let other = knode_sync::keys::Person::generate().phrase().to_string();
+    ada.client.sync_join(&home, Some(&other)).unwrap_err();
+    assert_eq!(ada.status(), SyncStatus::default());
+}
+
+/// A server that takes the connection and never answers, while it is being added.
+#[test]
+fn a_dead_server_being_added_delays_nobody() {
+    let dir = tempfile::tempdir().unwrap();
+    let ada = Device::new(dir.path(), "ada");
+    let homes = [folder(dir.path(), "one"), folder(dir.path(), "two")];
+    ada.client.sync_set_up(&homes[0], None, None).unwrap();
+    let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", dead.local_addr().unwrap());
+    let socket = ada.service.as_ref().unwrap().socket_path().to_owned();
+    std::thread::spawn(move || {
+        let client = Client::connect(socket).unwrap();
+        let _ = client.sync_set_up(&Carrier::Cloud { url }, Some("Ada"), None);
+    });
+    // It is being asked by now.
+    let _asked = dead.accept().unwrap();
+    let start = Instant::now();
+    ada.client.sync_set_up(&homes[1], None, None).unwrap();
+    ada.client.sync_remove_carrier(&ada.carrier(0)).unwrap();
+    assert_eq!(ada.status().carriers.len(), 1);
+    assert!(start.elapsed() < Duration::from_secs(4), "it waited");
 }

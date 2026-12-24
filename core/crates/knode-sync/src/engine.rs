@@ -88,6 +88,8 @@ const RECHECKING: &str = "rechecking";
 const RECHECK_WAITS: [i64; 4] = [0, 60 * 60, 6 * 60 * 60, 24 * 60 * 60];
 /// A carrier that says every moment that it lost everything is not believed more often.
 const MEND_AGAIN: i64 = 60 * 60;
+/// The same for a folder, which only what fills it empties.
+const FOLDER_MEND_AGAIN: i64 = 60;
 /// The mark that tells this copy of the package from others (see [`Copies`]).
 const MARK: &str = "mark";
 
@@ -187,6 +189,9 @@ pub struct Report {
     /// Updates others made that are not here: they have not arrived, are damaged, or were refused.
     /// While there are any, or some wait, the space is not up to date.
     pub missing: u64,
+    /// Updates this device sent that are not in the carrier any more. What they had is sent again
+    /// in a while, and until then the space is not up to date.
+    pub lost: u64,
     /// Updates refused.
     pub refused: Vec<Refusal>,
     /// Whether the space holds changes of others now.
@@ -219,6 +224,40 @@ pub struct MissingKey {
     pub epoch: u32,
     /// The account that made it.
     pub made_by: String,
+}
+
+/// What a carrier has, or knows of, that could not be brought to this device.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unbrought {
+    /// Attached files.
+    pub files: u64,
+    /// Updates of other devices.
+    pub updates: u64,
+}
+
+impl Unbrought {
+    /// Whether everything is here.
+    pub fn is_nothing(&self) -> bool {
+        *self == Unbrought::default()
+    }
+}
+
+impl std::fmt::Display for Unbrought {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let count = |n: u64, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
+        match (self.files, self.updates) {
+            (files, 0) => write!(f, "{}", count(files, "file")),
+            (0, updates) => write!(f, "{}", count(updates, "change")),
+            (files, updates) => {
+                write!(
+                    f,
+                    "{} and {}",
+                    count(files, "file"),
+                    count(updates, "change")
+                )
+            }
+        }
+    }
 }
 
 /// A space of the carrier, as its log and its keys show it.
@@ -546,6 +585,9 @@ impl Engine {
         }
         let trust = self.trust(space)?;
         let id = space.manifest().id.clone();
+        if transport.teams().is_none() {
+            self.cut_lost_branch(&id, &trust.log, transport)?;
+        }
         let head = trust.at();
         // From the last one known: the chain in it stands for everything before.
         let page = match transport.log(&id, head.n - 1) {
@@ -595,6 +637,36 @@ impl Engine {
             }
         }
         Ok(Trust { log, keys })
+    }
+
+    /// Takes out of the log of a folder the entries that do not follow those before them. The
+    /// program that fills it keeps one of two branches this person made on two devices, and may
+    /// do it while one of them adds to the other. Only what this device knows cannot follow goes:
+    /// what comes after the whole log it knows, or an entry it has itself in the lost branch.
+    fn cut_lost_branch(&self, id: &str, log: &Log, transport: &dyn Transport) -> Result<()> {
+        let there = match transport.log(id, 0) {
+            Err(TransportError::NotFound) => return Ok(()),
+            there => there?,
+        };
+        let known = log.entries();
+        let same = known.iter().zip(&there).take_while(|(a, b)| a == b).count();
+        if same == 0 || !log.is_only_of(&self.person) {
+            return Ok(());
+        }
+        let mut whole = log.clone();
+        let first = if same == known.len() {
+            let mut rest = there.iter().enumerate().skip(same);
+            let stops = rest.find_map(|(at, entry)| Some((at, whole.push(entry).err()?)));
+            stops.and_then(|(at, why)| matches!(why, LogError::Broken(_)).then_some(at))
+        } else {
+            (same + 1..there.len()).find(|at| known.get(*at) == there.get(*at))
+        };
+        if let Some(at) = first
+            && whole.is_only_of(&self.person)
+        {
+            transport.cut_log(id, at as u64, &there[at])?;
+        }
+        Ok(())
     }
 
     /// Counts how often someone could write no more, and says when it last was this person.
@@ -1030,7 +1102,8 @@ impl Engine {
         let mut report = Report::default();
         let mut trust = self.refresh(space, transport, &mut report)?;
         self.keep_lacked(space, transport, &trust)?;
-        let state = self.mend(space, transport)?;
+        let (state, lost) = self.mend(space, transport)?;
+        report.lost = lost;
         self.keep_role(space, &trust)?;
         if let Some(changed) = self.tend(space, transport, &trust, state.as_ref())? {
             trust = changed;
@@ -1134,7 +1207,12 @@ impl Engine {
     /// Compares what a carrier that keeps track of it has with what was sent. One that came back
     /// from a backup gets everything again: the updates it lost are not kept, but their content
     /// is.
-    fn mend(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Option<SpaceState>> {
+    /// Returns how many updates of this device are gone from it and wait to be sent again.
+    fn mend(
+        &mut self,
+        space: &mut Space,
+        transport: &dyn Transport,
+    ) -> Result<(Option<SpaceState>, u64)> {
         let id = space.manifest().id.clone();
         if let Some(place) = transport.files_in()? {
             if space.sync_value(FILES_IN)?.as_ref() != Some(&place) {
@@ -1143,19 +1221,25 @@ impl Engine {
             }
         }
         let device = space.sync_device()?.unwrap_or_default();
+        let sent = space.sync_sent()?;
+        let mended = space
+            .sync_value(MENDED)?
+            .and_then(|v| v.parse::<i64>().ok());
+        let today = now_seconds();
         let Some(state) = transport.state(&id, id_of(&device))? else {
-            return Ok(None);
+            let lost = transport.lacks(&id, id_of(&device), sent)?;
+            if lost == 0 || mended.is_some_and(|at| (today - at).abs() <= FOLDER_MEND_AGAIN) {
+                return Ok((None, lost));
+            }
+            space.set_sync_value(MENDED, Some(&today.to_string()))?;
+            self.send_everything(space)?;
+            return Ok((None, 0));
         };
         let now = state
             .restored_at
             .map_or("never".into(), |at| at.to_string());
         let known = space.sync_value(RESTORED)?;
         let restored = known.is_some() && known.as_ref() != Some(&now);
-        let sent = space.sync_sent()?;
-        let mended = space
-            .sync_value(MENDED)?
-            .and_then(|v| v.parse::<i64>().ok());
-        let today = now_seconds();
         let may = mended.is_none_or(|at| (today - at).abs() > MEND_AGAIN);
         if (restored || state.last_seq < sent) && may {
             if state.last_seq < sent {
@@ -1170,7 +1254,12 @@ impl Engine {
         if !restored || may {
             space.set_sync_value(RESTORED, Some(&now))?;
         }
-        Ok(Some(state))
+        let lost = if may {
+            0
+        } else {
+            sent.saturating_sub(state.last_seq)
+        };
+        Ok((Some(state), lost))
     }
 
     /// Makes the space on this device refuse changes while the person may only read it. Someone
@@ -1471,6 +1560,7 @@ impl Engine {
         if self.role(&trust.log)? == Role::Reader || !ready {
             return Ok(());
         }
+        let device = space.sync_device()?.unwrap_or_default();
         for hash in space.blobs_to_send()? {
             self.go_on()?;
             let name = blob_name(&trust.keys, &hash)?;
@@ -1489,7 +1579,7 @@ impl Engine {
                     Err(e) => return Err(e.into()),
                 }
             }
-            space.blob_sent(&hash)?;
+            space.blob_sent(&hash, &device)?;
         }
         Ok(())
     }
@@ -1506,14 +1596,39 @@ impl Engine {
             return Ok(true);
         }
         let id = space.manifest().id.clone();
+        // The space may move to another carrier before the file is here.
+        let device = space.sync_device()?.unwrap_or_default();
         let trust = self.trust(space)?;
         let name = blob_name(&trust.keys, hash)?;
         let Some(ct) = transport.get_blob(&id, &name)? else {
             return Ok(false);
         };
         space.fill_blob(hash, &trust.keys.open_blob(&id, &name, &ct)?)?;
-        space.blob_sent(hash)?;
+        space.blob_sent(hash, &device)?;
         Ok(true)
+    }
+
+    /// Takes what is new and brings every file this device lacks, before the carrier forgets the
+    /// space. Returns what could not come.
+    pub fn bring_all(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Unbrought> {
+        let report = self.sync(space, transport)?;
+        let mut left = Unbrought {
+            files: 0,
+            updates: report.waiting + report.missing,
+        };
+        for hash in space.missing_blobs()? {
+            self.go_on()?;
+            match self.fetch_blob(space, transport, &hash) {
+                Ok(true) => {}
+                // The device that has it never sent it, or it is damaged there.
+                Ok(false)
+                | Err(SyncError::Key(_) | SyncError::Transport(TransportError::Refused { .. })) => {
+                    left.files += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(left)
     }
 
     /// Merges the snapshots of the carrier that have something this space does not.

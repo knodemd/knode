@@ -34,7 +34,7 @@ use crate::team::{
 
 /// The person with their carrier, ready to work.
 pub(super) struct Account {
-    person: Person,
+    pub(super) person: Person,
     pub(super) transport: Arc<dyn Transport>,
     /// The same as `transport`, when a server carries the updates.
     pub(super) server: Option<Arc<HttpTransport>>,
@@ -86,6 +86,7 @@ pub(super) struct Progress {
     pub(super) to_send: u64,
     pub(super) waiting: u64,
     pub(super) missing: u64,
+    pub(super) lost: u64,
     pub(super) missing_files: u64,
     pub(super) refused: Vec<String>,
     pub(super) kept_notes: Vec<KeptNote>,
@@ -123,18 +124,21 @@ pub(crate) struct Lane {
     /// Tells the round that runs to end soon, for someone who waits for `work`.
     interrupt: Arc<AtomicBool>,
     /// The space that is being worked on with the carrier, by its id.
-    at: Mutex<Option<String>>,
+    at: Mutex<Vec<String>>,
     wake: Mutex<Sender<Wake>>,
     stopping: AtomicBool,
     thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
 /// Says which space is being worked on until it goes.
-struct At<'a>(&'a Lane);
+struct At<'a>(&'a Lane, String);
 
 impl Drop for At<'_> {
     fn drop(&mut self) {
-        *lock_ignoring_poison(&self.0.at) = None;
+        let mut at = lock_ignoring_poison(&self.0.at);
+        if let Some(n) = at.iter().position(|id| *id == self.1) {
+            at.swap_remove(n);
+        }
     }
 }
 
@@ -200,13 +204,13 @@ impl Lane {
     }
 
     fn working_on(&self, id: &str) -> At<'_> {
-        *lock_ignoring_poison(&self.at) = Some(id.to_owned());
-        At(self)
+        lock_ignoring_poison(&self.at).push(id.to_owned());
+        At(self, id.to_owned())
     }
 
     /// Whether something waits for the carrier with this space open.
     pub(super) fn is_on(&self, id: &str) -> bool {
-        lock_ignoring_poison(&self.at).as_deref() == Some(id)
+        lock_ignoring_poison(&self.at).iter().any(|at| at == id)
     }
 
     /// The spaces that go through it.
@@ -482,10 +486,20 @@ impl Lane {
     }
 
     /// Deletes the account of the person from the server. What syncs through it has to stop next.
-    pub(super) fn delete_account(self: &Arc<Self>) -> Result<(), RpcError> {
+    pub(super) fn delete_account(self: &Arc<Self>, anyway: bool) -> Result<(), RpcError> {
         let account = self.account()?;
         let _work = self.turn()?;
-        Ok(account.engine()?.delete_account(&*account.transport)?)
+        let (mut here, mut at) = (Vec::new(), Vec::new());
+        for entry in self.entries() {
+            // One that cannot be opened is not here.
+            if let Ok(space) = Space::open(&entry.path) {
+                at.push(self.working_on(&entry.id));
+                here.push(space);
+            }
+        }
+        let mut here: Vec<&mut Space> = here.iter_mut().collect();
+        let mut engine = account.engine()?;
+        Ok(engine.delete_account(&*account.transport, &mut here, anyway)?)
     }
 
     /// Brings the file of an attachment that is not on this device. Returns whether the carrier
@@ -498,6 +512,8 @@ impl Lane {
             return Err(failure(format!("{} does not sync here", path.display())));
         }
         let mut space = Space::open(&path)?;
+        // Whoever moves the space to another carrier waits for this.
+        let _at = self.working_on(&space.manifest().id);
         let there = account
             .engine()?
             .fetch_blob(&mut space, &*account.transport, hash)?;
@@ -517,14 +533,14 @@ impl Lane {
     fn on<T>(
         self: &Arc<Self>,
         path: &Path,
-        act: impl FnOnce(&Engine, &mut Space, &dyn Transport) -> Result<T, SyncError>,
+        act: impl FnOnce(&mut Engine, &mut Space, &dyn Transport) -> Result<T, SyncError>,
     ) -> Result<T, RpcError> {
         let account = self.account()?;
         let path = self.synced(path)?;
         let _work = self.turn()?;
         let mut space = Space::open(&path)?;
         let _at = self.working_on(&space.manifest().id);
-        let done = act(&account.engine()?, &mut space, &*account.transport)?;
+        let done = act(&mut account.engine()?, &mut space, &*account.transport)?;
         self.wake(Wake::Now);
         Ok(done)
     }
@@ -644,9 +660,14 @@ impl Lane {
     }
 
     /// Deletes a space from the server and stops syncing it here.
-    pub(super) fn delete_space(self: &Arc<Self>, path: &Path, name: &str) -> Result<(), RpcError> {
+    pub(super) fn delete_space(
+        self: &Arc<Self>,
+        path: &Path,
+        name: &str,
+        anyway: bool,
+    ) -> Result<(), RpcError> {
         self.on(path, |engine, space, carrier| {
-            engine.delete_space(space, carrier, name)
+            engine.delete_space(space, carrier, name, anyway)
         })?;
         self.remove(path)
     }
@@ -1095,6 +1116,7 @@ fn one(
                 p.to_send = to_send;
                 p.waiting = waiting;
                 p.missing = report.missing;
+                p.lost = report.lost;
                 p.missing_files = missing;
                 p.kept_notes = kept_notes;
                 p.left_out = report.left_out;
@@ -1107,8 +1129,9 @@ fn one(
                 if !refused.is_empty() || report.received > 0 || !still_refused {
                     p.refused = refused;
                 }
-                let whole =
-                    p.waiting + p.missing == 0 && p.refused.is_empty() && p.keys_missing.is_empty();
+                let whole = p.waiting + p.missing + p.lost == 0
+                    && p.refused.is_empty()
+                    && p.keys_missing.is_empty();
                 p.state = Some(match whole {
                     true => SyncState::UpToDate,
                     false => SyncState::Incomplete,

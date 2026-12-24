@@ -425,6 +425,44 @@ impl Transport for FolderTransport {
                 return Err(TransportError::LogConflict);
             }
         }
+        // The program that fills the folder may have put other entries under these meanwhile.
+        if !self.log(space, 0)?.starts_with(&there) {
+            if let Some(first) = entries.first() {
+                self.cut_log(space, after, first)?;
+            }
+            return Err(TransportError::LogConflict);
+        }
+        Ok(())
+    }
+
+    fn lacks(&self, space: &str, device: &str, sent: u64) -> TransportResult<u64> {
+        if sent == 0 {
+            return Ok(0);
+        }
+        let there = self.updates(space)?.remove(device).unwrap_or_default();
+        let of_those = there.range(..=sent).count() as u64;
+        if of_those == sent {
+            return Ok(0);
+        }
+        let covers = self.snapshot_files(space)?;
+        let covers = covers.iter().filter_map(|(_, covers)| covers.get(device));
+        let covered = covers.max().copied().unwrap_or(0).min(sent);
+        let past = there.range(..=sent).filter(|(n, _)| **n > covered);
+        Ok(sent - covered - past.count() as u64)
+    }
+
+    fn cut_log(&self, space: &str, after: u64, entry: &[u8]) -> TransportResult<()> {
+        let mut last = after + 1;
+        if read(&self.log_file(space, last)?)?.as_deref() != Some(entry) {
+            return Ok(());
+        }
+        while self.log_file(space, last + 1)?.is_file() {
+            last += 1;
+        }
+        // From the end: what is left never has a hole.
+        for n in (after + 1..=last).rev() {
+            fs::remove_file(self.log_file(space, n)?).map_err(unreachable)?;
+        }
         Ok(())
     }
 

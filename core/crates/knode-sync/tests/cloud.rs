@@ -121,9 +121,13 @@ impl Device {
     /// Runs one of the calls that change who is in the space.
     fn team<T>(
         &mut self,
-        work: impl FnOnce(&Engine, &mut Space, &dyn Transport) -> Result<T, SyncError>,
+        work: impl FnOnce(&mut Engine, &mut Space, &dyn Transport) -> Result<T, SyncError>,
     ) -> Result<T, SyncError> {
-        work(&self.engine, self.space.as_mut().unwrap(), &self.carrier)
+        work(
+            &mut self.engine,
+            self.space.as_mut().unwrap(),
+            &self.carrier,
+        )
     }
 }
 
@@ -1070,14 +1074,14 @@ fn ways_out_by_each_role() {
     // Only an owner deletes the space, and only with its name.
     for role in [Role::Admin, Role::Editor, Role::Reader] {
         set(&mut mac, role);
-        let done = laptop.team(|e, s, t| e.delete_space(s, t, "Garden"));
+        let done = laptop.team(|e, s, t| e.delete_space(s, t, "Garden", false));
         assert_eq!(code(done), "owners_only", "{role:?}");
     }
-    let done = mac.team(|e, s, t| e.delete_space(s, t, "garden shed"));
+    let done = mac.team(|e, s, t| e.delete_space(s, t, "garden shed", false));
     assert_eq!(code(done), "wrong_name");
 
     // Nor does the owner of a space with other people delete their account.
-    match mac.engine.delete_account(&mac.carrier) {
+    match mac.engine.delete_account(&mac.carrier, &mut [], false) {
         Err(SyncError::Team { code, message }) => {
             assert_eq!(code, "owns_shared");
             assert!(message.contains("Garden"), "{message}");
@@ -1093,7 +1097,26 @@ fn ways_out_by_each_role() {
     let mut alone = Space::create(path, "Alone").unwrap();
     laptop.engine.set_up(&mut alone, &laptop.carrier).unwrap();
     laptop.engine.sync(&mut alone, &laptop.carrier).unwrap();
-    laptop.engine.delete_account(&laptop.carrier).unwrap();
+    // Not while a space of hers is not among those of this device.
+    let garden = laptop.space.as_mut().unwrap();
+    let missing = laptop
+        .engine
+        .delete_account(&laptop.carrier, &mut [garden], false);
+    match missing {
+        Err(SyncError::Team { code, message }) => {
+            assert_eq!(code, "spaces_missing");
+            assert!(message.contains("Alone"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    for _ in 0..2 {
+        // Again, as if the answer had not arrived.
+        let garden = laptop.space.as_mut().unwrap();
+        laptop
+            .engine
+            .delete_account(&laptop.carrier, &mut [garden, &mut alone], false)
+            .unwrap();
+    }
     assert!(matches!(
         pad.try_sync(),
         Err(SyncError::Transport(TransportError::UnknownAccount))
@@ -1104,10 +1127,13 @@ fn ways_out_by_each_role() {
     assert!(people.iter().all(|p| p.account != grace.account()));
 
     // Hal still waits, which does not keep Ada from deleting the space.
-    mac.team(|e, s, t| e.delete_space(s, t, "Garden")).unwrap();
+    mac.team(|e, s, t| e.delete_space(s, t, "Garden", false))
+        .unwrap();
     for device in [&mut mac, &mut phone] {
         assert!(matches!(device.try_sync(), Err(SyncError::Deleted)));
     }
     assert!(mac.body(&hers).is_some(), "the copy stays");
-    mac.engine.delete_account(&mac.carrier).unwrap();
+    mac.engine
+        .delete_account(&mac.carrier, &mut [], false)
+        .unwrap();
 }
