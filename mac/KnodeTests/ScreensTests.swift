@@ -111,6 +111,41 @@ struct ScreensTests {
         try await Screens.renderLoaded("main-graph", width: 1200, height: 760) { all(ContentView()) }
     }
 
+    /// A space other people have: its sign, who wrote what, and what a reader sees.
+    @Test func aSharedSpace() async throws {
+        let all = try Everything()
+        defer { all.clean() }
+        try await all.openWork()
+        let work = try #require(all.model.sidebarSpaces.first?.url)
+        let bench = SyncBench()
+        all.model.sync = bench.sync
+        await all.model.createNode()
+        all.model.editor?.title = "Plan"
+        all.model.editor?.body = "Tomatoes in **March**, basil in May."
+        await all.model.editor?.save()
+
+        bench.client.current.carriers = [SyncCarrier(id: "c1", kind: "cloud", url: "https://knode.example.com", account: "ada", device: "d1")]
+        bench.client.current.spaces = [FakeSync.synced(work, carrier: "c1", state: "offline")]
+        bench.client.current.spaces[0].peopleWaiting = 1
+        bench.client.teams[work.lastPathComponent] = FakeSync.team()
+        bench.client.signer = "Grace"
+        await bench.sync.loadDetails()
+        all.model.isShowingHistory = true
+        try await Screens.renderLoaded("shared-history", width: 1100, height: 700) { all(ContentView()) }
+        all.model.isShowingHistory = false
+        all.model.sheet = .sync(work)
+        try Screens.render("shared-sheet", width: 1100, height: 760) { all(ContentView()) }
+        all.model.sheet = nil
+        SettingsTab.select(.spaces, in: all.defaults)
+        try Screens.render("shared-settings", width: 860, height: 1300) { all(SettingsView()) }
+
+        bench.client.current.spaces = [FakeSync.synced(work, carrier: "c1", role: "reader")]
+        await bench.sync.refresh()
+        #expect(all.model.isReadOnly && all.model.writableSpaces.isEmpty)
+        try Screens.render("shared-reader", width: 1100, height: 700) { all(ContentView()) }
+        await bench.clean()
+    }
+
     @Test func theSettings() async throws {
         let all = try Everything()
         defer { all.clean() }

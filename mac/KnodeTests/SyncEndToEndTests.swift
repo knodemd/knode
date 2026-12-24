@@ -2,12 +2,12 @@ import Foundation
 import Testing
 @testable import Knode
 
-/// Two people and a real server, through two real Knode Services. Off unless told where they are:
+/// People and a real server, through real Knode Services. Off unless told where they are:
 ///
 ///     TEST_RUNNER_KNODE_E2E=/tmp/run xcodebuild test … -only-testing:KnodeTests/SyncEndToEndTests
 ///
-/// The folder holds `ada` and `grace`, the homes of two running services, and `server`, a file with
-/// the address of a running `knode-cloud`.
+/// The folder holds `ada`, `grace` and `alan`, the homes of three running services, `grace.pid`, the
+/// process of hers, and `server`, a file with the address of a running `knode-cloud`.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["KNODE_E2E"] != nil), .serialized)
 struct SyncEndToEndTests {
@@ -121,5 +121,59 @@ struct SyncEndToEndTests {
         #expect(await grace.sync.deleteAccount(on: grace.sync.servers[0]), "\(grace.sync.errorMessage ?? "")")
         #expect(!grace.sync.isSetUp)
         #expect(await ada.sync.stopEverything())
+    }
+
+    /// Whoever invited is away, so another who runs the space looks at the code: a no, and then a yes.
+    @Test func anotherOwnerRefusesAndLetsIn() async throws {
+        let run = URL(filePath: try #require(ProcessInfo.processInfo.environment["KNODE_E2E"]), directoryHint: .isDirectory)
+        let server = try String(contentsOf: run.appending(path: "server"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let service = try #require(pid_t(String(contentsOf: run.appending(path: "grace.pid"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        let ada = Person("ada", in: run), grace = Person("grace", in: run), alan = Person("alan", in: run)
+        for person in [ada, grace, alan] { try FileManager.default.createDirectory(at: person.folder, withIntermediateDirectories: true) }
+
+        let work = ada.folder.appending(path: "Orchard.knode", directoryHint: .isDirectory)
+        _ = try await ada.store.createSpace(at: work, name: "Orchard")
+        #expect(await ada.sync.use(.server(server), name: "Ada"), "\(ada.sync.errorMessage ?? "")")
+        #expect(await ada.sync.add(work, to: ada.sync.servers[0].id))
+        let team = TeamModel(space: work, sync: ada.sync)
+        try await until("the team") { await team.load(); return team.mine == .owner }
+        let first = try #require(await team.invite(role: .admin, days: 1), "\(team.errorMessage ?? "")")
+
+        let hers = OpenInviteModel(link: first.link, sync: grace.sync)
+        await hers.look()
+        hers.name = "Grace"
+        await hers.accept()
+        if case .phrase = hers.step { await hers.keptPhrase() }
+        try await until("Grace let in") { await hers.check(); if case .ready = hers.step { return true } else { return false } }
+        await hers.bring()
+        guard case .brought(let copy) = hers.step else { Issue.record("not brought: \(hers.errorMessage ?? "")"); return }
+        let herTeam = TeamModel(space: copy, sync: grace.sync)
+        try await until("Grace runs it too") { await grace.sync.refresh(); await herTeam.load(); return herTeam.mine == .admin }
+        let links = [try #require(await herTeam.invite(role: .editor, days: 1), "\(herTeam.errorMessage ?? "")"),
+                     try #require(await herTeam.invite(role: .editor, days: 1), "\(herTeam.errorMessage ?? "")")]
+
+        kill(service, SIGSTOP)
+        defer { kill(service, SIGCONT) }
+        for (index, made) in links.enumerated() {
+            let invite = OpenInviteModel(link: made.link, sync: alan.sync)
+            await invite.look()
+            invite.name = "Alan"
+            await invite.accept()
+            if case .phrase = invite.step { await invite.keptPhrase() }
+            #expect(invite.step == .waiting, "\(invite.errorMessage ?? "")")
+            try await until("Alan waits") { await team.load(); return !team.waiting.isEmpty }
+            let waiting = try #require(team.waiting.first)
+            #expect(waiting.name == "Alan" && waiting.code == alan.sync.status.code)
+            if index == 0 {
+                await team.refuse(waiting)
+                #expect(team.errorMessage == nil)
+                try await until("Alan is told no") { await invite.check(); return invite.step == .refused }
+                #expect(team.waiting.isEmpty)
+            } else {
+                #expect(await team.letIn(waiting, as: .reader), "\(team.errorMessage ?? "")")
+                try await until("Alan let in") { await invite.check(); if case .ready = invite.step { return true } else { return false } }
+                #expect(team.members.first { $0.name == "Alan" }?.role == "reader")
+            }
+        }
     }
 }

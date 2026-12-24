@@ -87,11 +87,25 @@ clients see it.
 ## Settings
 
 Settings (Command-Comma, or the gear at the bottom of the sidebar) has a sidebar of sections, as in
-System Settings: **Sources**, **Recordings**, **Spaces**, **Agents and access**, **Search** and **General**. Up and
+System Settings: **Sources**, **Recordings**, **Spaces**, **Sync**, **Agents and access**, **Search** and **General**. Up and
 Down move between them. Each source shows with the icon of its app, read from the copy installed on
 this Mac (no third-party logo ships with Knode), or a web app named after it, or a Knode icon when
 neither is here, such as IMAP. **Connect…** at the top of Sources opens Connect your things in the
 main window.
+
+## Sync and people
+
+Settings > Sync turns on each space for the person's other devices. It goes through iCloud, which only
+moves while the app is open, or through a folder or a Knode server, which Knode Service carries by
+itself. A build has iCloud only when it is given a container: see
+[`apple/README.md`](../apple/README.md#a-build-with-icloud).
+
+A space on a server can be shared: **Sync and People…** in the menu of a space invites, lets in and
+takes out people. An invitation opens from File > Open Invitation… or a `knode:` address, which is the
+link with `knode:` before it. Its part after `#` is a secret and is never logged. In a shared space
+capture is off until someone turns it on, and a reader's Knode hides what would change it.
+
+`SyncEndToEndTests` runs all of it against real services and a real server, when told where they are.
 
 ## Sources
 
@@ -520,6 +534,7 @@ the values from GitHub Actions secrets; see the handbook, chapter 7.
 | `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller, its menus, window, Dock badge and the commands they share |
 | `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
 | `Knode/Remote` | Settings > Remote access: `RemoteAccessModel` over `remote.*` of Knode Service (a fake in tests), the code, the spaces and the connections |
+| `Knode/Sync` | Sync and people: `SyncClient` over `sync.*`, `team.*` and `share.*` of Knode Service (a fake in tests), `CloudSync` (iCloud, through `KnodeCloudMirror`), their models, Settings > Sync and the sheets |
 | `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
 | `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |

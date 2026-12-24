@@ -175,6 +175,21 @@ struct SyncScreensTests {
         await known.clean()
     }
 
+    @Test func theListOfSpaces() async throws {
+        let bench = SyncBench()
+        bench.onServer("Garden")
+        let states = [("Home", "up_to_date"), ("Kitchen", "syncing"), ("Orchard", "offline"), ("Studio", "failed"), ("Old", "gone")]
+        bench.client.current.spaces[0].peopleWaiting = 1
+        bench.client.current.spaces += states.map { FakeSync.synced(bench.space($0.0), carrier: "c1", state: $0.1) }
+        await bench.sync.refresh()
+        try Screens.render("sync-list", width: 260, height: 320) {
+            VStack(spacing: 2) {
+                ForEach(["Garden"] + states.map(\.0) + ["Only here"], id: \.self) { SpaceRow(item: item(bench, $0), number: 1, sync: bench.sync) }
+            }.padding(12)
+        }
+        await bench.clean()
+    }
+
     @Test func theSigns() throws {
         let kinds: [SyncSign.Kind] = [.upToDate, .syncing, .offline, .needsYou, .over]
         try Screens.render("sync-signs", width: 320, height: 300) {

@@ -15,6 +15,8 @@ final class FakeSync: SyncClient {
         SyncDevice(id: "d2", name: "iPhone", createdAt: 1_790_100_000, lastSeenAt: 1_790_200_000, current: false),
     ]
     var signers: [ChangeAuthor] = []
+    /// Who signed every change, when it is one person.
+    var signer: String?
     var looked = InviteLook(server: "https://knode.example.com", invited: nil)
     /// The phrase of this Mac, once it has one.
     var kept: String?
@@ -235,7 +237,8 @@ final class FakeSync: SyncClient {
     }
 
     func authors(of changes: [Int64], in space: URL) throws -> [ChangeAuthor] {
-        signers.filter { changes.contains($0.change) }
+        if let signer { return changes.map { ChangeAuthor(change: $0, account: signer.lowercased(), name: signer, you: false) } }
+        return signers.filter { changes.contains($0.change) }
     }
 
     func share(_ note: Node.ID, in space: URL, seconds: Int64?, through carrier: String) throws -> NewNoteLink {

@@ -141,8 +141,13 @@ final class AppModel {
         return !moveDestinations.isEmpty
     }
 
+    /// The spaces something can be put into: a shared one the person can only read is not among them.
+    var writableSpaces: [SpaceItem] {
+        sidebarSpaces.filter { !$0.isExample && !$0.isMissing && sync?.isReadOnly($0.url) != true }
+    }
+
     private var moveDestinations: [SpaceItem] {
-        sidebarSpaces.filter { !$0.isExample && !$0.isMissing && sync?.isReadOnly($0.url) != true && $0.url.standardizedFileURL != selectedSpace?.url?.standardizedFileURL }
+        writableSpaces.filter { $0.url.standardizedFileURL != selectedSpace?.url?.standardizedFileURL }
     }
 
     /// Opens the sheet that moves a project to another space.
@@ -939,8 +944,11 @@ final class AppModel {
         // Unsaved edits are saved first, so the history has them and an undo sees them.
         history.willChange = { [weak editor] in await editor?.save() }
         history.didChange = { [weak self] in await self?.reloadEditor() }
-        if let sync, let url = knownSpaceURL(editor.spaceID), sync.server(for: url) != nil {
-            history.signers = { changes in (try? await sync.client.authors(of: changes, in: url)) ?? [] }
+        if let sync, let url = knownSpaceURL(editor.spaceID) {
+            history.signers = { changes in
+                guard sync.server(for: url) != nil else { return [] }
+                return (try? await sync.client.authors(of: changes, in: url)) ?? []
+            }
         }
         history.spaceURL = { [weak self] id in self?.knownSpaceURL(id) }
         history.didUndoMove = { [weak self] in

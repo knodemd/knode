@@ -358,7 +358,7 @@ private struct RecordingTargetView: View {
     @State private var minutesError: String?
 
     private var spaces: [SpaceItem] {
-        model.sidebarSpaces.filter { !$0.isExample && !$0.isMissing }
+        model.writableSpaces
     }
 
     var body: some View {

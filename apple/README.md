@@ -47,7 +47,8 @@ A build has no iCloud until it is given a container, and nothing here names one.
    `com.apple.developer.icloud-container-environment` has to say `Production` in a release.
 4. The record type `KnodeFile`, with `content` (Asset) and `big` (Int64), deployed to production in the
    CloudKit console.
-5. For `PhraseKeychain`, one keychain access group in the entitlements of both apps.
+5. For `PhraseKeychain`, one keychain access group in the entitlements of both apps. The
+   Mac app reads its name from the build setting `KNODE_KEYCHAIN_GROUP`.
 
 ### Test
 
