@@ -65,7 +65,10 @@ A purge erases on the device where the person does it, and only there. It says n
 over, so nobody has to work out what its author had seen.
 
 1. On that device the node goes at once: its text, its history, its files, its canvas and its words in the
-   search index. What stays is its id, that it was erased, when and by whom.
+   search index. What stays is its id, that it was erased, when and by whom. `knode.db` is written with
+   `secure_delete` on, and its journal is emptied after a purge, or when the last program that reads the space
+   closes it. A backup, a snapshot of the disk or the free blocks of the disk may still have it, and so may
+   a space from before `secure_delete`.
 2. Every other device moves its own copy, whole, to Recently Deleted: the text as it was on screen, edits
    not sent yet, the history, the files and the canvas. The text of each other document of the node that
    differs goes there too, in a node of its own.
@@ -389,7 +392,8 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 
 - The history inside a Loro document is never trimmed: it would need to know that every device,
   also one that has been away for a year, has seen it.
-- Text that was purged stays, encrypted, in the updates of the carrier until they are dropped.
+- What was purged stays, encrypted, in the updates and the files of the carrier, and whoever has the key and the
+  bytes can read it. A server never drops them by itself.
 - A title changed on one device while another writes a new `[[old title]]` leaves that link
   unresolved.
 - Whoever leaves by themselves says their own last numbers.

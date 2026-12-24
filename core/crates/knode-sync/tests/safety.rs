@@ -587,6 +587,69 @@ fn a_clock_goes_on_past_the_last_one_of_the_time() {
     assert!((1..100).contains(&(highest as u64 - last)));
 }
 
+/// How often a word is in the files of a folder.
+fn copies_of(word: &str, dir: &Path) -> usize {
+    let mut count = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        count += match path.is_dir() {
+            true => copies_of(word, &path),
+            false => {
+                let bytes = std::fs::read(&path).unwrap();
+                let word = word.as_bytes();
+                bytes.windows(word.len()).filter(|w| *w == word).count()
+            }
+        };
+    }
+    count
+}
+
+/// What a person erases for good is in no file of the space any more: not in the tables, the
+/// history, the search index, the state of sync or the journal of the database.
+#[test]
+fn a_note_erased_for_good_is_in_no_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut engine, carrier, mut space) = alone(dir.path());
+    let who = Provenance::person("Ada");
+    let mut others = Vec::new();
+    for i in 0..40 {
+        let note = NewNode::note(format!("Note {i}"), "filler text ".repeat(150));
+        others.push(space.create_node(note, &who).unwrap().id);
+    }
+    let body = |i: usize| format!("xylophone {i} ").repeat(400);
+    let mut new = NewNode::note("The xylophone", body(0));
+    new.tags = vec!["xylophone".into()];
+    let note = space.create_node(new, &who).unwrap().id;
+    let key = knode_format::Properties::from([("x.key".to_owned(), "xylophone".to_owned())]);
+    space.set_properties(&note, &key, &who).unwrap();
+    space
+        .attach(&note, "xylophone.txt", &b"the xylophone"[..], &who)
+        .unwrap();
+    engine.sync(&mut space, &carrier).unwrap();
+    for (i, other) in others.iter().enumerate().take(6).skip(1) {
+        let update = NodeUpdate {
+            body: Some(body(i)),
+            ..Default::default()
+        };
+        space.update_node(&note, update, &who).unwrap();
+        let update = NodeUpdate {
+            body: Some(format!("filler {i} ").repeat(300)),
+            ..Default::default()
+        };
+        space.update_node(other, update, &who).unwrap();
+        engine.sync(&mut space, &carrier).unwrap();
+    }
+    space.delete_node(&note, &who).unwrap();
+    engine.sync(&mut space, &carrier).unwrap();
+    assert!(copies_of("xylophone", space.path()) > 0);
+    space.purge(&note, &who).unwrap();
+    assert_eq!(copies_of("xylophone", space.path()), 0, "at once");
+    engine.sync(&mut space, &carrier).unwrap();
+    let path = space.path().to_owned();
+    drop(space);
+    assert_eq!(copies_of("xylophone", &path), 0, "closed");
+}
+
 /// Something that cannot be read is asked for a few times, and then no more.
 #[test]
 fn a_refused_update_is_not_asked_for_for_ever() {

@@ -431,8 +431,9 @@ impl Space {
                 hashes.remove(&hash);
             }
         }
-        for node in crate::replica::copies_over(&tx, now)? {
-            hashes.extend(crate::history::purge_in(&tx, &node, None)?);
+        let over = crate::replica::copies_over(&tx, now)?;
+        for node in &over {
+            hashes.extend(crate::history::purge_in(&tx, node, None)?);
         }
         let dropped = drop_unused(&tx, hashes)?;
         if !dropped.is_empty() {
@@ -442,6 +443,9 @@ impl Space {
         }
         tx.commit()?;
         remove_blob_files(self.path(), &dropped);
+        if !over.is_empty() {
+            self.clear_erased();
+        }
         Ok(dropped)
     }
 }
