@@ -1,0 +1,32 @@
+[package]
+name = "knode-remote"
+description = "Remote access to Knode for agents that run elsewhere: MCP over HTTP, with sign-in."
+version.workspace = true
+edition.workspace = true
+rust-version = "1.88"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+base64 = "=0.23.1"
+bytes = "=1.12.1"
+http = "=1.5.0"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
+knode-config = { path = "../knode-config", version = "=0.0.0" }
+knode-format = { path = "../knode-format", version = "=0.0.0" }
+knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
+knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
+percent-encoding = "=2.3.2"
+ring = "=0.17.14"
+rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+tokio = { version = "=1.53.3", features = ["net", "rt-multi-thread", "sync", "time"] }
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"

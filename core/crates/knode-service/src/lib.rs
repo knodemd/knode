@@ -58,13 +58,14 @@ pub mod photos;
 pub mod protocol;
 pub mod readwise;
 pub mod recordings;
+mod remote;
 pub mod search;
 mod server;
 pub mod sources;
 pub mod spaces;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, SpaceGrant};
-pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE};
+pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE, REMOTE_AGENT_KIND, REMOTE_AGENT_PREFIX};
 pub use capture::{CAPTURE_DIR, CAPTURE_STATE_FILE, CaptureOptions};
 pub use client::{
     Client, Credential, SPAWN_TIMEOUT, Subscription, connect_or_spawn, connect_or_spawn_as,
@@ -87,8 +88,9 @@ pub use protocol::{
     Activity, Change, ChangeKind, ConnectedClient, DeletedNote, DocEdited, DocSplice, DocText,
     Event, MAX_ACTIVITY_NODES, MarkdownFolder, RpcError, SpaceInfo, Status,
 };
+pub use remote::{RemoteAccess, RemoteHost};
 pub use search::{IndexOptions, IndexStatus, ModelState, ModelStatus, SearchResults, SpaceIndex};
-pub use server::{Config, ServiceHandle, run, start};
+pub use server::{Config, ServiceHandle, run, run_with, start, start_with};
 pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
 
