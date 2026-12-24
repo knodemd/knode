@@ -37,6 +37,8 @@ final class SyncCenter {
     @ObservationIgnored private let services: SyncServices
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private var clients: [SyncCarrierInfo.ID: any KnodeSyncProtocol] = [:]
+    /// When `tidy()` last ran.
+    @ObservationIgnored private var tidied: Date?
     @ObservationIgnored private var lanes: [SpaceRef.ID: SpaceStore] = [:]
     @ObservationIgnored private var rounds: [SpaceRef.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var again: Set<SpaceRef.ID> = []
@@ -134,6 +136,7 @@ final class SyncCenter {
     /// The app is in front: everything syncs, and goes on listening until `leave()`.
     func becomeActive() async {
         isActive = true
+        await tidy()
         guard isOn else { return }
         for carrier in carriers { client(carrier.id)?.pause(paused: false) }
         await startMirror()
@@ -142,6 +145,28 @@ final class SyncCenter {
             await refresh(carrier.id)
         }
         await syncAll()
+    }
+
+    /// Once a day: counts the days of what waits to be erased. The first time, it also lets go of a
+    /// sync this device keeps no record of, as in a space that came from the backup of another
+    /// iPhone: it would stay closed to changes if the person could only read it there.
+    private func tidy() async {
+        guard tidied.map({ Date.now.timeIntervalSince($0) > 86_400 }) ?? true else { return }
+        let isFirst = tidied == nil
+        tidied = .now
+        for space in library.spaces() {
+            let isLost = isFirst && book.spaces[space.id] == nil
+            try? await inLane(space.id) { space in
+                if isLost { try space.stopSync() }
+                try space.freeExpired()
+            }
+        }
+    }
+
+    /// Whether everything in the space is also somewhere else, as far as this device knows.
+    func isElsewhere(_ space: SpaceRef.ID) async -> Bool {
+        guard case .upToDate = status(of: space), !unsent.contains(space), let entry = book.spaces[space], let client = client(entry.carrier) else { return false }
+        return await (try? inLane(space) { try !client.hasChanges(space: $0) }) ?? false
     }
 
     /// The app leaves the screen: what was just written is sent, for a few seconds at most, and
@@ -875,7 +900,8 @@ final class SyncCenter {
     /// Ends the links that show a note that was erased for good in the space, here or on another
     /// device, also if they were made before the note moved there. One whose server does not
     /// answer waits for the next round.
-    private func endLinksOfErased(in space: SpaceRef.ID) async {
+    func endLinksOfErased(in space: SpaceRef.ID) async {
+        guard book.linked?.isEmpty == false else { return }
         let links = (book.linked ?? [:]).filter { $0.value.over == nil }.mapValues(\.notes)
         let erased = try? await inLane(space) { space in try links.mapValues { try space.gone(ids: $0).erased } }
         for (id, notes) in erased ?? [:] where !notes.isEmpty {

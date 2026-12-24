@@ -226,18 +226,19 @@ impl Space {
         if by.kind != ActorKind::Person {
             return Err(Error::PersonOnly("purge a node and its history".into()));
         }
-        let copy = crate::replica::is_copy(&self.conn, id)?;
-        if !copy && !self.may_purge()? {
+        let may = self.may_purge()?;
+        // Read inside the transaction: another program may bring the node back at this moment.
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let copy = crate::replica::is_copy(&tx, id)?;
+        if !copy && !may {
             return Err(Error::Invalid(
                 "in a space with other people only its owners and admins erase a note for good: \
                  delete it instead"
                     .into(),
             ));
         }
-        // Read inside the transaction: another program may bring the node back at this moment.
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let node = read_node(&tx, id)?;
         let last: Option<i64> = tx.query_row(
             "SELECT MAX(seq) FROM history WHERE node_id = ?1",

@@ -7,6 +7,10 @@ CREATE TABLE sync_state (
     value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 
+-- A space of before this version did not write over what it deleted: the first note erased for good
+-- compacts the database, which leaves nothing of it.
+INSERT INTO sync_state (key, value) SELECT 'residue', '1' WHERE EXISTS (SELECT 1 FROM changes);
+
 -- Every device that ever wrote, and the last of its updates applied here.
 CREATE TABLE sync_devices (
     id      INTEGER PRIMARY KEY,

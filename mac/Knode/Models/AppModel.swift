@@ -158,7 +158,8 @@ final class AppModel {
     func askToMove(_ project: ProjectSummary) {
         guard canMoveProjects, let space = selectedSpace, let url = space.url,
               let store = store(for: space.id) as? any ProjectMovingStore else { return }
-        let move = ProjectMoveModel(project: project, space: space, url: url, destinations: moveDestinations, store: store)
+        let syncs = sync?.entry(for: url).map { !$0.isGone } ?? false
+        let move = ProjectMoveModel(project: project, space: space, url: url, destinations: moveDestinations, syncs: syncs, store: store)
         move.didChange = { [weak self] in if self?.selectedSpaceID == space.id { await self?.reload() } }
         projectToMove = move
     }

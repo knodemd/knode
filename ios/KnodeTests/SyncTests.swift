@@ -475,6 +475,47 @@ struct SyncTests {
         sqlite3_close(file)
     }
 
+    @Test func erasingANoteEndsItsLinksAlsoWhereSyncIsOff() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let made = try await app.store.create(title: "Plums", body: "")
+        _ = try await app.sync.share(made.id, title: "Plums", of: app.space.id, days: nil)
+        try await app.sync.turnOff(app.space.id)
+        try await app.store.delete(made.id)
+        let gone = try #require(try await app.store.deleted().first)
+        await app.erase(gone)
+        await eventually { fake.calls.contains { $0.hasPrefix("stopSharing") } }
+    }
+
+    /// The package is in the backup of an iPhone, and what the app knows of sync is not.
+    @Test func aSpaceFromABackupLetsGoOfASyncNobodyKnowsOf() async throws {
+        let test = try TestLibrary()
+        let app = try await AppModel.start(library: test.library, services: .fake(FakeSync()))
+        var file: OpaquePointer?
+        #expect(sqlite3_open(app.space.url.appending(path: "knode.db").path, &file) == SQLITE_OK)
+        defer { sqlite3_close(file) }
+        #expect(sqlite3_exec(file, "INSERT INTO sync_state VALUES ('device', '01JZDEV1CE0000000000000000'), ('read_only', '1')", nil, nil, nil) == SQLITE_OK)
+        await #expect(throws: (any Error).self) { try await app.store.create(title: "Plums", body: "") }
+        await app.sync.becomeActive()
+        _ = try await app.store.create(title: "Plums", body: "")
+    }
+
+    @Test func aSpaceIsElsewhereOnlyWhenAllOfItWasSent() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        #expect(await app.sync.isElsewhere(id))
+        fake.set { $0.hasChanges = true }
+        #expect(await !app.sync.isElsewhere(id))
+        fake.set { $0.hasChanges = false; $0.fails["sync"] = .Sync(code: "space_deleted", message: "") }
+        await app.sync.sync(id)
+        #expect(await !app.sync.isElsewhere(id))
+        try await app.sync.turnOff(id)
+        #expect(await !app.sync.isElsewhere(id))
+    }
+
     @Test func aLinkFollowsItsNoteToAnotherSpace() async throws {
         let test = try TestLibrary()
         let fake = FakeSync()

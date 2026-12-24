@@ -16,7 +16,7 @@ use super::state::{
 };
 use super::wire::{Held, LAST_CLOCK, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
-use crate::space::DELETED_PROPERTIES;
+use crate::space::{DELETED_PROPERTIES, SPACE_ID_KEY};
 use crate::{ChangeId, ChangeOp, Result, actions};
 
 /// How many notes of the triggers are looked at together.
@@ -220,6 +220,25 @@ impl Replica<'_> {
                 subject: row.subject,
                 ops: Vec::new(),
             };
+            if group.action == actions::PROJECT_MOVE {
+                // The others may not have the other space, nor know of it: for them the notes were
+                // deleted, and can be restored, or made here.
+                let into: bool = self.tx.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1 AND value = ?2)",
+                    params![
+                        SPACE_ID_KEY,
+                        detail.pointer("/to/id").and_then(Value::as_str)
+                    ],
+                    |r| r.get(0),
+                )?;
+                group.action = if into {
+                    actions::NODE_CREATE
+                } else {
+                    actions::NODE_DELETE
+                }
+                .into();
+                group.detail = "{}".into();
+            }
             if group.action == actions::NODE_PURGE {
                 if self.is_purged(&group.subject)? {
                     self.leave_base(Entity::Node, &group.subject)?;
@@ -637,16 +656,34 @@ impl Replica<'_> {
         Ok(ops)
     }
 
-    /// Whether a link is missing from the tables only because one of its nodes is.
+    /// Whether a link is missing from the tables only because one of its nodes is: someone may have
+    /// removed it before.
     fn link_is_hidden(&self, source: &str, member: &str) -> Result<bool> {
         let target = member
             .split_once(LINK_SEPARATOR)
             .map_or("", |(_, target)| target);
-        Ok(self.tx.query_row(
+        let here: i64 = self.tx.query_row(
             "SELECT count(DISTINCT id) FROM nodes WHERE id IN (?1, ?2)",
             [source, target],
-            |r| r.get::<_, i64>(0),
-        )? < if source == target { 1 } else { 2 })
+            |r| r.get(0),
+        )?;
+        if here == if source == target { 1 } else { 2 } {
+            return Ok(false);
+        }
+        let kind = member
+            .split_once(LINK_SEPARATOR)
+            .map_or("", |(kind, _)| kind);
+        let removed = self.tx.query_row(
+            "SELECT l.op = 'delete' AND NOT EXISTS (
+                 SELECT 1 FROM history h WHERE h.change_id = l.change_id AND h.op = 'delete'
+                   AND h.node_id IN (?1, ?3))
+             FROM link_history l
+             WHERE l.source_id = ?1 AND l.kind = ?2 AND l.target_id = ?3
+             ORDER BY l.seq DESC LIMIT 1",
+            [source, kind, target],
+            |r| r.get::<_, bool>(0),
+        );
+        Ok(!removed.optional()?.unwrap_or(false))
     }
 
     /// Takes out a member as far as this device has seen it added.

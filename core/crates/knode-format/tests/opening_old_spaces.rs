@@ -151,3 +151,48 @@ fn a_space_that_does_not_sync_has_no_triggers_of_sync() {
     space.disable_sync().unwrap();
     assert_eq!(triggers(), 0);
 }
+
+fn file_has(path: &Path, text: &str) -> bool {
+    ["knode.db", "knode.db-wal"].iter().any(|name| {
+        let bytes = std::fs::read(path.join(name)).unwrap_or_default();
+        bytes.windows(text.len()).any(|w| w == text.as_bytes())
+    })
+}
+
+/// The versions before did not write over what they deleted.
+#[test]
+fn a_note_erased_from_an_old_space_leaves_nothing_in_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    old_space(&path, 40);
+    let conn = database(&path);
+    conn.execute_batch("PRAGMA secure_delete = OFF").unwrap();
+    let id = "(SELECT id FROM nodes WHERE title = 'Note 7')";
+    let secret = "zqxjSECRETzqxj ".repeat(700);
+    for body in [secret.as_str(), "short"] {
+        let sql = format!("UPDATE nodes SET body = ?1, plain = ?1 WHERE id = {id}");
+        conn.execute(&sql, [body]).unwrap();
+    }
+    drop(conn);
+
+    let mut space = Space::open(&path).unwrap();
+    assert!(file_has(&path, "zqxjSECRETzqxj"));
+    let note = space.find_by_title("Note 7").unwrap()[0].id;
+    // Another program that is reading keeps the file as it is, and nothing fails.
+    let reader = database(&path);
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM nodes", [], |r| r.get(0))
+        .unwrap();
+    space.purge(&note, &ada()).unwrap();
+    drop(reader);
+    space
+        .free_expired(knode_format::Timestamp::now(), &Provenance::system())
+        .unwrap();
+    assert!(!file_has(&path, "zqxjSECRETzqxj"));
+    assert_eq!(space.node_count().unwrap(), 39);
+    assert_eq!(space.search("Note 9", 5).unwrap()[0].node.title, "Note 9");
+    let left = "SELECT count(*) FROM sync_state WHERE key = 'residue'";
+    let left: i64 = database(&path).query_row(left, [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+}

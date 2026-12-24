@@ -20,7 +20,7 @@ use crate::{
 use crate::{LinkDirection, attachments, links};
 
 /// The `settings` key holding the space id, which must match `manifest.json`.
-const SPACE_ID_KEY: &str = "space.id";
+pub(crate) const SPACE_ID_KEY: &str = "space.id";
 
 /// Columns of a [`NodeSummary`], with `n` as `nodes` and `u` as the provenance of the last change.
 pub(crate) const SUMMARY_COLUMNS: &str = "n.id, n.kind, n.title, n.created_at, n.updated_at, \
@@ -191,12 +191,22 @@ impl Space {
     /// Takes what was erased out of where the database still has it: the words of the search index,
     /// which keeps some of a deleted note, and the journal, which keeps old pages. While another
     /// program reads the space the journal stays until the last one closes it.
+    ///
+    /// A space made before deleted content was written over may have it anywhere in the file: the
+    /// first time, the whole database is written again. If that fails, such as while another
+    /// program reads, [`free_expired`](Self::free_expired) tries again.
     pub(crate) fn clear_erased(&self) {
         let _ = self
             .conn
             .execute("INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')", []);
+        let residue = crate::replica::has_residue(&self.conn).unwrap_or(false);
+        let written = residue && self.conn.execute_batch("VACUUM").is_ok();
         let sql = "PRAGMA wal_checkpoint(TRUNCATE)";
-        let _ = self.conn.query_row(sql, [], |_| Ok(()));
+        let busy = self.conn.query_row(sql, [], |row| row.get::<_, bool>(0));
+        if residue {
+            let clean = written && matches!(busy, Ok(false));
+            let _ = crate::replica::note_residue(&self.conn, !clean);
+        }
     }
 
     pub(crate) fn write_name(&mut self, name: &str) -> Result<()> {

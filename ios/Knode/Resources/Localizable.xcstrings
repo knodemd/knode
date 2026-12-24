@@ -6076,6 +6076,26 @@
         }
       },
       "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
+    },
+    "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo borra de este dispositivo. No está todo en tus otros dispositivos ni con otras personas, así que puede haber algo que solo esté aquí."
+          }
+        }
+      }
+    },
+    "Not everything in it is somewhere else, so this may be the only copy. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No todo lo que contiene está en otro sitio, así que esta puede ser la única copia. No se puede deshacer."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

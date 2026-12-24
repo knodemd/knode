@@ -466,7 +466,7 @@ impl Space {
         }
         tx.commit()?;
         remove_blob_files(self.path(), &dropped);
-        if !over.is_empty() {
+        if !over.is_empty() || crate::replica::residue_waits(&self.conn)? {
             self.clear_erased();
         }
         Ok(dropped)

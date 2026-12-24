@@ -13,6 +13,8 @@ final class ProjectMoveModel {
     let spaceName: String
     /// The other spaces it can go to.
     let destinations: [SpaceItem]
+    /// Whether the space it leaves syncs, so that it leaves other devices and people too.
+    let syncs: Bool
 
     private(set) var destination: SpaceItem?
     private(set) var preview: ProjectMovePreview?
@@ -27,13 +29,14 @@ final class ProjectMoveModel {
 
     @ObservationIgnored private let store: any ProjectMovingStore
 
-    init(project: ProjectSummary, space: Space, url: URL, destinations: [SpaceItem], store: any ProjectMovingStore) {
+    init(project: ProjectSummary, space: Space, url: URL, destinations: [SpaceItem], syncs: Bool = false, store: any ProjectMovingStore) {
         self.project = project.id
         title = project.title
         spaceID = space.id
         spaceURL = url
         spaceName = space.name
         self.destinations = destinations
+        self.syncs = syncs
         self.store = store
     }
 
