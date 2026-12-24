@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::Bodies;
-use loro::event::Diff;
-use loro::{ExportMode, ID, IdSpan, LoroDoc, TextDelta, VersionVector};
+use loro::{
+    ExportMode, ID, IdSpan, JsonOp, JsonOpContent, JsonTextOp as TextOp, LoroDoc, VersionVector,
+};
 use sha2::{Digest, Sha256};
 
 use crate::gate::{self, Doc, guarded};
@@ -40,11 +41,6 @@ pub struct LoroBodies {
     later: bool,
 }
 
-/// How many characters what was added to a text must have to know it again by itself, and next to
-/// where it was added.
-const KNOWN_ALONE: usize = 12;
-const KNOWN_BESIDE: usize = 4;
-
 /// The first half of the Loro peers an account writes with. The second half is random. So whose a
 /// peer is can be told wherever its operations come from, also from a snapshot.
 pub(crate) fn mark_of(account: &str) -> u32 {
@@ -68,10 +64,27 @@ impl Others {
         Others(owners.into_keys().collect())
     }
 
+    /// The marks of all of them, when they are more than one: a space of one person has nobody else
+    /// who could bring what they wrote.
+    pub fn all<'a>(accounts: impl IntoIterator<Item = &'a str>) -> Others {
+        let mut marks: Vec<u32> = accounts.into_iter().map(mark_of).collect();
+        if marks.len() < 2 {
+            marks.clear();
+        }
+        Others(marks)
+    }
+
     /// Whether a peer is of one of them.
     fn have(&self, peer: u64) -> bool {
         self.0.contains(&((peer >> 32) as u32))
     }
+}
+
+/// The peer of what a server lost of `peer` from `start` on, in the document `name`.
+fn lost_peer(name: &str, peer: u64, start: i32) -> u64 {
+    let hash = Sha256::digest(format!("knode-lost-v1\0{name}\0{peer}\0{start}").as_bytes());
+    let peer = hash[..8].iter().fold(0, |n, b| n << 8 | u64::from(*b));
+    peer.min(u64::MAX - 1)
 }
 
 /// How far each peer goes in some changes or in a document.
@@ -133,127 +146,118 @@ impl LoroBodies {
         }
     }
 
-    /// The document with only what is `known`, when it has more of `others`; without any text,
-    /// when nothing of it is known.
-    pub(crate) fn only_known(
-        &self,
+    /// The document with what a server lost under other peers, when it has some: `known` is how far
+    /// each peer goes in what the server has, and only the peers of the people of `owned` change.
+    ///
+    /// The new peer comes from the old one, the document and where the loss starts. So everybody who
+    /// has some of what was lost makes the same operations of it, whoever wrote it and whenever they
+    /// come back, and it is there once. It is of nobody, so anyone can bring it.
+    pub(crate) fn renamed(
+        &mut self,
+        name: &str,
         doc: &[u8],
         known: &VersionVector,
-        others: &Others,
-    ) -> knode_format::Result<Option<Option<Vec<u8>>>> {
-        guarded(|| {
-            let ends = ends_of(doc)?;
-            let known_of = |peer: &u64| known.get(peer).copied().unwrap_or(0);
-            if !ends
-                .iter()
-                .any(|(peer, end)| others.have(*peer) && known_of(peer) < *end)
-            {
-                return Ok(None);
-            }
-            let doc = self.load(Some(doc))?;
-            let part = self.part_of(&doc, |peer, end| known_of(peer).min(end))?;
-            Ok(Some(part.map(|(bytes, _)| bytes)))
+        owned: &Others,
+    ) -> Option<Vec<u8>> {
+        let new = guarded(|| self.write_lost_again(name, doc, known, owned));
+        new.unwrap_or_else(|e| {
+            self.left_out
+                .push(format!("a text a server lost could not be sent again: {e}"));
+            None
         })
     }
 
-    /// A document that has more of `others` than what is `known`, as two parts for whoever may not
-    /// bring that: what can be read without it, if anything, and the rest of what is not of
-    /// `others`, which waits for it. `None` when it has nothing else of them.
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn without_lost(
+    fn write_lost_again(
         &self,
+        name: &str,
         doc: &[u8],
         known: &VersionVector,
-        others: &Others,
-    ) -> knode_format::Result<Option<(Option<Vec<u8>>, Option<Vec<u8>>)>> {
-        guarded(|| {
-            let ends = ends_of(doc)?;
-            let may = |peer: &u64, end: i32| match others.have(*peer) {
-                true => known.get(peer).copied().unwrap_or(0).min(end),
-                false => end,
-            };
-            if ends.iter().all(|(peer, end)| may(peer, *end) == *end) {
-                return Ok(None);
-            }
-            let doc = self.load(Some(doc))?;
-            let (part, has) = self.part_of(&doc, may)?.unzip();
-            let has = has.unwrap_or_default();
-            let rest: Vec<_> = ends
-                .iter()
-                .filter(|(peer, _)| !others.have(**peer))
-                .map(|(peer, end)| IdSpan::new(*peer, has.get(peer).copied().unwrap_or(0), *end))
-                .filter(|span| span.counter.start < span.counter.end)
-                .collect();
-            let rest = (!rest.is_empty())
-                .then(|| doc.export(ExportMode::updates_in_range(rest)))
-                .transpose()
-                .map_err(invalid)?;
-            Ok(Some((part, rest)))
-        })
-    }
-
-    /// A document with the operations of each peer up to `to`, but not those that build on one
-    /// that is left out, and how far each goes in it. `None` when nothing is left.
-    fn part_of(
-        &self,
-        doc: &LoroDoc,
-        to: impl Fn(&u64, i32) -> i32,
-    ) -> knode_format::Result<Option<(Vec<u8>, VersionVector)>> {
-        let spans: Vec<_> = doc
-            .oplog_vv()
+        owned: &Others,
+    ) -> knode_format::Result<Option<Vec<u8>>> {
+        let ends = ends_of(doc)?;
+        let known = |peer: &u64, end: i32| match owned.have(*peer) {
+            true => known.get(peer).copied().unwrap_or(0).min(end),
+            false => end,
+        };
+        if ends.iter().all(|(peer, end)| known(peer, *end) == *end) {
+            return Ok(None);
+        }
+        let old = self.load(Some(doc))?;
+        let spans: Vec<_> = ends
             .iter()
-            .map(|(peer, end)| IdSpan::new(*peer, 0, to(peer, *end)))
+            .map(|(peer, end)| IdSpan::new(*peer, 0, known(peer, *end)))
             .filter(|span| span.counter.end > 0)
             .collect();
-        if spans.is_empty() {
-            return Ok(None);
+        let new = Doc::new();
+        if !spans.is_empty() {
+            let part = ExportMode::updates_in_range(spans);
+            // What builds on something that was lost waits inside, and is not in the document.
+            new.import(&old.export(part).map_err(invalid)?)
+                .map_err(invalid)?;
         }
-        let part = doc
-            .export(ExportMode::updates_in_range(spans))
+        // Without what waits.
+        let new = match new.oplog_vv().iter().any(|(_, end)| *end > 0) {
+            true => self.load(Some(
+                &new.export(ExportMode::all_updates()).map_err(invalid)?,
+            ))?,
+            false => Doc::new(),
+        };
+        let has = new.oplog_vv();
+        let starts = |peer: u64| has.get(&peer).copied().unwrap_or(0);
+        let id = |id: ID| match owned.have(id.peer) && id.counter >= starts(id.peer) {
+            true => ID::new(
+                lost_peer(name, id.peer, starts(id.peer)),
+                id.counter - starts(id.peer),
+            ),
+            false => id,
+        };
+        let mut lost = old
+            .export_json_updates_without_peer_compression(&has, &old.oplog_vv())
             .map_err(invalid)?;
-        let part = self.load(Some(&part))?;
-        let has = part.oplog_vv();
-        if has.iter().all(|(_, end)| *end == 0) {
-            return Ok(None);
-        }
-        let bytes = part.export(ExportMode::Snapshot).map_err(invalid)?;
-        Ok(Some((bytes, has)))
-    }
-
-    /// The text of a document with what `text` changes in it, but without what was added there and
-    /// the document has already: someone else wrote it again.
-    pub(crate) fn text_with_missing(&self, doc: &[u8], text: &str) -> knode_format::Result<String> {
-        guarded(|| {
-            let doc = self.load(Some(doc))?;
-            let body = doc.get_text(BODY);
-            let old = body.to_string();
-            let before = doc.state_frontiers();
-            set_text(&body, text).map_err(invalid)?;
-            doc.commit();
-            let after = doc.state_frontiers();
-            let old_chars: Vec<char> = old.chars().collect();
-            let (mut out, mut at) = (String::new(), 0);
-            for (_, diff) in doc.diff(&before, &after).map_err(invalid)?.iter() {
-                let Diff::Text(parts) = diff else { continue };
-                for part in parts {
-                    match part {
-                        TextDelta::Retain { retain, .. } => {
-                            let to = (at + retain).min(old_chars.len());
-                            out.extend(&old_chars[at..to]);
-                            at = to;
-                        }
-                        TextDelta::Delete { delete } => at = (at + delete).min(old_chars.len()),
-                        TextDelta::Insert { insert, .. } => {
-                            if !has_already(&old, &old_chars, at, insert) {
-                                out.push_str(insert);
-                            }
-                        }
-                    }
+        for change in &mut lost.changes {
+            let from = change.id.counter;
+            change.id = id(change.id);
+            let moved = change.id.counter - from;
+            for dep in &mut change.deps {
+                *dep = id(*dep);
+            }
+            for mut op in std::mem::take(&mut change.ops) {
+                op.counter += moved;
+                let JsonOpContent::Text(TextOp::Delete { pos, len, start_id }) = op.content else {
+                    change.ops.push(op);
+                    continue;
+                };
+                // One that takes out text of both sides of where the loss starts is two.
+                let (count, start) = (len.abs(), starts(start_id.peer));
+                let first = (start - start_id.counter).clamp(0, count);
+                let cut = owned.have(start_id.peer) && first > 0 && first < count;
+                let after = ID::new(start_id.peer, start_id.counter + first);
+                let parts = match (cut, len > 0) {
+                    (false, _) => vec![(pos, len, start_id)],
+                    (true, true) => vec![(pos, first, start_id), (pos, count - first, after)],
+                    // It goes backwards, from its last character.
+                    (true, false) => vec![
+                        (pos, first - count, after),
+                        (pos - (count - first), -first, start_id),
+                    ],
+                };
+                let mut counter = op.counter;
+                for (pos, len, start_id) in parts {
+                    let start_id = id(start_id);
+                    change.ops.push(JsonOp {
+                        content: JsonOpContent::Text(TextOp::Delete { pos, len, start_id }),
+                        container: op.container.clone(),
+                        counter,
+                    });
+                    counter += len.abs();
                 }
             }
-            out.extend(&old_chars[at..]);
-            Ok(out)
-        })
+        }
+        let status = new.import_json_updates(lost).map_err(invalid)?;
+        if status.pending.is_some() {
+            return Err(invalid("what a server lost could not be written again"));
+        }
+        new.export(ExportMode::Snapshot).map(Some).map_err(invalid)
     }
 
     /// Notes in this file what is being merged, so an update that ends the program is not merged
@@ -324,18 +328,6 @@ impl LoroBodies {
         }
         Ok(loaded)
     }
-}
-
-/// Whether a text has what would be added to it at `at`: anywhere, or just before or after when it
-/// is short. What is too short to tell is taken as new.
-fn has_already(text: &str, chars: &[char], at: usize, added: &str) -> bool {
-    let words = added.trim();
-    if words.chars().count() >= KNOWN_ALONE {
-        return text.contains(words);
-    }
-    let added: Vec<char> = added.chars().collect();
-    let known = words.chars().count() >= KNOWN_BESIDE && words.chars().any(char::is_alphabetic);
-    known && (chars[..at].ends_with(&added) || chars[at..].starts_with(&added))
 }
 
 /// Writes some operations out, in halves while they are too many bytes.
@@ -570,6 +562,78 @@ mod tests {
         assert!(text.contains("One. Two.") && text.contains('3'), "{text}");
         let whole = ada.version(&all).unwrap();
         assert!(ada.has_seen(&whole, &last));
+    }
+
+    /// Who has only part of what was lost, and who wrote it, make the same of it.
+    #[test]
+    fn what_was_lost_is_the_same_whoever_writes_it_again() {
+        let owned = Others::all(["ada", "grace", "vera"]);
+        let (mut ada, mut grace) = (LoroBodies::of("ada"), LoroBodies::of("grace"));
+        let edit = |who: &mut LoroBodies, doc: &[u8], text: &str| {
+            who.edit(Some(doc), text).unwrap().unwrap().0
+        };
+        let start = ada.edit(None, "One. Two. Three. Four.").unwrap().unwrap().0;
+        let known = ends_of(&start).unwrap();
+        // It takes out text of before and after, and a colleague goes on from there.
+        let one = edit(&mut ada, &start, "One. Two. Three. Four. Lost words. More.");
+        let two = edit(&mut ada, &one, "One. Two. Three. More.");
+        let three = edit(&mut grace, &two, "One. Two. GRACE. Three. More.");
+        let four = edit(&mut ada, &three, "One. GRACE. Three. More. End.");
+        let merged = [&one, &two, &three, &four].map(|doc| {
+            let new = grace.renamed("note", doc, &known, &owned).unwrap();
+            assert_eq!(grace.text(&new).unwrap(), ada.text(doc).unwrap());
+            let peers = |doc: &[u8]| ends_of(doc).unwrap();
+            let lost =
+                |(peer, end): (&u64, &i32)| owned.have(*peer) && known.get(peer) != Some(end);
+            assert!(!peers(&new).iter().any(lost), "nothing of anyone is left");
+            assert_eq!(grace.renamed("note", &new, &known, &owned), None);
+            new
+        });
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2]] {
+            let mut all = start.clone();
+            for n in order {
+                all = grace.merge(Some(&all), &merged[n]).unwrap().unwrap();
+            }
+            assert_eq!(grace.text(&all).unwrap(), "One. GRACE. Three. More. End.");
+        }
+        // Nothing of the document was left.
+        let none = VersionVector::default();
+        let (new, other) = [&one, &four]
+            .map(|doc| grace.renamed("note", doc, &none, &owned).unwrap())
+            .into();
+        let all = grace.merge(Some(&new), &other).unwrap().unwrap();
+        assert_eq!(grace.text(&all).unwrap(), "One. GRACE. Three. More. End.");
+    }
+
+    /// Text taken out backwards, as with the delete key, from after the loss to before it.
+    #[test]
+    fn a_deletion_across_the_loss_is_cut_in_two() {
+        let mut bodies = LoroBodies::default();
+        let owned = Others::all(["ada", "grace"]);
+        for backwards in [true, false] {
+            let doc = LoroDoc::new();
+            doc.set_peer_id(u64::from(mark_of("ada")) << 32 | 7)
+                .unwrap();
+            let text = doc.get_text(BODY);
+            text.insert(0, "abcdef").unwrap();
+            doc.commit();
+            let known = doc.oplog_vv();
+            text.insert(6, "ghijkl").unwrap();
+            doc.commit();
+            if backwards {
+                for at in (3..9).rev() {
+                    text.delete(at, 1).unwrap();
+                }
+            } else {
+                text.delete(3, 6).unwrap();
+            }
+            text.insert(3, "-").unwrap();
+            doc.commit();
+            let doc = doc.export(ExportMode::Snapshot).unwrap();
+            let new = bodies.renamed("note", &doc, &known, &owned);
+            let new = bodies.load(new.as_deref()).unwrap();
+            assert_eq!(new.get_text(BODY).to_string(), "abc-jkl");
+        }
     }
 
     #[test]

@@ -17,8 +17,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::{
-    ADMIN_SNAPSHOT_CLOCK, Bodies as _, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica,
-    SNAPSHOT_CLOCK, Source, Update, Waiting,
+    ADMIN_SNAPSHOT_CLOCK, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, SNAPSHOT_CLOCK, Source,
+    Update, Waiting,
 };
 use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
@@ -93,11 +93,8 @@ const SNAPSHOT_DUE: &str = "snapshot_due";
 /// [`GIVE_ALL`] everything is, whatever it lost.
 const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
-/// Before the second when an editor sent what it may, without the texts of others that were lost.
-/// An owner or an admin brings those as they were. After [`GIVE_WAIT`] seconds the editor writes
-/// again the ones nobody brought.
-const GIVE_LATER: &str = "later:";
-const GIVE_WAIT: i64 = 24 * 60 * 60;
+/// The same for someone who can only read: their texts are right already, and nothing was sent.
+const GIVE_NONE: &str = "none";
 /// How many people were in the space the last time an admin made a snapshot for the new ones.
 const SNAPSHOT_FOR: &str = "snapshot_for";
 /// How long a change of a text is kept while what it builds on does not come, in seconds.
@@ -1069,7 +1066,7 @@ impl Engine {
             let mark = replica.value(MARK)?;
             let known = copies.knows(&with.copy_of(replica), mark.as_deref());
             if !known {
-                with.go_on_as_new_device(replica, |_| Ok(()), false, bodies)?;
+                with.go_on_as_new_device(replica, Again::Queued, bodies)?;
             }
             if let Some(folder) = &copies.folder {
                 bodies.note_in(folder.join(format!("{}.trying", with.copy_of(replica))));
@@ -1207,7 +1204,7 @@ impl Engine {
         let trust = self.trust(space)?;
         self.write(space, &trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)
+            with.go_on_as_new_device(replica, Again::Everything, bodies)
         })
     }
 
@@ -1237,8 +1234,10 @@ impl Engine {
         }
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
-        let gives = space.sync_value(GIVE_BACK)?.is_some_and(|v| is_due(&v))
-            && self.role(&trust.log)? != Role::Reader;
+        let gives = match space.sync_value(GIVE_BACK)?.as_deref() {
+            Some(GIVE_NONE) => self.role(&trust.log)? != Role::Reader,
+            value => value.is_some(),
+        };
         let mut there = There::default();
         if gives {
             cursor.clear();
@@ -1294,7 +1293,11 @@ impl Engine {
             } else {
                 Erased::Last
             };
-            self.drain(space, &trust, erased, &mut report)?;
+            // What others wrote again of what a server lost goes in once this device has given it
+            // the same names: before, it would be there twice for a moment.
+            if !gives {
+                self.drain(space, &trust, erased, &mut report)?;
+            }
             heads = page.heads;
             variants = page.variants;
             let done = !page.more && (page.updates.is_empty() || page.cursor == cursor);
@@ -1302,6 +1305,10 @@ impl Engine {
             if done || (!page.more && !page.gap) {
                 break;
             }
+        }
+        if gives {
+            self.give_what_was_lost(space, &trust, &there)?;
+            self.drain(space, &trust, Erased::Last, &mut report)?;
         }
         // After the server lost updates, what some device had of them is only in a snapshot, and
         // nothing else says that it is missing.
@@ -1332,9 +1339,6 @@ impl Engine {
         }
         space.set_sync_value(RECHECKING, None)?;
 
-        if gives {
-            self.give_what_was_lost(space, &trust, &there)?;
-        }
         let unseen = self.apply_variants(space, &trust, &variants, &mut report)?;
 
         self.capture_base(space, &trust)?;
@@ -1380,28 +1384,23 @@ impl Engine {
     /// a snapshot would do only until someone else puts another in its place. From here on nothing
     /// this device writes names an update the server lost, so nobody waits for one.
     ///
-    /// An owner or an admin sends the texts as they are. Nobody would take from anyone else what
-    /// other people wrote (see [`LoroBodies::refuse`]). So an editor leaves that out first, and what
-    /// is theirs on top of it waits on the others. What no owner nor admin brings in a day goes as an
-    /// edit of the editor: if each wrote it again at once, it would be there once for each.
+    /// Nobody takes from an editor what other people wrote (see [`LoroBodies::refuse`]). So everyone
+    /// writes the texts that were lost under the same new names, of nobody, also whoever wrote them
+    /// and whoever can only read: see [`LoroBodies::renamed`].
     fn give_what_was_lost(
         &mut self,
         space: &mut Space,
         trust: &Trust,
         there: &There,
     ) -> Result<()> {
-        let value = space.sync_value(GIVE_BACK)?.unwrap_or_default();
-        let all = value == GIVE_ALL;
-        let others = others_than(trust, &self.person.account_id());
-        if value.starts_with(GIVE_LATER) {
-            return self.write(space, trust, |replica, with, bodies| {
-                with.queue_changes(replica, bodies)?;
-                with.write_lost_again(replica, there, &others, bodies)?;
-                Ok(replica.set_value(GIVE_BACK, None)?)
-            });
-        }
+        let all = space.sync_value(GIVE_BACK)?.as_deref() == Some(GIVE_ALL);
+        let reads = self.role(&trust.log)? == Role::Reader;
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
+            if reads {
+                with.rename_lost_texts(replica, there, bodies)?;
+                return Ok(replica.set_value(GIVE_BACK, Some(GIVE_NONE))?);
+            }
             let old = replica.device().to_owned();
             let sent = replica.last_sent()?;
             let last = |device: &str| there.last.get(device).copied().unwrap_or(0);
@@ -1412,14 +1411,12 @@ impl Engine {
                     replica.lower_applied(&device, last(&device))?;
                 }
             }
-            let mut later = None;
             if lost {
-                if with.give_all_but(replica, there, &others, bodies)? {
-                    later = Some(format!("{GIVE_LATER}{}", now_seconds()));
-                }
+                with.rename_lost_texts(replica, there, bodies)?;
+                with.go_on_as_new_device(replica, Again::Restored, bodies)?;
                 replica.lower_applied(&old, last(&old))?;
             }
-            Ok(replica.set_value(GIVE_BACK, later.as_deref())?)
+            Ok(replica.set_value(GIVE_BACK, None)?)
         })
     }
 
@@ -1655,7 +1652,7 @@ impl Engine {
             with.queue_changes(replica, bodies)?;
             let alone = with.is_alone(replica, &updates)?;
             if !alone || forked.iter().any(|d| d == id_of(replica.device())) {
-                with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
+                with.go_on_as_new_device(replica, Again::Everything, bodies)?;
             }
             for update in updates {
                 if update.seq > replica.proven_of(&update.device)? {
@@ -1687,7 +1684,7 @@ impl Engine {
                 let until = Instant::now() + TURN;
                 let turn = drain(replica, with, bodies, head, until, erased, &mut received)?;
                 if matches!(turn, Turn::Stranger) {
-                    with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
+                    with.go_on_as_new_device(replica, Again::Everything, bodies)?;
                 }
                 Ok(turn)
             })?;
@@ -1702,14 +1699,18 @@ impl Engine {
 
     /// Tries again the changes of texts that were kept apart: what they build on may be here now.
     fn try_held(&mut self, space: &mut Space, trust: &Trust, report: &mut Report) -> Result<()> {
-        let mut more = !space.sync_held()?.is_empty();
+        if report.team_changed {
+            space.sync_try_held_again()?;
+        }
+        let gone = Timestamp(Timestamp::now().0 - HELD_MOST * 1000);
+        let mut more = space.sync_held_is_due(gone)?;
         while more {
             let mut merged = 0;
             more = self.write(space, trust, |replica, with, bodies| {
                 with.queue_changes(replica, bodies)?;
                 bodies.hold(false);
                 let until = Instant::now() + TURN;
-                let more = with.try_held(replica, bodies, until, &mut merged);
+                let more = with.try_held(replica, bodies, gone, until, &mut merged);
                 bodies.hold(true);
                 more
             })?;
@@ -1873,7 +1874,7 @@ impl Engine {
                 }
                 // The key came: what waited for it goes out under it.
                 self.write(space, trust, |replica, with, bodies| {
-                    with.go_on_as_new_device(replica, |_| Ok(()), false, bodies)
+                    with.go_on_as_new_device(replica, Again::Queued, bodies)
                 })?;
                 continue;
             };
@@ -2067,7 +2068,7 @@ impl Engine {
                         .iter()
                         .any(|(d, seq)| d == replica.device() && *seq > sent)
                 {
-                    with.go_on_as_new_device(replica, |_| Ok(()), true, bodies)?;
+                    with.go_on_as_new_device(replica, Again::Everything, bodies)?;
                 }
                 let mut new = false;
                 for (device, seq) in &covers {
@@ -2508,13 +2509,6 @@ fn waiting(space: &Space) -> Result<u64> {
     Ok(space.sync_waiting()?.1 + held)
 }
 
-/// Whether what a server lost is to be sent in this round, by the value of [`GIVE_BACK`].
-fn is_due(value: &str) -> bool {
-    let since = value.strip_prefix(GIVE_LATER).map(str::parse::<i64>);
-    // Either way: the clock may have been set back.
-    !matches!(since, Some(Ok(at)) if (now_seconds() - at).abs() < GIVE_WAIT)
-}
-
 /// What is applied, by the ids carriers know.
 fn applied_ids(space: &Space) -> Result<Vec<(String, u64)>> {
     let applied = space.sync_applied()?.into_iter();
@@ -2811,101 +2805,41 @@ impl Work<'_> {
         Ok(applied?)
     }
 
-    /// Tries once each change that was kept apart, and what builds on those that go in. Returns
-    /// whether there is more to try.
+    /// Tries the changes that were kept apart and whose document changed since, and forgets those of
+    /// before `gone`. Returns whether there are more to try.
     fn try_held(
         &self,
         replica: &mut Replica<'_>,
         bodies: &mut LoroBodies,
+        gone: Timestamp,
         until: Instant,
         count: &mut u64,
     ) -> Result<bool> {
-        replica.let_go_before(Timestamp(Timestamp::now().0 - HELD_MOST * 1000))?;
-        loop {
-            let mut moved = false;
-            for (n, signer, update) in replica.held()? {
-                if self.apply(replica, &update, &signer, bodies)? {
-                    replica.let_go(n)?;
-                    *count += 1;
-                    moved = true;
-                }
-                if moved && Instant::now() >= until {
-                    return Ok(true);
-                }
+        replica.let_go_before(gone)?;
+        while let Some((n, signer, update)) = replica.held()? {
+            if self.apply(replica, &update, &signer, bodies)? {
+                replica.let_go(n)?;
+                *count += 1;
+            } else {
+                replica.keep_held(n)?;
             }
-            if !moved {
-                return Ok(false);
+            if Instant::now() >= until {
+                return Ok(true);
             }
         }
+        Ok(false)
     }
 
-    /// Goes on as a new device that sends all it has but the texts of others the server does not
-    /// have any more. Returns whether there are some.
-    fn give_all_but(
+    /// Writes what the server lost of the texts under the names everybody gives it.
+    fn rename_lost_texts(
         &self,
         replica: &mut Replica<'_>,
         there: &There,
-        others: &Others,
-        bodies: &LoroBodies,
-    ) -> Result<bool> {
-        let mut lost = false;
-        self.go_on_as_new_device(
-            replica,
-            |state| {
-                for group in &mut state.groups {
-                    let mut ops = Vec::with_capacity(group.ops.len());
-                    for op in std::mem::take(&mut group.ops) {
-                        let Op::Body {
-                            node,
-                            clock,
-                            device,
-                            edited,
-                            data,
-                        } = &op
-                        else {
-                            ops.push(op);
-                            continue;
-                        };
-                        let name = (
-                            node.clone(),
-                            *clock,
-                            state.devices[*device as usize].clone(),
-                        );
-                        let known = there.texts.get(&name).cloned().unwrap_or_default();
-                        let Some((part, rest)) = bodies.without_lost(data, &known, others)? else {
-                            ops.push(op);
-                            continue;
-                        };
-                        lost = true;
-                        ops.extend(part.into_iter().chain(rest).map(|data| Op::Body {
-                            node: node.clone(),
-                            clock: *clock,
-                            device: *device,
-                            edited: *edited,
-                            data,
-                        }));
-                    }
-                    group.ops = ops;
-                }
-                Ok(())
-            },
-            true,
-            bodies,
-        )?;
-        Ok(lost)
-    }
-
-    /// Takes out of the texts what others wrote and the server still does not have, and writes it
-    /// again as this person, but not what someone else wrote again before.
-    fn write_lost_again(
-        &self,
-        replica: &mut Replica<'_>,
-        there: &There,
-        others: &Others,
         bodies: &mut LoroBodies,
     ) -> Result<()> {
-        let mut again = BTreeSet::new();
+        let owned = Others::all(self.trust.log.everyone());
         let state = replica.snapshot()?;
+        let mut nodes = BTreeSet::new();
         for op in state.groups.iter().flat_map(|g| &g.ops) {
             let Op::Body {
                 node,
@@ -2920,43 +2854,17 @@ impl Work<'_> {
             let device = &state.devices[*device as usize];
             let name = (node.clone(), *clock, device.clone());
             let known = there.texts.get(&name).cloned().unwrap_or_default();
-            let Some(doc) = bodies.only_known(data, &known, others)? else {
-                continue;
-            };
-            let Some(doc) = doc else {
-                // The text of the note starts another document.
-                replica.replace_doc(node, *clock, device, None)?;
-                continue;
-            };
-            let text = bodies.text(data)?;
-            let text = bodies.text_with_missing(&doc, &text)?;
-            let doc = match bodies.edit(Some(&doc), &text)? {
-                Some((doc, _)) => doc,
-                None => doc,
-            };
-            replica.replace_doc(node, *clock, device, Some(&doc))?;
-            replica.show_again(node, bodies)?;
-            again.insert(name);
-        }
-        if !again.is_empty() {
-            let mut state = replica.snapshot()?;
-            state.covers.clear();
-            state.after.clear();
-            let devices = state.devices.clone();
-            for group in &mut state.groups {
-                group.ops.retain(|op| match op {
-                    Op::Body {
-                        node,
-                        clock,
-                        device,
-                        ..
-                    } => again.contains(&(node.clone(), *clock, devices[*device as usize].clone())),
-                    _ => false,
-                });
+            let name = format!("{node}\0{clock}\0{device}");
+            // One that cannot be written again stays as it is, and stops no other.
+            if let Some(doc) = bodies.renamed(&name, data, &known, &owned) {
+                replica.replace_doc(node, *clock, device, Some(&doc))?;
+                nodes.insert(node.clone());
             }
-            self.queue_all(replica, state, bodies)?;
         }
-        self.queue_changes(replica, bodies)
+        for node in nodes {
+            replica.show_again(&node, bodies)?;
+        }
+        Ok(())
     }
 
     /// Captures what changed here and queues it, sealed, in the same transaction.
@@ -3059,14 +2967,14 @@ impl Work<'_> {
 
     /// Goes on under a device id nothing ever used, and queues again what was not sent. With
     /// `everything`, also the whole state: the others may lack updates this one sent, because
-    /// another copy sent different ones under the same numbers. `change` is done to it first.
+    /// another copy sent different ones under the same numbers.
     fn go_on_as_new_device(
         &self,
         replica: &mut Replica<'_>,
-        change: impl FnOnce(&mut Update) -> Result<()>,
-        everything: bool,
+        again: Again,
         bodies: &LoroBodies,
     ) -> Result<()> {
+        let (everything, restored) = (again != Again::Queued, again == Again::Restored);
         let old = replica.device().to_owned();
         let sent = replica.last_sent()?;
         let mut queued = Vec::new();
@@ -3110,13 +3018,17 @@ impl Work<'_> {
             // The numbers of the old device may stand for other updates elsewhere.
             state.covers.clear();
             state.after.clear();
-            change(&mut state)?;
             self.queue_all(replica, state, bodies)?;
         }
         for mut update in queued {
             if everything {
                 // All it builds on went before it.
                 update.after.clear();
+                if restored {
+                    // The state has the texts, maybe under other names.
+                    let groups = update.groups.iter_mut();
+                    groups.for_each(|g| g.ops.retain(|op| !matches!(op, Op::Body { .. })));
+                }
             } else {
                 let index = update.index(&old);
                 update.after.retain(|(d, _)| *d != index);
@@ -3247,6 +3159,17 @@ fn split(update: Update) -> Vec<Update> {
         last.covers = covers;
     }
     out
+}
+
+/// What a device sends again when it goes on under a new id.
+#[derive(Clone, Copy, PartialEq)]
+enum Again {
+    /// What was not sent.
+    Queued,
+    /// The whole state too.
+    Everything,
+    /// The same, after a server lost some of it.
+    Restored,
 }
 
 /// When the updates that say that a note is over are applied. What others wrote in it before they

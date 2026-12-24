@@ -386,19 +386,21 @@ there, signed in by the key of the person. When the server was put back from a b
 the log, the updates and the files that the server lost. It reads every update there is and compares. If the server lacks one
 this device had applied, of any device, it goes on under a new id and sends its whole state as updates: a snapshot
 would last only until somebody puts another in its place. From then on it does not say that it had the updates that were
-lost, so nothing it writes waits for them. An owner or an admin sends the texts as they were. A reader sends nothing.
-An editor leaves out the text other people wrote and the server does not have, because nobody else can vouch
-for it; what the editor wrote on top of it goes, and is kept apart on the others until that comes (below). After a day
-the editor reads the server again and sends what is still missing as written by them, but not what is in the note
-already because someone else did the same. If its author or an owner comes back later still, a note may have
-that text twice.
+lost, so nothing it writes waits for them. A reader sends nothing.
+Nobody takes from an editor what other people wrote. So in a space of several people everyone writes what the server
+lost of a text again under new Loro peers, before merging anything else: the operations of a peer that the server does
+not have, from the counter `k` on, become those of the peer `SHA-256("knode-lost-v1" 0 node 0 clock 0 device 0 peer 0 k)`
+(numbers in decimal, its first 8 bytes), from 0 on, and whatever names them names the new ones. `node`, `clock` and
+`device` name the document. That peer has no mark of anyone, so any member may bring it, and everybody makes the same
+operations: whoever comes back, in any order and however late, the text is there once. A reader does it too, for
+themselves.
 A server can say at any time that it was put back: a device believes it once an hour at most, and all it
 gets is the same content again. The order in which devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
 
 On a server, a change of a text that builds on operations that are not here, or that has some of another person its signer
 may not bring, does not hold back its update. It is kept apart, with who signed it, and the rest is applied. It is tried
-again in every round, as from that signer, and forgotten after 30 days or when the note is erased for good. Meanwhile it
+again when the document changes or who is in the space does, as from that signer, and forgotten after 30 days or when the note is erased for good. Meanwhile it
 counts as an update that waits: a snapshot ends before it for two days, so a new device reads that update itself. In a space
 of one person, and in a folder, where a snapshot takes the place of the updates, the whole update waits.
 

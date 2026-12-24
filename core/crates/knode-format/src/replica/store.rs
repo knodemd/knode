@@ -221,6 +221,19 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether a change kept apart is to be tried again, or was kept since before `gone`.
+    pub fn sync_held_is_due(&self, gone: Timestamp) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM sync_held WHERE due = 1)
+                       OR EXISTS (SELECT 1 FROM sync_held WHERE at < ?1)";
+        Ok(self.conn.query_row(sql, [gone.0], |r| r.get(0))?)
+    }
+
+    /// Tries every change kept apart again: who may bring what changed.
+    pub fn sync_try_held_again(&mut self) -> Result<()> {
+        self.conn.execute("UPDATE sync_held SET due = 1", [])?;
+        Ok(())
+    }
+
     /// The blobs with a file here that no carrier is known to have.
     pub fn blobs_to_send(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
@@ -538,15 +551,14 @@ impl Replica<'_> {
         Ok(())
     }
 
-    /// The first change kept apart of each document and device that sent some: its number, the
-    /// device and the change, as an update of its own. The next ones build on it.
-    pub fn held(&self) -> Result<Vec<(i64, String, Update)>> {
+    /// The next change kept apart to try again: its number, the device that sent it and the change,
+    /// as an update of its own. The ones of a device in a document go in order: they build on it.
+    pub fn held(&self) -> Result<Option<(i64, String, Update)>> {
         let mut stmt = self.tx.prepare_cached(
             "SELECT n, signer, node_id, clock, device, edited, data FROM sync_held
-             WHERE n IN (SELECT min(n) FROM sync_held GROUP BY signer, node_id, clock, device)
-             ORDER BY n",
+             WHERE due = 1 ORDER BY n LIMIT 1",
         )?;
-        let rows = stmt.query_map([], |r| {
+        let next = stmt.query_row([], |r| {
             let op = Op::Body {
                 node: r.get(2)?,
                 clock: r.get::<_, i64>(3)? as u64,
@@ -569,8 +581,22 @@ impl Replica<'_> {
                 ops: vec![op],
             });
             Ok((r.get(0)?, r.get(1)?, update))
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        });
+        Ok(next.optional()?)
+    }
+
+    /// Notes that a change kept apart still waits, and with it the ones of the same device in the
+    /// same document, which build on it.
+    pub fn keep_held(&mut self, held: i64) -> Result<()> {
+        self.tx
+            .prepare_cached(
+                "UPDATE sync_held SET due = 0
+                 WHERE node_id = (SELECT node_id FROM sync_held WHERE n = ?1)
+                     AND (signer, clock, device)
+                         = (SELECT signer, clock, device FROM sync_held WHERE n = ?1)",
+            )?
+            .execute([held])?;
+        Ok(())
     }
 
     /// Forgets a change that was kept apart.

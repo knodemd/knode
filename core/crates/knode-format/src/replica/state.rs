@@ -802,6 +802,10 @@ impl Replica<'_> {
                              edited = excluded.edited, doc = excluded.doc",
                     )?
                     .execute(params![node, *clock as i64, row, edited as i64, merged])?;
+                // What was kept apart may build on this.
+                self.tx
+                    .prepare_cached("UPDATE sync_held SET due = 1 WHERE node_id = ?1")?
+                    .execute([node])?;
                 Ok(Some((Entity::Node, node.clone())))
             }
         }

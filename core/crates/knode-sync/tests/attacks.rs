@@ -1642,12 +1642,6 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
     laptop.sync();
     garden.server.restore(Some(&backup));
 
-    // An owner may still bring what is theirs as it was: she waits a day for it.
-    laptop.sync();
-    let early = vera.sync();
-    assert_eq!(vera.body(&note).as_deref(), Some("Start."));
-    assert_eq!(early.waiting, 1, "what she wrote on top of it is kept");
-    a_day_later(&mut laptop);
     laptop.sync();
     let after = laptop.write("After", "x");
     edit(
@@ -1663,7 +1657,7 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
     fresh.bring(dir, &garden.id);
     for device in [&mut vera, &mut fresh] {
         let report = device.sync();
-        assert_eq!((report.waiting, report.missing), (1, 0));
+        assert_eq!((report.waiting, report.missing), (0, 0));
         assert_eq!(device.body(&lost).as_deref(), Some("ONLY ADA WROTE THIS"));
         assert_eq!(device.body(&after).as_deref(), Some("x"));
         let text = device.body(&note).unwrap();
@@ -1677,14 +1671,6 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
         text.contains("ADA went on") && text.contains("Twice"),
         "{text}"
     );
-}
-
-/// As if an editor had waited a day for an owner to bring back what the server lost.
-fn a_day_later(device: &mut Device) {
-    let space = device.space();
-    let value = space.sync_value("give_back").unwrap();
-    assert!(value.is_some_and(|v| v.starts_with("later:")));
-    space.set_sync_value("give_back", Some("later:0")).unwrap();
 }
 
 /// The server goes back to a backup, and everyone who had what it lost comes back.
@@ -1710,12 +1696,6 @@ fn restored(owner_first: bool) {
     edit(&mut laptop, &note, "Start. ADA WENT ON. GRACE TOO.");
     for _ in 0..2 {
         settle(&mut [&mut laptop, &mut pad, &mut vera, &mut mac, &mut phone]);
-    }
-    for device in [&mut laptop, &mut vera] {
-        if device.space().sync_value("give_back").unwrap().is_some() {
-            a_day_later(device);
-        }
-        device.sync();
     }
     settle(&mut [&mut laptop, &mut pad, &mut vera, &mut mac, &mut phone]);
     for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera] {
@@ -1755,7 +1735,6 @@ fn what_nobody_brings_back_is_written_again_once() {
     garden.server.restore(Some(&backup));
     settle(&mut [&mut laptop, &mut pad, &mut vera]);
     for device in [&mut laptop, &mut pad, &mut vera] {
-        a_day_later(device);
         device.sync();
     }
     settle(&mut [&mut laptop, &mut pad, &mut vera]);
@@ -1773,6 +1752,91 @@ fn what_nobody_brings_back_is_written_again_once() {
         );
         assert_eq!(device.body(&new).as_deref(), Some("ONLY ADA WROTE THIS."));
     }
+}
+
+/// Two editors wrote one on top of the other, and no owner had it. A reader had it too.
+#[test]
+fn what_editors_wrote_on_each_other_comes_back_whole() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.\n- [ ] Water the plants\n");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    let zoe = Somebody::new();
+    let (dir, url) = (garden.dir.path().to_owned(), garden.server.url());
+    let mut reader = zoe.device(&dir, &url, "Zoe", "zoe");
+    register("Zoe", &reader);
+    let link = mac.new_invite(Role::Reader, None);
+    reader.accept(&link);
+    mac.sync();
+    mac.sync();
+    reader.bring(&dir, &garden.id);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    let backup = dir.join("backup");
+    garden.server.backup(&backup);
+    let one = "Start.\n- [ ] Water the plants\nVERA WROTE.\n";
+    edit(&mut vera, &note, one);
+    vera.sync();
+    laptop.sync();
+    // The same words again, on purpose.
+    let two = format!("{one}GRACE WENT ON.\n- [ ] Water the plants\n");
+    edit(&mut laptop, &note, &two);
+    laptop.sync();
+    reader.sync();
+    vera.sync();
+    garden.server.restore(Some(&backup));
+    laptop.sync();
+    let three = format!("{two}AND MORE.\n");
+    edit(&mut laptop, &note, &three);
+    settle(&mut [&mut laptop, &mut vera, &mut mac, &mut phone, &mut pad]);
+    reader.sync();
+    let all = [
+        &mut mac,
+        &mut phone,
+        &mut laptop,
+        &mut pad,
+        &mut vera,
+        &mut reader,
+    ];
+    for device in all {
+        let report = device.sync();
+        assert_eq!((report.waiting, report.missing), (0, 0), "{}", device.name);
+        assert_eq!(
+            device.body(&note).as_deref(),
+            Some(three.as_str()),
+            "{}",
+            device.name
+        );
+    }
+    assert_eq!(dump(mac.space()), dump(reader.space()));
+}
+
+/// Whoever wrote what was lost comes back days after the others wrote it again, with more.
+#[test]
+fn an_owner_who_comes_back_late_repeats_nothing() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start. ADA WENT ON.");
+    settle(&mut [&mut mac, &mut laptop, &mut vera]);
+    // Only she has this, and it was not sent.
+    edit(&mut mac, &note, "Start. ADA WENT ON. OFFLINE.");
+    garden.server.restore(Some(&backup));
+    settle(&mut [&mut laptop, &mut vera, &mut pad]);
+    edit(&mut vera, &note, "VERA. Start. ADA WENT ON.");
+    settle(&mut [&mut vera, &mut laptop, &mut pad]);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera] {
+        assert_eq!(device.sync().waiting, 0);
+        let text = device.body(&note);
+        assert_eq!(text.as_deref(), Some("VERA. Start. ADA WENT ON. OFFLINE."));
+    }
+    assert_eq!(dump(mac.space()), dump(vera.space()));
 }
 
 /// The first half of the Loro peers an account writes with.
@@ -1849,6 +1913,8 @@ fn an_editor_who_says_two_things_stops_no_colleague() {
         let report = device.try_sync().unwrap();
         assert_eq!(device.body(&other).as_deref(), Some("HONEST WORK"));
         assert!(report.waiting > 0, "it is told that something waits");
+        let due = device.space().sync_held_is_due(Timestamp(0)).unwrap();
+        assert!(!due, "it is not tried again until the note changes");
     }
     // Nor for whoever starts from a snapshot.
     mac.compact();
