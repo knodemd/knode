@@ -1067,5 +1067,31 @@ fn turning_sync_on_reads_the_links_to_a_shared_title_again() {
         .unwrap();
     assert_eq!((target(&space), named(&space)), (older, older));
     assert_eq!(space.links_from(&source.id).unwrap().len(), 1);
+
+    space.disable_sync().unwrap();
+    assert_eq!((target(&space), named(&space)), (newer.id, newer.id));
     assert_eq!(last_change(&space), before);
+}
+
+/// The same for a link by path, which means the end of several.
+#[test]
+fn turning_sync_on_reads_the_links_to_a_shared_path_again() {
+    let (_dir, mut space) = new_space();
+    let at = |path: &str| Properties::from([("markdown.path".to_string(), path.to_string())]);
+    let newer = space
+        .create_node_with_properties(NewNode::note("One", ""), &at("Work/App/Plan.md"), &ada())
+        .unwrap();
+    let source = space
+        .create_node(NewNode::note("Index", "see [[app/plan]]"), &ada())
+        .unwrap();
+    let older = NodeId::parse("01JB7Q9W8K3M2N4P5R6S7T8V9X").unwrap();
+    space
+        .import_node(imported(older, "Two", ""), &at("Home/app/plan.md"), &ada())
+        .unwrap();
+    let target = |space: &Space| space.links_from(&source.id).unwrap()[0].to;
+    assert_eq!(target(&space), newer.id);
+    space
+        .enable_sync(&space.manifest().id.clone(), true)
+        .unwrap();
+    assert_eq!(target(&space), older);
 }

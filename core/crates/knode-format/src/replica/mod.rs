@@ -383,6 +383,7 @@ impl Space {
                                                        UNION SELECT device FROM sync_members
                                                        UNION SELECT device FROM sync_left);",
         )?;
+        crate::space::resolve_shared_names_again(&tx)?;
         tx.commit()?;
         Ok(())
     }

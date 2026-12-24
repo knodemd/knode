@@ -1,7 +1,7 @@
 //! [`Space`]: an open `.knode` package.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1608,23 +1608,48 @@ fn resolve_again_near(
 }
 
 /// Reads again the links that could mean several nodes, once which of them is the oldest is decided
-/// another way (see [`OLDEST`]).
+/// another way (see [`OLDEST`]): the links to a node that shares its title, or the end of its path.
 pub(crate) fn resolve_shared_names_again(tx: &Transaction<'_>) -> Result<()> {
-    let sources: Vec<(String, i64, i64)> = {
+    let mut shared: BTreeSet<String> = {
         let mut stmt = tx.prepare(
-            "SELECT DISTINCT s.id, s.updated_by, s.updated_at FROM links l
-             JOIN nodes s ON s.id = l.source_id
-             JOIN nodes t ON t.id = l.target_id
-             WHERE l.kind = ?1
-               AND (s.body LIKE '%[[%/%]]%'
-                    OR EXISTS (SELECT 1 FROM nodes o
-                               WHERE o.title_key = t.title_key AND o.id <> t.id))",
+            "SELECT id FROM nodes WHERE title_key IN
+                 (SELECT title_key FROM nodes GROUP BY title_key HAVING count(*) > 1)",
         )?;
-        let rows = stmt.query_map([link_kinds::MENTIONS], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    // A link by path has a folder at least, so it only means several when they share that too.
+    let mut ends: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    {
+        let mut stmt = tx.prepare("SELECT node_id, value FROM properties WHERE key = ?1")?;
+        let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+        while let Some(row) = rows.next()? {
+            let key = path_key(&row.get::<_, String>(1)?);
+            let end = match key.rmatch_indices('/').nth(1) {
+                Some((at, _)) => key[at + 1..].to_owned(),
+                None => key,
+            };
+            ends.entry(end).or_default().push(row.get(0)?);
+        }
+    }
+    shared.extend(ends.into_values().filter(|ids| ids.len() > 1).flatten());
+
+    let mut sources = BTreeSet::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT s.id, s.updated_by, s.updated_at FROM links l
+             JOIN nodes s ON s.id = l.source_id WHERE l.target_id = ?1 AND l.kind = ?2",
+        )?;
+        for id in &shared {
+            let rows = stmt.query_map(params![id, link_kinds::MENTIONS], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            for row in rows {
+                let source: (String, i64, i64) = row?;
+                sources.insert(source);
+            }
+        }
+    }
     for (source, prov, at) in sources {
         refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
     }
