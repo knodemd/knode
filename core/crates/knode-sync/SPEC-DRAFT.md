@@ -386,12 +386,24 @@ there, signed in by the key of the person. When the server was put back from a b
 the log, the updates and the files that the server lost. It reads every update there is and compares. If the server lacks one
 this device had applied, of any device, it goes on under a new id and sends its whole state as updates: a snapshot
 would last only until somebody puts another in its place. From then on it does not say that it had the updates that were
-lost, so nothing it writes waits for them. Of what an editor sends that way, the text other people wrote and the server
-does not have goes as written by the editor: nobody else can vouch for it, and if its author comes back too, a
-note may have that text twice. An owner or an admin sends it as it was. A reader sends nothing.
+lost, so nothing it writes waits for them. An owner or an admin sends the texts as they were. A reader sends nothing.
+An editor leaves out the text other people wrote and the server does not have, because nobody else can vouch
+for it; what the editor wrote on top of it goes, and is kept apart on the others until that comes (below). After a day
+the editor reads the server again and sends what is still missing as written by them, but not what is in the note
+already because someone else did the same. If its author or an owner comes back later still, a note may have
+that text twice.
 A server can say at any time that it was put back: a device believes it once an hour at most, and all it
 gets is the same content again. The order in which devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
+
+On a server, a change of a text that builds on operations that are not here, or that has some of another person its signer
+may not bring, does not hold back its update. It is kept apart, with who signed it, and the rest is applied. It is tried
+again in every round, as from that signer, and forgotten after 30 days or when the note is erased for good. Meanwhile it
+counts as an update that waits: a snapshot ends before it for two days, so a new device reads that update itself. In a space
+of one person, and in a folder, where a snapshot takes the place of the updates, the whole update waits.
+
+When someone is let in, an admin's device makes a snapshot: what was written before they were in the space may build on
+operations under their mark, which only an owner or an admin can bring.
 
 An owner can delete a space from a server for good. The server answers `space_deleted` to whoever was
 in it, and refuses its id from then on. That is not a loss, so no device gives it back: each keeps its
@@ -440,7 +452,8 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 - A member can send updates that wait for something that never comes. They stop no other update and no
   snapshot, but the devices say that something is waiting.
 - A member with a changed program can write two different texts under one of their own Loro peers, from two
-  devices. Which one a device keeps depends on which came first, and what others write on top may wait on some.
+  devices. Which one a device keeps depends on which came first, and what others write on top in that note may wait
+  on some. The rest of what they write does not.
 - A text that ended the program each of the three times it was merged is left out on that device. The round says so.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.

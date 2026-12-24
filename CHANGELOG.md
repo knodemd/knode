@@ -73,6 +73,8 @@ belongs to, newest first.
 - **No editor can silence a colleague**: someone who can write in a space, with a changed program, cannot make
   what others write stop reaching the rest, write under their name, or make their devices send everything again. This
   also holds after a server is put back from a backup, when what only an editor still has reaches everyone.
+- **A server put back from a backup repeats no text**: only an owner or an admin can bring back what other
+  people wrote. Editors wait a day for one of them, and then write again only what is still missing.
 - **Erasing a note for good also clears it from changes that were still waiting** on your devices.
 - **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
   with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
