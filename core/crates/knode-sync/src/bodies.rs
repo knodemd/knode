@@ -1,6 +1,7 @@
 //! Node bodies as Loro documents, for the replicated state of a space.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
@@ -8,6 +9,8 @@ use knode_format::replica::Bodies;
 use loro::{ExportMode, ID, IdSpan, LoroDoc, VersionVector};
 use sha2::{Digest, Sha256};
 
+use crate::gate::{self, Doc, guarded};
+use crate::trying::{Trying, Turn};
 use crate::{BODY, set_text};
 
 /// Changes of more bytes than this are merged in pieces.
@@ -22,6 +25,8 @@ const PIECE: i32 = 16 * 1024;
 pub struct LoroBodies {
     /// Where each peer of this run left its document.
     ends: HashMap<u64, i32>,
+    /// What is being merged, for the next run if this one ends in the middle.
+    trying: Trying,
 }
 
 fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
@@ -29,6 +34,17 @@ fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
 }
 
 impl LoroBodies {
+    /// Notes in this file what is being merged, so an update that ends the program is not merged
+    /// again as soon as it starts. Reads what the last run left there.
+    pub(crate) fn note_in(&mut self, file: PathBuf) {
+        self.trying.open(file);
+    }
+
+    /// Whether changes had to wait since this was last asked, as the program ended with them.
+    pub(crate) fn put_off(&mut self) -> bool {
+        self.trying.put_off()
+    }
+
     /// Cuts changes of a text into pieces of about `limit` bytes at most, each one after what it
     /// builds on. `doc` is the document with the changes in it.
     pub(crate) fn cut(
@@ -37,7 +53,7 @@ impl LoroBodies {
         changes: &[u8],
         limit: usize,
     ) -> knode_format::Result<Vec<Vec<u8>>> {
-        let all = LoroDoc::new();
+        let all = Doc::new();
         all.detach();
         all.import(doc).map_err(invalid)?;
         let meta = LoroDoc::decode_import_blob_meta(changes, false).map_err(invalid)?;
@@ -79,8 +95,8 @@ impl LoroBodies {
         Ok(out)
     }
 
-    fn load(&self, doc: Option<&[u8]>) -> knode_format::Result<LoroDoc> {
-        let loaded = LoroDoc::new();
+    fn load(&self, doc: Option<&[u8]>) -> knode_format::Result<Doc> {
+        let loaded = Doc::new();
         if let Some(doc) = doc {
             loaded.import(doc).map_err(invalid)?;
         }
@@ -127,7 +143,7 @@ fn merge_in_pieces(
     changes: &[u8],
 ) -> knode_format::Result<bool> {
     // Only the operations, without the text they make.
-    let all = LoroDoc::new();
+    let all = Doc::new();
     all.detach();
     for part in old.into_iter().chain([changes]) {
         if all.import(part).map_err(invalid)?.pending.is_some() {
@@ -152,8 +168,9 @@ fn merge_in_pieces(
     Ok(true)
 }
 
-impl Bodies for LoroBodies {
-    fn edit(
+/// The same as [`Bodies`], for documents that Loro can read.
+impl LoroBodies {
+    fn edit_text(
         &mut self,
         doc: Option<&[u8]>,
         text: &str,
@@ -183,8 +200,8 @@ impl Bodies for LoroBodies {
         Ok(Some((all, changes)))
     }
 
-    fn start(&mut self, seed: &str, text: &str) -> knode_format::Result<Vec<u8>> {
-        let doc = LoroDoc::new();
+    fn start_text(&self, seed: &str, text: &str) -> knode_format::Result<Vec<u8>> {
+        let doc = Doc::new();
         // The peer stands for the note and its text, so it never makes two different operations.
         let hash = Sha256::digest(seed.as_bytes());
         let peer = hash[..8].iter().fold(0, |n, b| n << 8 | u64::from(*b));
@@ -194,12 +211,12 @@ impl Bodies for LoroBodies {
         doc.export(ExportMode::Snapshot).map_err(invalid)
     }
 
-    fn merge(
-        &mut self,
-        doc: Option<&[u8]>,
+    /// Merges changes that [`gate::checked`] let through.
+    fn merge_checked(
+        &self,
+        old: Option<&[u8]>,
         changes: &[u8],
     ) -> knode_format::Result<Option<Vec<u8>>> {
-        let old = doc;
         let doc = self.load(old)?;
         if changes.len() <= BIG_CHANGE {
             if doc.import(changes).map_err(invalid)?.pending.is_some() {
@@ -208,17 +225,62 @@ impl Bodies for LoroBodies {
         } else if !merge_in_pieces(&doc, old, changes)? {
             return Ok(None);
         }
-        doc.export(ExportMode::Snapshot).map(Some).map_err(invalid)
+        let whole = doc.export(ExportMode::Snapshot).map_err(invalid)?;
+        // One that cannot be opened again would take the note with it.
+        if self.load(Some(&whole))?.get_text(BODY).to_string() != doc.get_text(BODY).to_string() {
+            return Err(invalid("the document is not the same once it is saved"));
+        }
+        Ok(Some(whole))
+    }
+}
+
+impl Bodies for LoroBodies {
+    fn edit(
+        &mut self,
+        doc: Option<&[u8]>,
+        text: &str,
+    ) -> knode_format::Result<Option<(Vec<u8>, Vec<u8>)>> {
+        guarded(|| self.edit_text(doc, text))
+    }
+
+    fn start(&mut self, seed: &str, text: &str) -> knode_format::Result<Vec<u8>> {
+        guarded(|| self.start_text(seed, text))
+    }
+
+    fn merge(
+        &mut self,
+        doc: Option<&[u8]>,
+        changes: &[u8],
+    ) -> knode_format::Result<Option<Vec<u8>>> {
+        let name = Trying::name(changes);
+        match self.trying.start(&name) {
+            Turn::Now => {}
+            // As one that builds on changes that are not here: it stays, and others go on.
+            Turn::Later => return Ok(None),
+            Turn::Never => {
+                return Err(invalid(
+                    "the program ended each time it merged these changes",
+                ));
+            }
+        }
+        let merged = guarded(|| {
+            let changes = gate::checked(changes).map_err(invalid)?;
+            self.merge_checked(doc, &changes)
+        });
+        self.trying.end(&name);
+        merged
     }
 
     fn text(&mut self, doc: &[u8]) -> knode_format::Result<String> {
-        Ok(self.load(Some(doc))?.get_text(BODY).to_string())
+        guarded(|| Ok(self.load(Some(doc))?.get_text(BODY).to_string()))
     }
 
     fn version(&mut self, doc: &[u8]) -> knode_format::Result<String> {
-        // Only the head of the document, without its text.
-        let meta = LoroDoc::decode_import_blob_meta(doc, false).map_err(invalid)?;
-        Ok(BASE64.encode(meta.partial_end_vv.encode()))
+        guarded(|| {
+            // Only the head of the document, without its text.
+            let meta = LoroDoc::decode_import_blob_meta(doc, false).map_err(invalid)?;
+            Ok(BASE64.encode(meta.partial_end_vv.encode()))
+        })
     }
 
     fn has_seen(&self, seen: &str, version: &str) -> bool {
