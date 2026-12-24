@@ -122,8 +122,8 @@ struct SyncPane: View {
     }
 
     private var links: some View {
-        KSettingsSection(String(localized: "Links to notes")) {
-            KExplanation(String(localized: "Whoever has one of these links can read its note."))
+        KSettingsSection(String(localized: "Links anyone can open")) {
+            KExplanation(String(localized: "Whoever has one of these links can read what it shows, without an account. Stopping one does not take back what somebody already opened."))
             ForEach(sync.sharedNotes) { note in
                 KHairline()
                 SharedNoteRow(sync: sync, note: note)

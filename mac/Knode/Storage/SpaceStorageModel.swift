@@ -14,23 +14,28 @@ final class SpaceStorageModel {
 
     let spaceID: Space.ID
     private(set) var summary: StorageSummary?
+    /// What it takes on its server, when it goes through one.
+    private(set) var cloud: CloudStorage?
     private(set) var isBusy = false
     var errorMessage: String?
 
     @ObservationIgnored private let storage: any SpaceStorage
     @ObservationIgnored private let attachments: (any AttachmentStore)?
     @ObservationIgnored private let media: (any SpaceMediaStore)?
+    @ObservationIgnored private let askCloud: @MainActor () async -> CloudStorage?
     @ObservationIgnored private let showNode: @MainActor (Node.ID) async -> Void
 
     init(
         space: Space.ID, storage: any SpaceStorage, attachments: (any AttachmentStore)?,
         media: (any SpaceMediaStore)? = nil,
+        cloud: @escaping @MainActor () async -> CloudStorage? = { nil },
         show: @escaping @MainActor (Node.ID) async -> Void = { _ in }
     ) {
         spaceID = space
         self.storage = storage
         self.attachments = attachments
         self.media = media
+        askCloud = cloud
         showNode = show
     }
 
@@ -56,6 +61,8 @@ final class SpaceStorageModel {
 
     func load() async {
         await busy { self.summary = try await self.storage.storageSummary(top: Self.top, in: self.spaceID) }
+        // After the sizes here: a server that does not answer hides none of them.
+        cloud = await askCloud()
     }
 
     /// Opens the node of a file in the main window.

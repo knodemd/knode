@@ -37,6 +37,7 @@
 		0DB20D411383100E4F3D4A60 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */; };
 		0F63CE321465070BF6291AAE /* GeistMono.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 35E25ECA95918FB4D2577300 /* GeistMono.ttf */; };
 		117379D1D3A64B14F0C38DE6 /* CalendarClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39ACE82F855C69F23EB7C718 /* CalendarClient.swift */; };
+		1320EF5FC4C90176779B2C0E /* SpaceLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8876BDD0CFC7350F3191B258 /* SpaceLinks.swift */; };
 		13637BD5CACA1844F3D01457 /* MediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5400AE77B11BD54D18313A0 /* MediaTests.swift */; };
 		138B4E9F7F71A2FE1C284E2B /* KTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16F0498F04B0BEBD7864E40B /* KTheme.swift */; };
 		14C56F7C8D688FF1F9B6C69A /* SearchIndexModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91FB22CDB5F3F7954955E115 /* SearchIndexModel.swift */; };
@@ -419,6 +420,7 @@
 		85D57C8ED95FEFCA061F463B /* Whisper */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Whisper; path = Packages/Whisper; sourceTree = SOURCE_ROOT; };
 		882B82B396B3351993605EF3 /* ServicePhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServicePhotos.swift; sourceTree = "<group>"; };
 		8853763C1DCBD1AD788402C0 /* SourcesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourcesModel.swift; sourceTree = "<group>"; };
+		8876BDD0CFC7350F3191B258 /* SpaceLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLinks.swift; sourceTree = "<group>"; };
 		89968EB17D184B8B7CE80952 /* KButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KButtons.swift; sourceTree = "<group>"; };
 		8A619E0CD7769315DF4476D7 /* CoreText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreText.swift; sourceTree = "<group>"; };
 		8C0A2BF7F64F9B0A8F3F85F5 /* SpacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpacesTests.swift; sourceTree = "<group>"; };
@@ -855,6 +857,7 @@
 			children = (
 				3DBB9B14054CD623EE4E46AF /* CloudSync.swift */,
 				28AFF3C05843DE9BBAAD4927 /* OpenInviteModel.swift */,
+				8876BDD0CFC7350F3191B258 /* SpaceLinks.swift */,
 				EDFE6EC5746A04A7906FDB1B /* SpaceSyncViews.swift */,
 				56F3F13F904543B16B0FC5F1 /* SyncClient.swift */,
 				5C45546CB548C3C394CEB25E /* SyncModel.swift */,
@@ -1412,6 +1415,7 @@
 				2275A79CB9C472697E3B7761 /* SpaceFoldersModel.swift in Sources */,
 				DFCC81DD5422634CEAAB163B /* SpaceFoldersView.swift in Sources */,
 				60591192F820836A19AE842D /* SpaceLibrary.swift in Sources */,
+				1320EF5FC4C90176779B2C0E /* SpaceLinks.swift in Sources */,
 				179AF48FFAEFFC495ED46A42 /* SpaceManifest.swift in Sources */,
 				B479DA7CE6726A34FC4F0A07 /* SpaceMedia.swift in Sources */,
 				191C4A75B9850FBF788D1846 /* SpaceMediaView.swift in Sources */,

@@ -317,8 +317,8 @@ struct CarrierScreen: View {
             } else if problem == nil { ProgressView().frame(maxWidth: .infinity) }
         } header: { Text("Your devices there") }
         Section {
-            NavigationLink { NoteLinksScreen(carrier: carrier) } label: { KLabel("Links to notes", glyph: .link) }
-        } footer: { Group { Text("Notes that anyone with their link can read.") }.kMeta() }
+            NavigationLink { NoteLinksScreen(carrier: carrier) } label: { KLabel("Links anyone can open", glyph: .link) }
+        } footer: { Group { Text("Notes and spaces that anyone with their link can read.") }.kMeta() }
     }
 
     private func load() async {

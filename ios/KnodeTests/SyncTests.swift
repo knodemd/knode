@@ -361,6 +361,23 @@ struct SyncTests {
         #expect(fake.calls.contains("stopSharing l1"))
     }
 
+    @Test func aLinkToASpaceSaysWhatItShowsBefore() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let shows = try await app.sync.previewLink(to: app.space.id, everything: false)
+        #expect((shows.notes, shows.leftOut) == (3, 2))
+        #expect(fake.calls.contains("preview false"))
+        let made = try await app.sync.share(app.space.id, name: "Garden", everything: false, days: 1)
+        #expect(fake.calls.contains("shareSpace false 86400"))
+        fake.set {
+            $0.links = [NoteLink(id: made.id, createdAt: 1, expiresAt: nil)]
+            $0.storage = CloudStorage(space: 9, yours: 9, countsForYou: true, used: 95, limit: 100, almostFull: true)
+        }
+        #expect(try await app.sync.sharedNotes(on: app.sync.servers[0]).map(\.title) == ["All the notes of Garden"])
+        #expect(await app.sync.cloudStorage(of: app.space.id)?.almostFull == true)
+    }
+
     @Test func stoppingTheLastWayKeepsThePhraseAndTheSpaces() async throws {
         let test = try TestLibrary()
         let (fake, secrets) = (FakeSync(), MemorySecrets())

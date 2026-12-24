@@ -15,6 +15,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         var people: [TeamPerson] = []
         var invites: [TeamInvite] = []
         var links: [NoteLink] = []
+        var storage: CloudStorage?
         var devices: [SyncDevice] = []
         var authors: [ChangeAuthor] = []
         var hasAccount = false
@@ -114,6 +115,15 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         try did("share")
         return NewNoteLink(id: "l1", link: "https://notes.example.com/s/l1#key")
     }
+    func previewSpaceLink(space: KnodeSpace, everything: Bool) throws -> SpaceLinkContents {
+        try did("preview", "\(everything)")
+        return SpaceLinkContents(name: "Garden", notes: 3, leftOut: everything ? 0 : 2, tooLarge: false)
+    }
+    func shareSpace(space: KnodeSpace, everything: Bool, expiresIn: Int64?) throws -> NewNoteLink {
+        try did("shareSpace", "\(everything) \(expiresIn ?? 0)")
+        return NewNoteLink(id: "l2", link: "https://notes.example.com/s/l2#key")
+    }
+    func cloudStorage(space: KnodeSpace) throws -> CloudStorage? { try did("cloudStorage").storage }
     func sharedNotes() throws -> [NoteLink] { try did("links").links }
     func signOut(device: String) throws { try did("signOut", device) }
     func spaces() throws -> [CarriedSpace] { try did("spaces").spaces }

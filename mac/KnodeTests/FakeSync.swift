@@ -10,6 +10,7 @@ final class FakeSync: SyncClient {
     var teams: [String: Team] = [:]
     var pending: [TeamInvite] = []
     var shared: [SharedNote] = []
+    var storage: CloudStorage?
     var machines = [
         SyncDevice(id: "d1", name: "Mac", createdAt: 1_790_000_000, lastSeenAt: nil, current: true),
         SyncDevice(id: "d2", name: "iPhone", createdAt: 1_790_100_000, lastSeenAt: 1_790_200_000, current: false),
@@ -248,6 +249,19 @@ final class FakeSync: SyncClient {
         shared.append(SharedNote(id: "s1", carrier: carrier, title: "Plan", space: nil, node: note, createdAt: 1_790_000_000, expiresAt: seconds.map { 1_790_000_000 + $0 }))
         return NewNoteLink(id: "s1", link: "https://knode.example.com/s/s1#a2V5")
     }
+
+    func previewLink(to space: URL, project: Node.ID?, everything: Bool) throws -> SpaceLinkContents {
+        SpaceLinkContents(name: project ?? "Work", notes: 12, leftOut: everything ? 0 : 340, tooLarge: false)
+    }
+
+    func share(_ space: URL, project: Node.ID?, everything: Bool, seconds: Int64?, through carrier: String) throws -> NewNoteLink {
+        try note("share_space", "\(project ?? "all") \(everything) \(seconds.map(String.init) ?? "always") \(carrier)")
+        shared.append(SharedNote(id: "s2", carrier: carrier, shows: project == nil ? "space" : "project", title: "Work", space: space.path, node: project,
+                                 createdAt: 1_790_000_000, expiresAt: seconds.map { 1_790_000_000 + $0 }))
+        return NewNoteLink(id: "s2", link: "https://knode.example.com/s/s2#a2V5")
+    }
+
+    func cloudStorage(of space: URL) throws -> CloudStorage? { storage }
 
     func sharedNotes(of carrier: String) throws -> [SharedNote] {
         if let failure = failures["shared"] { throw failure }

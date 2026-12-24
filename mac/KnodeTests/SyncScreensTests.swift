@@ -145,6 +145,9 @@ struct SyncScreensTests {
         try sheet("share-note", ShareNoteSheet(sync: bench.sync, note: "n1", title: "Plan", space: bench.space("Work"), close: {}))
         try sheet("share-note-link", height: 560, ShareNoteSheet(sync: bench.sync, note: "n1", title: "Plan", space: bench.space("Work"), close: {},
                                                     made: NewNoteLink(id: "s1", link: "https://knode.example.com/s/s1#a2V5")))
+        let projects = [ProjectSummary(id: "p1", title: "Orchard", parent: nil, notes: 3, projects: 0)]
+        try sheet("share-space", height: 560, ShareSpaceSheet(sync: bench.sync, space: bench.space("Work"), name: "Work", projects: projects, close: {},
+                                                              contents: SpaceLinkContents(name: "Work", notes: 12, leftOut: 340, tooLarge: false)))
         await bench.clean()
     }
 

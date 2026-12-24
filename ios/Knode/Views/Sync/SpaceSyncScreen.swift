@@ -11,6 +11,8 @@ struct SpaceSyncScreen: View {
     @State private var changesKey = false
     @State private var addsServer = false
     @State private var invites = false
+    @State private var links = false
+    @State private var storage: CloudStorage?
 
     private var sync: SyncCenter { model.sync }
 
@@ -34,7 +36,9 @@ struct SpaceSyncScreen: View {
                             if waiting > 0, sync.role(in: space.id)?.runsPeople == true { Text("\(waiting) waiting").kMeta() }
                         }
                     }
+                    Button { links = true } label: { KLabel("Let anyone read it…", glyph: .link) }
                 }
+                if let storage { room(storage) }
             } else if !isOver(status) {
                 Section {
                     Button { invites = true } label: { KLabel("Invite someone…", glyph: .people) }
@@ -45,6 +49,8 @@ struct SpaceSyncScreen: View {
         .navigationTitle(space.name)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $explainsICloud) { ICloudIntro(space: space).environment(model).knodeStyle() }
+        .sheet(isPresented: $links) { NewSpaceLinkView(space: space).environment(model).knodeStyle() }
+        .task(id: carrier?.id) { storage = carrier?.isServer == true ? await sync.cloudStorage(of: space.id) : nil }
         .sheet(isPresented: $addsServer) { ServerSetupView(space: space).environment(model).knodeStyle() }
         .sheet(isPresented: $invites) { NavigationStack { InviteView(space: space) }.environment(model).knodeStyle() }
         .confirmationDialog("Stop syncing “\(space.name)” here?", isPresented: $stops, titleVisibility: .visible) {
@@ -116,6 +122,24 @@ struct SpaceSyncScreen: View {
             detail(.warning, Text("Something in this space can't travel. Everything else does."))
         }
     }
+
+    /// What it takes on the server, and what is left there.
+    private func room(_ storage: CloudStorage) -> some View {
+        Section {
+            LabeledContent("On the server", value: Self.size(storage.space))
+        } footer: {
+            Group {
+                if let limit = storage.limit {
+                    if storage.used >= limit { Text("There is no room left there: what is new stays on this device.") }
+                    else if storage.almostFull { Text("It is almost full there: \(Self.size(storage.used)) of \(Self.size(limit)). When it is, what is new stays on this device.") }
+                    else if storage.countsForYou { Text("Encrypted. All your spaces and links there use \(Self.size(storage.used)) of \(Self.size(limit)).") }
+                    else { Text("Encrypted. You sent \(Self.size(storage.used)) of the \(Self.size(limit)) you may add to this space.") }
+                } else { Text("Encrypted. That server sets you no limit.") }
+            }.kMeta()
+        }
+    }
+
+    private static func size(_ bytes: UInt64) -> String { Int64(clamping: bytes).formatted(.byteCount(style: .file)) }
 
     private func detail(_ glyph: KGlyph, _ text: Text) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {

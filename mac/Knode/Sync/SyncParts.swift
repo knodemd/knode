@@ -150,6 +150,7 @@ enum SyncSheet: Identifiable {
     case compare(TeamModel, TeamPerson, Purpose)
     case deleteSpace(URL, name: String)
     case share(Node.ID, title: String, space: URL)
+    case shareSpace(URL, name: String, projects: [ProjectSummary])
 
     /// Why the code of a person is compared.
     enum Purpose: Hashable {
@@ -168,6 +169,7 @@ enum SyncSheet: Identifiable {
         case .compare(_, let person, _): "compare \(person.account)"
         case .deleteSpace: "delete"
         case .share(let node, _, _): "share \(node)"
+        case .shareSpace: "share space"
         }
     }
 }

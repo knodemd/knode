@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld conversations, messages and other things stay out." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld conversaciones, mensajes y otras cosas se quedan fuera."
+          }
+        }
+      }
+    },
     "%lld notes are still being indexed. Until then they are found by their words." : {
       "localizations" : {
         "en" : {
@@ -61,12 +71,52 @@
         }
       }
     },
+    "A link made on another device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace hecho en otro dispositivo"
+          }
+        }
+      }
+    },
+    "A link that is stopped shows nothing any more. Whoever opened it before may have kept the text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace detenido ya no muestra nada. Quien lo abriera antes puede haberse quedado con el texto."
+          }
+        }
+      }
+    },
+    "All the notes of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las notas de %@"
+          }
+        }
+      }
+    },
     "Checking what arrived" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comprobando lo que ha llegado"
+          }
+        }
+      }
+    },
+    "Conversations, messages and the rest too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También conversaciones, mensajes y lo demás"
           }
         }
       }
@@ -111,6 +161,36 @@
         }
       }
     },
+    "Encrypted. All your spaces and links there use %@ of %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Todos tus espacios y enlaces allí ocupan %1$@ de %2$@."
+          }
+        }
+      }
+    },
+    "Encrypted. That server sets you no limit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Ese servidor no te pone límite."
+          }
+        }
+      }
+    },
+    "Encrypted. You sent %@ of the %@ you may add to this space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Has enviado %1$@ de los %2$@ que puedes añadir a este espacio."
+          }
+        }
+      }
+    },
     "Find notes by what they mean" : {
       "localizations" : {
         "es" : {
@@ -121,12 +201,42 @@
         }
       }
     },
+    "It is almost full there: %@ of %@. When it is, what is new stays on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allí está casi lleno: %1$@ de %2$@. Cuando lo esté, lo nuevo se quedará en este dispositivo."
+          }
+        }
+      }
+    },
+    "It is not shown again, so copy it or send it now. You can stop it in the links of its server." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se vuelve a mostrar, así que cópialo o envíalo ahora. Puedes detenerlo en los enlaces de su servidor."
+          }
+        }
+      }
+    },
     "It needs a search model of %@, downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Necesita un modelo de búsqueda de %@, que se descarga una vez de huggingface.co. Aquí ocupa más o menos la mitad y no va en tus copias de seguridad. Hasta que lo actives, la búsqueda es por palabras."
+          }
+        }
+      }
+    },
+    "It shows the title and the text of %lld notes, without the attached files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
           }
         }
       }
@@ -171,12 +281,42 @@
         }
       }
     },
+    "Let anyone read it…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que cualquiera pueda leerlo…"
+          }
+        }
+      }
+    },
+    "Links anyone can open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlaces que cualquiera puede abrir"
+          }
+        }
+      }
+    },
     "Look for “dinner ideas” and find a recipe that never says dinner, also when it is in another language. It works on this device: what you write and what you search never leave it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Busca «ideas para cenar» y encuentra una receta que nunca dice cena, también si está en otro idioma. Funciona en este dispositivo: lo que escribes y lo que buscas nunca salen de él."
+          }
+        }
+      }
+    },
+    "Make one from the menu of a note, or from the sync of a space on this server, and anyone with it can read that." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea uno desde el menú de una nota, o desde la sincronización de un espacio de este servidor, y cualquiera que lo tenga podrá leerlo."
           }
         }
       }
@@ -201,6 +341,16 @@
         }
       }
     },
+    "Notes and spaces that anyone with their link can read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y espacios que puede leer cualquiera con su enlace."
+          }
+        }
+      }
+    },
     "Off" : {
       "localizations" : {
         "es" : {
@@ -217,6 +367,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activada"
+          }
+        }
+      }
+    },
+    "On the server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el servidor"
           }
         }
       }
@@ -261,12 +421,32 @@
         }
       }
     },
+    "That is too much for a link. On the Mac you can share one project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es demasiado para un enlace. En el Mac puedes compartir un solo proyecto."
+          }
+        }
+      }
+    },
     "The server that keeps the search model answered with something else (%lld). Try again later." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor que guarda el modelo de búsqueda ha respondido otra cosa (%lld). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "There is no room left there: what is new stays on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no queda sitio allí: lo nuevo se queda en este dispositivo."
           }
         }
       }
@@ -327,6 +507,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esperando una red wifi"
+          }
+        }
+      }
+    },
+    "Whoever has the link reads a copy of the notes as they are now, in a browser and without Knode. What you change later doesn't reach them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quien tenga el enlace lee una copia de las notas como están ahora, en un navegador y sin Knode. Lo que cambies después no le llega."
           }
         }
       }
@@ -825,26 +1015,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un servidor de Knode es un ordenador que llevas tú o alguien de tu confianza. Lleva tus notas entre dispositivos y personas, y no puede leerlas."
-          }
-        }
-      }
-    },
-    "A link that is stopped shows nothing any more." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un enlace detenido ya no muestra nada."
-          }
-        }
-      }
-    },
-    "A note shared from another device" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una nota compartida desde otro dispositivo"
           }
         }
       }
@@ -1912,16 +2082,6 @@
         }
       }
     },
-    "It is not shown again, so copy it or send it now. You can stop it in Links to notes." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se vuelve a mostrar: cópialo o envíalo ahora. Puedes detenerlo en Enlaces a notas."
-          }
-        }
-      }
-    },
     "It is not, or I can't ask" : {
       "localizations" : {
         "es" : {
@@ -2202,16 +2362,6 @@
         }
       }
     },
-    "Links to notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enlaces a notas"
-          }
-        }
-      }
-    },
     "List" : {
       "localizations" : {
         "es" : {
@@ -2248,16 +2398,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crear un enlace para cualquiera…"
-          }
-        }
-      }
-    },
-    "Make one from the menu of a note in a shared space, and anyone with it can read that note." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crea uno desde el menú de una nota de un espacio compartido, y cualquiera que lo tenga podrá leer esa nota."
           }
         }
       }
@@ -2498,16 +2638,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notas en Markdown, enlazadas entre sí, que se guardan solas."
-          }
-        }
-      }
-    },
-    "Notes that anyone with their link can read." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notas que puede leer cualquiera que tenga su enlace."
           }
         }
       }

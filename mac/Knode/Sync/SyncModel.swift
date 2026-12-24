@@ -452,7 +452,7 @@ final class SyncModel {
         if cloudCarrier != nil { await cloud.syncNow() }
     }
 
-    // MARK: Links to notes
+    // MARK: Read-only links
 
     func share(_ note: Node.ID, in space: URL, days: Int?, through carrier: String) async -> NewNoteLink? {
         var link: NewNoteLink?
@@ -462,6 +462,29 @@ final class SyncModel {
         await loadSharedNotes()
         return link
     }
+
+    /// The links this Mac made to a space, a project or a note of it.
+    func links(of space: URL) -> [SharedNote] {
+        let path = space.resolvingSymlinksInPath().path
+        return sharedNotes.filter { $0.space.map { URL(filePath: $0).resolvingSymlinksInPath().path } == path }
+    }
+
+    func previewLink(to space: URL, project: Node.ID?, everything: Bool) async -> SpaceLinkContents? {
+        var contents: SpaceLinkContents?
+        await perform { contents = try await self.client.previewLink(to: space, project: project, everything: everything) }
+        return contents
+    }
+
+    func share(_ space: URL, project: Node.ID?, everything: Bool, days: Int?, through carrier: String) async -> NewNoteLink? {
+        var link: NewNoteLink?
+        await perform {
+            link = try await self.client.share(space, project: project, everything: everything, seconds: days.map { Int64($0) * 86400 }, through: carrier)
+        }
+        await loadSharedNotes()
+        return link
+    }
+
+    func cloudStorage(of space: URL) async -> CloudStorage? { try? await client.cloudStorage(of: space) }
 
     func stopSharing(_ note: SharedNote) async {
         await perform {

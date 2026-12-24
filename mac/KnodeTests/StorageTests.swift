@@ -89,6 +89,21 @@ struct SpaceStorageModelTests {
         #expect(model.errorMessage == nil)
     }
 
+    @Test func saysWhatIsLeftOnTheServer() async throws {
+        let full = CloudStorage(server: "https://cloud.example.com", space: 900, yours: 100, countsForYou: true, used: 950, limit: 1000, almostFull: true)
+        #expect(full.left == 50)
+        let storage = FakeSpaceStorage(summary: summary())
+        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: nil, cloud: { full })
+        await model.load()
+        #expect(model.cloud == full)
+        // What a service from before sends still reads.
+        let old = Data(#"{"total":1,"after":2,"warnAt":3,"warn":false}"#.utf8)
+        #expect(try JSONDecoder().decode(StorageCheck.self, from: old).pastCloud == nil)
+        try Screens.render("space-storage-cloud", width: 640, height: 700) {
+            KSettingsPane { SpaceStorageSection(model: model) }
+        }
+    }
+
     @Test func changesTheLimits() async throws {
         let storage = FakeSpaceStorage(summary: summary())
         let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: nil)

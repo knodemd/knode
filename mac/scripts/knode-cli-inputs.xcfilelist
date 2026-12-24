@@ -239,6 +239,7 @@ $(SRCROOT)/../core/crates/knode-sync/src/folder.rs
 $(SRCROOT)/../core/crates/knode-sync/src/http.rs
 $(SRCROOT)/../core/crates/knode-sync/src/keys.rs
 $(SRCROOT)/../core/crates/knode-sync/src/lib.rs
+$(SRCROOT)/../core/crates/knode-sync/src/links.rs
 $(SRCROOT)/../core/crates/knode-sync/src/log.rs
 $(SRCROOT)/../core/crates/knode-sync/src/teams.rs
 $(SRCROOT)/../core/crates/knode-sync/src/transport.rs

@@ -43,6 +43,10 @@ protocol SyncClient: Sendable {
     func authors(of changes: [Int64], in space: URL) async throws -> [ChangeAuthor]
 
     func share(_ note: Node.ID, in space: URL, seconds: Int64?, through carrier: String) async throws -> NewNoteLink
+    func previewLink(to space: URL, project: Node.ID?, everything: Bool) async throws -> SpaceLinkContents
+    func share(_ space: URL, project: Node.ID?, everything: Bool, seconds: Int64?, through carrier: String) async throws -> NewNoteLink
+    /// How much a space takes on its server; `nil` when it is on none, or it does not say.
+    func cloudStorage(of space: URL) async throws -> CloudStorage?
     func sharedNotes(of carrier: String) async throws -> [SharedNote]
     func stopSharing(_ id: String, of carrier: String) async throws -> [SharedNote]
 }
@@ -243,12 +247,23 @@ struct NewNoteLink: Hashable, Sendable, Decodable {
 struct SharedNote: Hashable, Sendable, Decodable, Identifiable {
     var id: String
     var carrier: String
-    /// Only the device that made the link knows it.
+    /// `note`, `space` or `project`. Only the device that made the link knows this and the rest.
+    var shows: String?
     var title: String?
     var space: String?
     var node: String?
+    /// The note is not in the space any more, and the link still shows it.
+    var deleted: Bool?
     var createdAt: Int64
     var expiresAt: Int64?
+}
+
+/// What the link of a space shows, or would show: `share.preview`.
+struct SpaceLinkContents: Hashable, Sendable, Decodable {
+    var name: String
+    var notes: Int
+    var leftOut: Int
+    var tooLarge: Bool
 }
 
 /// Sync through Knode Service. Each call has a connection of its own: one that waits for a slow
@@ -357,6 +372,17 @@ struct ServiceSync: SyncClient {
     func share(_ note: Node.ID, in space: URL, seconds: Int64?, through carrier: String) async throws -> NewNoteLink {
         try await call("share.create", ["space": .path(space), "id": .string(note), "expires_in": seconds.map { .int($0) } ?? .null, "carrier": .string(carrier)])
     }
+
+    func previewLink(to space: URL, project: Node.ID?, everything: Bool) async throws -> SpaceLinkContents {
+        try await call("share.preview", ["space": .path(space), "project": .text(project), "everything": .bool(everything)])
+    }
+
+    func share(_ space: URL, project: Node.ID?, everything: Bool, seconds: Int64?, through carrier: String) async throws -> NewNoteLink {
+        try await call("share.create_space", ["space": .path(space), "project": .text(project), "everything": .bool(everything),
+                                              "expires_in": seconds.map { .int($0) } ?? .null, "carrier": .string(carrier)])
+    }
+
+    func cloudStorage(of space: URL) async throws -> CloudStorage? { try await call("storage.cloud", ["space": .path(space)]) }
 
     func sharedNotes(of carrier: String) async throws -> [SharedNote] { try await call("share.list", ["carrier": .string(carrier)]) }
 

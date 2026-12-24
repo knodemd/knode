@@ -44,6 +44,7 @@ struct SpaceSyncForm: View {
                 } else if sync.entry(for: space)?.isGone != true {
                     KSettingsSection(String(localized: "People")) { shareRow }
                 }
+                if !sync.sharesNotes.isEmpty { SpaceLinksSection(sync: sync, space: space, name: name) }
             }
         }
     }

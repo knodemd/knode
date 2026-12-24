@@ -787,12 +787,28 @@ final class SyncCenter {
         await drop(carrier)
     }
 
-    // MARK: Links to a note
+    // MARK: Read-only links
 
     func share(_ note: Node.ID, title: String, of space: SpaceRef.ID, days: Int?) async throws -> NewNoteLink {
         let made = try await team(space, then: false) { try $0.shareNote(space: $1, note: note, expiresIn: days.map { Int64($0) * 86_400 }) }
         book.links[made.id] = title
         return made
+    }
+
+    /// What a link to a whole space would show now.
+    func previewLink(to space: SpaceRef.ID, everything: Bool) async throws -> SpaceLinkContents {
+        try await team(space, then: false) { try $0.previewSpaceLink(space: $1, everything: everything) }
+    }
+
+    func share(_ space: SpaceRef.ID, name: String, everything: Bool, days: Int?) async throws -> NewNoteLink {
+        let made = try await team(space, then: false) { try $0.shareSpace(space: $1, everything: everything, expiresIn: days.map { Int64($0) * 86_400 }) }
+        book.links[made.id] = String(localized: "All the notes of \(name)")
+        return made
+    }
+
+    /// How much a space takes on its server; `nil` when it does not say.
+    func cloudStorage(of space: SpaceRef.ID) async -> CloudStorage? {
+        try? await team(space, then: false) { try $0.cloudStorage(space: $1) }
     }
 
     func sharedNotes(on carrier: SyncCarrierInfo) async throws -> [(link: NoteLink, title: String?)] {

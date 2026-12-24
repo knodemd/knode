@@ -17,6 +17,7 @@ struct SpaceStorageSection: View {
                 if summary.over {
                     KErrorText(String(localized: "This space is past its size limit: imports ask first, and the Photos library adds nothing new until there is room."))
                 }
+                if let cloud = model.cloud { CloudStorageRow(cloud: cloud) }
                 ForEach(model.kinds, id: \.name) { kind in
                     KHairline()
                     KSettingRow(kind.name) {
@@ -69,6 +70,32 @@ struct SpaceStorageSection: View {
             confirmTitle: String(localized: "Remove file"),
             isDestructive: true
         ) { [model] in Task { await model.remove(file) } }
+    }
+}
+
+/// What the space takes on its server, and what is left there.
+struct CloudStorageRow: View {
+    let cloud: CloudStorage
+    @Environment(\.kTheme) private var theme
+
+    var body: some View {
+        KHairline()
+        KSettingRow(String(localized: "On \(URL(string: cloud.server)?.host() ?? cloud.server)"), detail: detail) {
+            Text(StorageText.size(cloud.space)).font(KFont.ui(13, .semibold)).monospacedDigit()
+        }
+        if cloud.left == 0 {
+            KErrorText(String(localized: "There is no room left there: what is new stays on this Mac."))
+        } else if cloud.almostFull {
+            KErrorText(String(localized: "It is almost full there. When it is, what is new stays on this Mac."))
+        }
+    }
+
+    private var detail: String {
+        guard let limit = cloud.limit else { return String(localized: "Encrypted. That server sets you no limit.") }
+        let (used, most) = (StorageText.size(cloud.used), StorageText.size(limit))
+        return cloud.countsForYou
+            ? String(localized: "Encrypted. All your spaces and links there use \(used) of \(most).")
+            : String(localized: "Encrypted. You sent \(used) of the \(most) you may add to this space.")
     }
 }
 

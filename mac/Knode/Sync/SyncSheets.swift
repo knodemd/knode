@@ -19,6 +19,7 @@ struct SyncSheetView: View {
             case .compare(let team, let person, let purpose): CompareSheet(team: team, person: person, purpose: purpose, close: close)
             case .deleteSpace(let space, let name): DeleteSpaceSheet(sync: sync, space: space, name: name, close: close)
             case .share(let note, let title, let space): ShareNoteSheet(sync: sync, note: note, title: title, space: space, close: close)
+            case .shareSpace(let space, let name, let projects): ShareSpaceSheet(sync: sync, space: space, name: name, projects: projects, close: close)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -646,7 +647,7 @@ struct OpenInviteSheet: View {
     }
 }
 
-// MARK: Links to notes
+// MARK: Read-only links
 
 /// A link anyone can open to read one note.
 struct ShareNoteSheet: View {
@@ -677,7 +678,7 @@ struct ShareNoteSheet: View {
                     }
                     CopyButton(text: made.link, isSecret: true, kind: .primary)
                 }
-                KExplanation(String(localized: "It is not shown again. You can stop it here at any time."))
+                KExplanation(String(localized: "It is not shown again. You can stop it here at any time, but whoever opened it may have kept the text."))
             } else {
                 if places.count > 1 {
                     SyncField(String(localized: "Server")) {
@@ -719,14 +720,24 @@ struct SharedNoteRow: View {
     var showsTitle = true
 
     var body: some View {
-        KSettingRow(showsTitle ? note.title ?? String(localized: "A note shared from another device") : String(localized: "Made on \(SyncText.date(note.createdAt))"), detail: detail) {
+        KSettingRow(showsTitle ? title : String(localized: "Made on \(SyncText.date(note.createdAt))"), detail: detail) {
             KButton(String(localized: "Stop"), icon: .stop, size: .small) { Task { await sync.stopSharing(note) } }
                 .disabled(sync.isBusy)
         }
     }
 
+    private var title: String {
+        guard let title = note.title else { return String(localized: "A link made on another device") }
+        return switch note.shows {
+        case "space": String(localized: "All the notes of \(title)")
+        case "project": String(localized: "The project \(title)")
+        default: title
+        }
+    }
+
     private var detail: String {
         let end = note.expiresAt.map { String(localized: "Works until \(SyncText.date($0)).") } ?? String(localized: "Works until you stop it.")
-        return showsTitle ? String(localized: "Made on \(SyncText.date(note.createdAt)).") + " " + end : end
+        let gone = note.deleted == true ? [String(localized: "It was deleted here, and the link still shows it.")] : []
+        return ((showsTitle ? [String(localized: "Made on \(SyncText.date(note.createdAt)).")] : []) + [end] + gone).joined(separator: " ")
     }
 }

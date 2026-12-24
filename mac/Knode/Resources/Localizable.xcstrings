@@ -7,6 +7,16 @@
     "  %@  %@" : {
       "shouldTranslate" : false
     },
+    "%lld conversations, messages and other things stay out." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld conversaciones, mensajes y otras cosas se quedan fuera."
+          }
+        }
+      }
+    },
     "-%lld" : {
       "shouldTranslate" : false
     },
@@ -2068,6 +2078,26 @@
         }
       }
     },
+    "A link made on another device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace hecho en otro dispositivo"
+          }
+        }
+      }
+    },
+    "A link to a copy of its notes as they are now. It opens in a browser, without an account." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace a una copia de sus notas como están ahora. Se abre en un navegador, sin cuenta."
+          }
+        }
+      }
+    },
     "A link to “%@”" : {
       "localizations" : {
         "es" : {
@@ -2084,16 +2114,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un nombre nuevo para el espacio"
-          }
-        }
-      }
-    },
-    "A note shared from another device" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una nota compartida desde otro dispositivo"
           }
         }
       }
@@ -2534,6 +2554,16 @@
         }
       }
     },
+    "Adding %@ does not fit in the server of this space, which has %@ left for you. The files that do not fit stay on this Mac only." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir %1$@ no cabe en el servidor de este espacio, donde te quedan %2$@. Los archivos que no quepan se quedan solo en este Mac."
+          }
+        }
+      }
+    },
     "Adding %@ takes this space to %@, past its limit of %@. You can change the limit or remove large files in Settings > Spaces > Storage." : {
       "localizations" : {
         "es" : {
@@ -2800,6 +2830,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todos los espacios"
+          }
+        }
+      }
+    },
+    "All the notes of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las notas de %@"
           }
         }
       }
@@ -4616,6 +4656,16 @@
         }
       }
     },
+    "Conversations, messages and the rest too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También conversaciones, mensajes y lo demás"
+          }
+        }
+      }
+    },
     "Copied" : {
       "localizations" : {
         "es" : {
@@ -5388,6 +5438,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Emoji"
+          }
+        }
+      }
+    },
+    "Encrypted. All your spaces and links there use %@ of %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Todos tus espacios y enlaces allí ocupan %1$@ de %2$@."
+          }
+        }
+      }
+    },
+    "Encrypted. That server sets you no limit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Ese servidor no te pone límite."
+          }
+        }
+      }
+    },
+    "Encrypted. You sent %@ of the %@ you may add to this space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Has enviado %1$@ de los %2$@ que puedes añadir a este espacio."
           }
         }
       }
@@ -6881,6 +6961,16 @@
         }
       }
     },
+    "It is almost full there. When it is, what is new stays on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allí está casi lleno. Cuando lo esté, lo nuevo se quedará en este Mac."
+          }
+        }
+      }
+    },
     "It is an app of %@." : {
       "localizations" : {
         "es" : {
@@ -6921,12 +7011,22 @@
         }
       }
     },
-    "It is not shown again. You can stop it here at any time." : {
+    "It is not shown again. You can stop it here at any time, but whoever opened it may have kept the text." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se vuelve a mostrar. Puedes detenerlo aquí cuando quieras."
+            "value" : "No se vuelve a mostrar. Puedes detenerlo aquí cuando quieras, pero quien lo haya abierto puede haberse quedado con el texto."
+          }
+        }
+      }
+    },
+    "It is not shown again. You can stop it in Settings, under Spaces, but whoever opened it may have kept the text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se vuelve a mostrar. Puedes detenerlo en Ajustes, en Espacios, pero quien lo haya abierto puede haberse quedado con el texto."
           }
         }
       }
@@ -7021,6 +7121,16 @@
         }
       }
     },
+    "It shows the title and the text of %lld notes, without the attached files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
+          }
+        }
+      }
+    },
     "It stops bringing things into %@. Everything it brought in stays in the space, and so do your notes about it." : {
       "localizations" : {
         "es" : {
@@ -7057,6 +7167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se conectó a %@ en otro dispositivo. Este Mac no tiene ese conector, así que aquí no funciona."
+          }
+        }
+      }
+    },
+    "It was deleted here, and the link still shows it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borró aquí, y el enlace aún lo muestra."
           }
         }
       }
@@ -7943,6 +8063,16 @@
         }
       }
     },
+    "Let anyone read it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que cualquiera pueda leerlo"
+          }
+        }
+      }
+    },
     "Let in" : {
       "localizations" : {
         "es" : {
@@ -8033,6 +8163,16 @@
         }
       }
     },
+    "Links anyone can open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlaces que cualquiera puede abrir"
+          }
+        }
+      }
+    },
     "Links nobody has used" : {
       "localizations" : {
         "es" : {
@@ -8049,16 +8189,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enlaces que se perderán"
-          }
-        }
-      }
-    },
-    "Links to notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enlaces a notas"
           }
         }
       }
@@ -8209,6 +8339,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Hacer admin a %@?"
+          }
+        }
+      }
+    },
+    "Make a link…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear un enlace…"
           }
         }
       }
@@ -9588,6 +9728,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activado"
+          }
+        }
+      }
+    },
+    "On %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En %@"
           }
         }
       }
@@ -13098,6 +13248,16 @@
         }
       }
     },
+    "That is too much for a link. Share one project instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es demasiado para un enlace. Comparte un solo proyecto."
+          }
+        }
+      }
+    },
     "That recovery phrase opens none of the spaces in your iCloud. Check that it is the one of your other device." : {
       "localizations" : {
         "es" : {
@@ -13588,6 +13748,16 @@
         }
       }
     },
+    "The project %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El proyecto %@"
+          }
+        }
+      }
+    },
     "The project “%@” and its notes stay." : {
       "localizations" : {
         "es" : {
@@ -13808,6 +13978,16 @@
         }
       }
     },
+    "The text of conversations with agents, messages, events, people, photos and recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto de las conversaciones con agentes, los mensajes, los eventos, las personas, las fotos y las grabaciones."
+          }
+        }
+      }
+    },
     "The transcript failed." : {
       "localizations" : {
         "es" : {
@@ -13878,6 +14058,16 @@
         }
       }
     },
+    "The whole space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo el espacio"
+          }
+        }
+      }
+    },
     "There are no spaces on this Mac yet." : {
       "localizations" : {
         "es" : {
@@ -13904,6 +14094,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hay ningún micrófono con el que grabar."
+          }
+        }
+      }
+    },
+    "There is no room left there: what is new stays on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no queda sitio allí: lo nuevo se queda en este Mac."
           }
         }
       }
@@ -15351,6 +15551,16 @@
         }
       }
     },
+    "What to share" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué compartir"
+          }
+        }
+      }
+    },
     "What unlocks it, your recovery phrase, is kept in your iCloud Keychain. You can see it and copy it in Settings. Keep it somewhere else too, in case you lose all your devices." : {
       "localizations" : {
         "es" : {
@@ -15484,12 +15694,22 @@
         }
       }
     },
-    "Whoever has one of these links can read its note." : {
+    "Whoever has one of these links can read what it shows, without an account. Stopping one does not take back what somebody already opened." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quien tenga uno de estos enlaces puede leer su nota."
+            "value" : "Quien tenga uno de estos enlaces puede leer lo que muestra, sin cuenta. Detener uno no borra lo que alguien ya abrió."
+          }
+        }
+      }
+    },
+    "Whoever has the link can read a copy of the notes as they are now, in a browser and without an account. Later changes do not show." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quien tenga el enlace puede leer una copia de las notas como están ahora, en un navegador y sin cuenta. Los cambios posteriores no se ven."
           }
         }
       }

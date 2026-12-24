@@ -75,6 +75,28 @@ struct StorageCheck: Hashable, Sendable, Decodable {
     var after: Int64
     var warnAt: Int64
     var warn: Bool
+    /// What the server of the space last said, and whether the bytes would not fit there.
+    var cloud: CloudStorage?
+    var pastCloud: Bool?
+}
+
+/// How much a space takes on its server, and the limit that stops this person first:
+/// `storage.cloud`.
+struct CloudStorage: Hashable, Sendable, Decodable {
+    var server: String
+    /// Everything in the space there, encrypted.
+    var space: Int64
+    /// What this person sent of it.
+    var yours: Int64
+    /// Whether the space counts for this person's account, as it does for whoever made it.
+    var countsForYou: Bool
+    /// What counts against the limit.
+    var used: Int64
+    /// `nil` when the server has no limit.
+    var limit: Int64?
+    var almostFull: Bool
+
+    var left: Int64 { max(0, (limit ?? .max) - used) }
 }
 
 enum StorageText {
