@@ -1,5 +1,7 @@
 //! Node bodies as Loro documents, for the replicated state of a space.
 
+use std::collections::HashMap;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::Bodies;
@@ -13,19 +15,13 @@ const BIG_CHANGE: usize = 64 * 1024;
 /// How many operations, one for each character, a piece has.
 const PIECE: i32 = 16 * 1024;
 
-/// Merges bodies with Loro. One per program run: it edits as a new random Loro peer, so a space
-/// put back from an old copy never repeats an operation.
-#[derive(Debug)]
+/// Merges bodies with Loro. A Loro peer of it writes in one document and in one line: a document
+/// that does not end where the peer left it, such as one put back from an old copy, one made again
+/// or one of a transaction that was given up, gets a new one. So no two operations have one name.
+#[derive(Debug, Default)]
 pub struct LoroBodies {
-    peer: u64,
-}
-
-impl Default for LoroBodies {
-    fn default() -> Self {
-        LoroBodies {
-            peer: LoroDoc::new().peer_id(),
-        }
-    }
+    /// Where each peer of this run left its document.
+    ends: HashMap<u64, i32>,
 }
 
 fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
@@ -168,10 +164,20 @@ impl Bodies for LoroBodies {
         if !new && body.to_string() == text {
             return Ok(None);
         }
-        doc.set_peer_id(self.peer).map_err(invalid)?;
         let before = doc.oplog_vv();
+        let mine = before
+            .iter()
+            .find(|(peer, end)| self.ends.get(peer) == Some(end));
+        // Without one, the document goes on with the random peer it was loaded with.
+        if let Some((peer, _)) = mine {
+            doc.set_peer_id(*peer).map_err(invalid)?;
+        }
         set_text(&body, text).map_err(invalid)?;
         doc.commit();
+        let peer = doc.peer_id();
+        if let Some(end) = doc.oplog_vv().get(&peer) {
+            self.ends.insert(peer, *end);
+        }
         let changes = doc.export(ExportMode::updates(&before)).map_err(invalid)?;
         let all = doc.export(ExportMode::Snapshot).map_err(invalid)?;
         Ok(Some((all, changes)))
@@ -209,24 +215,41 @@ impl Bodies for LoroBodies {
         Ok(self.load(Some(doc))?.get_text(BODY).to_string())
     }
 
-    fn seen(&mut self, doc: &[u8]) -> knode_format::Result<String> {
-        Ok(BASE64.encode(self.load(Some(doc))?.oplog_vv().encode()))
-    }
-
-    fn last(&mut self, changes: &[u8]) -> knode_format::Result<String> {
-        let meta = LoroDoc::decode_import_blob_meta(changes, false).map_err(invalid)?;
+    fn version(&mut self, doc: &[u8]) -> knode_format::Result<String> {
+        // Only the head of the document, without its text.
+        let meta = LoroDoc::decode_import_blob_meta(doc, false).map_err(invalid)?;
         Ok(BASE64.encode(meta.partial_end_vv.encode()))
     }
 
-    fn has_seen(&mut self, seen: &str, last: &str) -> bool {
+    fn has_seen(&self, seen: &str, version: &str) -> bool {
         let read = |text: &str| VersionVector::decode(&BASE64.decode(text).ok()?).ok();
-        matches!((read(seen), read(last)), (Some(seen), Some(last)) if seen.includes_vv(&last))
+        matches!((read(seen), read(version)), (Some(seen), Some(version)) if seen.includes_vv(&version))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_made_again_never_repeats_an_operation() {
+        let mut ada = LoroBodies::default();
+        let start = ada.start("note", "Start.").unwrap();
+        let (one, first) = ada.edit(Some(&start), "Start. One.").unwrap().unwrap();
+        let (one, second) = ada.edit(Some(&one), "Start. One. Two.").unwrap().unwrap();
+        let peers = |doc: &[u8]| ada.load(Some(doc)).unwrap().oplog_vv().len();
+        assert_eq!(peers(&one), 2, "one peer goes on in its document");
+        let (other, third) = ada.edit(Some(&start), "Start. 3.").unwrap().unwrap();
+        let (seen, last) = (ada.version(&one).unwrap(), ada.version(&other).unwrap());
+        assert!(!ada.has_seen(&seen, &last) && !ada.has_seen(&last, &seen));
+        let all = [&first, &second, &third].iter().fold(start, |doc, part| {
+            ada.merge(Some(&doc), part).unwrap().unwrap()
+        });
+        let text = ada.text(&all).unwrap();
+        assert!(text.contains("One. Two.") && text.contains('3'), "{text}");
+        let whole = ada.version(&all).unwrap();
+        assert!(ada.has_seen(&whole, &last));
+    }
 
     #[test]
     fn a_big_change_is_merged_in_pieces_and_is_the_same() {

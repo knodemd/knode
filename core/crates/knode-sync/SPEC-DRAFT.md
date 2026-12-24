@@ -24,7 +24,7 @@ and then by the value.
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
 | Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
-| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. It says what its author had seen of the text, `{"seen": [version vectors]}`. A device with edits of its own person that are not in there keeps them as a new note, which nobody else gets until it is changed. So does a device that stopped syncing and started again: it notes how each text was when it stopped, and keeps the text when it cannot tell what the purge had seen. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
+| Purge | A value that is never taken back: the node, its history, its text and its files go on every device, except what 1.3 keeps. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
@@ -50,6 +50,33 @@ A device id belongs to one living copy of a package, not to its bytes. Its name 
 It is merged as what another device wrote, at the time it was really written: the history says when
 a title or a text got its value. What has no date is older than anything with one. So the copy that
 joins last never wins by being last. A device takes in first what the carrier has.
+
+### 1.3 What may erase a text
+
+Text a person wrote on a device goes from that device only when the message that erases it proves that its
+author had been shown that text, in that note.
+
+1. A text is a document and a version of it. A document is named by `(clock, device)`, and by nothing else.
+2. A device notes, for each document, the version it last put on screen. That, and only that, is what its
+   person has seen: content that arrived for a document that is not the one shown is not seen.
+3. A purge says it: `{"seen": [[clock, device, version vector], ...]}`.
+4. A device notes, for each document, its whole version after its own last edit there. A text of its own is
+   seen when the purge has that document, at that version or past it.
+5. When sync stops, what is known of its own texts stays: the text on screen (as a hash, and what proves
+   it), and each other text whole. Starting again, or stopping again, adds to that and takes nothing away.
+   What changed since has no proof. The same text in two documents is seen in either.
+6. What is not seen, or cannot be told, becomes a new note of its author, which nobody else gets until it is
+   changed. A text that is whole inside another that is kept makes no note of its own.
+7. A deletion says which edits it had seen: for each device, the clock of its last one. Said again by a device
+   that gave way, it says the same, so an edit that is not there wins. Clocks of two devices are never
+   compared to decide that a text goes. A device that starts with a note others deleted lets it go only if
+   the state has its text.
+8. An edit goes into a document only if the device had shown all of it. Otherwise it starts another one.
+9. A Loro peer writes in one document, in one line: a document that does not end where the peer left it, gets
+   another peer. So no two operations have one name.
+10. After a purge nothing made from the note stays on the device, but its id and the versions in the purge.
+
+Nothing before this was released, so there is no reader for the older form of a purge or of the state.
 
 ### What does not travel
 
@@ -172,8 +199,8 @@ signs everything before the signature.
   of small order, with which every secret would be the same, is refused.
 - `root` is the hash of entry 1. It comes in the invitation, out of sight of the carrier.
 - A device believes a log whose first entry its person signed, or that has a `join` its person
-  signed. It keeps the log it last saw. One that is shorter gets its end back; one that differs, or
-  an entry that breaks a rule, stops the space and says so.
+  signed. It keeps the log it last saw. One that is shorter gets its end back; one that differs,
+  an entry that breaks a rule, or one of a newer kind, stops the space and says so.
 - An update or a snapshot is taken if, where its author was in the log, they could write and its
   epoch was the one in use. A position past the end of the log means entries are being kept back:
   the update waits, and the device says so.
@@ -244,6 +271,7 @@ names that start with a dot.
 ```text
 spaces/<space id>/space.json            account, name, sealed key and entry 1, made once
 spaces/<space id>/log/<n>               entry n, 20 digits, made once
+spaces/<space id>/cut/<n>-<mark>        entry n of a branch that lost, taken out of the log
 spaces/<space id>/keys/<epoch>-<ulid>   sealed keys of later epochs; the log says which is good
 spaces/<space id>/updates/<device>/<seq>-<mark>   account, a line feed, epoch, signature and bytes
 spaces/<space id>/snapshots/<device>    account, line feed, cursor, line feed and bytes
@@ -259,14 +287,21 @@ When one number has two different updates, every device applies all there are of
 none of them is removed. Otherwise an update is removed 30 days after a snapshot that covers it was
 written and read back, but the last one of each device always stays.
 
-Something may empty the folder or put it back as it was. Each round a device looks for its own updates:
-when one it sent is neither there nor under a snapshot, it goes on as a new device and sends its whole
-state again.
+Something may empty the folder, damage it or put it back as it was. Each round a device looks for its own
+updates: the names of all, and the content of those written since the last look, or of all once a day. A
+damaged one is removed. When one it sent is neither there nor under a snapshot, it goes on as a new device
+and sends its whole state again.
 
-Another program may fill the folder, and keep one of two entries of the log two devices of the person
-made at once. An entry that does not follow the one before it is taken out, with those after it, by a
-device that knows the log before it or has that entry in the branch that lost. Only in a log nobody
-else was ever in. That program leaves a file `.mirror` in the root: when its first line changes, every
+Another program may fill the folder, and keep one of two entries of the log two devices of the person made
+at once. An entry is of the branch that lost only when the one it follows is: one this device had there, or
+gave up before, or one that follows those. Only in a log nobody else was ever in, such an entry is moved to
+`cut`, never deleted. That program takes an entry out of where it keeps its copy only when it is in `cut` with
+the same content; one that is missing for any other reason comes back, and one another device took out goes
+to `cut` here too. An entry that follows one that is not known waits, and the device goes on with the log
+before it. One of a kind the version does not know stops the space until Knode is updated. A device
+gives back every entry of its own log, whatever is in `cut`.
+
+That program leaves a file `.mirror` in the root: when its first line changes, every
 file is offered again.
 
 ## 4.1 A server as carrier
@@ -309,7 +344,9 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 ## 6. What can still go wrong
 
 - Two unrelated copies of a note, both edited before sync, show the text edited last. The other one
-  is in the history of its device only.
+  is in the history of its device only, and becomes a note there if the note is erased.
+- A title changed on two devices at once keeps the last one, and a purge does not say which title it saw.
+- A note erased while the space does not sync says nothing to the others, and comes back when it does.
 - A computer cloned whole, disk and file numbers included, as with a copy of a virtual machine,
   writes as its twin until the carrier shows it. If their updates take more than 30 days to reach
   each other, so those of one are gone when those of the other come, or if one leaves sync before
