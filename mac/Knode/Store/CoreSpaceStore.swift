@@ -82,11 +82,14 @@ public final class CoreSpaceStore: SpaceStore {
     }
 
     /// A blank title leaves the title as it is: every node has one.
-    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node {
+    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?, over base: String?) async throws -> Node {
         let core = try self.core(space)
         let author = author
         let title = title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-        return Node(try await run { try core.updateNode(id: id, title: title, body: body, by: author) })
+        return Node(try await run {
+            if let base, let body { return try core.updateNodeFrom(id: id, base: base, title: title, body: body, by: author) }
+            return try core.updateNode(id: id, title: title, body: body, by: author)
+        })
     }
 
     public func search(_ query: String, in space: Space.ID) async throws -> [NodeSummary] {

@@ -145,7 +145,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `node.create` | `space`, `title`, `body`?, `kind`? (default `note`), `tags`?, `by` | The node. |
 | `node.get` | `space`, `id` | The node, or `null` when no node has this id. |
 | `node.find_by_title` | `space`, `title` | Node summaries with this title, oldest first. Titles are compared without regard to case or extra spaces; a `[[link]]` with this title points at the first project among them, else at the first one. |
-| `node.update` | `space`, `id`, `title`?, `body`?, `kind`?, `tags`?, `version`?, `by` | The node as it is now. Fields left out stay as they are. With `version` (from `doc.open`), the new `body` is merged with what others wrote since; see Editing together. When the body was written through its document, the node also has `version` and `seen`. |
+| `node.update` | `space`, `id`, `title`?, `body`?, `kind`?, `tags`?, `version`?, `base`?, `by` | The node as it is now. Fields left out stay as they are. With `version` (from `doc.open`), the new `body` is merged with what others wrote since; see Editing together. Without it, `base` is the body the new one was written over: the two are merged line by line, and where both changed the same lines both are kept. When the body was written through its document, the node also has `version` and `seen`. |
 | `node.delete` | `space`, `id`, `by` | `null`. |
 | `link.create` | `space`, `from`, `to`, `kind`? (default `related`), `by` | The link. |
 | `link.delete` | `space`, `from`, `to`, `kind`? (default `related`), `by`? | `true` if there was such a link. `by` is recorded as who removed it; left out (by clients older than v0.2), the change is recorded as Knode's own, `system`. |

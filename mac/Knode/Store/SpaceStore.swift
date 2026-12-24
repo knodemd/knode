@@ -34,8 +34,9 @@ public protocol SpaceStore: Sendable {
     /// Creates a node and returns it.
     func createNode(in space: Space.ID, title: String, body: String) async throws -> Node
 
-    /// Changes the title, the body or both; `nil` leaves a field as it is.
-    func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node
+    /// Changes the title, the body or both; `nil` leaves a field as it is. With `base`, the body
+    /// the new one was written over, what others wrote to the note since then stays.
+    func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?, over base: String?) async throws -> Node
 
     /// Full-text search over titles and bodies, best match first.
     func search(_ query: String, in space: Space.ID) async throws -> [NodeSummary]
@@ -104,6 +105,11 @@ public protocol SpaceStore: Sendable {
 extension SpaceStore {
     public func changes() -> AsyncStream<SpaceChange> {
         AsyncStream { $0.finish() }
+    }
+
+    /// ``updateNode(_:in:title:body:over:)`` with a body that replaces whatever is there.
+    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node {
+        try await updateNode(id, in: space, title: title, body: body, over: nil)
     }
 
     /// A store lists every node unless it says otherwise.
