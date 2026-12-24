@@ -20,7 +20,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space};
@@ -280,18 +279,6 @@ impl World {
     }
 }
 
-fn server() -> Option<&'static str> {
-    static SERVER: OnceLock<Option<(cloud::Server, tempfile::TempDir, String)>> = OnceLock::new();
-    let server = SERVER.get_or_init(|| {
-        let program = cloud::program()?;
-        let dir = tempfile::tempdir().unwrap();
-        let server = cloud::Server::start(&program, &dir.path().join("data"));
-        let url = server.url();
-        Some((server, dir, url))
-    });
-    server.as_ref().map(|(_, _, url)| url.as_str())
-}
-
 fn device(
     dir: &Path,
     i: usize,
@@ -328,10 +315,10 @@ fn device(
     }
 }
 
-fn world(seed: u64) -> (World, bool) {
+fn world(seed: u64, url: Option<&str>) -> (World, bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().to_owned();
-    let url = if seed % 5 == 4 { server() } else { None };
+    let url = if seed % 5 == 4 { url } else { None };
     let ada = phrase();
     let space = Space::create(root.join("0.knode"), "Garden").unwrap();
     let id = space.manifest().id.clone();
@@ -406,9 +393,9 @@ struct Told {
     copies: BTreeSet<(usize, String)>,
 }
 
-fn run(seed: u64) -> Result<(), String> {
+fn run(seed: u64, url: Option<&str>) -> Result<(), String> {
     let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let (mut world, server) = world(seed);
+    let (mut world, server) = world(seed, url);
     let forks = seed % 5 < 2;
     let mut told = Told {
         shared: world.devices[0].alive().into_iter().collect(),
@@ -676,10 +663,13 @@ fn no_text_is_lost_and_devices_end_the_same() {
         }
         Err(_) => (1..26).collect(),
     };
+    let dir = tempfile::tempdir().unwrap();
+    let server = cloud::program().map(|p| cloud::Server::start(&p, &dir.path().join("data")));
+    let url = server.as_ref().map(cloud::Server::url);
     let mut bad = Vec::new();
     let count = seeds.len();
     for seed in seeds {
-        let done = std::panic::catch_unwind(|| run(seed));
+        let done = std::panic::catch_unwind(|| run(seed, url.as_deref()));
         if let Err(why) = done.unwrap_or_else(|_| Err("it panicked".into())) {
             println!("seed {seed}: {why}");
             bad.push(seed);
