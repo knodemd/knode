@@ -74,9 +74,6 @@ CREATE TABLE sync_aside (
     counted INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
--- The words of a deleted note go from the index at once, not when it is next merged.
-INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 1);
-
 -- What the space had before sync and is not in the replicated state yet.
 CREATE TABLE sync_base (
     n      INTEGER PRIMARY KEY,
