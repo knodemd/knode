@@ -74,12 +74,12 @@ struct PhraseEditor: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        KFieldBox(focused: focused, size: .regular) {
+        KFieldBox(focused: focused, height: 88) {
             TextField("", text: $text, prompt: Text("Paste or type the 24 words").foregroundStyle(theme.muted), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(KFont.mono(13))
                 .foregroundStyle(theme.fg)
-                .lineLimit(3...5)
+                .lineLimit(4, reservesSpace: true)
                 .padding(.vertical, KSpace.x2)
                 .focused($focused)
                 .accessibilityLabel(String(localized: "Recovery phrase"))
@@ -118,7 +118,7 @@ struct TurnOnCloudSheet: View {
     let sync: SyncModel
     let space: URL?
     let close: () -> Void
-    @State private var asksPhrase = false
+    @State var asksPhrase = false
     @State private var typed = ""
 
     var body: some View {
@@ -213,7 +213,7 @@ struct ServerSheet: View {
                 if let error = sync.errorMessage { KErrorText(error) }
                 SyncSheetActions(isBusy: sync.isBusy) {
                     if !sync.isSetUp {
-                        KButton(hasPhrase ? String(localized: "I am new here") : String(localized: "I have a recovery phrase"), kind: .ghost) { hasPhrase.toggle() }
+                        KButton(hasPhrase ? String(localized: "I am new here") : String(localized: "I have a phrase"), kind: .ghost) { hasPhrase.toggle() }
                             .disabled(sync.isBusy)
                     }
                 } trailing: {
@@ -274,7 +274,7 @@ struct FolderSheet: View {
                 if let error = sync.errorMessage { KErrorText(error) }
                 SyncSheetActions(isBusy: sync.isBusy) {
                     if !sync.isSetUp {
-                        KButton(hasPhrase ? String(localized: "I am new here") : String(localized: "I have a recovery phrase"), kind: .ghost) { hasPhrase.toggle() }
+                        KButton(hasPhrase ? String(localized: "I am new here") : String(localized: "I have a phrase"), kind: .ghost) { hasPhrase.toggle() }
                             .disabled(sync.isBusy)
                     }
                 } trailing: {
@@ -362,7 +362,7 @@ struct InviteSheet: View {
     let close: () -> Void
     @State private var role = SyncRole.editor
     @State private var days = 7
-    @State private var made: NewInvite?
+    @State var made: NewInvite?
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
@@ -659,7 +659,7 @@ struct ShareNoteSheet: View {
     let close: () -> Void
     @State private var days: Int? = 7
     @State private var carrier: String?
-    @State private var made: NewNoteLink?
+    @State var made: NewNoteLink?
 
     /// The links there are to this note.
     private var links: [SharedNote] { sync.sharedNotes.filter { $0.node == note } }

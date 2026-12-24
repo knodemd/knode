@@ -2166,7 +2166,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un espacio siempre tiene propietario. Pásaselo antes a alguien o elimínalo."
+            "value" : "Un espacio siempre tiene propietario. Pásaselo antes a alguien o bórralo."
           }
         }
       }
@@ -4153,16 +4153,6 @@
         }
       }
     },
-    "Closed" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cerrado"
-          }
-        }
-      }
-    },
     "Code" : {
       "localizations" : {
         "es" : {
@@ -4229,6 +4219,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Contraer nota"
+          }
+        }
+      }
+    },
+    "Collapsed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plegado"
           }
         }
       }
@@ -4971,7 +4971,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Eliminar %@ del servidor?"
+            "value" : "¿Borrar %@ del servidor?"
           }
         }
       }
@@ -4991,7 +4991,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminar para todos"
+            "value" : "Borrar para todos"
           }
         }
       }
@@ -5001,7 +5001,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminarlo del servidor"
+            "value" : "Borrarlo del servidor"
           }
         }
       }
@@ -5021,7 +5021,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eliminar mi cuenta"
+            "value" : "Borrar mi cuenta"
           }
         }
       }
@@ -5051,7 +5051,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "¿Eliminar tu cuenta en %@?"
+            "value" : "¿Borrar tu cuenta en %@?"
           }
         }
       }
@@ -5237,7 +5237,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lo hace todo y puede eliminar el espacio."
+            "value" : "Lo hace todo y puede borrar el espacio."
           }
         }
       }
@@ -5744,6 +5744,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Desplegar nota"
+          }
+        }
+      }
+    },
+    "Expanded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desplegado"
           }
         }
       }
@@ -6318,12 +6328,12 @@
         }
       }
     },
-    "I have a recovery phrase" : {
+    "I have a phrase" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tengo una frase de recuperación"
+            "value" : "Tengo una frase"
           }
         }
       }
@@ -6886,7 +6896,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se elimina de ahí para todos y para siempre, y no se puede volver a poner. Cada persona conserva la copia que tiene en sus dispositivos, y las copias dejan de seguirse entre sí."
+            "value" : "Se borra de ahí para todos y para siempre, y no se puede volver a poner. Cada persona conserva la copia que tiene en sus dispositivos, y las copias dejan de seguirse entre sí."
           }
         }
       }
@@ -7893,22 +7903,22 @@
         }
       }
     },
+    "Leave or delete" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir o borrar"
+          }
+        }
+      }
+    },
     "Leave the space" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Salir del espacio"
-          }
-        }
-      }
-    },
-    "Leaving" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saliendo"
           }
         }
       }
@@ -9242,16 +9252,6 @@
         }
       }
     },
-    "Not syncing any more" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya no se sincroniza"
-          }
-        }
-      }
-    },
     "Not used by any note" : {
       "localizations" : {
         "es" : {
@@ -9378,6 +9378,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se guarda nada de lo que dicen los agentes en esta carpeta, en ningún espacio. Los agentes pueden seguir guardando notas por MCP cuando pueden escribir en este espacio."
+          }
+        }
+      }
+    },
+    "Nothing answers there. Check the address and your connection." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahí no responde nada. Comprueba la dirección y tu conexión."
           }
         }
       }
@@ -9658,6 +9668,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Una vez añadido:"
+          }
+        }
+      }
+    },
+    "Once it is off sync, you can go on writing in it on your own." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando deje de sincronizarse, puedes seguir escribiendo en él por tu cuenta."
           }
         }
       }
@@ -12968,6 +12988,16 @@
         }
       }
     },
+    "Sync ended" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin sincronizar"
+          }
+        }
+      }
+    },
     "Sync is stopped: its settings on this Mac cannot be read" : {
       "localizations" : {
         "es" : {
@@ -13733,7 +13763,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El espacio será suyo: podrá sacarte de él o eliminarlo. Tú te quedas como admin. No se le pregunta antes."
+            "value" : "El espacio será suyo: podrá sacarte de él o borrarlo. Tú te quedas como admin. No se le pregunta antes."
           }
         }
       }
@@ -13743,7 +13773,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los espacios en los que solo estás tú se eliminan de ahí para siempre, y sales de los de otras personas. Las copias de tus dispositivos se quedan y dejan de sincronizarse."
+            "value" : "Los espacios en los que solo estás tú se borran de ahí para siempre, y sales de los de otras personas. Las copias de tus dispositivos se quedan y dejan de sincronizarse."
           }
         }
       }
@@ -15128,6 +15158,16 @@
         }
       }
     },
+    "Waiting for you to let them in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperan a que les dejes entrar"
+          }
+        }
+      }
+    },
     "Waiting for you to sign in in the browser" : {
       "localizations" : {
         "es" : {
@@ -15729,7 +15769,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tienes espacios con otras personas: %@. Haz propietaria de cada uno a otra persona, o elimínalo, y vuelve a intentarlo."
+            "value" : "Tienes espacios con otras personas: %@. Haz propietaria de cada uno a otra persona, o bórralo, y vuelve a intentarlo."
           }
         }
       }
@@ -15820,16 +15860,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu copia se queda en este Mac, deja de sincronizarse y puedes cambiarla. Para volver necesitas otra invitación."
-          }
-        }
-      }
-    },
-    "Your copy stays on this Mac. Once it is off sync, you can go on writing in it on your own." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu copia se queda en este Mac. Cuando deje de sincronizarse, puedes seguir escribiendo en ella por tu cuenta."
           }
         }
       }

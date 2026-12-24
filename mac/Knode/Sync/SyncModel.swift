@@ -137,6 +137,7 @@ final class SyncModel {
     func refresh() async {
         do {
             take(try await client.status())
+            if state == .serviceStopped { errorMessage = nil }
             state = .loaded
         } catch let error as ServiceError where error.meansNotRunning {
             // What was known of each space stays, such as that it can only be read.
@@ -292,12 +293,16 @@ final class SyncModel {
     @discardableResult
     func use(_ place: CarrierPlace, name: String? = nil, invite: String? = nil, phrase: String? = nil) async -> Bool {
         await perform {
-            if let phrase {
-                self.take(try await self.client.join(place, phrase: try RecoveryPhrase.read(phrase)))
-            } else {
-                let made = try await self.client.setUp(place, name: Self.trimmed(name), invite: Self.trimmed(invite))
-                self.take(made.status)
-                if let phrase = made.phrase { self.newPhrase = NewPhrase(phrase: phrase) }
+            do {
+                if let phrase {
+                    self.take(try await self.client.join(place, phrase: try RecoveryPhrase.read(phrase)))
+                } else {
+                    let made = try await self.client.setUp(place, name: Self.trimmed(name), invite: Self.trimmed(invite))
+                    self.take(made.status)
+                    if let phrase = made.phrase { self.newPhrase = NewPhrase(phrase: phrase) }
+                }
+            } catch let error as ServiceError where error.kind == "sync_unreachable" {
+                throw SyncFailure.placeUnreachable
             }
             await self.refreshCarried()
         }
@@ -477,6 +482,7 @@ final class SyncModel {
             return true
         } catch let error as ServiceError where error.meansNotRunning {
             state = .serviceStopped
+            errorMessage = SyncText.error(error)
         } catch {
             errorMessage = SyncText.error(error)
         }

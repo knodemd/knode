@@ -20,7 +20,7 @@ struct SyncPane: View {
     let spaces: [SpaceItem]
     /// Opens a space in the main window.
     var open: (URL) -> Void = { _ in }
-    @State private var showsMore = false
+    @State var showsMore = false
     @State private var link = ""
     @Environment(\.kOverlays) private var overlays
 
@@ -134,7 +134,7 @@ struct SyncPane: View {
     private var more: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
             KButton(String(localized: "More ways"), icon: showsMore ? .up : .down, kind: .ghost, size: .small) { showsMore.toggle() }
-                .accessibilityValue(showsMore ? String(localized: "Open") : String(localized: "Closed"))
+                .accessibilityValue(showsMore ? String(localized: "Expanded") : String(localized: "Collapsed"))
             if showsMore { SyncPlacesSection(sync: sync) }
         }
     }

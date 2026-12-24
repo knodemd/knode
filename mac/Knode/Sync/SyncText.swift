@@ -39,7 +39,7 @@ enum SyncText {
     @MainActor
     static func sign(of space: SyncedSpace, carrier: SyncCarrier?, cloud: CloudSync?) -> SyncSign {
         if space.isGone {
-            return SyncSign(kind: .over, title: String(localized: "Not syncing any more"),
+            return SyncSign(kind: .over, title: String(localized: "Sync ended"),
                             detail: error(kind: space.errorKind ?? "sync_gone", message: space.error))
         }
         if let problem = carrier?.error {
@@ -99,7 +99,7 @@ enum SyncText {
             notices.append(String(localized: "\(kept) changes stayed on this Mac: you made them and can only read this space now."))
         }
         if let notes = space.keptNotes, !notes.isEmpty {
-            let titles = notes.map { "“\($0.title)”" }.formatted(.list(type: .and))
+            let titles = notes.map { String(localized: "“\($0.title)”") }.formatted(.list(type: .and))
             notices.append(String(localized: "Someone erased a note you had changed. Your text is safe in \(titles), and only you have it until you change it."))
         }
         if let files = space.missingFiles, files > 0 {
@@ -159,6 +159,8 @@ enum SyncFailure: Error, Equatable, LocalizedError {
     /// The phrase typed opens none of the spaces in iCloud.
     case phraseOpensNothing
     case notAPhrase
+    /// Nothing is there yet to wait for, unlike a place already in use that stops answering.
+    case placeUnreachable
 
     var errorDescription: String? {
         switch self {
@@ -166,6 +168,7 @@ enum SyncFailure: Error, Equatable, LocalizedError {
         case .cloudNeedsConnection: String(localized: "Knode cannot reach iCloud. Connect to the internet to turn it on for the first time.")
         case .cloud(let message): message
         case .phraseOpensNothing: String(localized: "That recovery phrase opens none of the spaces in your iCloud. Check that it is the one of your other device.")
+        case .placeUnreachable: String(localized: "Nothing answers there. Check the address and your connection.")
         case .notAPhrase: String(localized: "A recovery phrase has 24 words. Paste all of them, in order.")
         }
     }

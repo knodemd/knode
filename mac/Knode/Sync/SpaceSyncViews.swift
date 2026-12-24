@@ -58,7 +58,7 @@ struct SpaceSyncForm: View {
                 }
                 .disabled(sync.isBusy)
             }
-            if entry.isGone { KExplanation(String(localized: "Your copy stays on this Mac. Once it is off sync, you can go on writing in it on your own.")) }
+            if entry.isGone { KExplanation(String(localized: "Once it is off sync, you can go on writing in it on your own.")) }
             if entry.refused?.isEmpty == false || entry.snapshotRefused != nil {
                 HStack {
                     CopyButton(title: String(localized: "Copy the details"), text: ((entry.refused ?? []) + [entry.snapshotRefused].compactMap { $0 }).joined(separator: "\n"))
@@ -144,7 +144,7 @@ struct PeopleForm: View {
     }
 
     private var waiting: some View {
-        KSettingsSection(String(localized: "Waiting to be let in"), highlighted: true) {
+        KSettingsSection(String(localized: "Waiting for you to let them in"), highlighted: true) {
             KExplanation(String(localized: "Knode could not check that they had your link. Compare their code with them before you let them in."))
             ForEach(team.waiting) { person in
                 KHairline()
@@ -197,7 +197,7 @@ struct PeopleForm: View {
     }
 
     private var ways: some View {
-        KSettingsSection(String(localized: "Leaving")) {
+        KSettingsSection(String(localized: "Leave or delete")) {
             KSettingRow(String(localized: "Leave the space"), detail: team.canLeave
                 ? String(localized: "Your copy stays on this Mac and stops syncing.")
                 : String(localized: "A space always has an owner. Pass it on to someone first, or delete it.")) {
