@@ -189,31 +189,17 @@ struct VersionComparisonView: View {
                 .buttonStyle(KButtonStyle(kind: .ghost, size: .small))
                 .keyboardShortcut(.cancelAction)
             }
-            HStack(spacing: KSpace.x3) {
-                KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
-                    .fixedSize()
-                // Whole or not at all: beside the longer buttons of some languages it does not fit.
-                ViewThatFits(in: .horizontal) {
-                    Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
-                        .kLineStyle(10)
-                        .foregroundStyle(theme.muted)
-                        .lineLimit(1)
-                        .fixedSize()
-                    Color.clear.frame(width: 0, height: 0)
+            // In one line when it fits. The buttons of some languages are long, and never leave the window.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: KSpace.x3) {
+                    comparison
+                    Spacer(minLength: KSpace.x2)
+                    actions
                 }
-                Spacer(minLength: KSpace.x2)
-                KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
-                    Task { await history.undo(version) }
+                VStack(alignment: .leading, spacing: KSpace.x3) {
+                    comparison
+                    actions
                 }
-                .fixedSize()
-                .disabled(!history.canUndo(version) || model.isReadOnly)
-                .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
-                KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
-                    Task { await history.restore(version) }
-                }
-                .fixedSize()
-                .disabled(history.isCurrent(version) || model.isReadOnly)
-                .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
             }
             if let error = history.errorMessage {
                 KBanner(.error, title: error, onClose: { history.errorMessage = nil })
@@ -221,6 +207,33 @@ struct VersionComparisonView: View {
         }
         .padding(.horizontal, KSpace.x6)
         .padding(.vertical, KSpace.x4)
+    }
+
+    private var comparison: some View {
+        HStack(spacing: KSpace.x3) {
+            KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
+            Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
+                .kLineStyle(10)
+                .foregroundStyle(theme.muted)
+                .lineLimit(1)
+        }
+        .fixedSize()
+    }
+
+    private var actions: some View {
+        HStack(spacing: KSpace.x3) {
+            KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
+                Task { await history.undo(version) }
+            }
+            .disabled(!history.canUndo(version) || model.isReadOnly)
+            .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
+            KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
+                Task { await history.restore(version) }
+            }
+            .disabled(history.isCurrent(version) || model.isReadOnly)
+            .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
+        }
+        .fixedSize()
     }
 
     private var changes: some View {
