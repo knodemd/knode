@@ -29,6 +29,7 @@
 		04CD4BCC76073DDF9FFC6734 /* MapModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60E9377B4A8DB922AB54BB00 /* MapModelTests.swift */; };
 		09F899D03717DC4B3AEA92DC /* MeetingRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D60629A91CF67BC1E642FCD /* MeetingRecorder.swift */; };
 		0ACCD9BFF3C785E4E92120BF /* NoteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BDD689D2D618AB825F4B13 /* NoteView.swift */; };
+		0B2F9219292B09AA0050833A /* CoreTextOfApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BF815015820BDC0D86B29B4 /* CoreTextOfApp.swift */; };
 		0B9D7B0E691177DAEA8CFBC5 /* IncomingFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5128F3B0A904FCECF40FD23 /* IncomingFiles.swift */; };
 		0C44DD72B14D990DF7D0DFBA /* KnodeCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F0D1DCA1FC5A97423356EB8 /* KnodeCommand.swift */; };
 		0C47D34BC488A8D0D242E212 /* CoreMapStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8926EABF62A6AC5BE0BB8B1 /* CoreMapStoreTests.swift */; };
@@ -331,6 +332,7 @@
 		4907771A6F2739DB3E479FFB /* AttachmentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentViews.swift; sourceTree = "<group>"; };
 		49320874D8047DBCD43C2149 /* SpaceStorageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceStorageView.swift; sourceTree = "<group>"; };
 		4A8AF2D2FF90CBA41E3A35B4 /* Geist.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Geist.ttf; sourceTree = "<group>"; };
+		4BF815015820BDC0D86B29B4 /* CoreTextOfApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreTextOfApp.swift; sourceTree = "<group>"; };
 		4DFBBEF20B726307419A48DA /* SpaceMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceMedia.swift; sourceTree = "<group>"; };
 		4E41F60680F16D19D09F0F75 /* ServiceDeletedNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDeletedNotes.swift; sourceTree = "<group>"; };
 		4E9CD836D628011CD6A0F9CD /* MapStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapStyle.swift; sourceTree = "<group>"; };
@@ -765,6 +767,7 @@
 			isa = PBXGroup;
 			children = (
 				8A619E0CD7769315DF4476D7 /* CoreText.swift */,
+				4BF815015820BDC0D86B29B4 /* CoreTextOfApp.swift */,
 			);
 			path = Localization;
 			sourceTree = "<group>";
@@ -1239,6 +1242,7 @@
 				D6187CF5F1E1CC71175F4DE0 /* CorePhotos.swift in Sources */,
 				D3C05D6D4DD91324A42637C9 /* CoreSpaceStore.swift in Sources */,
 				3D908C5A5DB9D0B739A1F2C0 /* CoreText.swift in Sources */,
+				0B2F9219292B09AA0050833A /* CoreTextOfApp.swift in Sources */,
 				371385BCE330F9968C99B72F /* DeletedNotesModel.swift in Sources */,
 				C081E73F6C3E84D5A5078D7A /* DeletedNotesStore.swift in Sources */,
 				9C8317B69B9D886633A8D029 /* DeletedNotesViews.swift in Sources */,
