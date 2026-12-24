@@ -124,22 +124,25 @@ fn two() -> (TempDir, Carrier, Device, Device, String) {
     one.client.create_space(one.space(), "Work").unwrap();
     one.write("Harvest plan", "Plums first, then [[Pears]].");
     let set_up = one.client.sync_set_up(&carrier, None, None).unwrap();
-    assert_eq!(set_up.phrase.split(' ').count(), 24);
-    one.client.sync_add(one.space()).unwrap();
+    let phrase = set_up.phrase.unwrap();
+    assert_eq!(phrase.split(' ').count(), 24);
+    one.client.sync_add(one.space(), None).unwrap();
     until("the first round", || one.state() == SyncState::UpToDate);
 
-    two.client.sync_join(&carrier, &set_up.phrase).unwrap();
-    let carried = two.client.sync_spaces().unwrap();
+    two.client.sync_join(&carrier, Some(&phrase)).unwrap();
+    let carried = two.client.sync_spaces(None).unwrap();
     assert_eq!(carried.len(), 1);
     assert_eq!(
         (carried[0].name.as_str(), &carried[0].space),
         ("Work", &None)
     );
-    two.client.sync_bring(&carried[0].id, two.space()).unwrap();
+    two.client
+        .sync_bring(&carried[0].id, two.space(), None)
+        .unwrap();
     until("the space on the second device", || {
         two.titles() == ["Harvest plan"]
     });
-    (dir, carrier, one, two, set_up.phrase)
+    (dir, carrier, one, two, phrase)
 }
 
 #[test]
@@ -281,7 +284,7 @@ fn a_space_stops_syncing_and_keeps_its_content() {
     two.write("Also here", "");
 
     // Added again, both are merged.
-    two.client.sync_add(two.space()).unwrap();
+    two.client.sync_add(two.space(), None).unwrap();
     let all = ["Also here", "Harvest plan", "Only here"];
     until("both merged", || one.titles() == all && two.titles() == all);
 
@@ -289,10 +292,10 @@ fn a_space_stops_syncing_and_keeps_its_content() {
     assert!(!two.home.join(SYNC_FILE).exists());
     assert_eq!(two.secrets.get("_sync").unwrap(), None);
     assert_eq!(two.titles(), all);
-    let e = error(two.client.sync_add(two.space()));
+    let e = error(two.client.sync_add(two.space(), None));
     assert_eq!((e.code, e.kind()), (codes::SYNC, Some("sync")));
-    two.client.sync_join(&carrier, &phrase).unwrap();
-    two.client.sync_add(two.space()).unwrap();
+    two.client.sync_join(&carrier, Some(&phrase)).unwrap();
+    two.client.sync_add(two.space(), None).unwrap();
     until("up to date again", || two.state() == SyncState::UpToDate);
     assert_eq!(two.titles(), all);
 }
@@ -303,11 +306,11 @@ fn a_wrong_phrase_or_folder_sets_nothing_up() {
     let other = Device::new(dir.path(), "other");
     let wrong = "abandon ".repeat(23) + "about";
     assert_eq!(
-        error(other.client.sync_join(&carrier, &wrong)).kind(),
+        error(other.client.sync_join(&carrier, Some(&wrong))).kind(),
         Some("sync_key")
     );
     let stranger = knode_sync::keys::Person::generate().phrase().to_string();
-    let e = error(other.client.sync_join(&carrier, &stranger));
+    let e = error(other.client.sync_join(&carrier, Some(&stranger)));
     assert!(e.message.contains("nothing for this recovery phrase"));
     assert!(!e.message.contains(&stranger));
     let nowhere = Carrier::Folder {
@@ -473,7 +476,7 @@ fn what_has_not_arrived_is_not_up_to_date() {
     let late = updates.first().unwrap();
     let whole = fs::read(late).unwrap();
     fs::write(late, &whole[..whole.len() / 2]).unwrap();
-    two.client.sync_add(two.space()).unwrap();
+    two.client.sync_add(two.space(), None).unwrap();
     until("incomplete", || two.state() == SyncState::Incomplete);
     let status = two.client.sync_status().unwrap();
     assert!(status.spaces[0].missing + status.spaces[0].waiting > 0);
@@ -498,7 +501,8 @@ fn sync_stops_and_starts_in_the_middle_of_a_long_round() {
     }
     drop(space);
     let phrase = one.client.sync_set_up(&carrier, None, None).unwrap().phrase;
-    one.client.sync_add(one.space()).unwrap();
+    let phrase = phrase.unwrap();
+    one.client.sync_add(one.space(), None).unwrap();
     until("the first round", || one.state() == SyncState::Syncing);
 
     // The service stops and starts, and then the person takes the space out and puts it back.
@@ -506,14 +510,14 @@ fn sync_stops_and_starts_in_the_middle_of_a_long_round() {
     one.restart();
     assert!(start.elapsed() < Duration::from_secs(8));
     one.client.sync_remove(one.space()).unwrap();
-    one.client.sync_add(one.space()).unwrap();
+    one.client.sync_add(one.space(), None).unwrap();
     one.write("In the middle", "");
     until("up to date", || one.state() == SyncState::UpToDate);
 
     let two = Device::new(dir.path(), "two");
-    two.client.sync_join(&carrier, &phrase).unwrap();
-    let id = two.client.sync_spaces().unwrap()[0].id.clone();
-    two.client.sync_bring(&id, two.space()).unwrap();
+    two.client.sync_join(&carrier, Some(&phrase)).unwrap();
+    let id = two.client.sync_spaces(None).unwrap()[0].id.clone();
+    two.client.sync_bring(&id, two.space(), None).unwrap();
     let nodes = |device: &Device| {
         let space = knode_format::Space::open(device.space()).unwrap();
         space.node_count().unwrap()
@@ -609,13 +613,13 @@ fn a_damaged_setup_keeps_the_account() {
     assert!(status.error.unwrap().contains("cannot be read"));
     let refused = error(one.client.sync_set_up(&carrier, None, None));
     assert!(refused.message.contains("cannot be read"), "{refused:?}");
-    error(one.client.sync_join(&carrier, &phrase));
+    error(one.client.sync_join(&carrier, Some(&phrase)));
     assert_eq!(one.client.sync_phrase().unwrap(), phrase);
 
     one.client.sync_stop().unwrap();
     assert_eq!(one.client.sync_status().unwrap(), SyncStatus::default());
-    one.client.sync_join(&carrier, &phrase).unwrap();
-    one.client.sync_add(one.space()).unwrap();
+    one.client.sync_join(&carrier, Some(&phrase)).unwrap();
+    one.client.sync_add(one.space(), None).unwrap();
     until("the round after", || one.state() == SyncState::UpToDate);
     assert_eq!(one.titles(), ["Harvest plan"]);
 }

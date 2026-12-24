@@ -313,9 +313,9 @@ pub mod methods {
     pub const SYNC_PREFIX: &str = "sync.";
     /// How sync is set up on this device, and how each space is doing.
     pub const SYNC_STATUS: &str = "sync.status";
-    /// Sets sync up with a new account, and gives its recovery phrase.
+    /// Adds a carrier with a new account. The first one gives the recovery phrase.
     pub const SYNC_SET_UP: &str = "sync.set_up";
-    /// Sets sync up with the account of a recovery phrase.
+    /// Adds a carrier that knows the account of the recovery phrase.
     pub const SYNC_JOIN: &str = "sync.join";
     /// The recovery phrase.
     pub const SYNC_PHRASE: &str = "sync.phrase";
@@ -331,7 +331,13 @@ pub mod methods {
     pub const SYNC_NOW: &str = "sync.now";
     /// Brings the file of an attachment that is not on this device yet.
     pub const SYNC_FETCH: &str = "sync.fetch";
-    /// Stops sync on this device and forgets its secret.
+    /// Stops one carrier on this device. Its spaces stay.
+    pub const SYNC_REMOVE_CARRIER: &str = "sync.remove_carrier";
+    /// Deletes a space from its server, for everyone. Its copies stay.
+    pub const SYNC_DELETE_SPACE: &str = "sync.delete_space";
+    /// Deletes the account of the person from a server, and stops that carrier.
+    pub const SYNC_DELETE_ACCOUNT: &str = "sync.delete_account";
+    /// Stops sync on this device, with every carrier, and forgets its secret.
     pub const SYNC_STOP: &str = "sync.stop";
     /// The devices of the person on the server.
     pub const SYNC_DEVICES: &str = "sync.devices";
@@ -354,10 +360,12 @@ pub mod methods {
     pub const TEAM_CANCEL_INVITE: &str = "team.cancel_invite";
     /// What the link of an invitation is for.
     pub const TEAM_LOOK: &str = "team.look";
-    /// Accepts an invitation, opening an account first when sync is off.
+    /// Accepts an invitation, adding its server first when it is not a carrier.
     pub const TEAM_ACCEPT: &str = "team.accept";
     /// Lets in someone who waits.
     pub const TEAM_LET_IN: &str = "team.let_in";
+    /// Says no to someone who waits.
+    pub const TEAM_REFUSE: &str = "team.refuse";
     /// Changes what someone may do.
     pub const TEAM_SET_ROLE: &str = "team.set_role";
     /// Takes someone out, and locks what comes next with a new key.

@@ -95,11 +95,11 @@ impl Device {
 
     fn bring(&self) {
         until("the space to be given", || {
-            let there = self.client.sync_spaces().unwrap();
+            let there = self.client.sync_spaces(None).unwrap();
             there.iter().any(|s| !s.waiting && s.name == "Garden")
         });
-        let id = self.client.sync_spaces().unwrap()[0].id.clone();
-        self.client.sync_bring(&id, self.space()).unwrap();
+        let id = self.client.sync_spaces(None).unwrap()[0].id.clone();
+        self.client.sync_bring(&id, self.space(), None).unwrap();
         until("the first round", || self.state() == SyncState::UpToDate);
     }
 
@@ -229,7 +229,7 @@ fn joining_a_space_sends_nobody_a_conversation() {
         .unwrap();
     let carrier = Carrier::Cloud { url };
     ada.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    ada.client.sync_add(ada.space()).unwrap();
+    ada.client.sync_add(ada.space(), None).unwrap();
     until("the first round", || ada.state() == SyncState::UpToDate);
 
     talk(&sessions, &app, "s1", true, "AN OLD TALK");
@@ -300,7 +300,7 @@ fn inviting_someone_stops_capture_until_it_is_confirmed() {
     until("the capture", || ada.says(&ada.own(), "BY MYSELF"));
     let carrier = Carrier::Cloud { url: server.url() };
     ada.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    ada.client.sync_add(ada.own()).unwrap();
+    ada.client.sync_add(ada.own(), None).unwrap();
     until("the first round", || ada.state() == SyncState::UpToDate);
 
     let made = ada.client.team_invite(ada.own(), "editor", None).unwrap();
@@ -340,7 +340,7 @@ fn stopping_does_not_wait_for_a_server_that_never_answers() {
     mac.client.create_space(mac.space(), "Garden").unwrap();
     let carrier = Carrier::Cloud { url: server.url() };
     mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    mac.client.sync_add(mac.space()).unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
     until("the first round", || mac.state() == SyncState::UpToDate);
     server.kill();
     let port = server.port;
@@ -364,7 +364,7 @@ fn stopping_does_not_wait_for_a_server_that_never_answers() {
     assert!(started.elapsed() < Duration::from_secs(3));
     mac.client.sync_stop().unwrap();
     assert!(started.elapsed() < Duration::from_secs(4));
-    assert_eq!(mac.client.sync_status().unwrap().carrier, None);
+    assert_eq!(mac.client.sync_status().unwrap().carriers, []);
     let space = Space::open(mac.space()).unwrap();
     assert_eq!(space.sync_device().unwrap(), None);
     mac.write("Still mine").unwrap();
@@ -380,11 +380,14 @@ fn a_space_that_was_being_brought_can_be_brought_again() {
     mac.client.create_space(mac.space(), "Garden").unwrap();
     let carrier = Carrier::Cloud { url: server.url() };
     let made = mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    mac.client.sync_add(mac.space()).unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
     until("the first round", || mac.state() == SyncState::UpToDate);
-    laptop.client.sync_join(&carrier, &made.phrase).unwrap();
+    laptop
+        .client
+        .sync_join(&carrier, made.phrase.as_deref())
+        .unwrap();
     // As the service leaves it when it stops in the middle.
-    let id = mac.client.sync_spaces().unwrap()[0].id.clone();
+    let id = mac.client.sync_spaces(None).unwrap()[0].id.clone();
     drop(Space::create_with_id(laptop.space(), "Garden", &id).unwrap());
     laptop.bring();
 }

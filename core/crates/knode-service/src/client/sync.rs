@@ -24,8 +24,8 @@ impl Client {
         self.sync_call(methods::SYNC_STATUS, json!({}))
     }
 
-    /// Sets sync up with a new account on `carrier`. The answer has the recovery phrase, which
-    /// the person must keep: another device needs it to join.
+    /// Adds a carrier with a new account on it. The answer of the first one has the recovery
+    /// phrase, which the person must keep: another device needs it to join. The next ones use it.
     pub fn sync_set_up(
         &self,
         carrier: &Carrier,
@@ -38,8 +38,9 @@ impl Client {
         )
     }
 
-    /// Sets sync up with the account of a recovery phrase.
-    pub fn sync_join(&self, carrier: &Carrier, phrase: &str) -> Result<SyncStatus> {
+    /// Adds a carrier that has the account of a recovery phrase, which can be left out when this
+    /// device has it from another carrier.
+    pub fn sync_join(&self, carrier: &Carrier, phrase: Option<&str>) -> Result<SyncStatus> {
         self.sync_call(
             methods::SYNC_JOIN,
             json!({ "carrier": carrier, "phrase": phrase }),
@@ -51,24 +52,30 @@ impl Client {
         self.sync_call(methods::SYNC_PHRASE, json!({}))
     }
 
-    /// The spaces of the person that the carrier has.
-    pub fn sync_spaces(&self) -> Result<Vec<CarriedSpace>> {
-        self.sync_call(methods::SYNC_SPACES, json!({}))
+    /// The spaces of the person that a carrier has. Here and below, `carrier` is the id of one,
+    /// as [`sync_status`](Self::sync_status) says it, and is only needed when there are several.
+    pub fn sync_spaces(&self, carrier: Option<&str>) -> Result<Vec<CarriedSpace>> {
+        self.sync_call(methods::SYNC_SPACES, json!({ "carrier": carrier }))
     }
 
     /// Starts syncing a space of this device. When the carrier has it already, both are merged.
-    pub fn sync_add(&self, space: impl AsRef<Path>) -> Result<SyncStatus> {
+    pub fn sync_add(&self, space: impl AsRef<Path>, carrier: Option<&str>) -> Result<SyncStatus> {
         self.sync_call(
             methods::SYNC_ADD,
-            json!({ "space": space_path(space.as_ref())? }),
+            json!({ "space": space_path(space.as_ref())?, "carrier": carrier }),
         )
     }
 
     /// Makes a package at `space` for the space `id` of the carrier and starts syncing it.
-    pub fn sync_bring(&self, id: &str, space: impl AsRef<Path>) -> Result<SyncStatus> {
+    pub fn sync_bring(
+        &self,
+        id: &str,
+        space: impl AsRef<Path>,
+        carrier: Option<&str>,
+    ) -> Result<SyncStatus> {
         self.sync_call(
             methods::SYNC_BRING,
-            json!({ "id": id, "space": space_path(space.as_ref())? }),
+            json!({ "id": id, "space": space_path(space.as_ref())?, "carrier": carrier }),
         )
     }
 
@@ -94,24 +101,50 @@ impl Client {
         )
     }
 
-    /// Stops sync on this device and forgets its secret. The spaces keep their content.
+    /// Stops one carrier on this device. Its spaces keep their content.
+    pub fn sync_remove_carrier(&self, id: &str) -> Result<SyncStatus> {
+        self.sync_call(methods::SYNC_REMOVE_CARRIER, json!({ "id": id }))
+    }
+
+    /// Deletes a space from its server, for everyone and for good, as its owner. `name` is its
+    /// name, that the person wrote. Every copy stays on its device.
+    pub fn sync_delete_space(&self, space: impl AsRef<Path>, name: &str) -> Result<SyncStatus> {
+        self.sync_call(
+            methods::SYNC_DELETE_SPACE,
+            json!({ "space": space_path(space.as_ref())?, "name": name }),
+        )
+    }
+
+    /// Deletes the account of the person from a server, with the spaces only they are in, and
+    /// stops that carrier. What is on this device stays.
+    pub fn sync_delete_account(&self, carrier: &str) -> Result<SyncStatus> {
+        self.sync_call(methods::SYNC_DELETE_ACCOUNT, json!({ "carrier": carrier }))
+    }
+
+    /// Stops sync on this device, with every carrier, and forgets its secret. The spaces keep their content.
     pub fn sync_stop(&self) -> Result<SyncStatus> {
         self.sync_call(methods::SYNC_STOP, json!({}))
     }
 
     /// The devices of the person on the server.
-    pub fn sync_devices(&self) -> Result<Vec<SyncDevice>> {
-        self.sync_call(methods::SYNC_DEVICES, json!({}))
+    pub fn sync_devices(&self, carrier: Option<&str>) -> Result<Vec<SyncDevice>> {
+        self.sync_call(methods::SYNC_DEVICES, json!({ "carrier": carrier }))
     }
 
     /// Signs another device of the person out of the server, for good. Returns the ones left.
-    pub fn sync_sign_out(&self, device: &str) -> Result<Vec<SyncDevice>> {
-        self.sync_call(methods::SYNC_SIGN_OUT, json!({ "id": device }))
+    pub fn sync_sign_out(&self, device: &str, carrier: Option<&str>) -> Result<Vec<SyncDevice>> {
+        self.sync_call(
+            methods::SYNC_SIGN_OUT,
+            json!({ "id": device, "carrier": carrier }),
+        )
     }
 
     /// The name the others see, after changing it if there is a new one.
-    pub fn sync_name(&self, new: Option<&str>) -> Result<String> {
-        self.sync_call(methods::SYNC_NAME, json!({ "name": new }))
+    pub fn sync_name(&self, new: Option<&str>, carrier: Option<&str>) -> Result<String> {
+        self.sync_call(
+            methods::SYNC_NAME,
+            json!({ "name": new, "carrier": carrier }),
+        )
     }
 
     /// Who is in a space, and who waits to be let in.
@@ -157,8 +190,8 @@ impl Client {
         self.sync_call(methods::TEAM_LOOK, json!({ "link": link }))
     }
 
-    /// Accepts an invitation. While sync is off it opens an account on its server first, with
-    /// `name`, and the answer has the recovery phrase.
+    /// Accepts an invitation. When its server is not a carrier of this device it is added first,
+    /// with an account called `name`. The answer has the recovery phrase if there was none.
     pub fn team_accept(&self, link: &str, name: Option<&str>) -> Result<InviteAccepted> {
         self.sync_call(methods::TEAM_ACCEPT, json!({ "link": link, "name": name }))
     }
@@ -168,6 +201,14 @@ impl Client {
         self.sync_call(
             methods::TEAM_LET_IN,
             json!({ "space": space_path(space.as_ref())?, "account": account, "role": role }),
+        )
+    }
+
+    /// Says no to someone who waits. They are told, and get nothing.
+    pub fn team_refuse(&self, space: impl AsRef<Path>, account: &str) -> Result<Team> {
+        self.sync_call(
+            methods::TEAM_REFUSE,
+            json!({ "space": space_path(space.as_ref())?, "account": account }),
         )
     }
 
@@ -231,26 +272,36 @@ impl Client {
     }
 
     /// Makes a link that shows one note as it is now to whoever has it. `expires_in` is in
-    /// seconds; without it the link works until it is ended.
+    /// seconds; without it the link works until it is ended. Without `carrier` it goes to the server
+    /// of the space, or to the only one there is.
     pub fn share_note(
         &self,
         space: impl AsRef<Path>,
         note: &NodeId,
         expires_in: Option<i64>,
+        carrier: Option<&str>,
     ) -> Result<NewNoteLink> {
         self.sync_call(
             methods::SHARE_CREATE,
-            json!({ "space": space_path(space.as_ref())?, "id": note, "expires_in": expires_in }),
+            json!({
+                "space": space_path(space.as_ref())?,
+                "id": note,
+                "expires_in": expires_in,
+                "carrier": carrier,
+            }),
         )
     }
 
-    /// The links that work.
-    pub fn shared_notes(&self) -> Result<Vec<NoteLink>> {
-        self.sync_call(methods::SHARE_LIST, json!({}))
+    /// The links that work on a server.
+    pub fn shared_notes(&self, carrier: Option<&str>) -> Result<Vec<NoteLink>> {
+        self.sync_call(methods::SHARE_LIST, json!({ "carrier": carrier }))
     }
 
     /// Ends a link. Returns the ones left.
-    pub fn unshare_note(&self, id: &str) -> Result<Vec<NoteLink>> {
-        self.sync_call(methods::SHARE_REVOKE, json!({ "id": id }))
+    pub fn unshare_note(&self, id: &str, carrier: Option<&str>) -> Result<Vec<NoteLink>> {
+        self.sync_call(
+            methods::SHARE_REVOKE,
+            json!({ "id": id, "carrier": carrier }),
+        )
     }
 }

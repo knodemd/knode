@@ -142,8 +142,8 @@ impl From<Invited> for TeamInvited {
 pub struct InviteLook {
     /// The address of the server of the space.
     pub server: String,
-    /// What the invitation is for, or `None` while sync is off: only someone with an account can
-    /// ask the server.
+    /// What the invitation is for, or `None` when its server is not a carrier of this device: only
+    /// someone with an account can ask the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invited: Option<TeamInvited>,
 }
@@ -154,7 +154,7 @@ pub struct InviteLook {
 pub struct InviteAccepted {
     /// What was accepted.
     pub invited: TeamInvited,
-    /// The recovery phrase of the account that was opened for it, when sync was off.
+    /// The recovery phrase of the account that was opened for it, if the person had none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phrase: Option<String>,
 }
@@ -204,6 +204,9 @@ impl fmt::Debug for NewNoteLink {
 pub struct NoteLink {
     /// Its id.
     pub id: String,
+    /// The id of the carrier whose server has it.
+    #[serde(default)]
+    pub carrier: String,
     /// The title the note had, when the link was made on this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,

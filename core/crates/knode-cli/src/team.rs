@@ -75,7 +75,7 @@ pub enum Action {
     },
     /// Accept an invitation. Asks for its link; it is never an argument.
     Accept {
-        /// The name the others see you with. Needed the first time, when sync is off.
+        /// The name the others see you with. Needed the first time on each server.
         #[arg(long)]
         name: Option<String>,
     },
@@ -92,6 +92,14 @@ pub enum Action {
         /// The code of their account, as they told it to you. Asks you to compare it if left out.
         #[arg(long)]
         code: Option<String>,
+    },
+    /// Say no to someone who accepted an invitation and waits. They are told.
+    Refuse {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// Their name or their account, as `knode team people` shows them.
+        person: String,
     },
     /// Change what someone may do.
     Role {
@@ -151,13 +159,26 @@ pub enum ShareAction {
         /// How many days the link works. Until you end it if left out.
         #[arg(long, value_parser = clap::value_parser!(u32).range(1..=3650))]
         days: Option<u32>,
+        /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
     /// List the links that work.
-    List,
+    List {
+        /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
+    },
     /// End a link. Nobody can open it any more.
     Stop {
         /// The link, as `knode share list` shows it.
         id: String,
+        /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
 }
 
@@ -317,6 +338,13 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             is_them(person, code.as_deref(), &what)?;
             show(&client.team_let_in(&space, &person.account, role.name())?);
         }
+        Action::Refuse { target, person } => {
+            let space = find(&target)?;
+            let team = client.team(&space)?;
+            let person = one(&team, &person, true)?;
+            show(&client.team_refuse(&space, &person.account)?);
+            println!("{} is not let in.", named(person));
+        }
         Action::Role {
             target,
             person,
@@ -371,11 +399,15 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
 }
 
 fn accept(client: &Client, name: Option<String>) -> Result<()> {
-    let off = client.sync_status()?.carrier.is_none();
-    if off && name.is_none() {
-        bail!("give the name the others will see you with: `knode team accept --name <name>`");
-    }
     let link = sign_in::ask_hidden("Link of the invitation")?;
+    let look = client.team_look(&link)?;
+    if look.invited.is_none() && name.is_none() {
+        bail!(
+            "you have no account on {} here: give the name the others will see you with, as in \
+             `knode team accept --name <name>`",
+            look.server
+        );
+    }
     let done = client.team_accept(&link, name.as_deref())?;
     if let Some(phrase) = &done.phrase {
         println!("Sync is on.");
@@ -396,12 +428,17 @@ fn accept(client: &Client, name: Option<String>) -> Result<()> {
 pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Result<()> {
     let client = service::connect()?;
     match action {
-        ShareAction::Note { note, days } => {
+        ShareAction::Note {
+            note,
+            days,
+            carrier,
+        } => {
+            let carrier = sync::carrier_id(&client, carrier)?;
             let space = space()?;
             let backend = service::backend(&space)?;
             let id = history::resolve(backend.as_ref(), &note)?;
             let seconds = days.map(|d| i64::from(d) * DAY);
-            let made = client.share_note(&space, &id, seconds)?;
+            let made = client.share_note(&space, &id, seconds, carrier.as_deref())?;
             println!("{}\n", made.link);
             println!(
                 "Whoever has it reads the note as it is now. It is not shown again. End it with \
@@ -409,8 +446,9 @@ pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Re
                 made.id
             );
         }
-        ShareAction::List => {
-            let links = client.shared_notes()?;
+        ShareAction::List { carrier } => {
+            let carrier = sync::carrier_id(&client, carrier)?;
+            let links = client.shared_notes(carrier.as_deref())?;
             if links.is_empty() {
                 println!("No link shows a note.");
             }
@@ -423,8 +461,9 @@ pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Re
                 println!("{}  {title}  {until}", link.id);
             }
         }
-        ShareAction::Stop { id } => {
-            client.unshare_note(&id)?;
+        ShareAction::Stop { id, carrier } => {
+            let carrier = sync::carrier_id(&client, carrier)?;
+            client.unshare_note(&id, carrier.as_deref())?;
             println!("Nobody can open that link any more.");
         }
     }

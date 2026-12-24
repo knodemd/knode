@@ -1423,5 +1423,34 @@ mod tests {
         assert!(!ada.is_on(&garden).unwrap());
         grace.sync(&hers).unwrap();
         assert_eq!(grace.people(&hers).unwrap().len(), 1);
+
+        // A link with another end proves nothing, so a person decides, and says no.
+        let link = grace.invite(&hers, "editor".into(), None).unwrap().link;
+        let (open_part, _) = link.rsplit_once('.').unwrap();
+        ada.accept_invite(format!("{open_part}.{}", "A".repeat(43)))
+            .unwrap();
+        grace.sync(&hers).unwrap();
+        grace.refuse(&hers, ada.account()).unwrap();
+        assert_eq!(code(grace.refuse(&hers, ada.account())), "not_waiting");
+        let told = ada.spaces().unwrap();
+        assert!(told[0].refused && !told[0].waiting);
+
+        let link = grace.invite(&hers, "editor".into(), None).unwrap().link;
+        ada.accept_invite(link).unwrap();
+        grace.sync(&hers).unwrap();
+        ada.add(&garden).unwrap();
+        ada.sync(&garden).unwrap();
+        assert_eq!(
+            code(ada.delete_space(&garden, "Garden".into())),
+            "owners_only"
+        );
+        assert_eq!(code(grace.delete_account()), "owns_shared");
+        assert_eq!(code(grace.delete_space(&hers, "Shed".into())), "wrong_name");
+        grace.delete_space(&hers, "Garden".into()).unwrap();
+        assert!(!grace.is_on(&hers).unwrap());
+        assert_eq!(code(ada.sync(&garden)), "space_deleted");
+        ada.delete_account().unwrap();
+        grace.delete_account().unwrap();
+        assert_eq!(code(grace.spaces()), "unknown_account");
     }
 }

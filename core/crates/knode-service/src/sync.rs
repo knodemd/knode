@@ -2,38 +2,35 @@
 //! encrypted updates, which spaces travel and how each one is doing. The work itself is
 //! [`knode_sync::Engine`]'s.
 //!
-//! `sync.json` in the Knode home says the carrier and the spaces. The secret of the person is
-//! only in the system's credential store. Without that file no thread asks anything and no
+//! A device can have several carriers at once, such as iCloud or a folder for the person's own
+//! notes and a server for those of a team, and each space goes through one. `sync.json` in the
+//! Knode home says the carriers and their spaces. The secret of the person, one for all of them,
+//! is only in the system's credential store. Without that file no thread asks anything and no
 //! space notes its changes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashSet;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use knode_format::{ChangeId, MANIFEST_FILE, NodeId, Space, actions};
-use knode_sync::keys::{Person, account_code, plain_text};
+use knode_format::{NodeId, Space};
+use knode_sync::keys::{Person, account_code};
 use knode_sync::log::LogError;
-use knode_sync::teams::{InviteLink, Standing, read_invite_name};
-use knode_sync::{
-    Engine, FolderTransport, HttpTransport, Role, SyncError, Teams, Transport, TransportError,
-};
+use knode_sync::teams::InviteLink;
+use knode_sync::{SyncError, Teams, TransportError};
 use serde::{Deserialize, Serialize};
 
 use crate::keys::{KeyStore, write_private};
 use crate::protocol::{RpcError, codes};
-use crate::server::{State, last_change, lock_ignoring_poison};
-use crate::sources::pause_all;
-use crate::spaces::{SpaceEventKind, captures_now};
-use crate::team::{
-    ChangeAuthor, InviteAccepted, InviteCapture, InviteLook, NewNoteLink, NewTeamInvite, NoteLink,
-    SyncDevice, Team, TeamInvite, TeamPerson,
-};
+use crate::server::{State, lock_ignoring_poison};
+use crate::team::{InviteAccepted, InviteLook, NewNoteLink};
+
+use lane::{Account, Lane};
+
+mod lane;
 
 /// The file in the Knode home that says how this device syncs. It holds no secret.
 pub const SYNC_FILE: &str = "sync.json";
@@ -138,6 +135,9 @@ pub enum SyncState {
     Offline,
     /// Something is wrong; `error` says what. It is tried again, further apart.
     Failed,
+    /// The space is not on the carrier any more for this person: an owner deleted it, or they were
+    /// taken out, as `error_kind` says. The copy stays and does not sync.
+    Gone,
 }
 
 /// A key of a space that this device did not get, or got wrong. What was locked with it is held
@@ -160,6 +160,8 @@ pub struct SyncedSpace {
     pub id: String,
     /// Where it is on this device.
     pub space: PathBuf,
+    /// The id of the carrier it goes through.
+    pub carrier: String,
     /// How it is doing.
     pub state: SyncState,
     /// What went wrong in the last round.
@@ -224,25 +226,42 @@ pub struct KeptNote {
     pub title: String,
 }
 
+/// A carrier of this device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncCarrier {
+    /// What names it on this device.
+    pub id: String,
+    /// What it is.
+    #[serde(flatten)]
+    pub carrier: Carrier,
+    /// The person, as it knows them. The same for all: it comes from the recovery phrase.
+    pub account: String,
+    /// The id of this device there.
+    pub device: String,
+    /// What keeps every space from syncing through it, such as a secret that cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The short code of `error`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<String>,
+}
+
 /// How sync is set up on this device: the answer of `sync.status`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncStatus {
-    /// What carries the updates, or `None` when sync is not set up.
-    #[serde(default)]
-    pub carrier: Option<Carrier>,
-    /// The person, as their devices and the carrier know them.
+    /// The person, as their devices and the carriers know them. `None` when sync is not set up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     /// The part of the account that others compare with what they see.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<String>,
-    /// The id of this device.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<String>,
-    /// What keeps every space from syncing, such as a secret that cannot be read.
+    /// Why nothing syncs: the file that says how cannot be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The spaces that sync here.
+    /// What carries the updates. Empty when sync is not set up.
+    #[serde(default)]
+    pub carriers: Vec<SyncCarrier>,
+    /// The spaces that sync here, of every carrier.
     #[serde(default)]
     pub spaces: Vec<SyncedSpace>,
 }
@@ -252,6 +271,8 @@ pub struct SyncStatus {
 pub struct CarriedSpace {
     /// The id every device knows it by.
     pub id: String,
+    /// The id of the carrier that has it.
+    pub carrier: String,
     /// Its name when it was added.
     pub name: String,
     /// What the person may do in it: `owner`, `admin`, `editor` or `reader`.
@@ -260,6 +281,10 @@ pub struct CarriedSpace {
     /// has no name and no role.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,
+    /// Whether the person waited and an owner or an admin said no, in the last 30 days. It has
+    /// no name and no role either.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub refused: bool,
     /// Why it cannot be believed or opened; then it has no name and no role.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -271,9 +296,11 @@ pub struct CarriedSpace {
 /// The answer of `sync.set_up`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SyncSetUp {
-    /// The 24 words that open the person's spaces on another device. Whoever has them reads
-    /// everything, and nobody can give them back when they are lost.
-    pub phrase: String,
+    /// The 24 words that open the person's spaces on another device, when this is the first
+    /// carrier. Whoever has them reads everything, and nobody can give them back when they are
+    /// lost. Another carrier uses the ones there are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phrase: Option<String>,
     /// How sync is now.
     pub status: SyncStatus,
 }
@@ -292,11 +319,22 @@ struct Entry {
     path: PathBuf,
 }
 
+/// The shape of `sync.json`.
+const VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct File {
     version: u32,
-    carrier: Carrier,
     account: String,
+    carriers: Vec<Held>,
+}
+
+/// A carrier in `sync.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Held {
+    id: String,
+    #[serde(flatten)]
+    carrier: Carrier,
     device: String,
     #[serde(default)]
     spaces: Vec<Entry>,
@@ -313,92 +351,118 @@ struct KeptLink {
     node: NodeId,
 }
 
-/// The person with their carrier, ready to work.
-struct Account {
-    person: Person,
-    transport: Arc<dyn Transport>,
-    /// The same as `transport`, when a server carries the updates.
-    server: Option<Arc<HttpTransport>>,
-    copies: PathBuf,
-    interrupt: Arc<AtomicBool>,
-}
-
-impl Account {
-    fn engine(&self) -> Result<Engine, SyncError> {
-        Ok(Engine::new(copy(&self.person)?).noting_in(&self.copies))
-    }
-
-    /// The engine of the worker, that others may interrupt.
-    fn worker(&self) -> Result<Engine, SyncError> {
-        Ok(self.engine()?.stopping_with(self.interrupt.clone()))
-    }
-}
-
-fn copy(person: &Person) -> Result<Person, SyncError> {
-    Ok(Person::from_phrase(&person.phrase())?)
-}
-
-/// What the worker knows of a space besides `sync.json`.
-#[derive(Debug, Clone, Default)]
-struct Progress {
-    state: Option<SyncState>,
-    error: Option<String>,
-    error_kind: Option<String>,
-    role: Option<String>,
-    people_waiting: u64,
-    kept_here: u64,
-    synced_at: Option<i64>,
-    to_send: u64,
-    waiting: u64,
-    missing: u64,
-    missing_files: u64,
-    refused: Vec<String>,
-    kept_notes: Vec<KeptNote>,
-    left_out: u64,
-    snapshot_refused: Option<String>,
-    keys_missing: Vec<MissingKey>,
-}
-
 #[derive(Default)]
-struct Inner {
+struct Kept {
     file: Option<File>,
     /// Why `sync.json` could not be read, when it is there. Sync was on then, and its account
     /// is not replaced.
     damaged: Option<String>,
-    account: Option<Arc<Account>>,
-    error: Option<String>,
-    progress: BTreeMap<String, Progress>,
 }
 
-enum Wake {
-    /// The carrier may have something new.
-    Remote,
-    /// The person asked, or changed what syncs: do not wait for the next try.
-    Now,
-    Stop,
-}
-
-/// The sync of one Knode home.
-pub(crate) struct SyncRuntime {
+/// What the carriers have in common.
+struct Shared {
     home: PathBuf,
     options: SyncOptions,
     secrets: Arc<dyn KeyStore>,
-    inner: Mutex<Inner>,
-    /// Held for a round, and while what syncs changes, so a space never stops syncing in the
-    /// middle of one. Locked before `inner` and before any space.
-    work: Mutex<()>,
-    /// Tells the round that runs to end soon, for someone who waits for `work`.
-    interrupt: Arc<AtomicBool>,
-    wake: Mutex<Sender<Wake>>,
-    /// Changes with the account, so a listener of an old one ends.
-    generation: AtomicU64,
-    stopping: AtomicBool,
+    kept: Mutex<Kept>,
 }
 
-/// The thread of a running [`SyncRuntime`].
-pub(crate) struct SyncTask {
-    runtime: Arc<SyncRuntime>,
-    thread: thread::JoinHandle<()>,
+impl Shared {
+    fn path(&self) -> PathBuf {
+        self.home.join(SYNC_FILE)
+    }
+
+    fn save(&self, file: Option<&File>) -> Result<(), RpcError> {
+        let done = match file {
+            Some(file) => serde_json::to_vec_pretty(file)
+                .map_err(io::Error::other)
+                .and_then(|text| write_private(&self.path(), &text)),
+            None => match std::fs::remove_file(self.path()) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        };
+        Ok(done.map_err(knode_format::Error::from)?)
+    }
+
+    fn file(&self) -> Option<File> {
+        lock_ignoring_poison(&self.kept).file.clone()
+    }
+
+    fn held(&self, id: &str) -> Option<Held> {
+        let kept = lock_ignoring_poison(&self.kept);
+        let mut held = kept.file.iter().flat_map(|f| &f.carriers);
+        held.find(|h| h.id == id).cloned()
+    }
+
+    /// Changes what the file says of a carrier, if it is still there.
+    fn change(&self, id: &str, change: impl FnOnce(&mut Held)) -> Result<(), RpcError> {
+        let mut kept = lock_ignoring_poison(&self.kept);
+        let mut file = kept.file.clone().ok_or_else(not_set_up)?;
+        let held = file.carriers.iter_mut().find(|h| h.id == id);
+        change(held.ok_or_else(|| no_carrier(id))?);
+        self.save(Some(&file))?;
+        kept.file = Some(file);
+        Ok(())
+    }
+
+    fn read_person(&self) -> Result<Person, RpcError> {
+        let phrase = self
+            .secrets
+            .get(SECRET)
+            .map_err(|e| failure(format!("the secret of sync cannot be read: {e}")))?
+            .ok_or_else(|| {
+                failure(format!(
+                    "the secret of sync is not in {}: stop sync and join again with the recovery \
+                     phrase",
+                    self.secrets.describe()
+                ))
+            })?;
+        Ok(Person::from_phrase(&phrase).map_err(SyncError::from)?)
+    }
+
+    /// The person, if the secret is still that of the file.
+    fn person(&self) -> Result<Person, RpcError> {
+        let account = {
+            let kept = lock_ignoring_poison(&self.kept);
+            if let Some(why) = &kept.damaged {
+                return Err(failure(why));
+            }
+            let file = kept.file.as_ref().ok_or_else(not_set_up)?;
+            file.account.clone()
+        };
+        let person = self.read_person()?;
+        if person.account_id() != account {
+            return Err(failure(
+                "the secret of sync belongs to another account: stop sync and join again with the \
+                 recovery phrase",
+            ));
+        }
+        Ok(person)
+    }
+}
+
+/// The sync of one Knode home: its carriers, and which space goes through which.
+pub(crate) struct SyncRuntime {
+    shared: Arc<Shared>,
+    /// To start the thread of a new carrier.
+    state: Weak<State>,
+    lanes: Mutex<Vec<Arc<Lane>>>,
+    /// Carriers that were stopped. One that is slow may still have a space open for a while.
+    ended: Mutex<Vec<Weak<Lane>>>,
+    /// Held while a carrier is added.
+    adding: Mutex<()>,
+    /// The spaces that are being added, by id: one goes to one carrier at a time.
+    claimed: Mutex<HashSet<String>>,
+}
+
+/// The right to say which carrier a space goes through.
+struct Claim<'a>(&'a SyncRuntime, String);
+
+impl Drop for Claim<'_> {
+    fn drop(&mut self) {
+        lock_ignoring_poison(&self.0.claimed).remove(&self.1);
+    }
 }
 
 fn now_ms() -> i64 {
@@ -438,6 +502,7 @@ impl From<SyncError> for RpcError {
             SyncError::Log(LogError::Waiting) => "sync_not_let_in".into(),
             SyncError::Log(_) => "sync_log".into(),
             SyncError::Gone => "sync_gone".into(),
+            SyncError::Deleted => "sync_space_deleted".into(),
             SyncError::Team { code, .. } => format!("team_{code}"),
             SyncError::Setup(_) | SyncError::Stopped => "sync".into(),
         };
@@ -448,6 +513,30 @@ impl From<SyncError> for RpcError {
 impl From<TransportError> for RpcError {
     fn from(e: TransportError) -> Self {
         SyncError::from(e).into()
+    }
+}
+
+fn no_carrier(id: &str) -> RpcError {
+    failure(format!(
+        "no carrier of this device has the id {id:?}: see sync.status"
+    ))
+    .with_kind("sync_no_carrier")
+}
+
+fn same_carrier(a: &Carrier, b: &Carrier) -> bool {
+    let real = |path: &PathBuf| std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+    match (a, b) {
+        (Carrier::Folder { path: a }, Carrier::Folder { path: b }) => real(a) == real(b),
+        _ => a == b,
+    }
+}
+
+impl fmt::Display for Carrier {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Carrier::Folder { path } => write!(f, "the folder {}", path.display()),
+            Carrier::Cloud { url } => write!(f, "the server {url}"),
+        }
     }
 }
 
@@ -474,182 +563,168 @@ fn check_carrier(carrier: &Carrier) -> Result<(), RpcError> {
     }
 }
 
+fn no_server() -> RpcError {
+    failure("this needs a server: sync goes through a folder on this device")
+        .with_kind("team_no_teams")
+}
+
 impl SyncRuntime {
-    fn path(&self) -> PathBuf {
-        self.home.join(SYNC_FILE)
-    }
-
-    fn save(&self, file: Option<&File>) -> io::Result<()> {
-        match file {
-            Some(file) => {
-                let text = serde_json::to_vec_pretty(file).map_err(io::Error::other)?;
-                write_private(&self.path(), &text)
-            }
-            None => match std::fs::remove_file(self.path()) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            },
-        }
-    }
-
-    /// Waits for its turn to change what syncs, and asks the round that runs to end: what it did
-    /// stays done, and the next one goes on from there.
-    fn turn(&self) -> Result<MutexGuard<'_, ()>, RpcError> {
-        let end = Instant::now() + TURN_WAIT;
-        let turn = loop {
-            match self.work.try_lock() {
-                Ok(turn) => break Some(turn),
-                Err(TryLockError::Poisoned(e)) => break Some(e.into_inner()),
-                Err(TryLockError::WouldBlock) if Instant::now() > end => break None,
-                Err(TryLockError::WouldBlock) => self.interrupt.store(true, Ordering::SeqCst),
-            }
-            thread::sleep(Duration::from_millis(10));
-        };
-        self.interrupt.store(false, Ordering::SeqCst);
-        turn.ok_or_else(|| failure("sync is busy with a slow carrier: try again in a moment"))
-    }
-
-    /// As [`turn`](Self::turn), for someone who stops syncing: a round that waits for a server that
-    /// does not answer is not waited for. It finds sync off in the space when it goes on, writes
-    /// nothing more and ends; what syncs again takes a whole [`turn`](Self::turn).
-    fn brief_turn(&self) -> Option<MutexGuard<'_, ()>> {
-        let end = Instant::now() + STOP_TURN_WAIT;
-        loop {
-            match self.work.try_lock() {
-                Ok(turn) => return Some(turn),
-                Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
-                Err(TryLockError::WouldBlock) if Instant::now() > end => return None,
-                Err(TryLockError::WouldBlock) => self.interrupt.store(true, Ordering::SeqCst),
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-
-    fn wake(&self, wake: Wake) {
-        let _ = lock_ignoring_poison(&self.wake).send(wake);
-    }
-
-    fn connect(
-        &self,
-        carrier: &Carrier,
-        person: Person,
-        device: &str,
-    ) -> Result<Account, SyncError> {
-        let mut server = None;
-        let transport: Arc<dyn Transport> = match carrier {
-            Carrier::Folder { path } => Arc::new(FolderTransport::new(path, &person)),
-            Carrier::Cloud { url } => {
-                let made = HttpTransport::new(url, copy(&person)?, device, device_name())?;
-                server.insert(Arc::new(made)).clone()
-            }
-        };
-        Ok(Account {
-            person,
-            transport,
-            server,
-            copies: self.home.join(COPIES),
-            interrupt: self.interrupt.clone(),
-        })
-    }
-
-    /// The account, reading its secret the first time.
-    fn account(self: &Arc<Self>) -> Result<Arc<Account>, RpcError> {
-        let file = {
-            let inner = lock_ignoring_poison(&self.inner);
-            if let Some(account) = &inner.account {
-                return Ok(account.clone());
-            }
-            if let Some(why) = &inner.damaged {
-                return Err(failure(why));
-            }
-            inner.file.clone().ok_or_else(not_set_up)?
-        };
-        let person = self.read_person()?;
-        if person.account_id() != file.account {
-            return Err(failure(
-                "the secret of sync belongs to another account: stop sync and join again with the \
-                 recovery phrase",
-            ));
-        }
-        let account = self.connect(&file.carrier, person, &file.device)?;
-        Ok(self.use_account(account))
-    }
-
-    fn read_person(&self) -> Result<Person, RpcError> {
-        let phrase = self
+    /// Reads `sync.json` and starts a thread for each carrier. While sync is not set up there is
+    /// none.
+    pub(crate) fn start(
+        state: &Arc<State>,
+        home: PathBuf,
+        options: SyncOptions,
+    ) -> io::Result<Arc<Self>> {
+        let secrets = options
             .secrets
-            .get(SECRET)
-            .map_err(|e| failure(format!("the secret of sync cannot be read: {e}")))?
-            .ok_or_else(|| {
-                failure(format!(
-                    "the secret of sync is not in {}: stop sync and join again with the recovery \
-                     phrase",
-                    self.secrets.describe()
-                ))
-            })?;
-        Ok(Person::from_phrase(&phrase).map_err(SyncError::from)?)
-    }
-
-    fn use_account(self: &Arc<Self>, account: Account) -> Arc<Account> {
-        let account = Arc::new(account);
-        let mut inner = lock_ignoring_poison(&self.inner);
-        if let Some(there) = &inner.account {
-            return there.clone();
+            .clone()
+            .unwrap_or_else(|| Arc::from(crate::sources::source_key_store(&home)));
+        let mut kept = Kept::default();
+        let read = match std::fs::read(home.join(SYNC_FILE)) {
+            Ok(bytes) => match serde_json::from_slice::<File>(&bytes) {
+                Ok(file) if file.version != VERSION => Err(format!(
+                    "it is of another version of Knode, {}",
+                    file.version
+                )),
+                Ok(file) => Ok(Some(file)),
+                Err(e) => Err(e.to_string()),
+            },
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.to_string()),
+        };
+        match read {
+            Ok(file) => kept.file = file,
+            Err(e) => {
+                eprintln!("Knode Service: {SYNC_FILE} cannot be read: {e}");
+                kept.damaged = Some(format!(
+                    "{} cannot be read, so nothing syncs: {e}. Write the recovery phrase down, \
+                     stop sync and join again with it",
+                    home.join(SYNC_FILE).display()
+                ));
+            }
         }
-        inner.account = Some(account.clone());
-        drop(inner);
-        self.listen(account.transport.clone());
-        account
+        let held = kept.file.iter().flat_map(|f| f.carriers.clone());
+        let held: Vec<Held> = held.collect();
+        let shared = Arc::new(Shared {
+            home,
+            options,
+            secrets,
+            kept: Mutex::new(kept),
+        });
+        let mut lanes = Vec::new();
+        for held in &held {
+            lanes.push(Lane::start(state.clone(), shared.clone(), held, None)?);
+        }
+        let runtime = Arc::new(SyncRuntime {
+            shared,
+            state: Arc::downgrade(state),
+            lanes: Mutex::new(lanes),
+            ended: Mutex::default(),
+            adding: Mutex::default(),
+            claimed: Mutex::default(),
+        });
+        state.set_sync(Some(runtime.clone()));
+        Ok(runtime)
     }
 
-    /// Listens to the carrier in a thread of its own, which nobody waits for: a server may take
-    /// a while to let go of it. It holds no space.
-    fn listen(self: &Arc<Self>, transport: Arc<dyn Transport>) {
-        let mine = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let runtime = Arc::downgrade(self);
-        let options = self.options.clone();
-        let _ = thread::Builder::new()
-            .name("knode-sync-listen".into())
-            .spawn(move || {
-                let mut wait = options.backoff;
-                loop {
-                    let heard = transport.listen(options.listen);
-                    let Some(runtime) = runtime.upgrade() else {
-                        break;
-                    };
-                    if runtime.stopping.load(Ordering::SeqCst)
-                        || runtime.generation.load(Ordering::SeqCst) != mine
-                    {
-                        break;
-                    }
-                    if heard.is_ok() {
-                        wait = options.backoff;
-                        runtime.wake(Wake::Remote);
-                        continue;
-                    }
-                    drop(runtime);
-                    thread::sleep(wait);
-                    wait = (wait * 2).min(options.max_backoff);
-                }
-            });
+    /// Ends the threads. A round that waits for a slow carrier is not waited for longer than a
+    /// few seconds: what it was writing is in one transaction.
+    pub(crate) fn shut_down(&self) {
+        let lanes = self.lanes();
+        for lane in &lanes {
+            lane.halt();
+        }
+        let end = Instant::now() + STOP_WAIT;
+        for lane in &lanes {
+            lane.wait(end);
+        }
+    }
+
+    fn lanes(&self) -> Vec<Arc<Lane>> {
+        lock_ignoring_poison(&self.lanes).clone()
+    }
+
+    /// Whether sync is set up, or why it cannot be told.
+    fn check_set_up(&self) -> Result<(), RpcError> {
+        let kept = lock_ignoring_poison(&self.shared.kept);
+        match &*kept {
+            Kept {
+                damaged: Some(why), ..
+            } => Err(failure(why)),
+            Kept { file: None, .. } => Err(not_set_up()),
+            _ => Ok(()),
+        }
+    }
+
+    /// The carrier with an id, or the only one there is. `servers` leaves folders out.
+    fn choose(&self, id: Option<&str>, servers: bool) -> Result<Arc<Lane>, RpcError> {
+        self.check_set_up()?;
+        let lanes = self.lanes();
+        if let Some(id) = id {
+            let found = lanes.into_iter().find(|l| l.id == id);
+            return found.ok_or_else(|| no_carrier(id));
+        }
+        let mut lanes: Vec<_> = lanes
+            .into_iter()
+            .filter(|l| !servers || l.is_server())
+            .collect();
+        match lanes.len() {
+            0 => Err(no_server()),
+            1 => Ok(lanes.remove(0)),
+            _ => {
+                let names: Vec<String> = lanes
+                    .iter()
+                    .map(|l| format!("{} is {}", l.id, l.carrier))
+                    .collect();
+                Err(failure(format!(
+                    "say which carrier, by its id: {}",
+                    names.join(", ")
+                ))
+                .with_kind("sync_which_carrier"))
+            }
+        }
+    }
+
+    fn with_space(&self, is_it: impl Fn(&Entry) -> bool) -> Option<Arc<Lane>> {
+        let mut lanes = self.lanes().into_iter();
+        lanes.find(|l| l.entries().iter().any(&is_it))
+    }
+
+    /// The carrier a space of this device goes through.
+    pub(crate) fn of(&self, path: &Path) -> Result<Arc<Lane>, RpcError> {
+        self.check_set_up()?;
+        let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        match self.with_space(|e| e.path == real) {
+            Some(lane) => Ok(lane),
+            None if !real.exists() => Err(knode_format::Error::NotASpace(real).into()),
+            None => Err(failure(format!("{} does not sync here", path.display()))),
+        }
     }
 
     pub(crate) fn status(&self) -> SyncStatus {
-        let inner = lock_ignoring_poison(&self.inner);
-        let Some(file) = &inner.file else {
-            return SyncStatus {
-                error: inner.damaged.clone(),
-                ..SyncStatus::default()
-            };
+        let file = {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            match &kept.file {
+                Some(file) => file.clone(),
+                None => {
+                    return SyncStatus {
+                        error: kept.damaged.clone(),
+                        ..SyncStatus::default()
+                    };
+                }
+            }
         };
-        let spaces = file
-            .spaces
-            .iter()
-            .map(|entry| {
-                let p = inner.progress.get(&entry.id).cloned().unwrap_or_default();
-                SyncedSpace {
-                    id: entry.id.clone(),
-                    space: entry.path.clone(),
+        let lanes = self.lanes();
+        let (mut carriers, mut spaces) = (Vec::new(), Vec::new());
+        for held in file.carriers {
+            let lane = lanes.iter().find(|l| l.id == held.id);
+            for entry in held.spaces {
+                let p = lane.map(|l| l.progress_of(&entry.id)).unwrap_or_default();
+                spaces.push(SyncedSpace {
+                    id: entry.id,
+                    space: entry.path,
+                    carrier: held.id.clone(),
                     state: p.state.unwrap_or(SyncState::Waiting),
                     error: p.error,
                     error_kind: p.error_kind,
@@ -662,52 +737,64 @@ impl SyncRuntime {
                     missing: p.missing,
                     missing_files: p.missing_files,
                     refused: p.refused,
-                    kept_notes: p.kept_notes.clone(),
+                    kept_notes: p.kept_notes,
                     left_out: p.left_out,
-                    snapshot_refused: p.snapshot_refused.clone(),
+                    snapshot_refused: p.snapshot_refused,
                     keys_missing: p.keys_missing,
-                }
-            })
-            .collect();
+                });
+            }
+            let (error, error_kind) = lane.and_then(|l| l.error()).unzip();
+            carriers.push(SyncCarrier {
+                id: held.id,
+                carrier: held.carrier,
+                account: file.account.clone(),
+                device: held.device,
+                error,
+                error_kind: error_kind.flatten(),
+            });
+        }
         SyncStatus {
-            carrier: Some(file.carrier.clone()),
-            account: Some(file.account.clone()),
             code: Some(account_code(&file.account)),
-            device: Some(file.device.clone()),
-            error: inner.error.clone(),
+            account: Some(file.account),
+            error: None,
+            carriers,
             spaces,
         }
     }
 
-    /// Makes a new account on the carrier.
+    /// Adds a carrier with a new account on it. The first one makes the recovery phrase; the
+    /// others go by the one there is.
     pub(crate) fn set_up(
-        self: &Arc<Self>,
+        &self,
         carrier: Carrier,
         name: &str,
         invite: Option<&str>,
     ) -> Result<SyncSetUp, RpcError> {
-        let person = Person::generate();
-        let phrase = person.phrase().to_string();
-        self.start_with(carrier, person, |account| {
+        let register = |account: &Account| {
             if let Some(server) = &account.server {
                 server.register(name, invite)?;
             }
             Ok(())
-        })?;
+        };
+        let phrase = self.add_carrier(carrier, None, true, register)?;
         Ok(SyncSetUp {
             phrase,
             status: self.status(),
         })
     }
 
-    /// Joins the account of the recovery phrase.
+    /// Adds a carrier that knows the person of the recovery phrase already. The phrase can be left
+    /// out when this device has it.
     pub(crate) fn join(
-        self: &Arc<Self>,
+        &self,
         carrier: Carrier,
-        phrase: &str,
+        phrase: Option<&str>,
     ) -> Result<SyncStatus, RpcError> {
-        let person = Person::from_phrase(phrase).map_err(SyncError::from)?;
-        self.start_with(carrier, person, |account| {
+        let person = match phrase {
+            Some(phrase) => Some(Person::from_phrase(phrase).map_err(SyncError::from)?),
+            None => None,
+        };
+        self.add_carrier(carrier, person, false, |account| {
             let spaces = account.transport.spaces()?;
             // A folder does not know who has an account: an empty one is the wrong folder, or
             // one that has not finished downloading.
@@ -723,1111 +810,406 @@ impl SyncRuntime {
         Ok(self.status())
     }
 
-    fn start_with(
-        self: &Arc<Self>,
+    /// Returns the recovery phrase when it was made for this carrier.
+    fn add_carrier(
+        &self,
         carrier: Carrier,
-        person: Person,
+        given: Option<Person>,
+        make: bool,
         check: impl FnOnce(&Account) -> Result<(), RpcError>,
-    ) -> Result<(), RpcError> {
+    ) -> Result<Option<String>, RpcError> {
         check_carrier(&carrier)?;
-        let _work = self.turn()?;
-        {
-            let inner = lock_ignoring_poison(&self.inner);
-            if let Some(why) = &inner.damaged {
+        let _adding = lock_ignoring_poison(&self.adding);
+        let before = {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            if let Some(why) = &kept.damaged {
                 return Err(failure(why));
             }
-            if inner.file.is_some() {
+            kept.file.clone()
+        };
+        let mut made = None;
+        let person = match (&before, given) {
+            (Some(file), Some(given)) if given.account_id() != file.account => {
                 return Err(failure(
-                    "sync is already set up on this device: stop it first",
+                    "that is not the recovery phrase of this device, and one phrase opens all \
+                     its carriers: leave it out to use the one there is, or stop sync first",
+                )
+                .with_kind("sync_other_phrase"));
+            }
+            (_, Some(given)) => given,
+            (Some(_), None) => self.shared.person()?,
+            (None, None) if make => {
+                let person = Person::generate();
+                made = Some(person.phrase().to_string());
+                person
+            }
+            (None, None) => {
+                return Err(RpcError::invalid_params(
+                    "give the recovery phrase: this device has none yet",
                 ));
             }
-        }
-        let device = ulid::Ulid::generate().to_string();
-        let file = File {
-            version: 1,
-            carrier: carrier.clone(),
-            account: person.account_id(),
-            device: device.clone(),
+        };
+        let mut held = Held {
+            id: ulid::Ulid::generate().to_string(),
+            carrier,
+            device: ulid::Ulid::generate().to_string(),
             spaces: Vec::new(),
             links: Vec::new(),
         };
+        let (account_id, phrase) = (person.account_id(), person.phrase());
+        let account = Account::connect(&self.shared, &held.carrier, person, &held.device)?;
+        if let Some(server) = &account.server {
+            // As the links of its invitations write it.
+            held.carrier = Carrier::Cloud {
+                url: Teams::address(&**server).to_owned(),
+            };
+        }
+        let mut there = before.iter().flat_map(|f| &f.carriers);
+        if let Some(there) = there.find(|h| same_carrier(&h.carrier, &held.carrier)) {
+            return Err(failure(format!(
+                "this device already syncs through {}",
+                there.carrier
+            ))
+            .with_kind("sync_carrier_exists"));
+        }
         // Kept before the server is told: an account whose secret was lost is of no use.
-        self.secrets
-            .set(SECRET, &person.phrase())
+        self.shared
+            .secrets
+            .set(SECRET, &phrase)
             .map_err(|e| failure(format!("the secret of sync cannot be kept: {e}")))?;
-        let started = self
-            .connect(&carrier, person, &device)
-            .map_err(RpcError::from)
-            .and_then(|account| {
-                check(&account)?;
-                self.save(Some(&file)).map_err(knode_format::Error::from)?;
-                Ok(account)
-            });
-        let account = match started {
-            Ok(account) => account,
-            Err(e) => {
-                let _ = self.secrets.delete(SECRET);
-                return Err(e);
+        let added = check(&account).and_then(|()| {
+            let mut kept = lock_ignoring_poison(&self.shared.kept);
+            let mut file = match (&kept.file, &before) {
+                (Some(file), _) => file.clone(),
+                (None, None) => File {
+                    version: VERSION,
+                    account: account_id,
+                    carriers: Vec::new(),
+                },
+                (None, Some(_)) => return Err(failure("sync was stopped meanwhile")),
+            };
+            file.carriers.push(held.clone());
+            self.shared.save(Some(&file))?;
+            kept.file = Some(file);
+            Ok(())
+        });
+        if let Err(e) = added {
+            if self.shared.file().is_none() {
+                let _ = self.shared.secrets.delete(SECRET);
             }
-        };
-        *lock_ignoring_poison(&self.inner) = Inner {
-            file: Some(file),
-            ..Inner::default()
-        };
-        self.use_account(account);
-        self.wake(Wake::Now);
-        Ok(())
+            return Err(e);
+        }
+        let state = self.state.upgrade().ok_or_else(not_set_up)?;
+        let lane = Lane::start(state, self.shared.clone(), &held, Some(account))
+            .map_err(knode_format::Error::from)?;
+        lock_ignoring_poison(&self.lanes).push(lane.clone());
+        if self.shared.held(&held.id).is_none() {
+            self.end(&lane, true);
+            return Err(failure("sync was stopped meanwhile"));
+        }
+        Ok(made)
     }
 
     /// The recovery phrase, to write it down again.
-    pub(crate) fn phrase(self: &Arc<Self>) -> Result<String, RpcError> {
-        if lock_ignoring_poison(&self.inner).damaged.is_some() {
-            return Ok(self.read_person()?.phrase().to_string());
+    pub(crate) fn phrase(&self) -> Result<String, RpcError> {
+        let damaged = lock_ignoring_poison(&self.shared.kept).damaged.is_some();
+        let person = match damaged {
+            true => self.shared.read_person()?,
+            false => self.shared.person()?,
+        };
+        Ok(person.phrase().to_string())
+    }
+
+    /// The spaces a carrier has for the person.
+    pub(crate) fn carried(&self, carrier: Option<&str>) -> Result<Vec<CarriedSpace>, RpcError> {
+        self.choose(carrier, false)?.carried()
+    }
+
+    /// Waits until nobody else says where a space goes.
+    fn claim(&self, id: &str) -> Result<Claim<'_>, RpcError> {
+        let end = Instant::now() + TURN_WAIT;
+        loop {
+            if lock_ignoring_poison(&self.claimed).insert(id.to_owned()) {
+                return Ok(Claim(self, id.to_owned()));
+            }
+            if Instant::now() > end {
+                return Err(failure(
+                    "this space is being added to a slow carrier: try again in a moment",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
         }
-        Ok(self.account()?.person.phrase().to_string())
     }
 
-    /// The spaces the carrier has for the person.
-    pub(crate) fn carried(self: &Arc<Self>) -> Result<Vec<CarriedSpace>, RpcError> {
-        let account = self.account()?;
-        let engine = account.engine()?;
-        let here = lock_ignoring_poison(&self.inner)
-            .file
-            .as_ref()
-            .map(|f| f.spaces.clone())
-            .unwrap_or_default();
-        let mut out = Vec::new();
-        for remote in account.transport.spaces()? {
-            let (name, role, error) = match engine.look(&remote, &*account.transport) {
-                Ok(space) => (
-                    plain_text(&space.name),
-                    space.role.as_str().to_owned(),
-                    None,
-                ),
-                Err(_) if remote.waiting => Default::default(),
-                Err(e) if e.is_temporary() => return Err(e.into()),
-                Err(e) => (
-                    String::new(),
-                    String::new(),
-                    Some(plain_text(&e.to_string())),
-                ),
-            };
-            out.push(CarriedSpace {
-                name,
-                role,
-                waiting: remote.waiting,
-                error,
-                space: here
-                    .iter()
-                    .find(|e| e.id == remote.id)
-                    .map(|e| e.path.clone()),
-                id: remote.id,
-            });
+    /// Waits until no other carrier has a space open that went through it until now: what a slow
+    /// one brings late must not get into the new one.
+    fn wait_for_others(&self, id: &str, but: &Lane) -> Result<(), RpcError> {
+        let end = Instant::now() + TURN_WAIT;
+        loop {
+            let mut others = self.lanes();
+            {
+                let mut ended = lock_ignoring_poison(&self.ended);
+                ended.retain(|lane| lane.strong_count() > 0);
+                others.extend(ended.iter().filter_map(Weak::upgrade));
+            }
+            if !others.iter().any(|l| l.id != but.id && l.is_on(id)) {
+                return Ok(());
+            }
+            if Instant::now() > end {
+                return Err(failure(
+                    "the carrier this space went through is slow to let go of it: try again in a \
+                     moment",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
         }
-        Ok(out)
     }
 
-    fn change_spaces(&self, change: impl FnOnce(&mut Vec<Entry>)) -> Result<(), RpcError> {
-        self.change_file(|file| change(&mut file.spaces))
-    }
-
-    fn change_file(&self, change: impl FnOnce(&mut File)) -> Result<(), RpcError> {
-        let mut inner = lock_ignoring_poison(&self.inner);
-        let mut file = inner.file.clone().ok_or_else(not_set_up)?;
-        change(&mut file);
-        self.save(Some(&file)).map_err(knode_format::Error::from)?;
-        inner.file = Some(file);
-        Ok(())
-    }
-
-    /// Starts syncing a space of this device.
-    pub(crate) fn add(self: &Arc<Self>, path: &Path) -> Result<SyncStatus, RpcError> {
-        let account = self.account()?;
-        let _work = self.turn()?;
+    /// Starts syncing a space of this device. One that goes through a carrier stays there.
+    pub(crate) fn add(&self, path: &Path, carrier: Option<&str>) -> Result<SyncStatus, RpcError> {
+        self.check_set_up()?;
         let path = std::fs::canonicalize(path)
             .map_err(|_| knode_format::Error::NotASpace(path.to_path_buf()))?;
-        let mut space = Space::open(&path)?;
-        let id = space.manifest().id.clone();
-        let there = lock_ignoring_poison(&self.inner)
-            .file
-            .as_ref()
-            .ok_or_else(not_set_up)?
-            .spaces
-            .iter()
-            .find(|e| e.id == id)
-            .cloned();
-        match there {
-            Some(there) if there.path == path => return Ok(self.status()),
-            // The package was moved: what it knows of sync went with it.
-            Some(there) if !there.path.exists() && space.sync_device()?.is_some() => {}
-            Some(there) if there.path.exists() => {
+        let id = Space::open(&path)?.manifest().id.clone();
+        let _claim = self.claim(&id)?;
+        let lane = match (self.with_space(|e| e.id == id), carrier) {
+            (Some(there), Some(wanted)) if there.id != wanted => {
+                self.choose(carrier, false)?;
                 return Err(failure(format!(
-                    "another copy of this space already syncs on this device: {}",
-                    there.path.display()
-                )));
+                    "this space syncs through {}, and a space has one carrier. To change it, stop \
+                     syncing it on every device, with everything sent and every file here, and \
+                     then add it to the other carrier on each",
+                    there.carrier
+                ))
+                .with_kind("sync_other_carrier"));
             }
-            _ => {
-                // What is left of another account, or of a copy of the package.
-                space.disable_sync()?;
-                account.engine()?.set_up(&mut space, &*account.transport)?;
-                if space.capture_among_others()?.is_some() {
-                    pause_all(&mut space)?;
-                }
-            }
-        }
-        self.change_spaces(|spaces| {
-            spaces.retain(|e| e.id != id);
-            spaces.push(Entry {
-                id: id.clone(),
-                path,
-            });
-        })?;
-        lock_ignoring_poison(&self.inner).progress.remove(&id);
-        self.wake(Wake::Now);
+            (Some(there), _) => there,
+            (None, _) => self.choose(carrier, false)?,
+        };
+        self.wait_for_others(&id, &lane)?;
+        lane.add(&path)?;
         Ok(self.status())
     }
 
-    /// Makes a package at `path` for a space the carrier has and starts syncing it.
-    pub(crate) fn bring(self: &Arc<Self>, id: &str, path: &Path) -> Result<SyncStatus, RpcError> {
+    /// Makes a package at `path` for a space a carrier has and starts syncing it.
+    pub(crate) fn bring(
+        &self,
+        id: &str,
+        path: &Path,
+        carrier: Option<&str>,
+    ) -> Result<SyncStatus, RpcError> {
         if !path.is_absolute() {
             return Err(RpcError::invalid_params(format!(
                 "{} is not an absolute path",
                 path.display()
             )));
         }
-        let account = self.account()?;
+        let lane = self.choose(carrier, false)?;
+        let _claim = self.claim(id)?;
         if let Some(there) = self.status().spaces.into_iter().find(|s| s.id == id) {
             return Err(failure(format!(
                 "this space already syncs on this device: {}",
                 there.space.display()
             )));
         }
-        let remote = account
-            .transport
-            .spaces()?
-            .into_iter()
-            .find(|s| s.id == id)
-            .ok_or(TransportError::NotFound)?;
-        let name = account.engine()?.look(&remote, &*account.transport)?.name;
-        // One left empty by a try that was cut short is as good as a new one.
-        if !is_left_empty(path, id) {
-            drop(Space::create_with_id(path, &name, id)?);
-        }
-        self.add(path).inspect_err(|_| {
-            // Made just now, and empty.
-            let _ = std::fs::remove_dir_all(path);
-        })
+        self.wait_for_others(id, &lane)?;
+        lane.bring(id, path)?;
+        Ok(self.status())
     }
 
     /// Stops syncing a space here. Its content stays, here and on the carrier.
     pub(crate) fn remove(&self, path: &Path) -> Result<SyncStatus, RpcError> {
-        let _work = self.brief_turn();
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let entry = self
-            .status()
-            .spaces
-            .into_iter()
-            .find(|s| s.space == path)
-            .ok_or_else(|| failure(format!("{} does not sync here", path.display())))?;
-        if path.exists() {
-            Space::open(&path)?.disable_sync()?;
-        }
-        self.change_spaces(|spaces| spaces.retain(|e| e.id != entry.id))?;
-        lock_ignoring_poison(&self.inner).progress.remove(&entry.id);
+        self.of(path)?.remove(path)?;
         Ok(self.status())
     }
 
     /// Stops sync on this device and forgets its secret. Every space keeps its content, here and
-    /// on the carrier.
+    /// on the carriers.
     pub(crate) fn stop(&self) -> Result<(), RpcError> {
-        let _work = self.brief_turn();
-        let file = {
-            let inner = lock_ignoring_poison(&self.inner);
-            if inner.file.is_none() && inner.damaged.is_none() {
+        self.end_all(true)
+    }
+
+    fn end_all(&self, sign_out: bool) -> Result<(), RpcError> {
+        {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            if kept.file.is_none() && kept.damaged.is_none() {
                 return Ok(());
             }
-            inner.file.clone()
-        };
-        self.secrets
+        }
+        self.shared
+            .secrets
             .delete(SECRET)
             .map_err(|e| failure(format!("the secret of sync cannot be removed: {e}")))?;
-        for entry in file.iter().flat_map(|f| &f.spaces) {
-            let stopped = Space::open(&entry.path).and_then(|mut space| space.disable_sync());
-            if let Err(e) = stopped {
-                eprintln!("Knode Service: sync of {}: {e}", entry.path.display());
-            }
+        for lane in self.lanes() {
+            self.end(&lane, sign_out);
         }
-        self.save(None).map_err(knode_format::Error::from)?;
-        self.generation.fetch_add(1, Ordering::SeqCst);
-        let account = lock_ignoring_poison(&self.inner).account.clone();
-        if let (Some(server), Some(file)) = (account.and_then(|a| a.server.clone()), file) {
-            // So the server does not list a device that is not there any more. Nobody waits for
-            // a server that does not answer.
-            let _ = thread::Builder::new()
-                .name("knode-sync-sign-out".into())
-                .spawn(move || server.sign_out(&file.device));
-        }
-        *lock_ignoring_poison(&self.inner) = Inner::default();
+        let mut kept = lock_ignoring_poison(&self.shared.kept);
+        self.shared.save(None)?;
+        *kept = Kept::default();
         Ok(())
     }
 
-    /// Tries every space now.
-    pub(crate) fn now(&self) -> Result<(), RpcError> {
-        if lock_ignoring_poison(&self.inner).file.is_none() {
-            return Err(not_set_up());
+    fn end(&self, lane: &Arc<Lane>, sign_out: bool) {
+        lane.close(sign_out);
+        lock_ignoring_poison(&self.lanes).retain(|l| l.id != lane.id);
+        lock_ignoring_poison(&self.ended).push(Arc::downgrade(lane));
+    }
+
+    /// Stops one carrier. Its spaces keep their content, here and there. Stopping the last one is
+    /// the same as stopping sync.
+    pub(crate) fn remove_carrier(&self, id: &str) -> Result<SyncStatus, RpcError> {
+        let lane = self.choose(Some(id), false)?;
+        self.forget(&lane, true)?;
+        Ok(self.status())
+    }
+
+    fn forget(&self, lane: &Arc<Lane>, sign_out: bool) -> Result<(), RpcError> {
+        let _adding = lock_ignoring_poison(&self.adding);
+        if self.lanes().iter().all(|l| l.id == lane.id) {
+            return self.end_all(sign_out);
         }
-        self.wake(Wake::Now);
+        self.end(lane, sign_out);
+        let mut kept = lock_ignoring_poison(&self.shared.kept);
+        let mut file = kept.file.clone().ok_or_else(not_set_up)?;
+        file.carriers.retain(|h| h.id != lane.id);
+        self.shared.save(Some(&file))?;
+        kept.file = Some(file);
         Ok(())
     }
 
-    /// Brings the file of an attachment that is not on this device. Returns whether the carrier
-    /// has it.
-    pub(crate) fn fetch(self: &Arc<Self>, path: &Path, hash: &str) -> Result<bool, RpcError> {
-        let account = self.account()?;
-        let path = std::fs::canonicalize(path)
-            .map_err(|_| knode_format::Error::NotASpace(path.to_path_buf()))?;
-        if !self.status().spaces.iter().any(|s| s.space == path) {
-            return Err(failure(format!("{} does not sync here", path.display())));
-        }
-        let mut space = Space::open(&path)?;
-        let there = account
-            .engine()?
-            .fetch_blob(&mut space, &*account.transport, hash)?;
-        let missing = space.missing_blobs()?.len() as u64;
-        if let Some(p) = lock_ignoring_poison(&self.inner)
-            .progress
-            .get_mut(&space.manifest().id)
-        {
-            p.missing_files = missing;
-        }
-        Ok(there)
+    /// Deletes the account of the person from a server and stops that carrier. What is on this
+    /// device stays.
+    pub(crate) fn delete_account(&self, id: &str) -> Result<SyncStatus, RpcError> {
+        let lane = self.choose(Some(id), false)?;
+        lane.delete_account()?;
+        self.forget(&lane, false)?;
+        Ok(self.status())
     }
 
-    // ---- people ----
-
-    /// Works on a space that syncs here, while no round runs.
-    fn on<T>(
-        self: &Arc<Self>,
-        path: &Path,
-        act: impl FnOnce(&Engine, &mut Space, &dyn Transport) -> Result<T, SyncError>,
-    ) -> Result<T, RpcError> {
-        let account = self.account()?;
-        let path = self.synced(path)?;
-        let _work = self.turn()?;
-        let mut space = Space::open(&path)?;
-        let done = act(&account.engine()?, &mut space, &*account.transport)?;
-        self.wake(Wake::Now);
-        Ok(done)
+    /// Deletes a space from its server, for everyone, and stops syncing it here.
+    pub(crate) fn delete_space(&self, path: &Path, name: &str) -> Result<SyncStatus, RpcError> {
+        self.of(path)?.delete_space(path, name)?;
+        Ok(self.status())
     }
 
-    /// The path of a space, if it syncs here.
-    fn synced(&self, path: &Path) -> Result<PathBuf, RpcError> {
-        let path = std::fs::canonicalize(path)
-            .map_err(|_| knode_format::Error::NotASpace(path.to_path_buf()))?;
-        match self.status().spaces.iter().any(|s| s.space == path) {
-            true => Ok(path),
-            false => Err(failure(format!("{} does not sync here", path.display()))),
-        }
+    pub(crate) fn leave(&self, path: &Path) -> Result<SyncStatus, RpcError> {
+        self.of(path)?.leave(path)?;
+        Ok(self.status())
     }
 
-    fn server(self: &Arc<Self>) -> Result<Arc<HttpTransport>, RpcError> {
-        let server = self.account()?.server.clone();
-        server.ok_or_else(no_server)
-    }
-
-    /// Who is in a space. Asks the carrier when it can, and says what is known when it cannot.
-    pub(crate) fn team(self: &Arc<Self>, path: &Path) -> Result<Team, RpcError> {
-        let account = self.account()?;
-        let path = self.synced(path)?;
-        let engine = account.engine()?;
-        let mut space = Space::open(&path)?;
-        // A round that runs learns the same.
-        if let Ok(_work) = self.work.try_lock() {
-            match engine.refresh_people(&mut space, &*account.transport) {
-                Err(SyncError::Team { .. }) | Ok(()) => {}
-                Err(e) if e.is_temporary() => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        Ok(Team {
-            id: space.manifest().id.clone(),
-            role: engine.my_role(&space)?.as_str().to_owned(),
-            people: engine
-                .people(&space)?
-                .into_iter()
-                .map(|p| TeamPerson {
-                    account: p.account,
-                    name: p.name,
-                    code: p.code,
-                    known_as: p.known_as,
-                    role: p.role.map(|r| r.as_str().to_owned()),
-                    waiting: p.standing == Standing::Waiting,
-                    you: p.you,
-                })
-                .collect(),
-        })
-    }
-
-    pub(crate) fn invite(
-        self: &Arc<Self>,
-        path: &Path,
-        role: &str,
-        expires_in: Option<i64>,
-    ) -> Result<NewTeamInvite, RpcError> {
-        let role = read_role(role)?;
-        let (made, capture, paused_sources) = self.on(path, |engine, space, carrier| {
-            let before = captures_now(space)?;
-            let made = engine.invite(space, carrier, role, expires_in)?;
-            let capture = match (before, captures_now(space)?) {
-                (_, true) => InviteCapture::On,
-                (true, false) => InviteCapture::Stopped,
-                (false, false) => InviteCapture::Off,
-            };
-            let paused = match made.first {
-                true => pause_all(space)?,
-                false => Vec::new(),
-            };
-            Ok((made, capture, paused))
-        })?;
-        Ok(NewTeamInvite {
-            link: made.link,
-            invite: made.invite.into(),
-            capture,
-            paused_sources,
-        })
-    }
-
-    pub(crate) fn invites(self: &Arc<Self>, path: &Path) -> Result<Vec<TeamInvite>, RpcError> {
-        let account = self.account()?;
-        let space = Space::open(self.synced(path)?)?;
-        let found = account.engine()?.invites(&space, &*account.transport)?;
-        Ok(found.into_iter().map(TeamInvite::from).collect())
-    }
-
-    pub(crate) fn cancel_invite(self: &Arc<Self>, path: &Path, id: &str) -> Result<(), RpcError> {
-        let id = read_invite_name(id)
-            .ok_or_else(|| RpcError::invalid_params("that is not the id of an invitation"))?;
-        self.on(path, |engine, space, carrier| {
-            engine.cancel_invite(space, carrier, &id)
-        })
-    }
-
-    /// What an invitation is for. While sync is off only its server is known: an account there
-    /// is what lets one ask.
-    pub(crate) fn look_at_invite(self: &Arc<Self>, link: &str) -> Result<InviteLook, RpcError> {
-        let link = InviteLink::parse(link)?;
-        let mut look = InviteLook {
-            server: link.server.clone(),
-            invited: None,
+    /// Tries every space now, of one carrier or of all.
+    pub(crate) fn now(&self, carrier: Option<&str>) -> Result<(), RpcError> {
+        self.check_set_up()?;
+        let lanes = match carrier {
+            Some(_) => vec![self.choose(carrier, false)?],
+            None => self.lanes(),
         };
-        if lock_ignoring_poison(&self.inner).file.is_some() {
-            let account = self.account()?;
-            let invited = account
-                .engine()?
-                .look_at_invite(&link, &*account.transport)?;
-            look.invited = Some(invited.into());
+        for lane in lanes {
+            lane.try_now();
         }
-        Ok(look)
+        Ok(())
     }
 
-    /// Accepts an invitation. While sync is off it opens an account on the server first, with
-    /// `name` and the code of the invitation, and gives its recovery phrase.
+    /// The carrier of a server, for what only a server does.
+    pub(crate) fn server(&self, carrier: Option<&str>) -> Result<Arc<Lane>, RpcError> {
+        self.choose(carrier, true)
+    }
+
+    // ---- invitations to spaces of others ----
+
+    fn of_link(&self, link: &InviteLink) -> Option<Arc<Lane>> {
+        let url = link.server.trim_end_matches('/').to_lowercase();
+        let wanted = Carrier::Cloud { url };
+        self.lanes().into_iter().find(|l| l.carrier == wanted)
+    }
+
+    /// What an invitation is for. When its server is not a carrier of this device only its
+    /// address is known: an account there is what lets one ask.
+    pub(crate) fn look_at_invite(&self, link: &str) -> Result<InviteLook, RpcError> {
+        let link = InviteLink::parse(link)?;
+        let invited = match self.of_link(&link) {
+            Some(lane) => Some(lane.look_at_invite(&link)?.into()),
+            None => None,
+        };
+        Ok(InviteLook {
+            server: link.server,
+            invited,
+        })
+    }
+
+    /// Accepts an invitation. When its server is not a carrier of this device it is added first,
+    /// with an account that has `name` and the code of the invitation. The recovery phrase is in
+    /// the answer only if the person had none.
     pub(crate) fn accept_invite(
-        self: &Arc<Self>,
+        &self,
         link: &str,
         name: Option<&str>,
     ) -> Result<InviteAccepted, RpcError> {
         let link = InviteLink::parse(link)?;
-        let mut phrase = None;
-        if lock_ignoring_poison(&self.inner).file.is_none() {
-            let name = name.ok_or_else(|| {
-                RpcError::invalid_params("give a name: the others in the space see it")
-            })?;
-            let url = link.server.clone();
-            let made = self.set_up(Carrier::Cloud { url }, name, Some(&link.code))?;
-            phrase = Some(made.phrase);
-        }
-        let account = self.account()?;
-        let accepted = account
-            .engine()?
-            .accept_invite(&link, &*account.transport)
-            .map_err(RpcError::from)
-            .map_err(|mut e| {
-                if phrase.is_some() {
-                    e.message.push_str(
-                        ". Sync is on now with a new account: write its recovery phrase down",
-                    );
+        let (mut phrase, mut added) = (None, false);
+        let lane = match self.of_link(&link) {
+            Some(lane) => lane,
+            None => {
+                let name = name.ok_or_else(|| {
+                    RpcError::invalid_params("give a name: the others in the space see it")
+                })?;
+                let url = link.server.clone();
+                phrase = self
+                    .set_up(Carrier::Cloud { url }, name, Some(&link.code))?
+                    .phrase;
+                added = true;
+                self.of_link(&link).ok_or_else(not_set_up)?
+            }
+        };
+        let accepted = lane.accept_invite(&link).map_err(|mut e| {
+            e.message.push_str(match (&phrase, added) {
+                (Some(_), _) => {
+                    ". Sync is on now with a new account: write its recovery phrase down"
                 }
-                e
-            })?;
+                (None, true) => ". This server is one of your carriers now",
+                _ => "",
+            });
+            e
+        })?;
         Ok(InviteAccepted {
             invited: accepted.into(),
             phrase,
         })
     }
 
-    pub(crate) fn let_in(
-        self: &Arc<Self>,
-        path: &Path,
-        account: &str,
-        role: &str,
-    ) -> Result<Team, RpcError> {
-        let role = read_role(role)?;
-        self.on(path, |engine, space, carrier| {
-            engine.let_in(space, carrier, account, role)
-        })?;
-        self.team(path)
-    }
-
-    pub(crate) fn set_role(
-        self: &Arc<Self>,
-        path: &Path,
-        account: &str,
-        role: &str,
-    ) -> Result<Team, RpcError> {
-        let role = read_role(role)?;
-        self.on(path, |engine, space, carrier| {
-            engine.set_role(space, carrier, account, role)
-        })?;
-        self.team(path)
-    }
-
-    pub(crate) fn remove_person(
-        self: &Arc<Self>,
-        path: &Path,
-        account: &str,
-    ) -> Result<Team, RpcError> {
-        if self.account()?.person.account_id() == account {
-            return Err(RpcError::invalid_params(
-                "that is you: use team.leave to leave the space",
-            ));
-        }
-        self.on(path, |engine, space, carrier| {
-            engine.remove_person(space, carrier, account)
-        })?;
-        self.team(path)
-    }
-
-    /// Locks what comes next with a new key.
-    pub(crate) fn change_key(self: &Arc<Self>, path: &Path) -> Result<Team, RpcError> {
-        self.on(path, |engine, space, carrier| {
-            engine.change_key(space, carrier)
-        })?;
-        self.team(path)
-    }
-
-    /// Leaves a space. Its copy stays on this device, does not sync any more and can be changed.
-    pub(crate) fn leave(self: &Arc<Self>, path: &Path) -> Result<SyncStatus, RpcError> {
-        self.on(path, |engine, space, carrier| engine.leave(space, carrier))?;
-        self.remove(path)
-    }
-
-    pub(crate) fn pass_ownership(
-        self: &Arc<Self>,
-        path: &Path,
-        account: &str,
-    ) -> Result<Team, RpcError> {
-        self.on(path, |engine, space, carrier| {
-            engine.pass_ownership(space, carrier, account)
-        })?;
-        self.team(path)
-    }
-
-    /// Who made some changes, by the signature that brought them.
-    pub(crate) fn authors(
-        self: &Arc<Self>,
-        path: &Path,
-        changes: &[ChangeId],
-    ) -> Result<Vec<ChangeAuthor>, RpcError> {
-        let account = self.account()?;
-        let space = Space::open(self.synced(path)?)?;
-        let me = account.person.account_id();
-        let found = account.engine()?.authors(&space, changes)?;
-        Ok(found
-            .into_iter()
-            .map(|(change, account, name)| ChangeAuthor {
-                change,
-                you: account == me,
-                account,
-                name,
-            })
-            .collect())
-    }
-
     // ---- links to one note ----
 
+    /// The note need not be in a space that syncs: the link holds a copy of its text. It goes to
+    /// the server of its space, or to the one there is.
     pub(crate) fn share(
-        self: &Arc<Self>,
+        &self,
         path: &Path,
         node: NodeId,
         expires_in: Option<i64>,
+        carrier: Option<&str>,
     ) -> Result<NewNoteLink, RpcError> {
-        let account = self.account()?;
-        // The note need not be in a space that syncs: the link holds a copy of its text.
-        let space = Space::open(path)?;
-        let title = space
-            .get_node(&node)?
-            .ok_or(knode_format::Error::NotFound(node))?
-            .title;
-        let made = account
-            .engine()?
-            .share_note(&space, &*account.transport, &node, expires_in)?;
-        let kept = KeptLink {
-            id: made.id.clone(),
-            title,
-            space: path.to_owned(),
-            node,
+        let of_space = self.of(path).ok().filter(|l| l.is_server());
+        let lane = match (carrier, of_space) {
+            (None, Some(lane)) => lane,
+            _ => self.choose(carrier, true)?,
         };
-        self.change_file(|file| file.links.push(kept))?;
-        Ok(NewNoteLink {
-            id: made.id,
-            link: made.link,
-        })
+        lane.share(path, node, expires_in)
     }
 
-    pub(crate) fn shared(self: &Arc<Self>) -> Result<Vec<NoteLink>, RpcError> {
-        let account = self.account()?;
-        let found = teams(&account)?.shared()?;
-        let kept = lock_ignoring_poison(&self.inner)
-            .file
-            .as_ref()
-            .map(|f| f.links.clone())
-            .unwrap_or_default();
-        Ok(found
-            .into_iter()
-            .map(|link| {
-                let kept = kept.iter().find(|k| k.id == link.id);
-                NoteLink {
-                    title: kept.map(|k| k.title.clone()),
-                    space: kept.map(|k| k.space.clone()),
-                    node: kept.map(|k| k.node),
-                    id: link.id,
-                    created_at: link.created_at,
-                    expires_at: link.expires_at,
-                }
-            })
-            .collect())
-    }
-
-    pub(crate) fn unshare(self: &Arc<Self>, id: &str) -> Result<(), RpcError> {
-        let account = self.account()?;
-        teams(&account)?.unshare(id)?;
-        self.change_file(|file| file.links.retain(|l| l.id != id))
-    }
-
-    // ---- the account on a server ----
-
-    pub(crate) fn devices(self: &Arc<Self>) -> Result<Vec<SyncDevice>, RpcError> {
-        let found = self.server()?.devices()?;
-        Ok(found
-            .into_iter()
-            .map(|d| SyncDevice {
-                id: d.id,
-                name: d.name,
-                created_at: d.created_at,
-                last_seen_at: d.last_seen_at,
-                current: d.current,
-            })
-            .collect())
-    }
-
-    pub(crate) fn sign_out(self: &Arc<Self>, device: &str) -> Result<(), RpcError> {
-        let here = self.status().device;
-        if here.as_deref() == Some(device) {
-            return Err(RpcError::invalid_params(
-                "that is this device: use sync.stop to stop sync here",
-            ));
-        }
-        Ok(self.server()?.sign_out(device)?)
-    }
-
-    /// The name the others see, after changing it if there is a new one.
-    pub(crate) fn name(self: &Arc<Self>, new: Option<&str>) -> Result<String, RpcError> {
-        let server = self.server()?;
-        if let Some(new) = new {
-            server.rename_me(new)?;
-        }
-        Ok(server.my_name()?)
-    }
-
-    fn progress(&self, id: &str, change: impl FnOnce(&mut Progress)) {
-        let mut inner = lock_ignoring_poison(&self.inner);
-        change(inner.progress.entry(id.to_owned()).or_default());
-    }
-}
-
-fn read_role(role: &str) -> Result<Role, RpcError> {
-    Role::parse(role).ok_or_else(|| {
-        RpcError::invalid_params(format!(
-            "{role:?} is not a role: owner, admin, editor or reader"
-        ))
-    })
-}
-
-fn teams(account: &Account) -> Result<&dyn Teams, RpcError> {
-    account.transport.teams().ok_or_else(no_server)
-}
-
-fn no_server() -> RpcError {
-    failure("this needs a server: sync goes through a folder on this device")
-        .with_kind("team_no_teams")
-}
-
-/// A space the worker keeps open between rounds.
-struct Open {
-    space: Space,
-    /// The manifest when it was last read: a rename changes nothing else.
-    manifest: Option<std::time::SystemTime>,
-    failures: u32,
-    next: Instant,
-    due: bool,
-    checked: Instant,
-}
-
-fn manifest_time(path: &Path) -> Option<std::time::SystemTime> {
-    std::fs::metadata(path.join(MANIFEST_FILE))
-        .and_then(|m| m.modified())
-        .ok()
-}
-
-impl SyncTask {
-    /// Starts the worker. While sync is not set up it only waits to be told that it is.
-    pub(crate) fn start(
-        state: Arc<State>,
-        home: PathBuf,
-        options: SyncOptions,
-    ) -> io::Result<Self> {
-        let secrets = options
-            .secrets
-            .clone()
-            .unwrap_or_else(|| Arc::from(crate::sources::source_key_store(&home)));
-        let (wake, woken) = channel();
-        let mut inner = Inner::default();
-        let read = match std::fs::read(home.join(SYNC_FILE)) {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|e| e.to_string()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
+    /// The server of a link made here, or the one there is.
+    pub(crate) fn of_note_link(
+        &self,
+        id: &str,
+        carrier: Option<&str>,
+    ) -> Result<Arc<Lane>, RpcError> {
+        let made_here = || {
+            let file = self.shared.file()?;
+            let mut held = file.carriers.into_iter();
+            Some(held.find(|h| h.links.iter().any(|l| l.id == id))?.id)
         };
-        match read {
-            Ok(file) => inner.file = file,
-            Err(e) => {
-                eprintln!("Knode Service: {SYNC_FILE} cannot be read: {e}");
-                inner.damaged = Some(format!(
-                    "{} cannot be read, so nothing syncs: {e}. Write the recovery phrase down, \
-                     stop sync and join again with it",
-                    home.join(SYNC_FILE).display()
-                ));
-            }
-        }
-        let runtime = Arc::new(SyncRuntime {
-            home,
-            options,
-            secrets,
-            inner: Mutex::new(inner),
-            work: Mutex::new(()),
-            interrupt: Arc::default(),
-            wake: Mutex::new(wake),
-            generation: AtomicU64::new(0),
-            stopping: AtomicBool::new(false),
-        });
-        state.set_sync(Some(runtime.clone()));
-        let thread = {
-            let runtime = runtime.clone();
-            thread::Builder::new()
-                .name("knode-sync".into())
-                .spawn(move || work(&state, &runtime, &woken))?
-        };
-        Ok(SyncTask { runtime, thread })
-    }
-
-    /// Stops the worker. A round that waits for a slow carrier is not waited for longer than
-    /// a few seconds: what it was writing is in one transaction.
-    pub(crate) fn stop(self) {
-        self.runtime.stopping.store(true, Ordering::SeqCst);
-        self.runtime.interrupt.store(true, Ordering::SeqCst);
-        self.runtime.wake(Wake::Stop);
-        let end = Instant::now() + STOP_WAIT;
-        while !self.thread.is_finished() {
-            if Instant::now() > end {
-                return;
-            }
-            thread::sleep(Duration::from_millis(10));
-        }
-        let _ = self.thread.join();
-    }
-}
-
-fn work(state: &State, runtime: &Arc<SyncRuntime>, woken: &Receiver<Wake>) {
-    let mut open: HashMap<String, Open> = HashMap::new();
-    let mut engine: Option<(u64, Engine)> = None;
-    let mut account_retry = (0u32, Instant::now());
-    loop {
-        let set_up = lock_ignoring_poison(&runtime.inner)
-            .file
-            .as_ref()
-            .is_some_and(|f| !f.spaces.is_empty());
-        let mut wakes = Vec::new();
-        if set_up {
-            match woken.recv_timeout(runtime.options.every) {
-                Ok(wake) => wakes.push(wake),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return,
-            }
-        } else {
-            open.clear();
-            match woken.recv() {
-                Ok(wake) => wakes.push(wake),
-                Err(_) => return,
-            }
-        }
-        wakes.extend(woken.try_iter());
-        if wakes.iter().any(|w| matches!(w, Wake::Stop)) || runtime.stopping.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let now = wakes.iter().any(|w| matches!(w, Wake::Now));
-        let remote = wakes.iter().any(|w| matches!(w, Wake::Remote));
-
-        let entries = lock_ignoring_poison(&runtime.inner)
-            .file
-            .as_ref()
-            .map(|f| f.spaces.clone())
-            .unwrap_or_default();
-        open.retain(|id, o| {
-            entries
-                .iter()
-                .any(|e| e.id == *id && e.path == o.space.path())
-        });
-        if entries.is_empty() || (!now && Instant::now() < account_retry.1) {
-            continue;
-        }
-        let account = match runtime.account() {
-            Ok(account) => {
-                account_retry = (0, Instant::now());
-                lock_ignoring_poison(&runtime.inner).error = None;
-                account
-            }
-            Err(e) => {
-                account_retry = (
-                    account_retry.0 + 1,
-                    Instant::now() + wait_after(&runtime.options, account_retry.0),
-                );
-                lock_ignoring_poison(&runtime.inner).error = Some(e.message);
-                continue;
-            }
-        };
-        let generation = runtime.generation.load(Ordering::SeqCst);
-        if engine.as_ref().is_none_or(|(g, _)| *g != generation) {
-            match account.worker() {
-                Ok(made) => engine = Some((generation, made)),
-                Err(e) => {
-                    lock_ignoring_poison(&runtime.inner).error = Some(e.to_string());
-                    continue;
-                }
-            }
-        }
-        let Some((_, engine)) = engine.as_mut() else {
-            continue;
-        };
-        for entry in entries {
-            if runtime.stopping.load(Ordering::SeqCst) {
-                return;
-            }
-            let _work = lock_ignoring_poison(&runtime.work);
-            // Whoever interrupted the last one has had their turn.
-            runtime.interrupt.store(false, Ordering::SeqCst);
-            if runtime.stopping.load(Ordering::SeqCst) {
-                return;
-            }
-            // It may have stopped syncing since the list was made.
-            if !runtime.status().spaces.iter().any(|s| s.id == entry.id) {
-                continue;
-            }
-            one(
-                state, runtime, &account, engine, &mut open, &entry, now, remote,
-            );
+        match carrier {
+            Some(_) => self.choose(carrier, true),
+            None => self.choose(made_here().as_deref(), true),
         }
     }
-}
-
-fn wait_after(options: &SyncOptions, failures: u32) -> Duration {
-    options
-        .backoff
-        .saturating_mul(1 << failures.min(16))
-        .min(options.max_backoff)
-}
-
-/// Looks at one space, and runs a round when there is a reason to.
-#[allow(clippy::too_many_arguments)]
-fn one(
-    state: &State,
-    runtime: &SyncRuntime,
-    account: &Account,
-    engine: &mut Engine,
-    open: &mut HashMap<String, Open>,
-    entry: &Entry,
-    now: bool,
-    remote: bool,
-) {
-    let id = &entry.id;
-    // Another package may be at the path now.
-    let same = |o: &Open| manifest_id(&entry.path).as_deref() == Some(&o.space.manifest().id);
-    if open.get(id).is_some_and(|o| !same(o)) {
-        open.remove(id);
-    }
-    if !open.contains_key(id) {
-        match open_space(entry) {
-            Ok(space) => {
-                open.insert(
-                    id.clone(),
-                    Open {
-                        space,
-                        manifest: None,
-                        failures: 0,
-                        next: Instant::now(),
-                        due: true,
-                        checked: Instant::now(),
-                    },
-                );
-            }
-            Err(message) => {
-                runtime.progress(id, |p| {
-                    p.state = Some(SyncState::Failed);
-                    p.error = Some(message);
-                });
-                return;
-            }
-        }
-    }
-    let Some(o) = open.get_mut(id) else { return };
-    let manifest = manifest_time(&entry.path);
-    o.due |= now || remote || manifest != o.manifest || o.space.has_local_changes().unwrap_or(true);
-    if !o.due || (!now && Instant::now() < o.next) {
-        return;
-    }
-    runtime.progress(id, |p| p.state = Some(SyncState::Syncing));
-    if o.checked.elapsed() >= START_OVER {
-        o.checked = Instant::now();
-        let _ = engine.start_over(&mut o.space, &*account.transport);
-    }
-    let mark = last_change(&o.space).unwrap_or(0);
-    let name = state_name(&entry.path);
-    let alone = o.space.capture_among_others().is_ok_and(|o| o.is_none());
-    let done = engine.sync(&mut o.space, &*account.transport);
-    if alone && o.space.capture_among_others().is_ok_and(|o| o.is_some()) {
-        // Someone came in, invited from another device.
-        if let Err(e) = pause_all(&mut o.space) {
-            eprintln!("Knode Service: {}: {e}", entry.path.display());
-        }
-        state.reroute(&o.space);
-    }
-    // Even a round that failed may have applied something before.
-    announce(state, &entry.path, &o.space, mark, name.as_deref());
-    let (to_send, waiting) = o.space.sync_waiting().unwrap_or_default();
-    let missing = o.space.missing_blobs().map_or(0, |m| m.len() as u64);
-    match done {
-        Ok(report) => {
-            o.failures = 0;
-            o.next = Instant::now();
-            o.due = false;
-            o.manifest = manifest;
-            let mut refused: Vec<String> = report
-                .refused
-                .iter()
-                .map(|r| format!("update {} of device {}: {}", r.seq, r.device, r.reason))
-                .collect();
-            refused.extend(
-                report
-                    .files_refused
-                    .iter()
-                    .map(|(hash, reason)| format!("file {hash}: {reason}")),
-            );
-            refused.truncate(10);
-            let still_refused = Engine::has_refused(&o.space).unwrap_or(true);
-            let role = engine.my_role(&o.space).ok();
-            let people_waiting = engine.people(&o.space).map_or(0, |people| {
-                people
-                    .iter()
-                    .filter(|p| p.standing == Standing::Waiting)
-                    .count() as u64
-            });
-            let snapshot_waits = Engine::has_snapshot_refused(&o.space).unwrap_or(false);
-            let kept_notes = o.space.sync_kept().unwrap_or_default();
-            let kept_notes = kept_notes
-                .into_iter()
-                .map(|(id, title)| KeptNote { id, title })
-                .collect();
-            let names = match report.keys_missing.is_empty() {
-                true => Vec::new(),
-                false => engine.people(&o.space).unwrap_or_default(),
-            };
-            let keys_missing: Vec<MissingKey> = report
-                .keys_missing
-                .iter()
-                .map(|key| MissingKey {
-                    epoch: key.epoch,
-                    name: names
-                        .iter()
-                        .find(|p| p.account == key.made_by)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_default(),
-                    made_by: key.made_by.clone(),
-                })
-                .collect();
-            runtime.progress(id, |p| {
-                p.keys_missing = keys_missing;
-                p.error = None;
-                p.error_kind = None;
-                p.role = role.map(|r| r.as_str().to_owned());
-                p.people_waiting = people_waiting;
-                p.kept_here = report.kept_here;
-                p.synced_at = Some(now_ms());
-                p.to_send = to_send;
-                p.waiting = waiting;
-                p.missing = report.missing;
-                p.missing_files = missing;
-                p.kept_notes = kept_notes;
-                p.left_out = report.left_out;
-                p.snapshot_refused = report.snapshot_refused.or(p.snapshot_refused.take());
-                if !snapshot_waits {
-                    p.snapshot_refused = None;
-                }
-                // A quiet round does not hide what an earlier one refused until it is tried
-                // again.
-                if !refused.is_empty() || report.received > 0 || !still_refused {
-                    p.refused = refused;
-                }
-                let whole =
-                    p.waiting + p.missing == 0 && p.refused.is_empty() && p.keys_missing.is_empty();
-                p.state = Some(match whole {
-                    true => SyncState::UpToDate,
-                    false => SyncState::Incomplete,
-                });
-            });
-        }
-        // It goes on after whoever asked for it.
-        Err(SyncError::Stopped) => runtime.progress(id, |p| p.state = Some(SyncState::Waiting)),
-        Err(e) => {
-            let wait = wait_after(&runtime.options, o.failures).max(e.wait().unwrap_or_default());
-            o.failures += 1;
-            o.next = Instant::now() + wait;
-            let state = if e.is_temporary() {
-                SyncState::Offline
-            } else {
-                SyncState::Failed
-            };
-            let e = RpcError::from(e);
-            runtime.progress(id, |p| {
-                p.state = Some(state);
-                p.error_kind = e.kind().map(str::to_owned);
-                p.error = Some(e.message);
-                p.to_send = to_send;
-                p.waiting = waiting;
-                p.missing_files = missing;
-            });
-        }
-    }
-}
-
-/// Whether at `path` there is only what [`SyncRuntime::bring`] makes first: a space with that id
-/// and nothing in it.
-fn is_left_empty(path: &Path, id: &str) -> bool {
-    manifest_id(path).as_deref() == Some(id)
-        && Space::open(path).is_ok_and(|space| {
-            space.sync_device().is_ok_and(|d| d.is_none())
-                && space.recent(1).is_ok_and(|n| n.is_empty())
-                && space.changes(1, None).is_ok_and(|c| c.is_empty())
-        })
-}
-
-fn manifest_id(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path.join(MANIFEST_FILE)).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    Some(value["id"].as_str()?.to_owned())
-}
-
-fn state_name(path: &Path) -> Option<String> {
-    let bytes = std::fs::read(path.join(MANIFEST_FILE)).ok()?;
-    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    Some(value["name"].as_str()?.to_owned())
-}
-
-fn open_space(entry: &Entry) -> Result<Space, String> {
-    let space = Space::open(&entry.path).map_err(|e| e.to_string())?;
-    if space.manifest().id != entry.id {
-        return Err(format!(
-            "the space at {} is not the one that syncs",
-            entry.path.display()
-        ));
-    }
-    match space.sync_device() {
-        Ok(Some(_)) => Ok(space),
-        Ok(None) => Err("sync is off inside the space: stop syncing it and add it again".into()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// Tells the clients, the index and the live Markdown folder what a round wrote.
-fn announce(state: &State, path: &Path, synced: &Space, mark: ChangeId, name: Option<&str>) {
-    let Some(shared) = state.open_space(path) else {
-        return;
-    };
-    let mut shared = lock_ignoring_poison(&shared);
-    let new_name = state_name(path);
-    if new_name.as_deref() != name
-        && let Some(new_name) = new_name
-    {
-        if let Err(e) = shared.rename(&new_name) {
-            eprintln!("Knode Service: {}: {e}", path.display());
-        }
-        state.notify_space(&shared, SpaceEventKind::Renamed, |e| {
-            e.name = Some(new_name.clone());
-        });
-    }
-    if last_change(synced).unwrap_or(mark) == mark {
-        return;
-    }
-    if let Err(e) = state.notify_since(&shared, mark) {
-        eprintln!("Knode Service: {}: {}", path.display(), e.message);
-    }
-    for (kind, subject) in changed_parts(&shared, mark).unwrap_or_default() {
-        state.notify_space(&shared, kind, |e| match kind {
-            SpaceEventKind::Settings => e.key = Some(subject.clone()),
-            SpaceEventKind::Folders => e.folder = Some(subject.clone()),
-            SpaceEventKind::LinkKinds => e.link_kind = Some(subject.clone()),
-            SpaceEventKind::Views => e.view = Some(subject.clone()),
-            SpaceEventKind::Renamed => {}
-        });
-    }
-}
-
-/// The settings, folders, kinds of link and views the changes after `mark` wrote.
-fn changed_parts(space: &Space, mark: ChangeId) -> Result<Vec<(SpaceEventKind, String)>, RpcError> {
-    let mut parts = Vec::new();
-    let mut before = None;
-    loop {
-        let page = space.changes(200, before)?;
-        let Some(last) = page.last() else { break };
-        before = Some(last.id);
-        let old = last.id <= mark;
-        for change in page.into_iter().filter(|c| c.id > mark) {
-            let kind = match change.action.as_str() {
-                actions::SETTINGS_SET => SpaceEventKind::Settings,
-                actions::FOLDER_SET | actions::FOLDER_REMOVE => SpaceEventKind::Folders,
-                actions::LINK_KIND_SET | actions::LINK_KIND_REMOVE => SpaceEventKind::LinkKinds,
-                actions::VIEW_SET | actions::VIEW_REMOVE => SpaceEventKind::Views,
-                _ => continue,
-            };
-            if !parts.contains(&(kind, change.subject.clone())) {
-                parts.push((kind, change.subject));
-            }
-        }
-        if old {
-            break;
-        }
-    }
-    parts.reverse();
-    Ok(parts)
 }

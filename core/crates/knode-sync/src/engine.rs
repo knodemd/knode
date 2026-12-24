@@ -526,9 +526,9 @@ impl Engine {
         report: &mut Report,
     ) -> Result<Trust> {
         // Another one would take the space for new, or for one it lost.
-        if space
-            .sync_value(THROUGH)?
-            .is_some_and(|there| there != through(transport))
+        if let Some(teams) = transport.teams()
+            && let Some(there) = space.sync_value(THROUGH)?
+            && there != teams.address()
         {
             return Err(SyncError::Setup(
                 "this space syncs through another carrier: stop syncing it there first".into(),
