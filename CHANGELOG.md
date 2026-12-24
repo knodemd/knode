@@ -37,6 +37,7 @@ Sync is not in yet: a space stays on the device it was made on.
 - **Gemini exports in other languages**: a Google Takeout in Spanish or another language is found,
   its dates are read, and the words Google puts before each prompt are left out of it.
 - `knode mcp --space` takes the name of a space, as its help says, and not only a path.
+- `knode history` names the graph views it lists instead of calling them deleted.
 - Knode Service no longer stops answering when a project folder changes while a new conversation is
   being captured.
 - **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
