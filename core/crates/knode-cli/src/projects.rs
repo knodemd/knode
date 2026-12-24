@@ -71,10 +71,10 @@ fn list(space: &Path, json: bool) -> Result<()> {
     fn print(children: &BTreeMap<Option<NodeId>, Vec<&Project>>, at: Option<NodeId>, depth: usize) {
         for project in children.get(&at).into_iter().flatten() {
             println!(
-                "{}{}  ({} notes)  {}",
+                "{}{}  ({})  {}",
                 "  ".repeat(depth),
                 project.node.title,
-                project.notes,
+                plural(project.notes, "note", "notes"),
                 project.node.id
             );
             print(children, Some(project.node.id), depth + 1);

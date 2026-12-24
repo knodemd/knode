@@ -10,7 +10,9 @@ use knode_format::{Attachment, LinkDirection, LinkKind, NodeId, Provenance, kind
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Outcome, ToolDefinition, ToolOutput, count, non_empty, provenance_json, resolve_ref};
+use super::{
+    Outcome, ToolDefinition, ToolOutput, count, count_as, non_empty, provenance_json, resolve_ref,
+};
 use crate::backend::Backend;
 
 /// The most bytes `attach_file` attaches: 10 MiB.
@@ -267,7 +269,7 @@ pub(super) fn link_kinds<B: Backend + ?Sized>(backend: &B) -> Outcome {
     let kinds = backend.link_kinds()?;
     let mut text = format!(
         "{} (name: from the source / from the target):\n\n",
-        count(kinds.len(), "kind of link")
+        count_as(kinds.len(), "kind of link", "kinds of link")
     );
     for kind in &kinds {
         let _ = writeln!(text, "- {}", kind_line(kind));
@@ -296,7 +298,11 @@ pub(super) fn read_canvas<B: Backend + ?Sized>(backend: &B, args: CanvasArgs) ->
         if canvases.is_empty() {
             text.push_str("The space has no canvases.\n");
         } else {
-            let _ = writeln!(text, "{}:\n", count(canvases.len(), "canvas"));
+            let _ = writeln!(
+                text,
+                "{}:\n",
+                count_as(canvases.len(), "canvas", "canvases")
+            );
             for (id, title) in &canvases {
                 let _ = writeln!(text, "- **{title}** (id `{id}`)");
             }
@@ -689,6 +695,7 @@ mod tests {
             "{}",
             out.text
         );
+        assert!(out.text.starts_with("7 kinds of link "), "{}", out.text);
         let kinds = out.structured.unwrap()["kinds"].as_array().unwrap().len();
         assert_eq!(kinds, 7);
 
