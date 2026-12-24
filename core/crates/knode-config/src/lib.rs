@@ -152,7 +152,7 @@ impl Paths {
 
     /// Where a space with this name is created by default: `~/Knode/<name>.knode`.
     pub fn space_path(&self, name: &str) -> PathBuf {
-        self.spaces_dir.join(format!("{name}.knode"))
+        self.spaces_dir.join(package_name(name))
     }
 
     /// The `.knode` packages in the default spaces folder, sorted by path. A missing folder
@@ -423,9 +423,66 @@ pub fn is_routed_space(path: &Path) -> bool {
     path.exists() && !is_archived_space(path)
 }
 
+/// The name of the package of a space with this name, such as `Work.knode`. The space keeps its
+/// name; this is always one plain, visible file name, because the name of a space that syncs is
+/// written by other people.
+pub fn package_name(name: &str) -> String {
+    // A file name has at most 255 bytes, and some programs add to it.
+    const LONGEST: usize = 200;
+    // They show text in another order, or show nothing.
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
+            )
+            || ('\u{2028}'..='\u{202e}').contains(&c)
+            || ('\u{2060}'..='\u{206f}').contains(&c)
+    };
+    let mut plain = String::new();
+    for c in name.chars().filter(|c| !hidden(*c)) {
+        let c = match c {
+            '/' | '\\' | ':' => '-',
+            c => c,
+        };
+        if plain.len() + c.len_utf8() > LONGEST {
+            break;
+        }
+        plain.push(c);
+    }
+    let ends = |c: char| c == '.' || c.is_whitespace();
+    let plain = match plain.trim_start_matches(ends).trim_end() {
+        "" => "Space",
+        plain => plain,
+    };
+    format!("{plain}.knode")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_name_of_a_space_stays_in_its_folder() {
+        for (name, package) in [
+            ("Work", "Work.knode"),
+            ("Año 2026 (v1.2)", "Año 2026 (v1.2).knode"),
+            ("../../Library/x", "-..-Library-x.knode"),
+            ("/etc/passwd", "-etc-passwd.knode"),
+            ("..", "Space.knode"),
+            (".hidden", "hidden.knode"),
+            ("", "Space.knode"),
+            ("a\\b:c", "a-b-c.knode"),
+            ("plan\u{202e}fdp\n\u{1b}[2J ", "planfdp[2J.knode"),
+        ] {
+            assert_eq!(package_name(name), package, "{name:?}");
+        }
+        let long = package_name(&"é".repeat(400));
+        assert_eq!(long.len(), 206);
+        let paths = Paths::from_vars(vars(&[("KNODE_HOME", "/k"), ("HOME", "/u")])).unwrap();
+        let path = paths.space_path("../../x/../y");
+        assert_eq!(path.parent(), Some(paths.spaces_dir.as_path()));
+    }
 
     fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |name| {
