@@ -720,13 +720,6 @@ fn an_editor_erases_nothing_with_a_snapshot() {
             rusqlite::params![note.to_string(), value, fake],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO sync_fields (entity, id, field, value, clock, device)
-             SELECT 'link_kind', 'was-read', 'other', NULL, 9, id FROM sync_devices
-             WHERE device = ?1",
-            [&fake],
-        )
-        .unwrap();
         drop(conn);
         for device in [&mut mac, &mut phone] {
             send_snapshot(&mut laptop, &grace.person(), &id);
@@ -737,12 +730,6 @@ fn an_editor_erases_nothing_with_a_snapshot() {
                 ..
             } = device;
             engine.compact(space.as_mut().unwrap(), carrier).unwrap();
-            let read = raw(device)
-                .prepare("SELECT 1 FROM sync_fields WHERE id = 'was-read'")
-                .unwrap()
-                .exists([])
-                .unwrap();
-            assert!(read, "it was not read");
             assert_eq!(device.body(&note).as_deref(), Some("EVERY WORD OF ADA"));
             assert!(device.space().sync_kept().unwrap().is_empty());
         }
@@ -901,6 +888,18 @@ impl Garden {
     /// Queues an update of Grace, whatever it says and wherever in the log it says it is from.
     /// Its pieces are of the device `named`.
     fn forge(&self, device: &mut Device, at: Option<Position>, named: &str, group: Group) {
+        self.forge_after(device, at, named, group, &[]);
+    }
+
+    /// The same, after these updates.
+    fn forge_after(
+        &self,
+        device: &mut Device,
+        at: Option<Position>,
+        named: &str,
+        group: Group,
+        after: &[(String, u64)],
+    ) {
         let grace = self.grace.person();
         let log = self.log(device);
         let at = at.unwrap_or(log.head());
@@ -910,11 +909,15 @@ impl Garden {
         let (_, key) = kept.iter().find(|(e, _)| *e == epoch).unwrap();
         let key = grace.unwrap(&BASE64.decode(key).unwrap()).unwrap();
         let name = device_of(device);
-        let update = Update {
+        let mut update = Update {
             devices: vec![named.into()],
             groups: vec![group],
             ..Update::default()
         };
+        for (device, seq) in after {
+            let index = update.index(device);
+            update.after.push((index, *seq));
+        }
         let queue = |r: &mut Replica<'_>| {
             let seq = r.next_seq()?;
             let header = Header {
@@ -1437,4 +1440,398 @@ fn a_note_left_out_of_a_snapshot_still_arrives() {
     fresh.sync();
     assert_eq!(fresh.body(&note).as_deref(), Some("text"));
     settle(&mut [&mut mac, &mut fresh]);
+}
+
+/// Someone else who may write, with their device.
+fn vera(garden: &Garden, mac: &mut Device) -> (Somebody, Device) {
+    let who = Somebody::new();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut device = who.device(dir, &url, "Vera", "vera");
+    register("Vera", &device);
+    let link = mac.new_invite(Role::Editor, None);
+    device.accept(&link);
+    mac.sync();
+    mac.sync();
+    device.bring(dir, &garden.id);
+    (who, device)
+}
+
+fn edit(device: &mut Device, note: &NodeId, text: &str) {
+    let who = device.who.clone();
+    let update = NodeUpdate {
+        body: Some(text.into()),
+        ..NodeUpdate::default()
+    };
+    device.space().update_node(note, update, &who).unwrap();
+}
+
+/// The document of a note: its clock, the device that started it and its bytes.
+fn doc_of(device: &mut Device, note: &NodeId) -> (u64, String, Vec<u8>) {
+    let state = device.space().sync_snapshot().unwrap();
+    let mut ops = state.groups.iter().flat_map(|g| &g.ops);
+    ops.find_map(|op| match op {
+        Op::Body {
+            node,
+            clock,
+            device,
+            data,
+            ..
+        } if *node == note.to_string() => {
+            let name = state.devices[*device as usize].clone();
+            Some((*clock, name, data.clone()))
+        }
+        _ => None,
+    })
+    .unwrap()
+}
+
+fn put_doc(device: &mut Device, note: &NodeId, doc: &[u8]) {
+    let sql = "UPDATE sync_docs SET doc = ?2 WHERE node_id = ?1";
+    let done = raw(device).execute(sql, rusqlite::params![note.to_string(), doc]);
+    assert_eq!(done.unwrap(), 1);
+}
+
+fn put_title(device: &mut Device, note: &NodeId, value: &str, clock: i64, named: &str) {
+    let sql = "UPDATE sync_fields SET value = ?2, clock = ?3,
+                   device = (SELECT id FROM sync_devices WHERE device = ?4)
+               WHERE id = ?1 AND field = 'title'";
+    let done = raw(device).execute(
+        sql,
+        rusqlite::params![note.to_string(), value, clock, named],
+    );
+    assert_eq!(done.unwrap(), 1);
+}
+
+/// As if the server had been put back from a backup.
+fn say_restored(garden: &Garden) {
+    db(&garden.server)
+        .execute("UPDATE spaces SET restored_at = 1700000000", [])
+        .unwrap();
+}
+
+/// An editor puts in a snapshot something no update has, waits until a colleague reads it, and
+/// puts a clean one in its place. What the colleague writes still reaches everyone.
+#[test]
+fn a_snapshot_of_an_editor_silences_nobody() {
+    for (clock, restored, joins) in [
+        (true, false, true),
+        (false, false, true),
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "text");
+        settle(&mut [&mut mac, &mut phone, &mut laptop]);
+        if restored {
+            say_restored(&garden);
+        }
+        let (_, mut vera) = vera(&garden, &mut mac);
+        laptop.sync();
+        if !joins {
+            settle(&mut [&mut mac, &mut phone, &mut laptop, &mut vera]);
+            // While something waits, snapshots are read.
+            let name = device_of(&mut laptop);
+            let icon = held("x".into());
+            let op = field(Entity::Setting, setting_keys::SPACE_ICON, "v", icon, soon());
+            let nobody = format!("{}.{}", garden.grace.account(), Ulid::generate());
+            let group = change(&name, vec![op]);
+            garden.forge_after(&mut laptop, None, &name, group, &[(nobody, 7)]);
+            let _ = laptop.try_sync();
+        }
+        let (_, _, clean) = doc_of(&mut laptop, &note);
+        let ada = device_of(&mut mac);
+        let title = |t: &str| serde_json::json!([t, 1, by("Ada")]).to_string();
+        if clock {
+            let last = (MAX_CLOCK + (1 << 40)) as i64;
+            put_title(&mut laptop, &note, &title("I resign"), last, &ada);
+        } else {
+            let doc = loro::LoroDoc::new();
+            doc.import(&clean).unwrap();
+            doc.get_text("body").insert(0, "x").unwrap();
+            doc.commit();
+            let doc = doc.export(loro::ExportMode::Snapshot).unwrap();
+            put_doc(&mut laptop, &note, &doc);
+        }
+        send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+        vera.try_sync().unwrap();
+        let read = vera.space().get_node(&note).unwrap().unwrap();
+        assert_eq!((&*read.title, &*read.body), ("Plan", "text"));
+        put_title(&mut laptop, &note, &title("Plan"), 1, &ada);
+        put_doc(&mut laptop, &note, &clean);
+        send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+
+        edit(&mut vera, &note, "text VERA");
+        let one = vera.write("One", "HONEST ONE");
+        vera.try_sync().unwrap();
+        let two = vera.write("Two", "HONEST TWO");
+        vera.try_sync().unwrap();
+        for device in [&mut mac, &mut phone] {
+            device.try_sync().unwrap();
+            assert_eq!(device.body(&note).as_deref(), Some("text VERA"));
+            assert_eq!(device.body(&one).as_deref(), Some("HONEST ONE"));
+            assert_eq!(device.body(&two).as_deref(), Some("HONEST TWO"));
+        }
+    }
+}
+
+/// After the server came back from a backup, an editor says in a snapshot that it has a million
+/// updates of a device that nobody made.
+#[test]
+fn no_device_is_muted_after_a_restore() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    say_restored(&garden);
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let theirs = device_of(&mut mac);
+    let more = "UPDATE sync_devices SET applied = applied + ?2 WHERE device = ?1";
+    let more = |device: &mut Device, theirs: &str, n: i64| {
+        raw(device)
+            .execute(more, rusqlite::params![theirs, n])
+            .unwrap();
+    };
+    more(&mut laptop, &theirs, 1_000_000);
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    phone.sync();
+    more(&mut laptop, &theirs, -1_000_000);
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    let note = mac.write("New", "WRITTEN AFTER");
+    mac.sync();
+    assert_eq!(device_of(&mut mac), theirs);
+    phone.sync();
+    assert_eq!(phone.body(&note).as_deref(), Some("WRITTEN AFTER"));
+
+    // An owner is believed, but what comes after all is not taken for known.
+    let theirs = device_of(&mut laptop);
+    more(&mut phone, &theirs, 1_000_000);
+    send_snapshot(&mut phone, &garden.ada.person(), &garden.id);
+    let (_, mut vera) = vera(&garden, &mut mac);
+    vera.sync();
+    let notes = ["Hers 1", "Hers 2"].map(|title| {
+        let note = laptop.write(title, "BY GRACE");
+        laptop.sync();
+        assert_eq!(device_of(&mut laptop), theirs, "she sent no more than that");
+        note
+    });
+    vera.sync();
+    for note in notes {
+        assert_eq!(vera.body(&note).as_deref(), Some("BY GRACE"));
+    }
+}
+
+/// The server lost what Ada wrote, and only an editor has it.
+#[test]
+fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    let (vera_, mut vera) = vera(&garden, &mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut vera]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    let lost = mac.write("Lost", "ONLY ADA WROTE THIS");
+    edit(&mut mac, &note, "Start. And ADA went on.");
+    mac.sync();
+    laptop.sync();
+    edit(&mut laptop, &note, "Start. And ADA went on. GRACE too.");
+    laptop.sync();
+    garden.server.restore(Some(&backup));
+
+    laptop.sync();
+    let after = laptop.write("After", "x");
+    edit(
+        &mut laptop,
+        &note,
+        "Start. And ADA went on. GRACE too. Twice.",
+    );
+    laptop.sync();
+    // Whatever snapshot is there says nothing to the others.
+    laptop.compact();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = vera_.device(dir, &url, "Vera", "vera-new");
+    fresh.bring(dir, &garden.id);
+    for device in [&mut vera, &mut fresh] {
+        let report = device.sync();
+        assert_eq!((report.waiting, report.missing), (0, 0));
+        assert_eq!(device.body(&lost).as_deref(), Some("ONLY ADA WROTE THIS"));
+        assert_eq!(device.body(&after).as_deref(), Some("x"));
+        let text = device.body(&note).unwrap();
+        assert_eq!(text, "Start. And ADA went on. GRACE too. Twice.");
+    }
+    // The one who wrote it comes back.
+    let all = &mut [&mut mac, &mut phone, &mut laptop, &mut vera, &mut fresh];
+    settle(all);
+    let text = mac.body(&note).unwrap();
+    assert!(
+        text.contains("ADA went on") && text.contains("Twice"),
+        "{text}"
+    );
+}
+
+/// An editor writes in a document under the name a colleague is using, before the colleague does.
+#[test]
+fn nobody_writes_under_the_name_of_someone_else() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start.");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let (_, _, before) = doc_of(&mut laptop, &note);
+    edit(&mut mac, &note, "Start. One.");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let (clock, name, after) = doc_of(&mut laptop, &note);
+    let (old, new) = (loro::LoroDoc::new(), loro::LoroDoc::new());
+    old.import(&before).unwrap();
+    new.import(&after).unwrap();
+    let (old, all) = (old.oplog_vv(), new.oplog_vv());
+    let mut peers = all.iter();
+    let (peer, _) = peers.find(|(p, end)| old.get(p) != Some(end)).unwrap();
+    new.set_peer_id(*peer).unwrap();
+    let text = new.get_text("body");
+    text.insert(0, &"m".repeat(1000)).unwrap();
+    text.delete(0, 1000).unwrap();
+    new.commit();
+    let op = Op::Body {
+        node: note.to_string(),
+        clock,
+        device: 0,
+        edited: 1,
+        data: new.export(loro::ExportMode::updates(&all)).unwrap(),
+    };
+    garden.forge(&mut laptop, None, &name, change(&name, vec![op]));
+    laptop.try_sync().unwrap();
+    phone.try_sync().unwrap();
+    for text in ["Start. One. BY ADA", "Start. One. BY ADA. AGAIN"] {
+        edit(&mut mac, &note, text);
+        mac.try_sync().unwrap();
+        let report = phone.try_sync().unwrap();
+        assert_eq!(phone.body(&note).as_deref(), Some(text));
+        assert_eq!(report.waiting, 1, "it is told that something waits");
+    }
+    laptop.try_sync().unwrap();
+    // An owner still makes snapshots, and a new device starts from one.
+    mac.compact();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    fresh.try_sync().unwrap();
+    for device in [&mut laptop, &mut fresh] {
+        let text = device.body(&note);
+        assert_eq!(text.as_deref(), Some("Start. One. BY ADA. AGAIN"));
+    }
+    assert_eq!(dump(mac.space()), dump(phone.space()));
+}
+
+/// Updates that say they build on what two devices never sent make neither start again, and stop
+/// no snapshot of an owner.
+#[test]
+fn an_update_after_nothing_real_stops_nobody() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    for n in 0..50 {
+        mac.write(&format!("Note {n}"), &"lorem ipsum ".repeat(50));
+    }
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let size = || -> i64 {
+        let sql = "SELECT sum(length(ct)) FROM updates";
+        db(&garden.server).query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    let before = size();
+    let names = [device_of(&mut mac), device_of(&mut phone)];
+    let after = names.clone().map(|name| (name, 1_000_000));
+    let name = device_of(&mut laptop);
+    for _ in 0..3 {
+        let icon = held("x".into());
+        let op = field(Entity::Setting, setting_keys::SPACE_ICON, "v", icon, soon());
+        garden.forge_after(&mut laptop, None, &name, change(&name, vec![op]), &after);
+        laptop.try_sync().unwrap();
+        mac.try_sync().unwrap();
+        phone.try_sync().unwrap();
+    }
+    assert_eq!([device_of(&mut mac), device_of(&mut phone)], names);
+    assert!(size() - before < 10_000, "{}", size() - before);
+
+    // What she wrote after it waits with it, and the snapshot ends before both.
+    let last = mac.write("Last", "x");
+    mac.try_sync().unwrap();
+    mac.compact();
+    let made = |garden: &Garden| -> i64 {
+        let sql = "SELECT count(*) FROM snapshots";
+        db(&garden.server).query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(made(&garden), 1);
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    assert_eq!(fresh.try_sync().unwrap().waiting, 3);
+    assert_eq!(fresh.body(&last).as_deref(), Some("x"));
+
+    // Her own snapshot, further on, does not keep the owner from making one for ever.
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    let long_ago = (Timestamp::now().0 / 1000 - 3 * 24 * 60 * 60).to_string();
+    let space = mac.space();
+    space.set_sync_value("not_whole", Some(&long_ago)).unwrap();
+    let who = garden.grace.account();
+    mac.team(|e, s, t| e.remove_person(s, t, &who)).unwrap();
+    mac.try_sync().unwrap();
+    mac.compact();
+    let sql = "SELECT account_id FROM snapshots";
+    let by: String = db(&garden.server).query_row(sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(by, garden.ada.account());
+}
+
+/// An update that waits has the text of a note that is erased for good meanwhile.
+#[test]
+fn what_waits_has_no_text_of_an_erased_note() {
+    let Some((garden, [mut mac, _phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let (_, mut vera) = vera(&garden, &mut mac);
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut laptop, &mut vera]);
+    let name = device_of(&mut laptop);
+    let next = vera.space().sync_applied().unwrap();
+    let hers = device_of(&mut vera);
+    let next = next.iter().find(|(d, _)| *d == hers).map_or(0, |(_, n)| *n) + 1;
+    let send = |laptop: &mut Device, n: usize| {
+        let id = note.to_string();
+        let ops = ["title", "p:secret"].map(|f| {
+            let text = held(format!("XYLOPHONE {n}").into());
+            field(Entity::Node, &id, f, text, soon())
+        });
+        let group = change(&name, ops.to_vec());
+        garden.forge_after(laptop, None, &name, group, &[(hers.clone(), next)]);
+        laptop.try_sync().unwrap();
+    };
+    let kept = |mac: &mut Device| -> (i64, i64) {
+        let sql = "SELECT count(*), coalesce(sum(instr(payload, CAST('XYLOPHONE' AS BLOB)) > 0), 0)
+                   FROM sync_inbox";
+        raw(mac)
+            .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+    };
+    send(&mut laptop, 1);
+    mac.try_sync().unwrap();
+    assert_eq!(kept(&mut mac), (1, 1));
+    let ada = mac.who.clone();
+    mac.space().delete_node(&note, &ada).unwrap();
+    mac.space().purge(&note, &ada).unwrap();
+    assert_eq!(kept(&mut mac), (1, 0));
+    // One that comes later too.
+    send(&mut laptop, 2);
+    mac.try_sync().unwrap();
+    assert_eq!(kept(&mut mac), (2, 0));
+    // What they waited for arrives, and what Grace writes goes on.
+    let first = vera.write("First", "x");
+    vera.try_sync().unwrap();
+    let later = laptop.write("Later", "x");
+    laptop.try_sync().unwrap();
+    assert_eq!(mac.try_sync().unwrap().waiting, 0);
+    assert!(mac.body(&first).is_some() && mac.body(&later).is_some());
 }
