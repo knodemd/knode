@@ -94,10 +94,11 @@ mod keys {
     pub const WAS: &str = "was";
     /// What the engine knows of the entries of the log that lost, which outlives sync.
     pub const LOST_BRANCH: &str = "engine.lost_branch";
-    /// What the engine knows of the log and the sealed keys, and what they are called while the space
-    /// does not sync.
+    /// What the engine knows of the log, the sealed keys and the server, and what they are called
+    /// while the space does not sync.
     pub const LOG: [&str; 2] = ["engine.log", "engine.log_was"];
     pub const KEYS: [&str; 2] = ["engine.keys", "engine.keys_was"];
+    pub const THROUGH: [&str; 2] = ["engine.through", "engine.through_was"];
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -343,21 +344,22 @@ impl Space {
             let was = store::get(&tx, keys::DEVICE)?;
             store::set(&tx, keys::WAS, was.as_deref())?;
         }
-        for [now, was] in [keys::LOG, keys::KEYS] {
+        for [now, was] in [keys::LOG, keys::KEYS, keys::THROUGH] {
             tx.execute(
                 "UPDATE OR REPLACE sync_state SET key = ?2 WHERE key = ?1",
                 [now, was],
             )?;
         }
         tx.execute(
-            "DELETE FROM sync_state WHERE key NOT IN (?1, ?4, ?5, ?6) AND NOT (?3 AND key = ?2)",
+            "DELETE FROM sync_state WHERE key NOT IN (?1, ?4, ?5, ?6, ?7) AND NOT (?3 AND key = ?2)",
             rusqlite::params![
                 keys::LOST_BRANCH,
                 keys::WAS,
                 again,
                 keys::RESIDUE,
                 keys::LOG[1],
-                keys::KEYS[1]
+                keys::KEYS[1],
+                keys::THROUGH[1]
             ],
         )?;
         tx.execute_batch(

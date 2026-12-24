@@ -2855,3 +2855,160 @@ fn a_reader_between_two_backups_reads_everything_once() {
         }
     }
 }
+
+/// The server comes back from a backup of before the space existed, or empty. Whoever made the space
+/// brings it back, also after starting sync again, and nobody else puts another in its place.
+#[test]
+fn a_space_a_server_lost_whole_comes_back_once() {
+    for case in 0..5 {
+        let Some(program) = program() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let (mut server, proxy) = Server::behind(&program, &path.join("server"), &[]);
+        let (ada, grace) = (Somebody::new(), Somebody::new());
+        let mut mac = ada.device(path, &proxy.url(), "Ada", "ada-mac");
+        let mut phone = ada.device(path, &proxy.url(), "Ada", "ada-phone");
+        let mut laptop = grace.device(path, &proxy.url(), "Grace", "grace-laptop");
+        register("Ada", &mac);
+        register("Grace", &laptop);
+        let backup = path.join("backup");
+        server.backup(&backup);
+        let id = mac.make(path, "Garden");
+        let note = mac.write("Plan", "Start\n");
+        mac.sync();
+        laptop.accept(&mac.new_invite(Role::Editor, None));
+        mac.sync();
+        mac.sync();
+        phone.bring(path, &id);
+        laptop.bring(path, &id);
+        settle(&mut [&mut mac, &mut phone, &mut laptop]);
+        // The phone sent nothing.
+        edit(&mut laptop, &note, "Start\nGRACE\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop]);
+        server.restore(Some(&backup));
+        match case {
+            0 => {}
+            1 => mac.stop_and_start(),
+            2 => phone.stop_and_start(),
+            3 => {
+                mac.sync();
+                laptop.stop_and_start();
+            }
+            _ => {
+                let space = laptop.space.as_mut().unwrap();
+                space.disable_sync().unwrap();
+                let made = laptop.engine.set_up(space, &laptop.carrier);
+                assert!(matches!(made, Err(SyncError::Gone)), "{made:?}");
+                mac.sync();
+                let space = laptop.space.as_mut().unwrap();
+                laptop.engine.set_up(space, &laptop.carrier).unwrap();
+            }
+        }
+        let mut all = [&mut mac, &mut phone, &mut laptop];
+        an_hour_later(&mut all);
+        let text = ends_the_same(&mut all, &note);
+        assert_eq!(text, "Start\nGRACE\n", "case {case}");
+    }
+}
+
+/// Rita was taken out and the server forgot it. Vera reads what she wrote since a moment before the
+/// log is back: in the same round, or in one that ends in the middle.
+#[test]
+fn what_was_read_a_moment_before_the_log_is_back_does_not_count() {
+    for (cut, compares) in [(false, false), (false, true), (true, false), (true, true)] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let (_, mut vera) = vera(&garden, &mut mac);
+        let who = Somebody::new();
+        let mut rita = let_in(&garden, &mut mac, &who, "Rita", "rita", Role::Editor).unwrap();
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad];
+        settle(&mut all);
+        settle(&mut [&mut vera, &mut rita]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        mac.team(|e, s, t| e.remove_person(s, t, &who.account()))
+            .unwrap();
+        mac.sync();
+        garden.server.restore(Some(&backup));
+        if !compares {
+            vera.sync();
+        }
+        edit(&mut rita, &note, "Start\nRITA\n");
+        rita.sync();
+        if cut {
+            vera.cut_short();
+        } else {
+            let _ = mac.try_sync();
+            mac.write("Other", "of the mac\n");
+            let _ = mac.try_sync();
+            // The first answer has the log as it was before the Mac gave it back.
+            let first = AtomicBool::new(true);
+            garden.proxy.lies(move |what, status, said| {
+                let log = what.starts_with("GET") && what.contains("/log") && *status == 200;
+                if log && first.swap(false, SeqCst) {
+                    let mut answer: serde_json::Value = serde_json::from_slice(said).unwrap();
+                    answer["entries"].as_array_mut().unwrap().truncate(1);
+                    *said = serde_json::to_vec(&answer).unwrap();
+                }
+            });
+            let _ = vera.try_sync();
+            garden.proxy.is_honest();
+            let more = vera.body(&note).unwrap() + "VERA\n";
+            edit(&mut vera, &note, &more);
+        }
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+        an_hour_later(&mut all);
+        let text = ends_the_same(&mut all, &note);
+        assert_eq!(text.contains("VERA"), !cut, "{cut} {compares}: {text}");
+    }
+}
+
+/// Rita wrote, can only read since, and the server went back to before she wrote: nothing of hers
+/// waits to be sent.
+#[test]
+fn who_can_only_read_since_is_up_to_date_after_a_restore() {
+    for before in [true, false] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let who = Somebody::new();
+        let mut rita = let_in(&garden, &mut mac, &who, "Rita", "rita", Role::Editor).unwrap();
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut rita]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        edit(&mut rita, &note, "Start\nRITA\n");
+        settle(&mut [&mut rita, &mut mac, &mut phone, &mut laptop, &mut pad]);
+        let reads = |mac: &mut Device| {
+            mac.team(|e, s, t| e.set_role(s, t, &who.account(), Role::Reader))
+                .unwrap();
+        };
+        if before {
+            reads(&mut mac);
+            settle(&mut [&mut rita, &mut mac]);
+        }
+        garden.server.restore(Some(&backup));
+        if !before {
+            mac.sync();
+            reads(&mut mac);
+        }
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut rita];
+        for _ in 0..3 {
+            for device in &mut all {
+                let _ = device.try_sync();
+            }
+        }
+        for _ in 0..2 {
+            an_hour_later(&mut all);
+            for device in &mut all {
+                device.sync();
+            }
+        }
+        for device in &mut all {
+            assert_eq!(device.body(&note).as_deref(), Some("Start\nRITA\n"));
+            assert_eq!(device.sync().lost, 0, "{}", device.name);
+        }
+    }
+}

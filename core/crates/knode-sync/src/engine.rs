@@ -98,6 +98,7 @@ const GIVE_NONE: &str = "none";
 /// What [`Space::disable_sync`] keeps of [`LOG`] and [`KEYS`].
 const LOG_WAS: &str = "log_was";
 const KEYS_WAS: &str = "keys_was";
+const THROUGH_WAS: &str = "through_was";
 /// See [`Never`].
 const NEVER: &str = "never";
 /// How many people were in the space the last time an admin made a snapshot for the new ones.
@@ -551,7 +552,14 @@ impl Engine {
         let find = || -> Result<Option<RemoteSpace>> {
             Ok(transport.spaces()?.into_iter().find(|s| s.id == id))
         };
-        let found = find()?;
+        let mut found = find()?;
+        if found.is_none()
+            && let Some(was) = self.was_there(space, transport)?
+        {
+            // The server lost it whole. Another log would leave everybody else out.
+            self.make_lost_again(space, &was, transport)?;
+            found = Some(find()?.ok_or(TransportError::NotFound)?);
+        }
         let founder = found.is_none();
         let remote = match found {
             Some(remote) => remote,
@@ -598,16 +606,44 @@ impl Engine {
         keep_keys(space, &trust.keys, &remote)?;
         space.set_sync_value(LOG_WAS, None)?;
         space.set_sync_value(KEYS_WAS, None)?;
+        space.set_sync_value(THROUGH_WAS, None)?;
         space.set_sync_value(ENDED, Some(&self.ended(&trust.log)))?;
         space.set_may_purge(self.role(&trust.log)? >= Role::Admin)?;
         space.set_starts_sync_again(false)?;
         Ok(())
     }
 
-    /// The log as it was when the space stopped syncing here, when it goes on from the one of the
-    /// server: that one came back from a backup and nobody gave it the rest yet. Without it, this
-    /// device would not know who wrote some of the texts it has.
-    fn known_before(&self, space: &Space, there: &Log) -> Result<Option<Log>> {
+    /// The log and the keys of when the space stopped syncing here, if it did through this server.
+    fn was_there(&self, space: &Space, transport: &dyn Transport) -> Result<Option<Trust>> {
+        let there = transport.teams().map(|teams| teams.address());
+        if there.is_none() || space.sync_value(THROUGH_WAS)? != there.map(|at| at.to_owned()) {
+            return Ok(None);
+        }
+        let Some(log) = self.kept_log(space)? else {
+            return Ok(None);
+        };
+        let keys = SpaceKeys::default();
+        let mut trust = Trust { log, keys };
+        self.keep_known_keys(space, &mut trust)?;
+        Ok(Some(trust))
+    }
+
+    /// Brings back a space a server lost whole, or says what became of it.
+    fn make_lost_again(&self, space: &Space, was: &Trust, transport: &dyn Transport) -> Result<()> {
+        if self.role(&was.log).is_ok() && was.log.made_by(&self.person) {
+            return self.make_again(space, was, transport);
+        }
+        match transport.log(&space.manifest().id, 0) {
+            Err(TransportError::Refused { code, .. }) if code == "space_deleted" => {
+                Err(SyncError::Deleted)
+            }
+            Ok(_) | Err(TransportError::NotFound) => Err(SyncError::Gone),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// The log as it was when the space stopped syncing here.
+    fn kept_log(&self, space: &Space) -> Result<Option<Log>> {
         let read = |text: String| serde_json::from_str::<Vec<String>>(&text).ok();
         let Some(kept) = space.sync_value(LOG_WAS)?.and_then(read) else {
             return Ok(None);
@@ -616,11 +652,19 @@ impl Engine {
             .iter()
             .map(|e| BASE64.decode(e).unwrap_or_default())
             .collect();
-        if entries.len() <= there.entries().len() || !entries.starts_with(there.entries()) {
-            return Ok(None);
-        }
         let log = Log::read(&space.manifest().id, &entries).ok();
-        Ok(log.filter(|log| log.trusted_by(&self.person).is_ok() && self.role(log).is_ok()))
+        Ok(log.filter(|log| log.trusted_by(&self.person).is_ok()))
+    }
+
+    /// The log as it was when the space stopped syncing here, when it goes on from the one of the
+    /// server: that one came back from a backup and nobody gave it the rest yet. Without it, this
+    /// device would not know who wrote some of the texts it has.
+    fn known_before(&self, space: &Space, there: &Log) -> Result<Option<Log>> {
+        let goes_on = |log: &Log| {
+            let (kept, there) = (log.entries(), there.entries());
+            kept.len() > there.len() && kept.starts_with(there) && self.role(log).is_ok()
+        };
+        Ok(self.kept_log(space)?.filter(goes_on))
     }
 
     /// Adds the keys of when the space stopped syncing here that are good for its log: a server that
@@ -873,7 +917,7 @@ impl Engine {
         let wrapped = key.wrap(&self.person.box_key())?;
         let name = trust.keys.seal_name(id, &space.manifest().name)?;
         let first = &trust.log.entries()[0];
-        match transport.create_space(id, &name, &wrapped, first) {
+        match transport.make_space_again(id, &name, &wrapped, first) {
             Ok(()) => self.give_back(id, trust, 1, transport),
             Err(TransportError::Refused { code, .. }) if code == "space_exists" => {
                 Err(SyncError::Gone)
@@ -1330,7 +1374,7 @@ impl Engine {
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
         let mut there = There::default();
-        let known = never(space.sync_value(NEVER)?);
+        let mut known = never(space.sync_value(NEVER)?);
         let mut late = known.clone();
         if gives {
             cursor.clear();
@@ -1352,15 +1396,31 @@ impl Engine {
                 continue;
             }
             let mut checked = Vec::new();
-            let mut refreshed = false;
-            for update in &page.updates {
-                let mut verdict = check(&id, update, &trust);
-                if !refreshed && verdict.as_ref().is_err_and(|e| e.ahead) {
-                    refreshed = true;
-                    trust = self.refresh(space, transport, &mut report)?;
-                    self.keep_role(space, &trust)?;
-                    verdict = check(&id, update, &trust);
+            let look = |trust: &Trust| -> Vec<_> {
+                let updates = page.updates.iter();
+                updates.map(|update| check(&id, update, trust)).collect()
+            };
+            let mut verdicts = look(&trust);
+            if verdicts.iter().any(|v| v.as_ref().is_err_and(|e| e.ahead)) {
+                let had = trust.log.entries().len();
+                trust = self.refresh(space, transport, &mut report)?;
+                self.keep_role(space, &trust)?;
+                // What the new entries say is about everything that was read, not only from here.
+                if trust.log.entries().len() > had {
+                    known = never(space.sync_value(NEVER)?);
+                    for (device, first) in &known {
+                        let seen = late.entry(device.clone()).or_insert(*first);
+                        *seen = (*seen).min(*first);
+                    }
+                    if gives {
+                        cursor.clear();
+                        there = There::default();
+                        continue;
+                    }
                 }
+                verdicts = look(&trust);
+            }
+            for (update, verdict) in page.updates.iter().zip(verdicts) {
                 match verdict {
                     Ok(payload) => {
                         if gives {
@@ -1613,9 +1673,12 @@ impl Engine {
         let known = space.sync_value(RESTORED)?;
         let restored = known.is_some() && known.as_ref() != Some(&now);
         let may = mended.is_none_or(|at| (today - at).abs() > MEND_AGAIN);
+        // Someone who can only read now sends nothing again, so what the server lacks of them stays so.
+        let told = !restored && space.sync_value(GIVE_BACK)?.as_deref() == Some(GIVE_NONE);
+        let lacks = state.last_seq < sent && !told;
         self.early = restored && !may;
         self.head = state.last_seq;
-        if (restored || state.last_seq < sent) && may {
+        if (restored || lacks) && may {
             space.forget_sent_blobs()?;
             if space.sync_value(GIVE_BACK)?.as_deref() != Some(GIVE_ALL) {
                 space.set_sync_value(GIVE_BACK, Some("1"))?;
@@ -1631,7 +1694,7 @@ impl Engine {
         if !restored || may {
             space.set_sync_value(RESTORED, Some(&now))?;
         }
-        let lost = if may {
+        let lost = if may || !lacks {
             0
         } else {
             sent.saturating_sub(state.last_seq)
@@ -1686,6 +1749,9 @@ impl Engine {
             {
                 space.set_sync_value(GIVE_BACK, Some("1"))?;
             }
+            if served {
+                self.drop_late(space, trust, then)?;
+            }
             // The last snapshot may be of someone who does not count now.
             if known.0 != now.0 && role >= Role::Admin {
                 space.set_sync_value(SNAPSHOT_DUE, Some("1"))?;
@@ -1693,6 +1759,24 @@ impl Engine {
             space.set_sync_value(ENDED, Some(&ended))?;
         }
         Ok(())
+    }
+
+    /// Forgets the late updates that wait, read before this device had the entry that says so.
+    fn drop_late(&mut self, space: &mut Space, trust: &Trust, then: u64) -> Result<()> {
+        let mut waiting = space.sync_waiting_each()?;
+        waiting.retain(|(name, seq)| trust.is_late(name, *seq, then));
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, _, _| {
+            let mut late = never(replica.value(NEVER)?);
+            for (device, seq) in &waiting {
+                replica.forget_waiting(device, seq - 1)?;
+                let first = late.entry(device.clone()).or_insert(*seq);
+                *first = (*first).min(*seq);
+            }
+            Ok(replica.set_value(NEVER, Some(&json!(late).to_string()))?)
+        })
     }
 
     /// The notes this person erased for good and that nobody took from them, because by then they

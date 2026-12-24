@@ -421,6 +421,12 @@ it has, as after a loss: what a late update wrote in a text, and what others wro
 nobody. For this, an update that names a late one does not count as having its texts either. No device starts from a
 snapshot that covers a late update and whose author had not seen the entry.
 
+When a device gets such an entry it checks again what it had read and not applied yet, also in the middle of a round.
+
+A server that lost a space whole gets it from whoever made it. `POST /v1/spaces` with `again` lets everybody see that it
+was lost, also who had sent nothing. A device that finds no space where it synced one does not make it with another log,
+which would leave the others out.
+
 Keys come back from an owner or an admin, who looks at who lacks one after every `restored_at`. A device that stops
 syncing keeps the log and its sealed keys, and goes on from them when the log of the server is the start of
 that one: it may be the only one that has them.

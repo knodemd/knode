@@ -672,6 +672,27 @@ impl HttpTransport {
         Ok(())
     }
 
+    fn make_space(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+        again: bool,
+    ) -> TransportResult<()> {
+        let mut body = json!({
+            "space_id": id,
+            "name_ct": BASE64.encode(name_ct),
+            "wrapped_key": BASE64.encode(wrapped_key),
+            "entry": BASE64.encode(entry),
+        });
+        if again {
+            body["again"] = json!(true);
+        }
+        self.ask(Method::POST, "/v1/spaces", body)?;
+        Ok(())
+    }
+
     fn add_to_log(
         &self,
         space: &str,
@@ -823,14 +844,17 @@ impl Transport for HttpTransport {
         wrapped_key: &[u8],
         entry: &[u8],
     ) -> TransportResult<()> {
-        let body = json!({
-            "space_id": id,
-            "name_ct": BASE64.encode(name_ct),
-            "wrapped_key": BASE64.encode(wrapped_key),
-            "entry": BASE64.encode(entry),
-        });
-        self.ask(Method::POST, "/v1/spaces", body)?;
-        Ok(())
+        self.make_space(id, name_ct, wrapped_key, entry, false)
+    }
+
+    fn make_space_again(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+    ) -> TransportResult<()> {
+        self.make_space(id, name_ct, wrapped_key, entry, true)
     }
 
     fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {

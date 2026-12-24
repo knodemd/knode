@@ -328,6 +328,17 @@ pub trait Transport: Send + Sync {
         entry: &[u8],
     ) -> TransportResult<()>;
 
+    /// The same with a space it lost whole: everybody who has it compares it with what came back.
+    fn make_space_again(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+    ) -> TransportResult<()> {
+        self.create_space(id, name_ct, wrapped_key, entry)
+    }
+
     /// The entries of the log of a space after the first `after`, in order.
     fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>>;
 

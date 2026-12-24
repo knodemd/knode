@@ -212,6 +212,15 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The updates that wait whole.
+    pub fn sync_waiting_each(&self) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT device, seq FROM sync_inbox")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The last update of each device that waits, whole or some change of it.
     pub fn sync_waiting_last(&self) -> Result<Vec<(String, u64)>> {
         waiting_last(&self.conn)

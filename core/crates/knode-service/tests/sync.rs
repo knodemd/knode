@@ -458,6 +458,8 @@ fn what_has_not_arrived_is_not_up_to_date() {
         while let Some(path) = files.pop() {
             if path.is_dir() {
                 files.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else if path.extension().is_some_and(|e| e == "tmp") {
+                // Still being written.
             } else if path.components().any(|c| c.as_os_str() == "updates") {
                 updates.push(path);
             }
