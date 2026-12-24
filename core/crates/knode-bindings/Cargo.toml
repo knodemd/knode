@@ -1,0 +1,38 @@
+[package]
+name = "knode-bindings"
+description = "Read and write .knode spaces from Swift and JavaScript: what the Swift and npm packages are built from."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+# Published as the Swift package and the npm package of `libraries/`, not on crates.io.
+publish = false
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+
+[[bin]]
+# Writes the Swift source of the package (`libraries/swift/build.sh`).
+name = "knode-bindgen"
+path = "src/bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# The typed interface for Swift, made with UniFFI.
+swift = ["dep:uniffi"]
+bindgen = ["swift", "uniffi/cli"]
+
+[dependencies]
+# Without sqlite-vec: these packages search by words.
+knode-format = { path = "../knode-format", version = "=0.0.0", default-features = false }
+knode-md = { path = "../knode-md", version = "=0.0.0" }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.154"
+thiserror = "=2.0.21"
+uniffi = { version = "=0.32.2", optional = true }
+
+[dev-dependencies]
+tempfile = "=3.27.0"

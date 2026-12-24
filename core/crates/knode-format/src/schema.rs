@@ -19,6 +19,10 @@ pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 /// Sets the connection options every `knode.db` connection uses.
 pub(crate) fn configure(conn: &Connection) -> Result<()> {
+    // WebAssembly has no memory to share with other programs, which WAL uses to know who reads. A
+    // connection that keeps the database for itself does without it.
+    #[cfg(target_family = "wasm")]
+    conn.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Error::Invalid(format!(
