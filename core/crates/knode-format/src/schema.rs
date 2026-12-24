@@ -1,6 +1,6 @@
 //! The `knode.db` schema and its migrations.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{Error, Result};
 
@@ -18,7 +18,7 @@ const MIGRATIONS: &[&str] = &[
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 /// Sets the connection options every `knode.db` connection uses.
-pub(crate) fn configure(conn: &Connection) -> Result<()> {
+pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Error::Invalid(format!(
@@ -30,6 +30,9 @@ pub(crate) fn configure(conn: &Connection) -> Result<()> {
          PRAGMA synchronous = NORMAL;
          PRAGMA busy_timeout = 5000;",
     )?;
+    // A transaction that read before it writes fails at once when another program wrote in
+    // between, without waiting. Taking the write lock from the start, it waits for its turn.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     // Search by meaning is optional: a space opens whether or not sqlite-vec loads.
     crate::vector::load(conn);
     Ok(())
@@ -52,7 +55,11 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
         });
     }
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another program that opened the space at the same time may have done it by now.
+        if version(&tx)? > index as u32 {
+            continue;
+        }
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", index as u32 + 1)?;
         tx.commit()?;

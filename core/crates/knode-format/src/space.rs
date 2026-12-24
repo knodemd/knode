@@ -92,7 +92,7 @@ impl Space {
             extra: Default::default(),
         };
         let mut conn = Connection::open(path.join(DATABASE_FILE))?;
-        schema::configure(&conn)?;
+        schema::configure(&mut conn)?;
         schema::migrate(&mut conn)?;
         conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)",
@@ -125,7 +125,7 @@ impl Space {
             return Err(Error::NotASpace(path));
         }
         let mut conn = Connection::open(db)?;
-        schema::configure(&conn)?;
+        schema::configure(&mut conn)?;
         schema::migrate(&mut conn)?;
         let stored: Option<String> = conn
             .query_row(
