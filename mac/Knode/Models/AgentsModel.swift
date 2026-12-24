@@ -303,8 +303,10 @@ final class ConnectAgentsModel {
     /// agent follows it when the person changes it and saves to the space of the project folder
     /// it works in; only another space, chosen on purpose, is fixed. The core leaves out the
     /// default space too, so a path written differently cannot fix it.
-    static func arguments(connecting agent: String, to space: URL?, defaultSpace: URL?) -> [String] {
+    /// With `unlessTakenAway`, the core leaves alone an agent whose access the person took away.
+    static func arguments(connecting agent: String, to space: URL?, defaultSpace: URL?, unlessTakenAway: Bool = false) -> [String] {
         var arguments = ["connect", agent]
+        if unlessTakenAway { arguments.append("--detected") }
         if let space, !space.isSameSpace(as: defaultSpace) {
             arguments += ["--space", space.path(percentEncoded: false)]
         }
@@ -313,7 +315,7 @@ final class ConnectAgentsModel {
 
     /// Runs `knode connect <agent>`, then reads again which agents are connected: the core says
     /// whether it worked, not the exit status alone.
-    func connect(_ agent: AgentOnThisMachine, space: URL?, defaultSpace: URL?) async {
+    func connect(_ agent: AgentOnThisMachine, space: URL?, defaultSpace: URL?, unlessTakenAway: Bool = false) async {
         if let refusal {
             outcomes[agent.agent] = .failed(refusal)
             return
@@ -321,7 +323,7 @@ final class ConnectAgentsModel {
         outcomes[agent.agent] = .connecting
         let output: String
         do {
-            output = try await run(Self.arguments(connecting: agent.agent, to: space, defaultSpace: defaultSpace))
+            output = try await run(Self.arguments(connecting: agent.agent, to: space, defaultSpace: defaultSpace, unlessTakenAway: unlessTakenAway))
         } catch {
             outcomes[agent.agent] = .failed(Self.message(error))
             return
@@ -338,9 +340,8 @@ final class ConnectAgentsModel {
     /// Connects every shown agent on this machine that is not connected yet, one after another.
     func connectAllDetected(space: URL?, defaultSpace: URL?) async {
         guard refusal == nil else { return }
-        // The list is read again after each: one may turn out to be taken away.
-        for agent in detectedNotConnected where detectedNotConnected.contains(where: { $0.agent == agent.agent }) {
-            await connect(agent, space: space, defaultSpace: defaultSpace)
+        for agent in detectedNotConnected {
+            await connect(agent, space: space, defaultSpace: defaultSpace, unlessTakenAway: true)
         }
     }
 

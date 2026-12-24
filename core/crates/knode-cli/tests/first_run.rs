@@ -349,6 +349,45 @@ fn a_revoked_agent_without_settings_is_not_connected_again() {
 }
 
 #[test]
+fn a_refusal_in_a_space_that_is_not_here_still_counts() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    sb.ok(&["connect", "gemini"]);
+    let a = disk.join("A.knode");
+    sb.ok(&["agents", "grant", "gemini-cli", a.to_str().unwrap(), "none"]);
+    sb.ok(&["service", "stop"]);
+    fs::rename(&disk, sb.home().join("away")).unwrap();
+    fs::remove_file(sb.home().join(".gemini/settings.json")).unwrap();
+    sb.ok(&["init", "B", "--default"]);
+
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(out.contains("cannot be read"), "{out}");
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+}
+
+#[test]
+fn one_agent_found_here_is_connected_unless_it_was_revoked() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    fs::create_dir_all(sb.home().join(".cursor")).unwrap();
+    sb.ok(&["init", "A"]);
+    sb.ok(&["connect", "gemini", "--detected"]);
+    assert!(access_lines(&sb, "gemini-cli").contains("write"));
+    assert!(!sb.home().join(".cursor/mcp.json").exists());
+
+    // The service is stopped, so the list does not know: the command finds out by itself.
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    fs::remove_file(sb.home().join(".gemini/settings.json")).unwrap();
+    sb.ok(&["service", "stop"]);
+    let out = sb.ok(&["connect", "gemini", "--detected"]);
+    assert!(out.contains("Its key was revoked."), "{out}");
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+}
+
+#[test]
 fn a_new_space_does_not_replace_a_default_that_is_on_a_disk_away() {
     let sb = Sandbox::new();
     let disk = sb.home().join("disk");

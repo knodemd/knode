@@ -24,8 +24,8 @@ use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use knode_config::Paths;
 use knode_format::GrantLevel;
-use knode_service::AgentInfo;
 use knode_service::keys::{KeyStore, default_key_store, fingerprint, generate_key};
+use knode_service::{AgentInfo, SpaceGrant};
 use serde_json::Value;
 
 use places::Place;
@@ -319,15 +319,16 @@ fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
 }
 
 /// Whether the person took Knode away from this agent: every key it had was revoked, or it was
-/// told that it may see nothing in some space and may see no other. Connecting the agents found
+/// told that it may see nothing in some space and may see no other. A space that cannot be read
+/// now, such as one on a disk that is not here, may be one that said so. Connecting the agents found
 /// on this machine leaves it so, whichever space is the default now and whatever its settings
 /// say; only connecting it by name starts over.
 fn taken_away(agent: &AgentInfo) -> bool {
     if !agent.has_valid_key() {
         return !agent.keys.is_empty();
     }
-    let levels = || agent.spaces.iter().filter_map(|g| g.level);
-    levels().any(|l| l == GrantLevel::None) && levels().all(|l| l == GrantLevel::None)
+    let sees = |g: &SpaceGrant| g.level.is_some_and(|l| l > GrantLevel::None);
+    !agent.spaces.is_empty() && !agent.spaces.iter().any(sees)
 }
 
 /// Whether an agent whose settings already run Knode is still to be given its first access, such
@@ -347,10 +348,16 @@ fn waits_for_access(paths: &Paths, agent: Agent, known: &[AgentInfo], flag: Opti
 
 /// `knode connect --detected`: connects every agent on this machine whose settings do not run
 /// Knode yet, or that has no access because there was no space when it was connected, one after
-/// another. One that fails does not stop the others.
-pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<()> {
+/// another, or `only` one of them. One that fails does not stop the others.
+pub fn run_detected(
+    paths: &Paths,
+    only: Option<Agent>,
+    print: bool,
+    space: Option<&Path>,
+) -> Result<()> {
     let found: Vec<Agent> = Agent::ALL
         .into_iter()
+        .filter(|&agent| only.is_none_or(|only| only == agent))
         .filter(|&agent| agent != Agent::Aider && places::detected(agent))
         .collect();
     if found.is_empty() {
@@ -359,7 +366,12 @@ pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<
         );
         return Ok(());
     }
-    let known = crate::service::client().and_then(|c| c.agents().ok());
+    // Without knowing what the person took away, nothing is connected.
+    let known = match crate::service::connect().and_then(|c| c.agents()) {
+        Ok(known) => Some(known),
+        Err(_) if print => None,
+        Err(error) => return Err(error).context("cannot read what each agent may do"),
+    };
     let flag = space.map(crate::absolute).transpose()?;
     let mut missed = Vec::new();
     for agent in found {
@@ -381,6 +393,12 @@ pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<
                 if !info.has_valid_key() {
                     println!(
                         "Its key was revoked. `knode connect {}` gives it a new one.",
+                        agent.arg()
+                    );
+                } else if taken_away(info) && info.spaces.iter().any(|g| g.level.is_none()) {
+                    println!(
+                        "What it may do cannot be read: a space it was given is not here now. \
+                         `knode connect {}` connects it.",
                         agent.arg()
                     );
                 } else if !info

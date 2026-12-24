@@ -253,8 +253,9 @@ enum Command {
         /// The agent.
         #[arg(required_unless_present_any = ["list", "detected"])]
         agent: Option<connect::Agent>,
-        /// Connect every agent found on this machine that is not connected yet.
-        #[arg(long, conflicts_with_all = ["agent", "list", "check", "instructions"])]
+        /// Connect every agent found on this machine that is not connected yet, or only the one
+        /// named. One whose access you took away stays as it is.
+        #[arg(long, conflicts_with_all = ["list", "check", "instructions"])]
         detected: bool,
         /// Only show what would be done.
         #[arg(long)]
@@ -496,12 +497,13 @@ fn run(cli: Cli) -> Result<()> {
             markdown::deleted(&space, keep.as_deref(), delete.as_deref(), &person())
         }
         Command::Connect {
+            agent,
             detected: true,
             print,
             ..
         } => {
             let space = named_space(&paths, cli.space.as_deref())?;
-            connect::run_detected(&paths, print, space.as_deref())
+            connect::run_detected(&paths, agent, print, space.as_deref())
         }
         Command::Connect {
             agent,

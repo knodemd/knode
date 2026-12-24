@@ -294,8 +294,8 @@ import Testing
         await model.load()
         await model.connectAllDetected(space: nil, defaultSpace: nil)
 
-        let connects = fake.calls.filter { $0.count == 2 }
-        #expect(connects == [["connect", "codex"], ["connect", "cursor"]])
+        let connects = fake.calls.filter { $0.count == 3 && $0[1] != "--list" }
+        #expect(connects == [["connect", "codex", "--detected"], ["connect", "cursor", "--detected"]])
         #expect(model.connectedNow == ["codex", "cursor"])
         #expect(model.detectedNotConnected.isEmpty)
     }

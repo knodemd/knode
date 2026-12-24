@@ -87,7 +87,7 @@ import Testing
         await agents.connectAllDetected(space: space, defaultSpace: model.defaultSpaceURL)
         #expect(agents.detectedNotConnected.isEmpty)
         #expect(agents.connectedNow == ["codex", "cursor"])
-        #expect(knode.calls.contains(["connect", "codex"]))
+        #expect(knode.calls.contains(["connect", "codex", "--detected"]))
 
         // The notes on this Mac: vaults for the guided import, and the memory once there is a space.
         let found = try FoundNotes.decodeList(Self.found)
