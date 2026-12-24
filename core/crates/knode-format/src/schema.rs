@@ -52,6 +52,9 @@ pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The schema version that brings the tables of sync.
+const SYNC: u32 = 6;
+
 /// The schema version of a database: its `user_version`.
 pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
@@ -71,7 +74,11 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
         }
         Ok(found as usize)
     };
-    if check(version(conn)?)? == MIGRATIONS.len() {
+    let found = check(version(conn)?)?;
+    if found == SYNC as usize {
+        remake_unused_sync(conn)?;
+    }
+    if found == MIGRATIONS.len() {
         return Ok(());
     }
     conn.busy_timeout(MIGRATION_BUSY)?;
@@ -94,9 +101,106 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     done
 }
 
+/// Programs built from the source before version 6 was final made other tables for sync. While
+/// nothing was ever written in them they are made again as they are now; what has something is left
+/// alone.
+fn remake_unused_sync(conn: &mut Connection) -> Result<()> {
+    let last = |conn: &Connection| {
+        let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'sync_unnamed')";
+        conn.query_row(sql, [], |row| row.get::<_, bool>(0))
+    };
+    if last(conn)? {
+        return Ok(());
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Another program may have done it while this one waited.
+    if last(&tx)? {
+        return Ok(());
+    }
+    let tables: Vec<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND substr(name, 1, 5) = 'sync_'",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for table in &tables {
+        // Whether the space was changed before it had them is noted again below.
+        let but = match table.as_str() {
+            "sync_state" => "WHERE key <> 'residue'",
+            _ => "",
+        };
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM \"{table}\" {but})");
+        if tx.query_row(&sql, [], |row| row.get(0))? {
+            return Ok(());
+        }
+    }
+    for table in &tables {
+        tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
+    }
+    tx.execute_batch(MIGRATIONS[SYNC as usize - 1])?;
+    tx.commit()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A space of version 6 as a program built before it was final left it.
+    fn early() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        for sql in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT) STRICT;
+             CREATE TABLE sync_devices (id INTEGER PRIMARY KEY, device TEXT NOT NULL) STRICT;
+             CREATE TABLE sync_docs (node_id TEXT NOT NULL,
+                 device INTEGER NOT NULL REFERENCES sync_devices (id)) STRICT;
+             CREATE TABLE sync_shown (node_id TEXT NOT NULL) STRICT;
+             CREATE INDEX sync_shown_node ON sync_shown (node_id);
+             INSERT INTO sync_state VALUES ('residue', '1');",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", SYNC).unwrap();
+        conn
+    }
+
+    fn tables(conn: &Connection) -> Vec<(String, String)> {
+        let sql = "SELECT name, coalesce(sql, '') FROM sqlite_schema
+                   WHERE substr(tbl_name, 1, 5) = 'sync_' ORDER BY name";
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn early_tables_of_sync_that_nothing_used_are_made_again() {
+        let mut fresh = Connection::open_in_memory().unwrap();
+        migrate(&mut fresh).unwrap();
+        let mut conn = early();
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), tables(&fresh));
+        assert_eq!(version(&conn).unwrap(), SCHEMA_VERSION);
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), tables(&fresh));
+    }
+
+    #[test]
+    fn early_tables_of_sync_with_something_are_left_alone() {
+        let mut conn = early();
+        conn.execute_batch("INSERT INTO sync_devices VALUES (1, 'ada/mac')")
+            .unwrap();
+        let before = tables(&conn);
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), before);
+        let device: String = conn
+            .query_row("SELECT device FROM sync_devices", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(device, "ada/mac");
+    }
 
     #[test]
     fn migrates_an_empty_database_to_the_latest_version() {
