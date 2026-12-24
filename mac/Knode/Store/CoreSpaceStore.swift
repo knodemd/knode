@@ -261,7 +261,7 @@ public final class CoreSpaceStore: SpaceStore {
         case .Unsupported(let message): SpaceStoreError.unsupported(message)
         case .Invalid(let message): SpaceStoreError.invalid(message)
         case .Storage(let message): SpaceStoreError.storage(message)
-        case .ChangeNotFound(let id): SpaceStoreError.invalid(String(localized: "change \(id) not found"))
+        case .ChangeNotFound(let id): SpaceStoreError.invalid(String(localized: "change \(String(id)) not found"))
         case .CannotUndo(let message): SpaceStoreError.cannotUndo(message)
         case .UndoConflict(let change, let later, let message): SpaceStoreError.undoConflict(change: change, later: later, message: message)
         case .PersonOnly(let message): SpaceStoreError.personOnly(message)

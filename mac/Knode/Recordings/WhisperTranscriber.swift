@@ -174,7 +174,7 @@ final class WhisperEngine: @unchecked Sendable {
             }
         }
         if run.stopped.load(ordering: .relaxed) { throw CancellationError() }
-        guard status == 0 else { throw TranscriptionError.unreadableAudio(String(localized: "Whisper error \(status)")) }
+        guard status == 0 else { throw TranscriptionError.unreadableAudio(String(localized: "Whisper error \(String(status))")) }
         return (0..<whisper_full_n_segments(context)).compactMap { index in
             guard let text = whisper_full_get_segment_text(context, index) else { return nil }
             let said = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)

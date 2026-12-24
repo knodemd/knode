@@ -300,7 +300,7 @@ impl Engine {
                 };
                 return Meaning::Unavailable(Notice::new(
                     "search.words.downloading",
-                    [],
+                    [progress.trim().to_string()],
                     format!(
                         "The search model is downloading{progress}, once, so this search was by \
                      words. Search by meaning starts when it is ready."
@@ -310,7 +310,7 @@ impl Engine {
             Err(message) => {
                 return Meaning::Unavailable(Notice::new(
                     "search.words.no_model",
-                    [],
+                    [message.clone()],
                     format!("{message}. This search was by words."),
                 ));
             }
@@ -347,7 +347,7 @@ impl Engine {
             Ok(vector) => Meaning::Vector(vector, waiting),
             Err(e) => Meaning::Unavailable(Notice::new(
                 "search.words.failed",
-                [],
+                [e.to_string()],
                 format!("The query could not be embedded ({e}), so this search was by words."),
             )),
         }

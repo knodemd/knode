@@ -56,7 +56,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Knode no tiene espacio predeterminado y los ajustes del agente no indican ninguno, así que no puede ver nada. knode init <name> crea uno."
+            "value" : "Knode no tiene espacio por defecto y los ajustes del agente no indican ninguno, así que no puede ver nada. knode init <name> crea uno."
           }
         }
       }
@@ -104,7 +104,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ninguna carpeta de proyecto contiene %1$@: sus conversaciones van al espacio predeterminado."
+            "value" : "Ninguna carpeta de proyecto contiene %1$@: sus conversaciones van al espacio por defecto."
           }
         }
       }
@@ -176,7 +176,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ usa el espacio predeterminado, %2$@, y no %3$@, el que has pedido comprobar: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
+            "value" : "%1$@ usa el espacio por defecto, %2$@, y no %3$@, el que has pedido comprobar: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
           }
         }
       }
@@ -188,7 +188,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ usa el espacio predeterminado, %2$@, y no %3$@, donde van las conversaciones de %6$@: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
+            "value" : "%1$@ usa el espacio por defecto, %2$@, y no %3$@, donde van las conversaciones de %6$@: solo guarda en otro espacio dentro de sus carpetas de proyecto. knode connect %4$@ --space %5$@ lo fija en ese espacio. Solo recibe acceso si no lo tiene en ninguno; si no, usa knode agents grant %1$@ <space> write."
           }
         }
       }
@@ -200,7 +200,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el espacio predeterminado. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el espacio por defecto. knode connect %5$@ --space <default space> le deja usar el espacio por defecto y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
           }
         }
       }
@@ -212,7 +212,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el que has pedido comprobar. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, el que has pedido comprobar. knode connect %5$@ --space <default space> le deja usar el espacio por defecto y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
           }
         }
       }
@@ -224,7 +224,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, donde van las conversaciones de %7$@. knode connect %5$@ --space <default space> le deja usar el espacio predeterminado y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
+            "value" : "Los ajustes de %1$@ (%3$@) lo fijan en %2$@, así que guarda ahí trabaje donde trabaje, y no en %4$@, donde van las conversaciones de %7$@. knode connect %5$@ --space <default space> le deja usar el espacio por defecto y el de la carpeta en la que trabaja. knode connect %5$@ --space %6$@ lo fija en %4$@."
           }
         }
       }
@@ -236,7 +236,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ usa el espacio de la carpeta en la que trabaja, pero no puede escribir en %2$@, donde van las conversaciones de %5$@, así que guarda en %3$@, el espacio predeterminado. Solo tú puedes cambiarlo: knode agents grant %1$@ %4$@ write."
+            "value" : "%1$@ usa el espacio de la carpeta en la que trabaja, pero no puede escribir en %2$@, donde van las conversaciones de %5$@, así que guarda en %3$@, el espacio por defecto. Solo tú puedes cambiarlo: knode agents grant %1$@ %4$@ write."
           }
         }
       }
@@ -284,7 +284,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esto solo lo puede hacer una persona, no un agente."
+            "value" : "Knode no permite hacer esto con el acceso actual."
           }
         }
       }
@@ -337,6 +337,18 @@
         }
       }
     },
+    "error.unauthenticated" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no reconoce la clave de acceso, o ya no vale. Vuelve a conectar."
+          }
+        }
+      }
+    },
     "folders.nested.captured" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",
@@ -356,7 +368,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ («%3$@») está dentro de %2$@ («%4$@»): sus conversaciones no se guardan, porque la captura está desactivada en «%3$@», y tampoco van a «%4$@»."
+            "value" : "%1$@ («%3$@») está dentro de %2$@ («%4$@»): sus conversaciones no se guardan, porque la captura no está activada para ella en «%3$@», y tampoco van a «%4$@»."
           }
         }
       }
@@ -392,7 +404,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%3$@», porque en «%4$@» la captura está desactivada."
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%3$@», porque en «%4$@» no está activada su captura."
           }
         }
       }
@@ -404,7 +416,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones no se guardan en ninguno, porque la captura está desactivada en los dos."
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones no se guardan en ninguno, porque su captura no está activada en ninguno de los dos."
           }
         }
       }
@@ -416,7 +428,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%4$@», porque en «%3$@» la captura está desactivada."
+            "value" : "%1$@ es una carpeta de proyecto de «%4$@» y de «%3$@»: sus conversaciones se guardan solo en «%4$@», porque en «%3$@» no está activada su captura."
           }
         }
       }
@@ -2684,7 +2696,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El modelo de búsqueda se está descargando, y solo pasa una vez, así que esta búsqueda ha sido por palabras. La búsqueda por significado empieza cuando esté listo."
+            "value" : "El modelo de búsqueda se está descargando (solo hace falta una vez), así que esta búsqueda ha sido por palabras. La búsqueda por significado empezará cuando esté listo."
           }
         }
       }
@@ -2696,7 +2708,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha podido interpretar lo que buscas, así que esta búsqueda ha sido por palabras."
+            "value" : "No se ha podido interpretar lo que buscas (%1$@), así que esta búsqueda ha sido por palabras."
           }
         }
       }
@@ -2720,7 +2732,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se ha podido preparar el modelo de búsqueda, así que esta búsqueda ha sido por palabras."
+            "value" : "No se ha podido preparar el modelo de búsqueda (%1$@), así que esta búsqueda ha sido por palabras."
           }
         }
       }
@@ -2780,7 +2792,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notas que aún no están preparadas para buscar por significado, y que se encuentran solo por sus palabras: %1$@."
+            "value" : "Notas que por ahora solo se encuentran por sus palabras, porque aún no están preparadas: %1$@."
           }
         }
       }
@@ -2852,7 +2864,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta un permiso. Dale a Knode acceso total al disco, o a los datos de esta app, en Ajustes del Sistema > Privacidad y seguridad."
+            "value" : "Falta un permiso. Dáselo a Knode en Ajustes del Sistema > Privacidad y seguridad."
           }
         }
       }

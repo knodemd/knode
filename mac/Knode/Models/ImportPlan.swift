@@ -92,7 +92,7 @@ struct ProjectDestination: Decodable, Equatable, Identifiable {
 
     /// Where its conversations go, in a sentence.
     var text: String {
-        let names = mapped.map { "\u{201C}\($0.spaceName)\u{201D}" }.formatted(.list(type: .and))
+        let names = mapped.map { String(localized: "\u{201C}\($0.spaceName)\u{201D}") }.formatted(.list(type: .and))
         switch mapped.count {
         case 0: return String(localized: "Not a project folder of any space.")
         case 1 where !(mapped[0].capture && mapped[0].spaceCapture ?? true):

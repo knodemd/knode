@@ -433,7 +433,7 @@ enum AudioReading {
             guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { continue }
             buffer.frameLength = AVAudioFrameCount(frames)
             let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
-            guard status == noErr else { throw TranscriptionError.unreadableAudio(String(localized: "Core Media error \(status)")) }
+            guard status == noErr else { throw TranscriptionError.unreadableAudio(String(localized: "Core Media error \(String(status))")) }
             try file.write(from: buffer)
         }
         if reader.status == .failed {

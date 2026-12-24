@@ -35,9 +35,11 @@ enum CoreText {
     }
 
     /// Why a source stopped, by the kind of its error. What the core says about the kinds that
-    /// tell nothing by themselves (`failed`, `space`) stays as it is.
-    static func sourceError(_ error: SourceStatus.LastError) -> String {
-        text("source.error.\(error.kind)", fallback: SourceText.sentence(error.message))
+    /// tell nothing by themselves (`failed`, `space`) stays as it is, and so does what this app
+    /// itself says of the sources it reads, already in the person's language.
+    static func sourceError(_ error: SourceStatus.LastError, of source: String) -> String {
+        if [CalendarWire.source, PhotosLibraryWire.source].contains(source) { return SourceText.sentence(error.message) }
+        return text("source.error.\(error.kind)", fallback: SourceText.sentence(error.message))
     }
 
     /// An error of the core by its stable kind, or its own words as a sentence.

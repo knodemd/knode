@@ -58,7 +58,7 @@ struct FoundationModelsMinutesModel: MinutesModel {
         switch model.availability {
         case .available:
             guard model.supportsLocale(Locale(identifier: language)) else {
-                return .unavailable(.unsupportedLanguage(MinutesLanguage.name(of: language)))
+                return .unavailable(.unsupportedLanguage(MinutesLanguage.name(of: language, in: .current)))
             }
             return .available
         case .unavailable(.appleIntelligenceNotEnabled):

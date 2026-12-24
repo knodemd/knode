@@ -4,6 +4,16 @@
     "" : {
       "shouldTranslate" : false
     },
+    "“%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@»"
+          }
+        }
+      }
+    },
     "  %@  %@" : {
       "shouldTranslate" : false
     },
@@ -251,7 +261,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ha vuelto."
+            "value" : "Se ha recuperado %@."
           }
         }
       }
@@ -341,7 +351,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ está en pausa hasta que lo empieces, así que no se lee nada antes de que elijas."
+            "value" : "%@ está en pausa hasta que lo inicies, así que no se lee nada antes de que elijas."
           }
         }
       }
@@ -1040,7 +1050,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld la última vez"
+            "value" : "%lld en la última lectura"
           }
         }
       }
@@ -2170,10 +2180,40 @@
     },
     "Adds this text at the end of %@. The %lld lines it has stay as they are." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adds this text at the end of %1$@. The %2$lld line it has stays as it is."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adds this text at the end of %1$@. The %2$lld lines it has stay as they are."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añade este texto al final de %1$@. Las %2$lld líneas que tiene se quedan como están."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Añade este texto al final de %1$@. Su %2$lld línea se queda como está."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Añade este texto al final de %1$@. Las %2$lld líneas que tiene se quedan como están."
+                }
+              }
+            }
           }
         }
       }
@@ -2563,7 +2603,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El modelo de Apple en el dispositivo todavía no escribe en %@. La transcripción se conserva."
+            "value" : "El modelo de Apple en el dispositivo todavía no escribe en este idioma (%@). La transcripción se conserva."
           }
         }
       }
@@ -2593,7 +2633,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El reconocimiento de voz de Apple no entiende %@. Descarga el modelo Whisper en Ajustes > Grabaciones y reinténtalo."
+            "value" : "El reconocimiento de voz de Apple no entiende este idioma (%@). Descarga el modelo Whisper en Ajustes > Grabaciones y vuelve a intentarlo."
           }
         }
       }
@@ -3101,12 +3141,12 @@
         }
       }
     },
-    "change %lld not found" : {
+    "change %@ not found" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "no se encuentra el cambio %lld"
+            "value" : "no se encuentra el cambio %@"
           }
         }
       }
@@ -4025,7 +4065,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seguir"
+            "value" : "Continuar"
           }
         }
       }
@@ -4140,22 +4180,22 @@
         }
       }
     },
-    "Core Audio error %d" : {
+    "Core Audio error %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Error %d de Core Audio"
+            "value" : "Error %@ de Core Audio"
           }
         }
       }
     },
-    "Core Media error %d" : {
+    "Core Media error %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Error %d de Core Media"
+            "value" : "Error %@ de Core Media"
           }
         }
       }
@@ -4611,7 +4651,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Documentación que siguen tus repositorios"
+            "value" : "Documentación guardada en tus repositorios"
           }
         }
       }
@@ -6233,7 +6273,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dejarla"
+            "value" : "Dejar como está"
           }
         }
       }
@@ -6303,7 +6343,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quedarme esta copia"
+            "value" : "Quedarme con esta copia"
           }
         }
       }
@@ -6386,7 +6426,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Knode no puede grabar el audio del sistema. Permítelo en Ajustes del Sistema > Privacidad y seguridad > Grabación de audio del sistema y pantalla."
+            "value" : "Knode no puede grabar el audio del sistema. Permítelo en Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla y del audio del sistema."
           }
         }
       }
@@ -6882,7 +6922,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enlazada por %@"
+            "value" : "Enlace hecho por %@"
           }
         }
       }
@@ -7029,16 +7069,6 @@
     },
     "MB" : {
       "shouldTranslate" : false
-    },
-    "Me" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yo"
-          }
-        }
-      }
     },
     "Meaning" : {
       "localizations" : {
@@ -7421,7 +7451,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Te necesita"
+            "value" : "Necesita tu atención"
           }
         }
       }
@@ -7581,7 +7611,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hubo conversaciones con agentes en los proyectos que has dejado."
+            "value" : "No hubo conversaciones con agentes en los proyectos que has conservado."
           }
         }
       }
@@ -7631,7 +7661,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin lienzo"
+            "value" : "Sin tablero"
           }
         }
       }
@@ -7991,7 +8021,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin usar en ninguna nota"
+            "value" : "No se usa en ninguna nota"
           }
         }
       }
@@ -8161,7 +8191,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se lee nada hasta que lo empieces."
+            "value" : "No se lee nada hasta que lo inicies."
           }
         }
       }
@@ -8712,16 +8742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otros archivos"
-          }
-        }
-      }
-    },
-    "Others" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los demás"
           }
         }
       }
@@ -9473,7 +9493,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las grabaciones esperan. Lo que estaba a medias empieza de nuevo cuando sigas."
+            "value" : "Las grabaciones esperan. Lo que estaba a medias empieza de nuevo cuando reanudes la transcripción."
           }
         }
       }
@@ -9913,7 +9933,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seguir"
+            "value" : "Reanudar"
           }
         }
       }
@@ -9923,7 +9943,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seguir grabando"
+            "value" : "Reanudar grabación"
           }
         }
       }
@@ -9933,7 +9953,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seguir transcribiendo"
+            "value" : "Reanudar transcripción"
           }
         }
       }
@@ -10621,7 +10641,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En paralelo"
+            "value" : "Lado a lado"
           }
         }
       }
@@ -11246,6 +11266,16 @@
         }
       }
     },
+    "The example space is searched by words. Search by meaning works in your own spaces, through Knode Service." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el espacio de ejemplo se busca por palabras. La búsqueda por significado funciona en tus espacios, con Knode Service."
+          }
+        }
+      }
+    },
     "the file has no audio" : {
       "localizations" : {
         "es" : {
@@ -11586,12 +11616,12 @@
         }
       }
     },
-    "The server answered with an error (%lld). Try again later." : {
+    "The server answered with an error (%@). Try again later." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El servidor ha respondido con un error (%lld). Inténtalo más tarde."
+            "value" : "El servidor ha respondido con un error (%@). Inténtalo más tarde."
           }
         }
       }
@@ -11931,7 +11961,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta nota es un lienzo vacío por dentro: le falta el tablero."
+            "value" : "Este lienzo no tiene tablero."
           }
         }
       }
@@ -12181,7 +12211,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A"
+            "value" : "Nota de destino"
           }
         }
       }
@@ -12291,7 +12321,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La transcripción en el dispositivo no entiende %@."
+            "value" : "La transcripción en el dispositivo no admite este idioma (%@)."
           }
         }
       }
@@ -12952,12 +12982,12 @@
         }
       }
     },
-    "Whisper error %d" : {
+    "Whisper error %@" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Error %d de Whisper"
+            "value" : "Error %@ de Whisper"
           }
         }
       }

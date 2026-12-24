@@ -263,7 +263,7 @@ private struct SourceNotice: View {
                     message: String(localized: "\(source.name) changed how it keeps its data. Knode brings in nothing from it until Knode is updated; what came in before stays.") + detail)
         case .needsAttention:
             KBanner(.warning, title: String(localized: "Needs your attention"),
-                    message: source.lastError.map(CoreText.sourceError) ?? String(localized: "A permission or a sign-in is missing."), actionsBelow: true) {
+                    message: source.lastError.map { CoreText.sourceError($0, of: source.id) } ?? String(localized: "A permission or a sign-in is missing."), actionsBelow: true) {
                 HStack(spacing: KSpace.x2) {
                     if source.needsFullDiskAccess {
                         KButton(String(localized: "Open Full Disk Access"), icon: .settings, size: .small) { sources.openURL(SourceConnectFlow.fullDiskAccessURL) }
@@ -277,7 +277,7 @@ private struct SourceNotice: View {
             }
         case .failing:
             if let error = source.lastError {
-                KErrorText(CoreText.sourceError(error) + " " + String(localized: "It tries again later."))
+                KErrorText(CoreText.sourceError(error, of: source.id) + " " + String(localized: "It tries again later."))
             }
         case .stopped:
             KBanner(.info, title: String(localized: "Stopped on this Mac"),
@@ -292,7 +292,7 @@ private struct SourceNotice: View {
 
     private var detail: String {
         guard let error = source.lastError, !error.message.isEmpty else { return "" }
-        return " " + CoreText.sourceError(error)
+        return " " + CoreText.sourceError(error, of: source.id)
     }
 
     static func sentence(_ text: String) -> String {

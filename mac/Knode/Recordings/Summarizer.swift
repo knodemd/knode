@@ -381,11 +381,12 @@ extension String {
     fileprivate var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
-/// The English name of a transcript's language, for the model's instructions.
+/// The name of a transcript's language: in English for the model's instructions, or as the
+/// person calls it.
 enum MinutesLanguage {
-    static func name(of identifier: String) -> String {
+    static func name(of identifier: String, in reader: Locale = Locale(identifier: "en")) -> String {
         let locale = Locale(identifier: identifier)
         let code = locale.language.languageCode?.identifier ?? identifier
-        return Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code
+        return reader.localizedString(forLanguageCode: code) ?? code
     }
 }

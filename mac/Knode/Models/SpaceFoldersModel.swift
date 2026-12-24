@@ -133,7 +133,7 @@ final class SpaceFoldersModel {
 
     /// What adding a project folder did, in one sentence.
     static func notice(for project: SpaceFolder.Project) -> String {
-        let title = "\u{201C}\(project.title)\u{201D}"
+        let title = String(localized: "\u{201C}\(project.title)\u{201D}")
         var notice: String
         if let other = project.passedOver {
             let folders = project.passedOverFolders.joined(separator: ", ")

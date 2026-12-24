@@ -521,7 +521,7 @@ struct AgentCheckView: View {
 
     /// What an OK check says, in one sentence.
     static func okText(_ check: AgentCheck) -> String {
-        let space = check.intended.map { "\u{201C}\($0.shown)\u{201D}" } ?? String(localized: "its space")
+        let space = check.intended.map { String(localized: "\u{201C}\($0.shown)\u{201D}") } ?? String(localized: "its space")
         let project = check.project.map { URL(filePath: $0).lastPathComponent }
         return switch (project, check.access) {
         case (let project?, "write"): String(localized: "Reaches \(space), where the conversations of \(project) go, and may read and write there.")

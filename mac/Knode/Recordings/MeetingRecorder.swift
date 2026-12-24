@@ -584,7 +584,7 @@ final class SystemAudioTap: @unchecked Sendable {
         }
         guard status == noErr, let procID else {
             stop()
-            throw RecordingError.systemAudioUnavailable(String(localized: "Core Audio error \(status)"))
+            throw RecordingError.systemAudioUnavailable(String(localized: "Core Audio error \(String(status))"))
         }
         self.procID = procID
         do {

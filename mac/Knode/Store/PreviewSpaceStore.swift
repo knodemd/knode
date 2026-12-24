@@ -255,7 +255,7 @@ public actor PreviewSpaceStore: SpaceStore {
     /// The example space is searched by words.
     public func search(_ query: String, mode: SearchMode, in space: Space.ID) async throws -> SearchResults {
         let found = try await search(query, in: space)
-        return .words(found, note: mode == .words ? nil : "The example space is searched by words. Search by meaning works in your own spaces, through Knode Service.")
+        return .words(found, note: mode == .words ? nil : String(localized: "The example space is searched by words. Search by meaning works in your own spaces, through Knode Service."))
     }
 
     public func search(_ query: String, in space: Space.ID) async throws -> [NodeSummary] {

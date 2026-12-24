@@ -395,7 +395,8 @@ public actor ServiceSpaceStore: CoeditingStore {
         switch kind {
         case "undo_conflict": return SpaceStoreError.undoConflict(change: change ?? 0, later: later, message: message)
         case "cannot_undo", "already_undone": return SpaceStoreError.cannotUndo(message)
-        case "forbidden", "unauthenticated": return SpaceStoreError.personOnly(message)
+        case "forbidden": return SpaceStoreError.personOnly(message)
+        case "unauthenticated": return SpaceStoreError.signedOut(message)
         case "not_found": return node.map(SpaceStoreError.nodeNotFound) ?? SpaceStoreError.invalid(message)
         case "not_a_space": return url.map(SpaceStoreError.notASpace) ?? SpaceStoreError.invalid(message)
         case "already_exists": return url.map(SpaceStoreError.alreadyExists) ?? SpaceStoreError.invalid(message)

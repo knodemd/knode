@@ -245,6 +245,8 @@ public enum SpaceStoreError: Error, Equatable, LocalizedError {
     case cannotUndo(String)
     /// Only a person may do this, or an agent may not do it in this space.
     case personOnly(String)
+    /// The key used is missing, wrong or taken back.
+    case signedOut(String)
     /// The Knode settings (`config.toml`) could not be read or written.
     case config(String)
     /// The running Knode Service is older than the app and does not know what it was asked.
@@ -267,6 +269,7 @@ public enum SpaceStoreError: Error, Equatable, LocalizedError {
                 : String(localized: "This note changed \(later.count) times after that change. Undoing it would also undo those later changes.")
         case .cannotUndo(let message): CoreText.error(kind: "cannot_undo", message: message)
         case .personOnly(let message): CoreText.error(kind: "forbidden", message: message)
+        case .signedOut(let message): CoreText.error(kind: "unauthenticated", message: message)
         case .config(let message):
             message.prefix(1).uppercased() + message.dropFirst() + "."
         }
