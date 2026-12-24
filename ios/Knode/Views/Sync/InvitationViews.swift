@@ -47,7 +47,7 @@ struct OpenInvitationForm: View {
                     .accessibilityLabel("Link of the invitation").accessibilityIdentifier("invitation-link").privacySensitive()
                 PasteButton(payloadType: String.self) { found in Task { @MainActor in link = found.first ?? ""; look() } }.labelStyle(.iconOnly).buttonBorderShape(.capsule)
             }
-            Button("Open", action: look).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("Open", action: look).font(KFont.text(.body, .semibold)).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 
@@ -59,7 +59,7 @@ struct OpenInvitationForm: View {
             }
             Section {
                 TextField("Your name", text: $name).textContentType(.name).accessibilityIdentifier("invitation-name")
-            } header: { Text("Your name") } footer: { Text("The people in the space see it.") }
+            } header: { Text("Your name") } footer: { Group { Text("The people in the space see it.") }.kMeta() }
         case .known(let invited):
             Section {
                 SyncHeading(
@@ -68,7 +68,7 @@ struct OpenInvitationForm: View {
                 )
                 LabeledContent("Your role", value: Role(rawValue: invited.role)?.title ?? invited.role)
                 LabeledContent("Ends", value: Date(timeIntervalSince1970: Double(invited.expiresAt)).formatted(.relative(presentation: .named)))
-            } footer: { Text("You see the name of the space once you are in.") }
+            } footer: { Group { Text("You see the name of the space once you are in.") }.kMeta() }
         }
         Section {
             AsyncButton(problem: $problem) {

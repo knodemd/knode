@@ -27,7 +27,7 @@ struct PeopleScreen: View {
                 if !waiting.isEmpty, mine.runsPeople {
                     Section {
                         ForEach(waiting) { person in row(person) }
-                    } header: { Text("Waiting to be let in") } footer: { Text("Knode could not check that they had your link, so you decide.") }
+                    } header: { Text("Waiting to be let in") } footer: { Group { Text("Knode could not check that they had your link, so you decide.") }.kMeta() }
                 }
                 Section {
                     ForEach(people.filter { !$0.waiting }.sorted(by: Self.order)) { person in row(person) }
@@ -45,7 +45,7 @@ struct PeopleScreen: View {
             if problem != nil {
                 Section {
                     ProblemRow(problem: problem)
-                    if people == nil { Button("Try again") { Task { await load() } } }
+                    if people == nil { Button("Try again") { Task { await load() } }.font(KFont.text(.body, .semibold)) }
                 }
             }
         }
@@ -89,11 +89,13 @@ struct PeopleScreen: View {
     @ViewBuilder private func ways(_ people: [TeamPerson]) -> some View {
         let owners = people.filter { $0.role == Role.owner.rawValue && !$0.waiting }.count
         Section {
-            if mine != .owner || owners > 1 { Button("Leave this space…", role: .destructive) { leaves = true } }
-            if mine == .owner { Button("Delete from the server…", role: .destructive) { typed = ""; deletes = true } }
+            if mine != .owner || owners > 1 { Button("Leave this space…", role: .destructive) { leaves = true }.foregroundStyle(Color.kDanger) }
+            if mine == .owner { Button("Delete from the server…", role: .destructive) { typed = ""; deletes = true }.foregroundStyle(Color.kDanger) }
         } footer: {
+                Group {
             if mine == .owner, owners == 1, people.count > 1 { Text("To leave, make someone else the owner first.") }
-        }
+                }.kMeta()
+            }
     }
 
     private func attempt(_ work: @escaping @MainActor () async throws -> Void) {
@@ -174,8 +176,10 @@ struct PersonScreen: View {
                 if let before = person.knownAs { Text("Was called \(before) before.").font(KFont.text(.subheadline)) }
             }
             Section { AccountCode(code: person.code).listRowInsets(EdgeInsets()) } header: { Text(person.you ? "Your code" : "Their code") } footer: {
+                Group {
                 person.you ? Text("Someone who lets you in a space may ask for it, to be sure that you are you. It is no secret.")
                     : Text("They see the same one in their Knode, in Sync and people. If it is another, someone is taking their place.")
+                }.kMeta()
             }
             if person.waiting, mine.runsPeople { waiting } else if !person.you, let theirs, mine.manages(theirs) { manage(theirs) }
             if problem != nil { Section { ProblemRow(problem: problem) } }
@@ -199,10 +203,12 @@ struct PersonScreen: View {
             // Never chosen for them: what their invitation says is only what the server tells.
             ForEach(mine.gives, id: \.self) { option in RoleRow(role: option, isChosen: role == option) { role = option } }
             Button("Let in…") { if let role { comparing = .letIn(role) } }.disabled(role == nil).font(KFont.text(.body, .semibold))
-            Button("Don't let in…", role: .destructive) { refuses = true }
+            Button("Don't let in…", role: .destructive) { refuses = true }.foregroundStyle(Color.kDanger)
         } header: { Text("What they may do") } footer: {
+                Group {
             if let theirs { Text("The server says that they were invited to this role: \(theirs.title).") }
-        }
+                }.kMeta()
+            }
     }
 
     private func manage(_ theirs: Role) -> some View {
@@ -217,8 +223,8 @@ struct PersonScreen: View {
             }
             Section {
                 if mine == .owner { Button("Make \(person.name) the owner…") { comparing = .owner } }
-                Button("Take out of the space…", role: .destructive) { removes = true }
-            } footer: { if mine == .owner { Text("The new owner is not asked, and you stay as an admin.") } }
+                Button("Take out of the space…", role: .destructive) { removes = true }.foregroundStyle(Color.kDanger)
+            } footer: { Group { if mine == .owner { Text("The new owner is not asked, and you stay as an admin.") } }.kMeta() }
         }
     }
 
@@ -351,7 +357,7 @@ struct InviteView: View {
                 Text(verbatim: made.link).font(KFont.mono(.footnote)).lineLimit(4).textSelection(.enabled).privacySensitive()
                 Button { UIPasteboard.general.string = made.link; copied = true } label: { KLabel(copied ? "Copied" : "Copy the link", glyph: copied ? .done : .copy) }
                 ShareLink(item: made.link) { KLabel("Share…", glyph: .export) }
-            } footer: { Text("They come in when this device, or the one of another owner or admin, is on. If you change your mind, cancel it in People.") }
+            } footer: { Group { Text("They come in when this device, or the one of another owner or admin, is on. If you change your mind, cancel it in People.") }.kMeta() }
         }
     }
 

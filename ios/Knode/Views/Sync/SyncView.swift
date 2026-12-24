@@ -12,6 +12,18 @@ struct SyncView: View {
     }
 }
 
+/// A screen about the open space, as a sheet of its own.
+struct SpaceSheet<Content: View>: View {
+    @ViewBuilder var content: Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
 /// Every space and how it stands, what there is on the person's other devices, and the ways notes
 /// travel.
 struct SyncScreen: View {
@@ -54,7 +66,7 @@ struct SyncScreen: View {
             } header: { Text("Spaces on this device") }
             Section {
                 NavigationLink { OpenInvitationForm() } label: { KLabel("Open an invitation", glyph: .people) }
-            } footer: { Text("Someone sent you a link to a space of theirs.") }
+            } footer: { Group { Text("Someone sent you a link to a space of theirs.") }.kMeta() }
             ways
         }
         .navigationTitle("Sync and people")
@@ -74,7 +86,7 @@ struct SyncScreen: View {
     private var unseenPhrase: some View {
         Section {
             Button { showsPhrase = true } label: { KLabel("Keep your recovery phrase", glyph: .key) }
-        } footer: { Text("You have not kept it yet. Without it, nobody can open your notes if you lose your devices.") }
+        } footer: { Group { Text("You have not kept it yet. Without it, nobody can open your notes if you lose your devices.") }.kMeta() }
     }
 
     @ViewBuilder private var offers: some View {
@@ -86,9 +98,11 @@ struct SyncScreen: View {
                 ForEach(sync.offers) { offer in OfferRow(offer: offer, problem: $problem) }
                 ProblemRow(problem: problem)
             } header: { Text("On your other devices") } footer: {
+                Group {
                 if sync.offers.contains(where: \.space.waiting), let code = sync.myCode {
                     Text("You come in when a device of an owner or an admin is on. If they ask for your code, it is \(code).")
                 }
+                }.kMeta()
             }
         }
     }
@@ -110,8 +124,10 @@ struct SyncScreen: View {
                 Button { showsPhrase = true } label: { KLabel("See your recovery phrase", glyph: .key) }
             }
         } header: { Text("How notes travel") } footer: {
+                Group {
             Text("iCloud is for your own devices. A Knode server is a computer that you or someone you trust runs, and it is the way to share a space with other people.")
-        }
+                }.kMeta()
+            }
     }
 }
 
@@ -187,11 +203,11 @@ struct SpaceNotice: View {
             }
         } else if case .needsAttention = status {
             notice(.warning, "Sync needs you", "Your notes are safe on this device.") {
-                Button("See why") { model.sheet = .sync }
+                Button("See why") { model.sheet = .space }
             }
         } else if let waiting = model.sync.reports[id]?.peopleWaiting, waiting > 0, model.sync.role(in: id)?.runsPeople == true {
             notice(.people, "Someone waits to be let in", "They accepted an invitation to this space.") {
-                Button("See who") { model.sheet = .sync }
+                Button("See who") { model.sheet = .people }
             }
         }
     }

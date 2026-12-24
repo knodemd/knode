@@ -68,7 +68,7 @@ struct SpaceSyncScreen: View {
         switch status {
         case .localOnly: String(localized: "Its notes are kept on this device and in its backups, and go nowhere else.")
         case .waiting, .syncing: String(localized: "Sending and receiving what changed.")
-        case .upToDate(let date): String(localized: "Everything here is also on your other devices, as of \(date.formatted(.relative(presentation: .named))).")
+        case .upToDate(let date): String(localized: "Everything is sent and received. Last time: \(date.ago.prefix(1).lowercased() + date.ago.dropFirst()).")
         case .incomplete: String(localized: "Knode knows of changes that are not here yet. They come by themselves when the device that made them is on.")
         case .offline(let waiting):
             waiting ? String(localized: "What you wrote waits on this device and is sent when there is a connection.") : String(localized: "Everything you wrote was sent. What others write arrives when there is a connection.")
@@ -83,10 +83,10 @@ struct SpaceSyncScreen: View {
             if sync.iCloudAsks, let carrier = sync.iCloud, sync.carrier(of: space.id) == carrier {
                 NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
             } else {
-                AsyncButton(problem: $problem) { await sync.tryAgain(space.id) } label: { Text("Try again") }
+                AsyncButton(problem: $problem) { await sync.tryAgain(space.id) } label: { Text("Try again").font(KFont.text(.body, .semibold)) }
             }
-        case .over: Button("Keep my copy") { sync.forget(space.id) }
-        case .upToDate: AsyncButton(problem: $problem) { await sync.sync(space.id) } label: { Text("Sync now") }
+        case .over: Button("Keep my copy") { sync.forget(space.id) }.font(KFont.text(.body, .semibold))
+        case .upToDate: AsyncButton(problem: $problem) { await sync.sync(space.id) } label: { Text("Sync now").font(KFont.text(.body, .semibold)) }
         case .localOnly, .waiting, .syncing: EmptyView()
         }
     }
@@ -97,7 +97,7 @@ struct SpaceSyncScreen: View {
         }
         if !report.keysMissing.isEmpty {
             detail(.key, Text("A key of this space has not arrived, and what is locked with it waits. Ask the people in the space to open Knode."))
-            if sync.role(in: space.id)?.runsPeople == true { Button("Change the key…") { changesKey = true } }
+            if sync.role(in: space.id)?.runsPeople == true { Button("Change the key…") { changesKey = true }.font(KFont.text(.body, .semibold)) }
         }
         if !report.refused.isEmpty {
             detail(.warning, Text("\(report.refused.count) things could not be used:"))
@@ -132,8 +132,10 @@ struct SpaceSyncScreen: View {
             }
             .tint(Color.kBrand)
         } footer: {
+                Group {
             if sync.isShared(space.id) { Text("The people in this space read what you write in it.") }
-        }
+                }.kMeta()
+            }
     }
 
     @ViewBuilder private var off: some View {
@@ -142,8 +144,10 @@ struct SpaceSyncScreen: View {
                 .tint(Color.kBrand)
                 .disabled(!sync.hasICloud)
         } footer: {
+                Group {
             if sync.hasICloud { Text("Turn it on for this space on each device where you want it.") } else { Text("iCloud is not in this version of Knode. A Knode server does the same.") }
-        }
+                }.kMeta()
+            }
         Section {
             ForEach(sync.servers) { server in
                 AsyncButton(problem: $problem) { try await sync.turnOn(space.id, through: server) } label: { Text("Sync through \(server.name)") }

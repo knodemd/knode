@@ -87,7 +87,9 @@ struct ServerSetupView: View {
                     .accessibilityLabel("Address of the server")
                     .accessibilityIdentifier("server-address")
             } header: { Text("Address of the server") } footer: {
+                Group {
                 Text("A Knode server is a computer that you or someone you trust runs. It carries your notes between devices and people, and can't read them.")
+                }.kMeta()
             }
             if !hasPhrase {
                 Section {
@@ -103,14 +105,14 @@ struct ServerSetupView: View {
                     TextField("24 words", text: $phrase, axis: .vertical).lineLimit(3...6)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("Your recovery phrase")
-                } header: { Text("Your recovery phrase") } footer: { Text("On your other device: Sync and people, then See your recovery phrase.") }
+                } header: { Text("Your recovery phrase") } footer: { Group { Text("On your other device: Sync and people, then See your recovery phrase.") }.kMeta() }
             } else {
                 Section {
                     TextField("Your name", text: $name).textContentType(.name).accessibilityIdentifier("server-name")
-                } footer: { Text("The people you share a space with see it.") }
+                } footer: { Group { Text("The people you share a space with see it.") }.kMeta() }
                 Section {
                     TextField("Code (optional)", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
-                } footer: { Text("Some servers ask for one. Whoever runs the server has it.") }
+                } footer: { Group { Text("Some servers ask for one. Whoever runs the server has it.") }.kMeta() }
             }
             if problem != nil { Section { ProblemRow(problem: problem) } }
         }
@@ -223,18 +225,22 @@ struct CarrierScreen: View {
             Section {
                 SyncHeading(glyph: carrier.isServer ? .home : .cloud, title: Text(verbatim: carrier.name), message: Text(state.localizedDescription), isUrgent: trouble != nil)
                 if sync.iCloudAsks, carrier.kind == .iCloud {
-                    AsyncButton(problem: $problem) { try await sync.startICloudAgain() } label: { Text("Copy the notes of this device to iCloud") }
+                    AsyncButton(problem: $problem) { try await sync.startICloudAgain() } label: { Text("Copy the notes of this device to iCloud").font(KFont.text(.body, .semibold)) }
                 }
             } footer: {
+                Group {
                 if sync.iCloudAsks, carrier.kind == .iCloud { Text("Only the spaces that go through iCloud are copied. If this is not your iCloud account, sign in to yours in the Settings app instead.") }
+                }.kMeta()
             }
-            if carrier.isServer { account }
+            if carrier.isServer, trouble?.isOfCarrier != true { account }
             if problem != nil { Section { ProblemRow(problem: problem) } }
             Section {
-                Button(carrier.isServer ? "Stop using this server here…" : "Stop using iCloud here…", role: .destructive) { stops = true }
-                if carrier.isServer { Button("Delete my account…", role: .destructive) { deletes = true } }
+                Button(carrier.isServer ? "Stop using this server here…" : "Stop using iCloud here…", role: .destructive) { stops = true }.foregroundStyle(Color.kDanger)
+                if carrier.isServer { Button("Delete my account…", role: .destructive) { deletes = true }.foregroundStyle(Color.kDanger) }
             } footer: {
+                Group {
                 Text("Your spaces stay on this device either way.")
+                }.kMeta()
             }
         }
         .navigationTitle(carrier.name)
@@ -279,10 +285,12 @@ struct CarrierScreen: View {
     @ViewBuilder private var account: some View {
         Section {
             TextField("Your name", text: $name).textContentType(.name).submitLabel(.done).onSubmit(rename)
-        } header: { Text("Your name there") } footer: { Text("The people you share a space with see it.") }
+        } header: { Text("Your name there") } footer: { Group { Text("The people you share a space with see it.") }.kMeta() }
         if let code = sync.myCode {
             Section { AccountCode(code: code).listRowInsets(EdgeInsets()) } header: { Text("Your code") } footer: {
+                Group {
                 Text("Someone who lets you in a space may ask for it, to be sure that you are you. It is no secret.")
+                }.kMeta()
             }
         }
         Section {
@@ -302,11 +310,11 @@ struct CarrierScreen: View {
         } header: { Text("Your devices there") }
         Section {
             NavigationLink { NoteLinksScreen(carrier: carrier) } label: { KLabel("Links to notes", glyph: .link) }
-        } footer: { Text("Notes that anyone with their link can read.") }
+        } footer: { Group { Text("Notes that anyone with their link can read.") }.kMeta() }
     }
 
     private func load() async {
-        guard carrier.isServer else { return }
+        guard carrier.isServer, trouble?.isOfCarrier != true else { return }
         do {
             devices = try await sync.devices(on: carrier).sorted { ($0.current ? 1 : 0, $0.lastSeenAt) > ($1.current ? 1 : 0, $1.lastSeenAt) }
             savedName = try await sync.myName(on: carrier)

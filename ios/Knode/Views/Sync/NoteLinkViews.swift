@@ -76,12 +76,12 @@ struct NoteLinksScreen: View {
                                 .buttonStyle(.bordered)
                         }
                     }
-                } footer: { Text("A link that is stopped shows nothing any more.") }
+                } footer: { Group { Text("A link that is stopped shows nothing any more.") }.kMeta() }
             }
             if problem != nil {
                 Section {
                     ProblemRow(problem: problem)
-                    if links == nil { Button("Try again") { Task { await load() } } }
+                    if links == nil { Button("Try again") { Task { await load() } }.font(KFont.text(.body, .semibold)) }
                 }
             }
         }

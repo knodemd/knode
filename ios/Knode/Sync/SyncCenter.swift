@@ -265,6 +265,7 @@ final class SyncCenter {
             if problem.isOver {
                 book.spaces[id]?.over = problem.code
                 book.spaces[id]?.role = nil
+                reports[id] = nil
                 noteReadOnly()
                 // Out of the hands of the server: the copy is the person's to change.
                 _ = try? await inLane(id) { try client.remove(space: $0) }

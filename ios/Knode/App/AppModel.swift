@@ -30,7 +30,7 @@ struct Toast: Identifiable {
 @Observable
 final class AppModel {
     enum Sheet: String, Identifiable {
-        case welcome, settings, newSpace, record, sync, invitation
+        case welcome, settings, newSpace, record, sync, space, people, invitation
         var id: String { rawValue }
     }
 
