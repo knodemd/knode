@@ -54,6 +54,7 @@ struct ContentView: View {
             switch sheet {
             case .access(let url): SpaceAccessSheet(url: url)
             case .folders(let url): SpaceFoldersSheet(url: url)
+            case .sync(let url): SpaceSyncSheet(url: url)
             case .onboarding: OnboardingSheet()
             case .onboardingReview(let url): OnboardingSheet(existing: url)
             case .connectAgents: ConnectAgentsSheet()
@@ -93,6 +94,9 @@ struct ContentView: View {
             }
         }
         .kOverlayHost(overlays)
+        .onChange(of: model.invitation?.id) { openInvitation() }
+        .onAppear { openInvitation() }
+        .onChange(of: model.noteToShare) { shareNote() }
         .task {
             if !didOfferGuidedOnboarding, model.sheet == nil {
                 didOfferGuidedOnboarding = true
@@ -107,6 +111,20 @@ struct ContentView: View {
                 model.sheet = .connectSources
             }
         }
+    }
+
+    /// Shows the invitation the system or a menu asked to open.
+    private func openInvitation() {
+        guard let invitation = model.invitation else { return }
+        model.invitation = nil
+        overlays.show(.open(invitation), of: invitation.sync)
+    }
+
+    private func shareNote() {
+        guard let note = model.noteToShare else { return }
+        model.noteToShare = nil
+        guard let sync = model.sync, let space = model.selectedSpace?.url else { return }
+        overlays.show(.share(note.id, title: note.title, space: space), of: sync)
     }
 
     private func toggleSidebar() {
@@ -131,7 +149,7 @@ extension AppModel {
 extension SpaceSheet {
     fileprivate var isPanel: Bool {
         switch self {
-        case .access, .folders, .onboarding, .onboardingReview, .connectAgents, .connectSources: true
+        case .access, .folders, .sync, .onboarding, .onboardingReview, .connectAgents, .connectSources: true
         case .newSpace, .rename, .icon: false
         }
     }
@@ -159,6 +177,10 @@ func noteMenuEntries(_ id: Node.ID, model: AppModel) -> [KMenuEntry] {
         .action(String(localized: "Change project…"), icon: .folder, isEnabled: model.canChangeParent) {
             let title = (model.nodes + model.projectNotes).first { $0.id == id }?.title ?? String(localized: "this note")
             Task { await model.askForParent(of: id, title: title) }
+        },
+        .action(String(localized: "Link to share…"), icon: .link, isEnabled: model.canShareNotes) {
+            let title = (model.nodes + model.projectNotes).first { $0.id == id }?.title ?? ""
+            model.noteToShare = NoteDeletion(id: id, title: title)
         },
         .divider,
         .action(String(localized: "Delete…"), icon: .delete, shortcut: [.command, .char("⌫")], isDestructive: true, isEnabled: model.canDeleteNotes) {
@@ -281,8 +303,10 @@ private struct MainArea: View {
             ProjectPage(project: project)
                 .id(project.id)
         } else {
-            KEmptyState(icon: .note, title: String(localized: "No note open"), message: String(localized: "Choose a note in the sidebar, or start a new one.")) {
-                KButton(String(localized: "New note"), icon: .add, kind: .primary) { Task { await model.createNode() } }
+            KEmptyState(icon: .note, title: String(localized: "No note open"), message: model.isReadOnly ? String(localized: "Choose a note in the sidebar.") : String(localized: "Choose a note in the sidebar, or start a new one.")) {
+                if !model.isReadOnly {
+                    KButton(String(localized: "New note"), icon: .add, kind: .primary) { Task { await model.createNode() } }
+                }
             }
         }
     }
@@ -355,7 +379,7 @@ private struct SpacesSidebar: View {
             KScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.sidebarSpaces.enumerated()), id: \.element.id) { index, item in
-                        SpaceRow(item: item, number: index + 1, isSelected: item.url == model.selectedSpaceURL,
+                        SpaceRow(item: item, number: index + 1, sync: model.sync, isSelected: item.url == model.selectedSpaceURL,
                                  isFocused: listFocused && item.url == cursor) {
                             openSpace(item.url)
                         }
@@ -421,6 +445,7 @@ private struct SpacesSidebar: View {
 struct SpaceRow: View {
     let item: SpaceItem
     let number: Int
+    var sync: SyncModel?
     var isSelected = false
     var isFocused = false
     var action: () -> Void = {}
@@ -440,6 +465,9 @@ struct SpaceRow: View {
                 KIcon(.pin, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
                     .kTooltip(String(localized: "Default space: agents and capture write here"))
                     .accessibilityLabel("Default space for agents")
+            }
+            if let entry = sync?.entry(for: item.url), let sync {
+                SyncBadge(sign: sync.sign(of: entry), peopleWaiting: entry.person?.managesPeople == true ? entry.peopleWaiting ?? 0 : 0)
             }
             if item.isMissing {
                 KIcon(.warning, size: .xs, color: theme.muted)
@@ -471,12 +499,16 @@ struct SpaceIconView: View {
 /// What can be done to a space, in its context menu in the sidebar.
 @MainActor
 func spaceMenuEntries(_ item: SpaceItem, model: AppModel) -> [KMenuEntry] {
+    let canWrite = !item.isMissing && model.sync?.isReadOnly(item.url) != true
     var entries: [KMenuEntry] = [
-        .action(String(localized: "Rename"), icon: .edit, isEnabled: !item.isMissing) { model.sheet = .rename(item.url) },
-        .action(String(localized: "Choose icon"), icon: .image, isEnabled: !item.isMissing) { model.sheet = .icon(item.url) },
+        .action(String(localized: "Rename"), icon: .edit, isEnabled: canWrite) { model.sheet = .rename(item.url) },
+        .action(String(localized: "Choose icon"), icon: .image, isEnabled: canWrite) { model.sheet = .icon(item.url) },
     ]
     if !item.isExample {
         entries.append(.divider)
+        if model.sync != nil {
+            entries.append(.action(String(localized: "Sync and people"), icon: .people, isEnabled: !item.isMissing) { model.sheet = .sync(item.url) })
+        }
         entries.append(.action(String(localized: "Agent access"), icon: .`private`, isEnabled: !item.isMissing) { model.sheet = .access(item.url) })
         entries.append(.action(String(localized: "Folders and capture"), icon: .folder, isEnabled: !item.isMissing) { model.sheet = .folders(item.url) })
         if FileManager.default.fileExists(atPath: item.url.appending(path: "onboarding.json").path(percentEncoded: false)) {
@@ -508,12 +540,17 @@ struct SpaceMenuItems: View {
     let item: SpaceItem
 
     var body: some View {
+        let isReadOnly = model.sync?.isReadOnly(item.url) == true
         Button("Rename…") { model.sheet = .rename(item.url) }
-            .disabled(item.isMissing)
+            .disabled(item.isMissing || isReadOnly)
         Button("Choose Icon…") { model.sheet = .icon(item.url) }
-            .disabled(item.isMissing)
+            .disabled(item.isMissing || isReadOnly)
         if !item.isExample {
             Divider()
+            if model.sync != nil {
+                Button("Sync and People…") { model.sheet = .sync(item.url) }
+                    .disabled(item.isMissing)
+            }
             Button("Agent Access…") { model.sheet = .access(item.url) }
                 .disabled(item.isMissing)
             Button("Folders and Capture…") { model.sheet = .folders(item.url) }
@@ -605,6 +642,14 @@ private struct SpaceSidebar: View {
             }
 
             VStack(spacing: KSpace.x2) {
+                if model.isReadOnly {
+                    HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
+                        KIcon(.show, size: .xs, color: theme.muted).accessibilityHidden(true)
+                        KExplanation(String(localized: "You can only read this space. Whoever runs it can change that."))
+                    }
+                    .padding(.horizontal, KSpace.x2)
+                    .padding(.top, KSpace.x1)
+                }
                 if let deleted = model.deletedNotes, !deleted.waiting.isEmpty {
                     DeletedNotesBanner(deleted: deleted) { model.isShowingDeletedNotes = true }
                         .clipShape(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous))
@@ -641,15 +686,17 @@ private struct SpaceSidebar: View {
                 .mediaDropTarget()
 
             HStack(spacing: 0) {
-                KButton(String(localized: "New note"), icon: .add, kind: .primary, size: .small) {
-                    Task { await model.createNode() }
+                if !model.isReadOnly {
+                    KButton(String(localized: "New note"), icon: .add, kind: .primary, size: .small) {
+                        Task { await model.createNode() }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
                 Spacer(minLength: 0)
                 KIconButton(.map, title: String(localized: "Graph (Shift-Command-M)"), isActive: model.mode == .graph) { model.toggleGraph() }
                     .disabled(!model.hasMap)
                 KIconButton(.canvas, title: String(localized: "New canvas (Option-Command-N)")) { Task { await model.createCanvas() } }
-                    .disabled(!model.hasMap)
+                    .disabled(!model.hasMap || model.isReadOnly)
                 KIconButton(.import, title: String(localized: "Sources of this space")) { openSettings(.sources) }
                 KIconButton(.settings, title: String(localized: "Settings (Command-Comma)")) { openSettings(nil) }
             }

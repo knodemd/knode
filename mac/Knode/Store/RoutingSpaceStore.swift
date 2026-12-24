@@ -7,7 +7,7 @@ import Foundation
 /// Each open space remembers which of the two holds it. A space held by the service moves to the
 /// core when the service stops, and back when it starts again (`serviceDidStart()`); each move
 /// sends a `reload` change.
-public actor RoutingSpaceStore: SpaceStore {
+public actor RoutingSpaceStore: SpaceStore, SharedSpaceStore {
     enum Backend: Equatable { case service, core }
 
     private let service: ServiceSpaceStore
@@ -135,6 +135,12 @@ public actor RoutingSpaceStore: SpaceStore {
 
     public func captureEnabled(in space: Space.ID) async throws -> Bool {
         try await route(space) { store in try await store.captureEnabled(in: space) }
+    }
+
+    /// Only Knode Service captures, so without it there is nothing to ask.
+    public func captureAsks(in space: Space.ID) async throws -> Bool {
+        guard open[space]?.backend == .service else { return false }
+        return try await service.captureAsks(in: space)
     }
 
     public func captureWaits(in space: Space.ID) async throws -> Bool {

@@ -1,0 +1,497 @@
+import Foundation
+import KnodeCloudMirror
+import KnodeCore
+import Observation
+
+/// Sync on this Mac: which spaces go to other devices and how each is doing, the spaces that are
+/// elsewhere, and what the person does about them. One for the whole app.
+@MainActor
+@Observable
+final class SyncModel {
+    enum State: Equatable {
+        case loading, loaded, serviceStopped
+    }
+
+    /// What came of turning iCloud on.
+    enum CloudStep: Equatable {
+        case done
+        /// There are spaces of this person in iCloud, and their phrase is not on this Mac.
+        case needsPhrase
+        case failed
+    }
+
+    /// The phrase of the person, to be written down.
+    struct NewPhrase: Identifiable, Equatable {
+        var phrase: String
+        /// Whether it could not be left in iCloud Keychain, so only the person can keep it.
+        var keychainFailed = false
+        var id: String { phrase }
+    }
+
+    private(set) var state = State.loading
+    private(set) var status = SyncStatus()
+    /// What each carrier has, by its id, once asked.
+    private(set) var carried: [String: [CarriedSpace]] = [:]
+    /// Why a carrier did not say what it has.
+    private(set) var carriedErrors: [String: String] = [:]
+    private(set) var devices: [String: [SyncDevice]] = [:]
+    private(set) var names: [String: String] = [:]
+    private(set) var sharedNotes: [SharedNote] = []
+    /// The servers that make links to notes, once asked.
+    private(set) var sharesNotes: Set<String> = []
+    private(set) var isBusy = false
+    var errorMessage: String?
+    /// A phrase made now, that the person has not said they kept.
+    var newPhrase: NewPhrase?
+
+    let cloud: CloudSync
+    @ObservationIgnored let client: any SyncClient
+    /// Where a space brought from elsewhere goes.
+    @ObservationIgnored var spacesFolder: @MainActor () -> URL = { FileManager.default.homeDirectoryForCurrentUser.appending(path: "Knode", directoryHint: .isDirectory) }
+    /// Runs once a space was brought to this Mac, to list it.
+    @ObservationIgnored var didBring: (@MainActor (URL) async -> Void)?
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    @ObservationIgnored private var cloudStarted = false
+    /// Where it is remembered that the person stopped iCloud on this Mac.
+    @ObservationIgnored private let preferences: UserDefaults?
+    private static let stoppedKey = "KnodeCloudStoppedHere"
+
+    init(client: any SyncClient = ServiceSync(), cloud: CloudSync, preferences: UserDefaults? = nil) {
+        self.client = client
+        self.cloud = cloud
+        self.preferences = preferences
+    }
+
+    // MARK: What there is
+
+    var cloudCarrier: SyncCarrier? {
+        status.carriers.first { !$0.isServer && Self.same($0.path, cloud.folder) }
+    }
+
+    var servers: [SyncCarrier] { status.carriers.filter(\.isServer) }
+    var folders: [SyncCarrier] { status.carriers.filter { !$0.isServer && $0.id != cloudCarrier?.id } }
+    var isSetUp: Bool { !status.carriers.isEmpty }
+
+    func entry(for url: URL?) -> SyncedSpace? {
+        guard let url else { return nil }
+        return status.spaces.first { Self.same($0.space, url) }
+    }
+
+    func carrier(_ id: String?) -> SyncCarrier? { status.carriers.first { $0.id == id } }
+
+    /// The server a space goes through: only there can it have people.
+    func server(for url: URL?) -> SyncCarrier? {
+        entry(for: url).flatMap { carrier($0.carrier) }.flatMap { $0.isServer ? $0 : nil }
+    }
+
+    func goesThroughCloud(_ space: SyncedSpace) -> Bool { cloudCarrier != nil && space.carrier == cloudCarrier?.id }
+
+    /// Whether the person may only read a space.
+    func isReadOnly(_ url: URL?) -> Bool { entry(for: url)?.person == .reader }
+
+    func sign(for url: URL?) -> SyncSign? { entry(for: url).map(sign(of:)) }
+
+    func sign(of space: SyncedSpace) -> SyncSign {
+        SyncText.sign(of: space, carrier: carrier(space.carrier), cloud: goesThroughCloud(space) ? cloud : nil)
+    }
+
+    /// The spaces of the person that are on their other devices or a server and not here, and the
+    /// invitations that wait for an answer.
+    var elsewhere: [CarriedSpace] {
+        status.carriers.flatMap { carried[$0.id] ?? [] }.filter { $0.space == nil && $0.error == nil }
+    }
+
+    func placeName(of carrier: SyncCarrier) -> String {
+        if carrier.id == cloudCarrier?.id { return "iCloud" }
+        if carrier.isServer { return Self.host(carrier.url ?? "") }
+        return (carrier.path ?? "").replacing(NSHomeDirectory(), with: "~")
+    }
+
+    /// An address without its scheme, as people say it.
+    static func host(_ address: String) -> String {
+        address.replacing(/^https?:\/\//, with: "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    static func same(_ path: String?, _ url: URL) -> Bool {
+        guard let path else { return false }
+        func real(_ url: URL) -> String {
+            url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        }
+        return real(URL(filePath: path)) == real(url)
+    }
+
+    // MARK: Keeping up
+
+    /// Follows sync for the life of the app: often once something syncs, seldom before.
+    func start(every pause: Duration = .seconds(3)) {
+        guard watching == nil else { return }
+        watching = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                let idle = self?.isSetUp != true
+                try? await Task.sleep(for: idle ? pause * 4 : pause)
+            }
+        }
+    }
+
+    func refresh() async {
+        do {
+            take(try await client.status())
+            state = .loaded
+        } catch let error as ServiceError where error.meansNotRunning {
+            // What was known of each space stays, such as that it can only be read.
+            state = .serviceStopped
+        } catch let error as ServiceError where error.isMethodNotFound {
+            state = .loaded
+        } catch {
+            state = .loaded
+            errorMessage = SyncText.error(error)
+        }
+    }
+
+    private func take(_ new: SyncStatus) {
+        let servers = Set(self.servers.map(\.id))
+        if status != new { status = new }
+        if Set(self.servers.map(\.id)) != servers { Task { await loadSharedNotes() } }
+        if cloudCarrier != nil, !cloudStarted, cloud.isOffered {
+            cloudStarted = true
+            Task { do { try await cloud.start() } catch { cloudStarted = false } }
+        }
+    }
+
+    /// Asks every carrier what it has. A server that does not answer keeps no other from saying it.
+    func refreshCarried() async {
+        for carrier in status.carriers {
+            do {
+                let found = try await client.spaces(of: carrier.id)
+                if carried[carrier.id] != found { carried[carrier.id] = found }
+                carriedErrors[carrier.id] = nil
+            } catch {
+                carriedErrors[carrier.id] = SyncText.error(error)
+            }
+        }
+    }
+
+    /// Reads what the Sync settings show beyond the state: spaces elsewhere, devices and names.
+    func loadDetails() async {
+        await refresh()
+        await joinWithKeptPhrase()
+        await refreshCarried()
+        for server in servers {
+            if let found = try? await client.devices(of: server.id) { devices[server.id] = found }
+            if let name = try? await client.name(nil, in: server.id) { names[server.id] = name }
+        }
+        await loadSharedNotes()
+    }
+
+    func loadSharedNotes() async {
+        var found: [SharedNote] = []
+        var offering: Set<String> = []
+        for server in servers {
+            guard let notes = try? await client.sharedNotes(of: server.id) else { continue }
+            offering.insert(server.id)
+            found += notes
+        }
+        if sharedNotes != found { sharedNotes = found }
+        if sharesNotes != offering { sharesNotes = offering }
+    }
+
+    /// Follows the details while they are on screen.
+    func watchDetails(every pause: Duration = .seconds(10)) async {
+        while !Task.isCancelled {
+            await loadDetails()
+            try? await Task.sleep(for: pause)
+        }
+    }
+
+    // MARK: iCloud
+
+    /// On a Mac where nothing syncs yet, and whose iCloud Keychain has the phrase of another
+    /// device: joins, so its spaces can be offered by name. It sends and brings no space.
+    private func joinWithKeptPhrase() async {
+        guard state == .loaded, status.carriers.isEmpty, status.error == nil, cloud.isOffered, !isBusy,
+              preferences?.bool(forKey: Self.stoppedKey) != true, let kept = try? cloud.phrases.phrase() else { return }
+        do {
+            try await cloud.start()
+            cloudStarted = true
+            await cloud.syncNow()
+            guard cloud.holdsSpaces else { return }
+            take(try await client.join(.folder(cloud.folder), phrase: kept))
+        } catch {
+            errorMessage = SyncText.error(error)
+        }
+    }
+
+    /// Sends a space to the other devices of the person through iCloud, setting iCloud up the first
+    /// time. `phrase` is one the person typed; `apart` starts anew although there are spaces in
+    /// iCloud this Mac cannot open.
+    func turnOnCloud(for space: URL?, phrase typed: String? = nil, apart: Bool = false) async -> CloudStep {
+        var step = CloudStep.done
+        let done = await perform {
+            if self.cloudCarrier == nil { step = try await self.setUpCloud(typed: typed, apart: apart) }
+            guard step == .done, let space, let carrier = self.cloudCarrier else { return }
+            self.take(try await self.client.add(space, to: carrier.id))
+        }
+        return done ? step : .failed
+    }
+
+    private func setUpCloud(typed: String?, apart: Bool) async throws -> CloudStep {
+        try await cloud.start()
+        cloudStarted = true
+        preferences?.removeObject(forKey: Self.stoppedKey)
+        // What is in iCloud is needed first: whether this person has spaces there already.
+        await cloud.syncNow()
+        if let problem = cloud.problem { throw SyncFailure.cloud(problem) }
+        if cloud.waitingOffline != nil { throw SyncFailure.cloudNeedsConnection }
+        let kept = try? cloud.phrases.phrase()
+        if isSetUp {
+            let own = try await client.phrase()
+            if let kept, kept != own { throw SyncFailure.anotherPhrase }
+            take(try await client.setUp(.folder(cloud.folder), name: nil, invite: nil).status)
+            keep(own, isNew: false)
+            return .done
+        }
+        let typed = try typed.map(RecoveryPhrase.read)
+        if let phrase = typed ?? kept {
+            take(try await client.join(.folder(cloud.folder), phrase: phrase))
+            if typed != nil, cloud.holdsSpaces, let carrier = cloudCarrier {
+                let found = try await client.spaces(of: carrier.id)
+                guard found.contains(where: { $0.error == nil }) else {
+                    take(try await client.removeCarrier(carrier.id))
+                    throw SyncFailure.phraseOpensNothing
+                }
+                carried[carrier.id] = found
+                keep(phrase, isNew: false)
+            }
+            return .done
+        }
+        if cloud.holdsSpaces, !apart { return .needsPhrase }
+        let made = try await client.setUp(.folder(cloud.folder), name: nil, invite: nil)
+        take(made.status)
+        if let phrase = made.phrase { keep(phrase, isNew: true) }
+        return .done
+    }
+
+    /// Leaves the phrase in iCloud Keychain. When it cannot, the person has to keep it.
+    private func keep(_ phrase: String, isNew: Bool) {
+        do {
+            try cloud.phrases.save(phrase)
+        } catch {
+            if isNew { newPhrase = NewPhrase(phrase: phrase, keychainFailed: true) }
+        }
+    }
+
+    func startCloudAgain() async {
+        await perform { try await self.cloud.startAgain() }
+    }
+
+    // MARK: Servers and folders
+
+    /// Uses a server or a folder: with a phrase, as the person it belongs to; without, as the
+    /// person of this Mac, or a new one the first time.
+    @discardableResult
+    func use(_ place: CarrierPlace, name: String? = nil, invite: String? = nil, phrase: String? = nil) async -> Bool {
+        await perform {
+            if let phrase {
+                self.take(try await self.client.join(place, phrase: try RecoveryPhrase.read(phrase)))
+            } else {
+                let made = try await self.client.setUp(place, name: Self.trimmed(name), invite: Self.trimmed(invite))
+                self.take(made.status)
+                if let phrase = made.phrase { self.newPhrase = NewPhrase(phrase: phrase) }
+            }
+            await self.refreshCarried()
+        }
+    }
+
+    @discardableResult
+    func add(_ space: URL, to carrier: String) async -> Bool {
+        await perform { self.take(try await self.client.add(space, to: carrier)) }
+    }
+
+    /// Stops syncing a space. Its notes stay here and where they were.
+    @discardableResult
+    func remove(_ space: URL) async -> Bool {
+        await perform {
+            self.take(try await self.client.remove(space))
+            await self.refreshCarried()
+        }
+    }
+
+    @discardableResult
+    func removeCarrier(_ carrier: SyncCarrier) async -> Bool {
+        let isCloud = carrier.id == cloudCarrier?.id
+        return await perform {
+            self.take(try await self.client.removeCarrier(carrier.id))
+            if isCloud { await self.stopCloud() }
+            self.forget(carrier.id)
+        }
+    }
+
+    @discardableResult
+    func stopEverything() async -> Bool {
+        await perform {
+            self.take(try await self.client.stop())
+            await self.stopCloud()
+            self.carried = [:]
+            self.devices = [:]
+            self.names = [:]
+            self.sharedNotes = []
+        }
+    }
+
+    @discardableResult
+    func deleteAccount(on carrier: SyncCarrier) async -> Bool {
+        await perform {
+            do {
+                self.take(try await self.client.deleteAccount(carrier.id))
+            } catch let error as ServiceError where error.kind == "team_owns_shared" {
+                throw await self.ownedWithOthers(on: carrier, error)
+            }
+            self.forget(carrier.id)
+        }
+    }
+
+    /// Names the spaces that keep an account from being deleted.
+    private func ownedWithOthers(on carrier: SyncCarrier, _ error: ServiceError) async -> any Error {
+        var names: [String] = []
+        for space in status.spaces where space.carrier == carrier.id && space.person == .owner {
+            let team = try? await client.people(in: space.url)
+            if (team?.people.count ?? 0) > 1 { names.append(name(of: space)) }
+        }
+        guard !names.isEmpty else { return error }
+        return SyncFailure.cloud(String(localized: "You own spaces with other people: \(names.formatted(.list(type: .and))). Make someone else the owner of each one, or delete it, and try again."))
+    }
+
+    @discardableResult
+    func deleteSpace(_ space: URL, typed name: String) async -> Bool {
+        await perform { self.take(try await self.client.deleteSpace(space, name: name)) }
+    }
+
+    @discardableResult
+    func leave(_ space: URL) async -> Bool {
+        await perform { self.take(try await self.client.leave(space)) }
+    }
+
+    private func forget(_ carrier: String) {
+        carried[carrier] = nil
+        carriedErrors[carrier] = nil
+        devices[carrier] = nil
+        names[carrier] = nil
+        sharedNotes.removeAll { $0.carrier == carrier }
+    }
+
+    private func stopCloud() async {
+        await cloud.stop()
+        cloudStarted = false
+        preferences?.set(true, forKey: Self.stoppedKey)
+    }
+
+    // MARK: Spaces elsewhere
+
+    /// Brings a space of the person to this Mac and lists it. Its notes come after.
+    @discardableResult
+    func bring(_ space: CarriedSpace) async -> URL? {
+        let folder = spacesFolder()
+        let url = Self.place(for: space.name, in: folder)
+        let done = await perform {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            self.take(try await self.client.bring(space.id, from: space.carrier, to: url))
+            await self.refreshCarried()
+        }
+        guard done else { return nil }
+        await didBring?(url)
+        return url
+    }
+
+    /// A package for a space with this name that is not there yet. Others write the name, so the
+    /// core makes it safe.
+    static func place(for name: String, in folder: URL) -> URL {
+        let file = packageName(name: name)
+        let base = file.hasSuffix(".knode") ? String(file.dropLast(6)) : file
+        var url = folder.appending(path: "\(base).knode", directoryHint: .isDirectory)
+        var number = 2
+        while FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+            url = folder.appending(path: "\(base) \(number).knode", directoryHint: .isDirectory)
+            number += 1
+        }
+        return url
+    }
+
+    // MARK: The person
+
+    func phrase() async -> String? {
+        var phrase: String?
+        await perform { phrase = try await self.client.phrase() }
+        return phrase
+    }
+
+    func rename(to name: String, in carrier: String) async {
+        guard let name = Self.trimmed(name) else { return }
+        await perform { self.names[carrier] = try await self.client.name(name, in: carrier) }
+    }
+
+    func signOut(_ device: SyncDevice, of carrier: String) async {
+        await perform { self.devices[carrier] = try await self.client.signOut(device.id, of: carrier) }
+    }
+
+    func syncNow() async {
+        await perform { self.take(try await self.client.syncNow()) }
+        if cloudCarrier != nil { await cloud.syncNow() }
+    }
+
+    // MARK: Links to notes
+
+    func share(_ note: Node.ID, in space: URL, days: Int?, through carrier: String) async -> NewNoteLink? {
+        var link: NewNoteLink?
+        await perform {
+            link = try await self.client.share(note, in: space, seconds: days.map { Int64($0) * 86400 }, through: carrier)
+        }
+        await loadSharedNotes()
+        return link
+    }
+
+    func stopSharing(_ note: SharedNote) async {
+        await perform {
+            _ = try await self.client.stopSharing(note.id, of: note.carrier)
+            await self.loadSharedNotes()
+        }
+    }
+
+    /// Takes the status a call of another model answered with.
+    func changed() async {
+        await refresh()
+        await refreshCarried()
+    }
+
+    func name(of space: SyncedSpace) -> String {
+        SpaceManifest.name(at: space.url) ?? space.url.deletingPathExtension().lastPathComponent
+    }
+
+    @discardableResult
+    private func perform(_ work: @escaping () async throws -> Void) async -> Bool {
+        isBusy = true
+        errorMessage = nil
+        defer { isBusy = false }
+        do {
+            try await work()
+            return true
+        } catch let error as ServiceError where error.meansNotRunning {
+            state = .serviceStopped
+        } catch {
+            errorMessage = SyncText.error(error)
+        }
+        return false
+    }
+
+    static func trimmed(_ text: String?) -> String? {
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text?.isEmpty == false ? text : nil
+    }
+}
+
+extension ServiceError {
+    /// The stable `data.kind` of an error of the service.
+    var kind: String? {
+        if case .remote(_, let kind, _, _) = self { kind } else { nil }
+    }
+}

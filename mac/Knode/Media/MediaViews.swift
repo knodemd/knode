@@ -59,14 +59,14 @@ struct MediaMenuItems: View {
             guard !urls.isEmpty else { return }
             Task { await media.addToSelectedSpace(urls, model: model) }
         }
-        .disabled(model.selectedSpace?.url == nil || media.isAdding)
+        .disabled(model.selectedSpace?.url == nil || model.isReadOnly || media.isAdding)
 
         Button("Add Recording or Video…") {
             let urls = MediaPanels.chooseRecordings()
             guard !urls.isEmpty else { return }
             Task { await media.addToSelectedSpace(urls, model: model) }
         }
-        .disabled(model.selectedSpace?.url == nil || media.isAdding)
+        .disabled(model.selectedSpace?.url == nil || model.isReadOnly || media.isAdding)
     }
 }
 

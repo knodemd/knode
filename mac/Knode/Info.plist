@@ -45,10 +45,25 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>md.knode.Knode</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>knode</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>KnodeICloudContainer</key>
 	<string>$(KNODE_ICLOUD_CONTAINER)</string>
+	<key>KnodeKeychainGroup</key>
+	<string>$(KNODE_KEYCHAIN_GROUP)</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Knode records the sound of your Mac, such as the other people on a call, only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>

@@ -70,11 +70,13 @@ struct CanvasBar: View {
                 .accessibilityLabel("Canvas name")
             Spacer(minLength: KSpace.x2)
             KButton(String(localized: "Add notes"), icon: .add, size: .small) { isAdding = true }
+                .disabled(canvas.isReadOnly())
                 .kTooltip(String(localized: "Put notes on the canvas; you can also drag them from the list"))
                 .kPopover(isPresented: $isAdding) {
                     AddToCanvasList(canvas: canvas, notes: model.nodes.filter { $0.id != canvas.nodeID }) { isAdding = false }
                 }
             KButton(String(localized: "New group"), icon: .group, size: .small) { Task { await canvas.addGroup() } }
+                .disabled(canvas.isReadOnly())
                 .kTooltip(canvas.selection.isEmpty ? String(localized: "Add a group") : String(localized: "Group the selected notes"))
             Rectangle().fill(theme.line).frame(width: 1, height: 18).padding(.horizontal, 2)
             KIconButton(.undo, title: String(localized: "Undo (Command-Z)"), size: .small) { undoManager?.undo() }

@@ -14,7 +14,8 @@ struct CoreNotice: Codable, Hashable, Sendable {
 /// What the core says, in the app's language, and the names of its kinds and of the brand's icons.
 ///
 /// The core answers in English with a key beside it. `Core.xcstrings` holds the translations by
-/// key and no English: in English, or for a key it does not have, the core's own words show.
+/// key. It has English only for sync and people, whose core words are for developers; for the rest,
+/// and for a key it does not have, the core's own words show.
 enum CoreText {
     static func text(_ key: String, _ args: [String] = [], fallback: String, bundle: Bundle = .main) -> String {
         let found = bundle.localizedString(forKey: key, value: "", table: "Core")

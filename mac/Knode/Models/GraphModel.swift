@@ -67,6 +67,8 @@ final class GraphModel {
     @ObservationIgnored private var needsViewport = true
     @ObservationIgnored private let saveDelay: Duration
     /// Opens a node, such as when it is clicked.
+    /// Whether the person may only read the space: nothing here is changed or remembered then.
+    @ObservationIgnored var isReadOnly: @MainActor () -> Bool = { false }
     @ObservationIgnored var onOpen: (@MainActor (Node.ID) -> Void)?
     /// How long one frame may spend stepping the layout.
     @ObservationIgnored var frameBudget: Duration = .milliseconds(8)
@@ -416,6 +418,7 @@ final class GraphModel {
 
     /// Saves what is shown as a new named view: its filter, viewport and positions.
     func saveAsNewView(named name: String) async {
+        guard !isReadOnly() else { return }
         do {
             let view = try await store.saveGraphView(id: nil, name: name, filter: filter, in: spaceID)
             currentView = view
@@ -431,11 +434,13 @@ final class GraphModel {
 
     /// Saves the current filter in the current view.
     func updateCurrentView() async {
+        guard !isReadOnly() else { return }
         guard let view = currentView else { return }
         await rename(view, to: view.name)
     }
 
     func rename(_ view: MapView, to name: String) async {
+        guard !isReadOnly() else { return }
         do {
             let filter = view.id == currentView?.id ? self.filter : view.filter
             let saved = try await store.saveGraphView(id: view.id, name: name, filter: filter, in: spaceID)
@@ -447,6 +452,7 @@ final class GraphModel {
     }
 
     func delete(_ view: MapView) async {
+        guard !isReadOnly() else { return }
         do {
             try await store.removeGraphView(view.id, in: spaceID)
             views.removeAll { $0.id == view.id }
@@ -460,6 +466,7 @@ final class GraphModel {
 
     /// Saves where every node is in the current view, if anything moved. Adds no change.
     func savePositions() async {
+        guard !isReadOnly() else { return }
         guard let view = currentView, positionsChanged, !nodes.isEmpty else { return }
         positionsChanged = false
         let positions = nodes.indices.map { i in
@@ -474,6 +481,7 @@ final class GraphModel {
     }
 
     private func scheduleViewportSave() {
+        guard !isReadOnly() else { return }
         guard let view = currentView else { return }
         pendingViewportSave?.cancel()
         let viewport = viewport, space = spaceID, store = store, delay = saveDelay
@@ -491,6 +499,7 @@ final class GraphModel {
 
     /// Saves what is pending now, such as before the view closes.
     func flush() async {
+        guard !isReadOnly() else { return }
         if let pending = pendingViewportSave {
             pendingViewportSave = nil
             pending.cancel()

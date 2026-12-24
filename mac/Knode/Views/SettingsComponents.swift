@@ -217,6 +217,7 @@ final class KOverlays {
     var afterConnectingSource: (@MainActor () -> Void)?
     var addingProject: PendingProject?
     var keepingMedia: SpaceMediaModel?
+    var syncSheet: SyncSheetRequest?
 }
 
 extension EnvironmentValues {
@@ -248,6 +249,9 @@ extension View {
             }
             .kSheet(item: $overlays.keepingMedia, width: 600) { model in
                 SpaceMediaSheet(model: model, close: { overlays.keepingMedia = nil }, confirm: { overlays.confirmation = $0 })
+            }
+            .kSheet(item: $overlays.syncSheet, width: 540) { request in
+                SyncSheetView(request: request) { overlays.syncSheet = nil }.id(request.id)
             }
             .kConfirm($overlays.confirmation)
             .kPromptHost()
