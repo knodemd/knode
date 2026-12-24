@@ -12,7 +12,7 @@ use super::wire::{Held, MAX_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
 use crate::attachments::fit;
 use crate::others::folder_capture;
-use crate::space::{check_link_kind, check_name, check_title, clean_tags};
+use crate::space::{check_link_kind, check_name, check_property_key, check_title, clean_tags};
 use crate::{FolderCapture, NodeId, Result, folder_kinds, link_kinds, setting_keys};
 
 /// Between the kind and the target of a link in the name of its member.
@@ -500,6 +500,62 @@ fn is_id(text: &str) -> bool {
     NodeId::parse(text).is_ok_and(|id| id.to_string() == text)
 }
 
+/// The first millisecond of the year 0 and the last of the year 9999: what a date may be.
+const DATES: std::ops::RangeInclusive<i64> = -62_167_219_200_000..=253_402_300_799_999;
+
+/// The date of something another device sent, or the nearest one there is.
+pub(super) fn date(at: i64) -> i64 {
+    at.clamp(*DATES.start(), *DATES.end())
+}
+
+/// Whether a text has between `least` and `most` characters, as the tables count them: for SQLite
+/// a text ends at its first NUL.
+fn fits(text: &str, least: usize, most: usize) -> bool {
+    !text.contains('\0') && (least..=most).contains(&text.chars().count())
+}
+
+/// Whether a text is a JSON object.
+fn is_object(text: &str) -> bool {
+    serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object())
+}
+
+/// Whether a table takes the value of a field. What the tables check, and what is read back as
+/// JSON, is checked here first.
+fn value_fits(entity: Entity, id: &str, field: &str, v: &Value) -> bool {
+    let text = v.as_str();
+    let is = |good: &dyn Fn(&str) -> bool| text.is_some_and(good);
+    match (entity, field) {
+        (Entity::Node, "title") => is(&|t| check_title(t).is_ok_and(|clean| clean == t)),
+        (Entity::Node, "kind") => is(&|t| check_name("node kind", t).is_ok()),
+        (Entity::Node, _) if field.starts_with("p:") => {
+            text.is_some() && check_property_key(&field[2..]).is_ok()
+        }
+        (Entity::Space, _) => is(&|t| !t.trim().is_empty()),
+        (Entity::Setting, _) => match id {
+            setting_keys::SPACE_ICON => is(&|t| fits(t, 1, 64)),
+            _ => is(&|t| fits(t, 0, 64)),
+        },
+        (Entity::LinkKind, "row") => {
+            let part = |i: usize| v.get(i).and_then(Value::as_str);
+            part(0).is_some_and(|t| fits(t, 1, 64))
+                && part(1).is_some_and(|t| fits(t, 0, 64))
+                && part(2).is_some_and(|t| ["directed", "symmetric"].contains(&t))
+                && part(3).is_some()
+        }
+        (Entity::View, "kind") => is(&|t| fits(t, 1, 64)),
+        (Entity::View, "name") => text.is_some(),
+        (Entity::View, "node") => v.is_null() || is(&is_id),
+        (Entity::View, "settings") | (Entity::Folder, "rules") => is(&is_object),
+        (Entity::View, _) if field.starts_with("p:") => is_id(&field[2..]),
+        (Entity::View, _) if field.starts_with("g:") => {
+            let group = &field[2..];
+            group.len() == 26 && group.bytes().all(|b| b.is_ascii_alphanumeric())
+        }
+        (Entity::Folder, "kind" | "path") => is(&|t| !t.is_empty() && !t.contains('\0')),
+        _ => true,
+    }
+}
+
 /// Whether a piece may enter the state. Every device decides the same, so a piece that would
 /// break a table is left out everywhere.
 pub(super) fn valid(op: &Op) -> bool {
@@ -524,10 +580,7 @@ pub(super) fn valid(op: &Op) -> bool {
                     Entity::Node => match file_of(member) {
                         Some((name, hash)) => {
                             let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-                            hash.len() == 64
-                                && hash.bytes().all(hex)
-                                && !name.is_empty()
-                                && name.chars().count() <= 255
+                            hash.len() == 64 && hash.bytes().all(hex) && fits(name, 1, 255)
                         }
                         None => clean_tags(std::slice::from_ref(member))
                             .is_ok_and(|tags| tags == [member.clone()]),
@@ -543,7 +596,9 @@ pub(super) fn valid(op: &Op) -> bool {
                 && member_ok
                 && *added <= MAX_CLOCK
                 && *removed <= MAX_CLOCK
-                && value.as_ref().is_none_or(|v| Held::parse(v).is_some())
+                && value
+                    .as_ref()
+                    .is_none_or(|v| Held::parse(v).is_some_and(|held| DATES.contains(&held.at)))
         }
         Op::Field {
             entity,
@@ -562,19 +617,13 @@ pub(super) fn valid(op: &Op) -> bool {
             let purge = *entity == Entity::Node && field == PURGE;
             let value_ok = match value.as_deref().map(Held::parse) {
                 // Never taken back, and it says nothing but who did it.
-                held if purge => matches!(held, Some(Some(held)) if held.v == true),
+                held if purge => {
+                    matches!(held, Some(Some(held)) if held.v == true && DATES.contains(&held.at))
+                }
                 None => true,
                 Some(None) => false,
-                Some(Some(held)) => match (entity, field.as_str(), held.v.as_str()) {
-                    (Entity::Node, "title", text) => {
-                        text.is_some_and(|t| check_title(t).is_ok_and(|clean| clean == t))
-                    }
-                    (Entity::Node, "kind", text) => {
-                        text.is_some_and(|t| check_name("node kind", t).is_ok_and(|c| c == t))
-                    }
-                    (Entity::Space, _, text) => text.is_some_and(|t| !t.trim().is_empty()),
-                    _ => true,
-                },
+                Some(Some(held)) if !DATES.contains(&held.at) => false,
+                Some(Some(held)) => value_fits(*entity, id, field, &held.v),
             };
             id_ok && value_ok && *clock <= MAX_CLOCK
         }
@@ -642,7 +691,8 @@ impl Replica<'_> {
                     && !self.is_purged(id)?
                     && let Some(held) = value.as_deref().and_then(Held::parse)
                 {
-                    self.set_aside(id, &held.by, bodies)?;
+                    // Whatever is wrong with what this device has of it stays as it is.
+                    self.attempt(|r| r.set_aside(id, &held.by, bodies))?;
                 }
                 let changed = self
                     .tx

@@ -216,7 +216,8 @@ impl Replica<'_> {
         self.tx.execute(
             "UPDATE changes SET detail = replace(detail, '\"' || ?1 || '\"', '\"' || ?2 || '\"')
              WHERE id IN (SELECT change_id FROM history WHERE node_id = ?2 AND op = 'delete')
-                 AND json_extract(detail, '$.' || ?3) IS NOT NULL",
+                 AND CASE WHEN json_valid(detail)
+                     THEN json_extract(detail, '$.' || ?3) END IS NOT NULL",
             params![id, copy, DELETED_PROPERTIES],
         )?;
         Ok(())

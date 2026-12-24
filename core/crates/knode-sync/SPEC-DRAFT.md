@@ -32,6 +32,11 @@ were made in).
 
 An undo, a restore or moving a project is new writes, and travels like any other.
 
+A value no table would take is left out by every device: an id that is not one, a name that is empty, too
+long or has a NUL, settings or rules that are not a JSON object, a date outside the years 0 to 9999. If a
+table refuses something all the same, only that thing stays out of the tables, and the rest goes on. The
+details of a change that are not a JSON object count as empty.
+
 ### 1.1 Devices
 
 A device id belongs to one living copy of a package, not to its bytes. Its name in the state is

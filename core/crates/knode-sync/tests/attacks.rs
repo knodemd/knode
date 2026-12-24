@@ -6,11 +6,12 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use knode_format::{NewNode, NodeId, Provenance, Space};
+use knode_format::replica::{Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Update, Who};
+use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space, Timestamp, setting_keys};
 use knode_sync::keys::{
-    InviteRecord, Person, SpaceKey, SpaceKeys, account_code, invite_id, invite_proof,
+    Header, InviteRecord, Person, SpaceKey, SpaceKeys, account_code, invite_id, invite_proof,
 };
-use knode_sync::log::{Entry, Log, LogError};
+use knode_sync::log::{Entry, Log, LogError, Position};
 use knode_sync::teams::{InviteLink, Standing};
 use knode_sync::{
     Engine, HttpTransport, Report, Role, SealedSnapshot, SyncError, Teams, Transport,
@@ -789,4 +790,331 @@ fn an_editor_erases_nothing_right_after_sync_starts() {
     engine.set_up(space.as_mut().unwrap(), carrier).unwrap();
     let grace = Provenance::person("Grace");
     assert!(laptop.space().purge(&note, &grace).is_err());
+}
+
+/// A server and [`two_people`], for what a member with a changed program tries: everything they
+/// send is signed as it should be.
+struct Garden {
+    dir: tempfile::TempDir,
+    server: Server,
+    ada: Somebody,
+    grace: Somebody,
+    id: String,
+}
+
+fn garden() -> Option<(Garden, [Device; 4])> {
+    let program = program()?;
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(&program, &dir.path().join("server"));
+    let (ada, grace, devices, id) = two_people(dir.path(), &server.url());
+    let garden = Garden {
+        dir,
+        server,
+        ada,
+        grace,
+        id,
+    };
+    Some((garden, devices))
+}
+
+fn device_of(device: &mut Device) -> String {
+    device.space().sync_device().unwrap().unwrap()
+}
+
+fn by(name: &str) -> Who {
+    Who("person".into(), name.into(), String::new(), String::new())
+}
+
+fn held(value: serde_json::Value) -> Option<String> {
+    held_at(value, 1)
+}
+
+fn held_at(value: serde_json::Value, at: i64) -> Option<String> {
+    Some(serde_json::json!([value, at, by("Grace")]).to_string())
+}
+
+/// A clock a little ahead, so what is written with it wins.
+fn soon() -> u64 {
+    (Timestamp::now().0 as u64 + 1000) << 16
+}
+
+fn field(entity: Entity, id: &str, field: &str, value: Option<String>, clock: u64) -> Op {
+    Op::Field {
+        entity,
+        id: id.into(),
+        field: field.into(),
+        value,
+        clock,
+        device: 0,
+    }
+}
+
+fn member(entity: Entity, id: &str, member: &str, added: u64, value: Option<String>) -> Op {
+    Op::Member {
+        entity,
+        id: id.into(),
+        member: member.into(),
+        device: 0,
+        added,
+        removed: 0,
+        value,
+    }
+}
+
+/// A change that says nothing of itself but what it wrote.
+fn change(device: &str, ops: Vec<Op>) -> Group {
+    Group {
+        uid: format!("{device}:{}", Ulid::generate().timestamp_ms()),
+        at: Timestamp::now().0,
+        by: by("Grace"),
+        action: String::new(),
+        subject: String::new(),
+        undoes: String::new(),
+        detail: "{}".into(),
+        ops,
+    }
+}
+
+impl Device {
+    fn compact(&mut self) {
+        let space = self.space.as_mut().unwrap();
+        self.engine.compact(space, &self.carrier).unwrap();
+    }
+}
+
+impl Garden {
+    fn log(&self, device: &Device) -> Log {
+        Log::read(&self.id, device.carrier.log(&self.id, 0).unwrap()).unwrap()
+    }
+
+    /// Queues an update of Grace, whatever it says and wherever in the log it says it is from.
+    /// Its pieces are of the device `named`.
+    fn forge(&self, device: &mut Device, at: Option<Position>, named: &str, group: Group) {
+        let grace = self.grace.person();
+        let log = self.log(device);
+        let at = at.unwrap_or(log.head());
+        let epoch = log.epoch_at(at.n);
+        let kept = device.space().sync_value("keys").unwrap().unwrap();
+        let kept: Vec<(u32, String)> = serde_json::from_str(&kept).unwrap();
+        let (_, key) = kept.iter().find(|(e, _)| *e == epoch).unwrap();
+        let key = grace.unwrap(&BASE64.decode(key).unwrap()).unwrap();
+        let name = device_of(device);
+        let update = Update {
+            devices: vec![named.into()],
+            groups: vec![group],
+            ..Update::default()
+        };
+        let queue = |r: &mut Replica<'_>| {
+            let seq = r.next_seq()?;
+            let header = Header {
+                space: &self.id,
+                device: name.split_once('.').unwrap().1,
+                seq,
+                epoch,
+            };
+            let ct = key.seal_update(&header, &at.before(&update.encode()?));
+            let signature = grace.sign_update(&header, &ct).to_vec();
+            r.queue(&Outgoing {
+                seq,
+                epoch,
+                ct,
+                signature,
+            })
+        };
+        device
+            .space()
+            .replicate::<_, knode_format::Error>(queue)
+            .unwrap();
+    }
+
+    /// Some pieces in an update of Grace, from now.
+    fn send(&self, device: &mut Device, ops: Vec<Op>) {
+        let name = device_of(device);
+        self.forge(device, None, &name, change(&name, ops));
+        // Her own program may refuse what it reads back: only the others matter.
+        let _ = device.try_sync();
+    }
+}
+
+/// Nothing a member sends that a table would refuse stops the others.
+#[test]
+fn what_no_table_takes_stops_nobody() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let note_id = note.to_string();
+    let view = |name: &str, value: serde_json::Value| {
+        let (id, clock) = (Ulid::generate().to_string(), soon());
+        vec![
+            member(Entity::View, &id, "", clock, None),
+            field(Entity::View, &id, "kind", held("graph".into()), clock),
+            field(Entity::View, &id, "name", held("x".into()), clock),
+            field(Entity::View, &id, name, held(value), clock),
+        ]
+    };
+    let kind =
+        |row: serde_json::Value| vec![field(Entity::LinkKind, "zeta", "row", held(row), soon())];
+    let file = |name: &str, size: i64| {
+        let name = format!("\u{1f}{}\u{1f}{name}", "a".repeat(64));
+        let value = held(serde_json::json!([size, "text/plain"]));
+        vec![member(Entity::Node, &note_id, &name, soon(), value)]
+    };
+    let box_ = serde_json::json!(["x", "0.0", "0.0", "1.0", "1.0", "open"]);
+    let place = serde_json::json!(["0.0", "0.0", "0.0", "-1.0", 0, "?", "none"]);
+    let folder = Ulid::generate().to_string();
+    let title = |value, at| {
+        let value = held_at(value, at);
+        vec![field(Entity::Node, &note_id, "title", value, soon())]
+    };
+    let bad = [
+        view("node", "short".into()),
+        view("node", format!("{}\0", "A".repeat(25)).into()),
+        view("node", 7.into()),
+        view("kind", "\0".into()),
+        view("settings", "not JSON".into()),
+        // 26 bytes, and 13 characters.
+        view(&format!("g:{}", "é".repeat(13)), box_.clone()),
+        view(&format!("g:{}\0", "A".repeat(25)), box_),
+        view("p:short", place.clone()),
+        view(&format!("p:{note_id}"), place),
+        kind(serde_json::json!(["\0ab", "", "directed", ""])),
+        kind(serde_json::json!(["", "", "directed", ""])),
+        kind(serde_json::json!(["a", "", "sideways", ""])),
+        kind(serde_json::json!("a")),
+        file("\0a", 1),
+        file(&"a".repeat(256), 1),
+        file("a", -1),
+        title("\0".into(), i64::MAX),
+        title("Late".into(), i64::MIN),
+        title(serde_json::Value::Null, 1),
+        vec![
+            member(Entity::Folder, &folder, "", soon(), None),
+            field(
+                Entity::Folder,
+                &folder,
+                "kind",
+                held("project".into()),
+                soon(),
+            ),
+            field(Entity::Folder, &folder, "path", held("~/a".into()), soon()),
+            field(Entity::Folder, &folder, "rules", held("[".into()), soon()),
+        ],
+        vec![field(
+            Entity::Node,
+            &note_id,
+            "p:\0",
+            held("x".into()),
+            soon(),
+        )],
+        vec![field(Entity::Space, "", "name", held(" ".into()), soon())],
+    ];
+    for (n, ops) in bad.into_iter().enumerate() {
+        garden.send(&mut laptop, ops);
+        for device in [&mut mac, &mut phone] {
+            let done = device.try_sync();
+            assert!(done.is_ok(), "{n}, {}: {:?}", device.name, done.err());
+        }
+    }
+    let later = mac.write("Later", "written after");
+    settle(&mut [&mut mac, &mut phone]);
+    assert_eq!(phone.body(&later).as_deref(), Some("written after"));
+    assert_eq!(phone.body(&note).as_deref(), Some("text"));
+}
+
+/// If a table refuses something all the same, only that is left out.
+#[test]
+fn one_thing_a_table_refuses_does_not_stop_the_rest() {
+    let Some((_garden, [mut mac, _, mut laptop, _])) = garden() else {
+        return;
+    };
+    raw(&mut mac)
+        .execute_batch(
+            "CREATE TRIGGER refuses BEFORE INSERT ON nodes WHEN new.title = 'No'
+             BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+    let (no, yes) = (laptop.write("No", "a"), laptop.write("Yes", "b"));
+    laptop.sync();
+    let left_out = mac.sync().left_out;
+    assert_eq!((mac.body(&no), mac.body(&yes)), (None, Some("b".into())));
+    assert_eq!(left_out, 1);
+}
+
+/// The details of a change are read as JSON when someone else erases the note.
+#[test]
+fn details_that_are_not_json_stop_nobody() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let named = device_of(&mut mac);
+    let sql =
+        "SELECT max(added) FROM sync_members WHERE entity = 'node' AND member = '' AND id = ?1";
+    let added: i64 = raw(&mut laptop)
+        .query_row(sql, [note.to_string()], |r| r.get(0))
+        .unwrap();
+    let ops = vec![Op::Member {
+        entity: Entity::Node,
+        id: note.to_string(),
+        member: String::new(),
+        device: 0,
+        added: 0,
+        removed: added as u64,
+        value: None,
+    }];
+    let group = Group {
+        action: "node.delete".into(),
+        subject: note.to_string(),
+        detail: "not json".into(),
+        ..change(&device_of(&mut laptop), ops)
+    };
+    garden.forge(&mut laptop, None, &named, group);
+    laptop.sync();
+    mac.sync();
+    phone.sync();
+    assert_eq!((mac.body(&note), phone.body(&note)), (None, None));
+    let who = mac.who.clone();
+    mac.space().purge(&note, &who).unwrap();
+    let later = mac.write("Later", "x");
+    settle(&mut [&mut mac, &mut phone]);
+    assert!(phone.body(&later).is_some());
+}
+
+/// A snapshot with a text built on changes that nobody has does not stop who starts from it.
+#[test]
+fn a_snapshot_with_part_of_a_text_stops_nobody() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let doc = loro::LoroDoc::new();
+    doc.get_text("body").insert(0, "first").unwrap();
+    doc.commit();
+    let before = doc.oplog_vv();
+    doc.get_text("body").insert(0, "second").unwrap();
+    doc.commit();
+    let part = doc.export(loro::ExportMode::updates(&before)).unwrap();
+    raw(&mut laptop)
+        .execute(
+            "UPDATE sync_docs SET doc = ?1 WHERE node_id = ?2",
+            rusqlite::params![part, note.to_string()],
+        )
+        .unwrap();
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    let report = fresh.try_sync().unwrap();
+    assert!(
+        report
+            .refused
+            .iter()
+            .all(|r| r.reason.contains("part of a text"))
+    );
+    settle(&mut [&mut mac]);
+    assert_eq!(fresh.body(&note).as_deref(), Some("text"));
 }

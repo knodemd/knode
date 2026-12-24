@@ -6,15 +6,15 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
 use super::state::{
-    LINK_SEPARATOR, Shown, capture_choice, capture_field, file_of, in_state, in_tables,
+    LINK_SEPARATOR, Shown, capture_choice, capture_field, date, file_of, in_state, in_tables,
     shared_view_settings, value_field,
 };
 use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, store};
+use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, keys, store};
 use crate::others::{folder_capture, folder_chosen, folder_unasked, has_others};
 use crate::space::{
-    Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
-    insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
+    Content, DELETED_PROPERTIES, Fields, Write, add_change_with_detail, apply_fields, delete_in,
+    insert_link, insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
     resolve_waiting_links, set_tags,
 };
 use crate::types::ChangeOp;
@@ -55,7 +55,7 @@ impl Replica<'_> {
                 self.purged_nodes.truncate(purged.1);
                 return Ok(false);
             }
-            self.materialise(&touched, Some(group), bodies)?;
+            self.materialise(&touched, Some(&head_from(group)), bodies)?;
         }
         for (device, seq) in &update.covers {
             if let Some(device) = update.devices.get(*device as usize)
@@ -70,7 +70,30 @@ impl Replica<'_> {
         Ok(true)
     }
 
+    /// Writes to the tables what the state has of some things. One the tables do not take stays
+    /// only in the state, and counts as left out.
     pub(super) fn materialise(
+        &mut self,
+        touched: &BTreeSet<(Entity, String)>,
+        group: Option<&Group>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<()> {
+        let all = self.attempt(|r| r.materialise_all(touched, group, bodies))?;
+        if all.is_some() {
+            return Ok(());
+        }
+        for thing in touched {
+            let one = BTreeSet::from([thing.clone()]);
+            let done = self.attempt(|r| r.materialise_all(&one, group, bodies))?;
+            if done.is_none() {
+                let key = format!("{}{}:{}", keys::LEFT_OUT, thing.0.as_str(), thing.1);
+                store::set(&self.tx, &key, Some("1"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn materialise_all(
         &mut self,
         touched: &BTreeSet<(Entity, String)>,
         group: Option<&Group>,
@@ -967,6 +990,23 @@ impl Replica<'_> {
         }
         Ok(())
     }
+}
+
+/// What a change says of itself, as far as it is believed: its details are a
+/// JSON object.
+fn head_from(group: &Group) -> Group {
+    let mut head = group.clone_head();
+    head.at = date(head.at);
+    let mut detail: Value = serde_json::from_str(&head.detail).unwrap_or_default();
+    head.detail = match detail.as_object_mut() {
+        Some(object) => {
+            // Each device keeps these itself when it deletes the node.
+            object.remove(DELETED_PROPERTIES);
+            detail.to_string()
+        }
+        None => "{}".into(),
+    };
+    head
 }
 
 /// The last part of a path as links are compared, without `.md`.

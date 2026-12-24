@@ -983,7 +983,7 @@ pub(crate) fn check_name(what: &str, name: &str) -> Result<String> {
 }
 
 /// Checks a property key: `[a-z][a-z0-9_.-]*`, at most 64 characters.
-fn check_property_key(key: &str) -> Result<()> {
+pub(crate) fn check_property_key(key: &str) -> Result<()> {
     let ok = key.len() <= 64
         && key.starts_with(|c: char| c.is_ascii_lowercase())
         && key

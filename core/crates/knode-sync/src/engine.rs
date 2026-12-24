@@ -1791,16 +1791,24 @@ impl Engine {
             }
             // In parts, each whole nodes. The last one says what it covers, so one that is not
             // applied to the end is applied again.
+            let mut whole = true;
             for part in split(update).into_iter().filter(|_| new) {
-                self.write(space, trust, |replica, with, bodies| {
+                whole = self.write(space, trust, |replica, with, bodies| {
                     with.queue_changes(replica, bodies)?;
-                    if !replica.apply(&part, bodies)? {
-                        let what = "a snapshot has only part of a text".to_owned();
-                        return Err(knode_format::Error::Invalid(what).into());
-                    }
-                    Ok(())
+                    Ok(replica.apply(&part, bodies)?)
                 })?;
+                if !whole {
+                    break;
+                }
                 report.changed = true;
+            }
+            if !whole {
+                report.refused.push(Refusal {
+                    device: String::new(),
+                    seq: 0,
+                    reason: "a snapshot has only part of a text".into(),
+                });
+                continue;
             }
             let ids: Vec<_> = covers
                 .iter()

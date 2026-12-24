@@ -461,7 +461,7 @@ impl<'a> Replica<'a> {
     fn finish(mut self) -> Result<Done> {
         // What applying wrote is already in the replicated state: it is not a change to send.
         for node in std::mem::take(&mut self.renamed_files) {
-            self.refile(&node)?;
+            self.attempt(|r| r.refile(&node))?;
         }
         if self.captured {
             self.clear_dirty()?;
@@ -503,6 +503,30 @@ impl<'a> Replica<'a> {
         // Past it nobody would take what is written here.
         self.clock = (self.clock + 1).max(now).min(wire::MAX_CLOCK);
         self.clock
+    }
+
+    /// Does `work`, or none of it when the tables do not take what someone sent: one thing never
+    /// stops the rest.
+    fn attempt<T>(&mut self, work: impl FnOnce(&mut Self) -> Result<T>) -> Result<Option<T>> {
+        self.tx.execute_batch("SAVEPOINT attempt")?;
+        let name = (self.name.clone(), self.renamed.clone());
+        let purged = (self.purged_blobs.len(), self.purged_nodes.len());
+        match work(self) {
+            Ok(done) => {
+                self.tx.execute_batch("RELEASE attempt")?;
+                Ok(Some(done))
+            }
+            Err(e) if e.is_of_content() => {
+                self.tx
+                    .execute_batch("ROLLBACK TO attempt; RELEASE attempt")?;
+                self.devices.clear();
+                (self.name, self.renamed) = name;
+                self.purged_blobs.truncate(purged.0);
+                self.purged_nodes.truncate(purged.1);
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     fn device_row(&mut self, device: &str) -> Result<i64> {
