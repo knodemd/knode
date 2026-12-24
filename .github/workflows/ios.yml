@@ -63,7 +63,19 @@ jobs:
 
       - name: Make a simulator
         run: |
-          runtime="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and .platform == "iOS")] | last | .identifier')"
+          # The newest one: the list is in no order, and an old one does not run this iPhone. Right
+          # after the machine starts it may not be in the list yet.
+          for _ in $(seq 30); do
+            runtime="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and .platform == "iOS")
+              | . + {number: (.version | split(".") | map(tonumber))} | select(.number[0] >= 27)] | max_by(.number) | .identifier // empty')"
+            [ -n "$runtime" ] && break
+            sleep 10
+          done
+          if [ -z "$runtime" ]; then
+            echo "::error::This runner has no simulator for iOS 27"
+            xcrun simctl list runtimes
+            exit 1
+          fi
           device="$(xcrun simctl create knode-tests com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
           xcrun simctl bootstatus "$device" -b
           echo "DEVICE=$device" >> "$GITHUB_ENV"
