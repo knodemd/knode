@@ -21,6 +21,8 @@ mod calendar;
 mod cloud;
 mod library;
 mod maps;
+#[cfg(any(feature = "meaning", test))]
+mod meaning;
 mod photos;
 mod recordings;
 #[cfg(feature = "desktop")]
@@ -31,6 +33,8 @@ mod sync;
 pub use attachments::*;
 pub use library::*;
 pub use maps::*;
+#[cfg(any(feature = "meaning", test))]
+pub use meaning::*;
 pub use photos::*;
 pub use recordings::*;
 #[cfg(feature = "desktop")]

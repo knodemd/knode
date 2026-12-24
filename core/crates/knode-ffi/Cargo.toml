@@ -23,12 +23,16 @@ default = ["desktop"]
 bindgen = ["uniffi/cli"]
 # What only a computer has: agents, captured conversations and the folders that feed a space. The iPhone and iPad app is built without it (`ios/scripts/build-xcframework.sh`).
 desktop = ["dep:knode-service"]
+# Search by meaning inside the app, for an iPhone or iPad, which has no Knode Service to do it. The
+# system downloads the model, so there is no HTTPS client here.
+meaning = ["dep:knode-embed"]
 
 [dependencies]
 knode-config = { path = "../knode-config", version = "=0.0.0" }
+knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true, default-features = false }
 knode-format = { path = "../knode-format", version = "=0.0.0" }
 knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
-# Only the rules of spaces: search by meaning stays in Knode Service.
+# Only the rules of spaces: on a computer, search by meaning stays in Knode Service.
 knode-service = { path = "../knode-service", version = "=0.0.0", optional = true, default-features = false }
 knode-sync = { path = "../knode-sync", version = "=0.0.0" }
 serde_json = "=1.0.154"
@@ -36,5 +40,10 @@ thiserror = "=2.0.21"
 ulid = "=3.0.0"
 uniffi = "=0.32.2"
 
+[target.'cfg(target_os = "ios")'.dependencies]
+# The CPU and not the GPU: iOS stops an app that uses the GPU from the background.
+knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true, default-features = false, features = ["accelerate"] }
+
 [dev-dependencies]
+knode-embed = { path = "../knode-embed", version = "=0.0.0", features = ["test-support"] }
 tempfile = "=3.27.0"
