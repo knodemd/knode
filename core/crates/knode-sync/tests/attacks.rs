@@ -1774,7 +1774,8 @@ fn an_update_after_nothing_real_stops_nobody() {
 
     // Her own snapshot, further on, does not keep the owner from making one for ever.
     send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
-    let long_ago = (Timestamp::now().0 / 1000 - 3 * 24 * 60 * 60).to_string();
+    let long_ago = Timestamp::now().0 / 1000 - 3 * 24 * 60 * 60;
+    let long_ago = serde_json::json!({ name: long_ago }).to_string();
     let space = mac.space();
     space.set_sync_value("not_whole", Some(&long_ago)).unwrap();
     let who = garden.grace.account();

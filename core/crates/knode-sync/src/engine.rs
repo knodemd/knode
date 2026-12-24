@@ -93,9 +93,12 @@ const SNAPSHOT_DUE: &str = "snapshot_due";
 /// [`GIVE_ALL`] everything is, whatever it lost.
 const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
-/// The cursor up to which everything is applied, and since when something past it is not.
+/// The cursor up to which everything is applied.
 const WHOLE: &str = "whole";
+/// Since when each device has an update waiting, and since when some are refused (under
+/// [`REFUSED`]), as JSON.
 const NOT_WHOLE: &str = "not_whole";
+const REFUSED: &str = "refused";
 /// How long an update waits before a snapshot goes past it, in seconds. By then every honest one
 /// had what it builds on.
 const WAITS_MOST: i64 = 2 * 24 * 60 * 60;
@@ -1304,6 +1307,9 @@ impl Engine {
             space.set_sync_value(RECHECK, Some("1"))?;
             if space.sync_value(RECHECKING)?.is_none() {
                 space.set_sync_value(RECHECKED, None)?;
+                let mut since = not_whole(space)?;
+                since.remove(REFUSED);
+                space.set_sync_value(NOT_WHOLE, Some(&json!(since).to_string()))?;
             }
         }
         if report.team_changed {
@@ -1335,11 +1341,19 @@ impl Engine {
             if space.sync_value(WHOLE)? != cursor {
                 space.set_sync_value(WHOLE, cursor.as_deref())?;
             }
-            if space.sync_value(NOT_WHOLE)?.is_some() {
-                space.set_sync_value(NOT_WHOLE, None)?;
-            }
-        } else if space.sync_value(NOT_WHOLE)?.is_none() {
-            space.set_sync_value(NOT_WHOLE, Some(&now_seconds().to_string()))?;
+        }
+        let before = not_whole(space)?;
+        let waiting = space.sync_waiting_of()?.into_iter();
+        let mut now: Vec<String> = waiting.map(|(device, _)| device).collect();
+        now.extend(space.sync_value(RECHECK)?.map(|_| REFUSED.to_owned()));
+        let since = |what: String| {
+            let at = before.get(&what).copied();
+            (what, at.unwrap_or_else(now_seconds))
+        };
+        let now: BTreeMap<_, _> = now.into_iter().map(since).collect();
+        if now != before {
+            let now = (!now.is_empty()).then(|| json!(now).to_string());
+            space.set_sync_value(NOT_WHOLE, now.as_deref())?;
         }
         self.snapshot_if_due(space, transport, &id, &trust, &mut report)?;
         Ok(report)
@@ -2166,10 +2180,8 @@ impl Engine {
     /// Whether what is not applied here has waited for so long that it never will be, on any device.
     /// Not so when it could be read with a key or a version of Knode this device does not have.
     fn waits_for_nothing(&self, space: &Space, trust: &Trust, report: &Report) -> Result<bool> {
-        let since = space.sync_value(NOT_WHOLE)?;
-        let long = since
-            .and_then(|at| at.parse::<i64>().ok())
-            .is_some_and(|at| now_seconds() - at > WAITS_MOST);
+        let since = not_whole(space)?;
+        let long = !since.is_empty() && since.values().all(|at| now_seconds() - at > WAITS_MOST);
         Ok(long
             && report.missing == 0
             && trust.missing().is_empty()
@@ -2370,6 +2382,14 @@ type Purges = BTreeMap<String, Vec<(String, u64, u64)>>;
 fn purges(kept: Option<String>) -> Purges {
     kept.and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
+}
+
+/// See [`NOT_WHOLE`].
+fn not_whole(space: &Space) -> Result<BTreeMap<String, i64>> {
+    let value = space.sync_value(NOT_WHOLE)?;
+    Ok(value
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default())
 }
 
 fn owed(space: &Space) -> Result<Option<BTreeMap<String, u64>>> {
