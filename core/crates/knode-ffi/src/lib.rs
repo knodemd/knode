@@ -602,6 +602,29 @@ impl KnodeSpace {
         Ok(self.lock().update_node(&id, update, &by.into())?.into())
     }
 
+    /// Changes a node with a body written over `base`, the body its writer started from: what was
+    /// written to the node meanwhile, such as the link to a transcript, is merged in and never lost.
+    /// The body of the node returned may therefore be other than the one given.
+    pub fn update_node_from(
+        &self,
+        id: String,
+        base: String,
+        title: Option<String>,
+        body: String,
+        by: Provenance,
+    ) -> Result<Node> {
+        let id = parse_id(&id)?;
+        let update = format::NodeUpdate {
+            title,
+            body: Some(body),
+            ..Default::default()
+        };
+        Ok(self
+            .lock()
+            .update_node_from(&id, &base, update, &by.into())?
+            .into())
+    }
+
     /// Deletes a node and its links. Its last version stays in the history.
     pub fn delete_node(&self, id: String, by: Provenance) -> Result<()> {
         let id = parse_id(&id)?;

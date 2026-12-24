@@ -557,3 +557,28 @@ fn creates_a_project_that_takes_notes() {
     assert_eq!(projects[0].node.id, project.id);
     assert_eq!(projects[0].notes, 1);
 }
+
+#[test]
+fn a_body_written_over_an_old_one_keeps_what_others_added() {
+    let dir = tempfile::tempdir().unwrap();
+    let space = new_space(&dir);
+    let base = "![[voice-note.m4a]]".to_owned();
+    let note = space
+        .create_node("Idea".into(), base.clone(), me())
+        .unwrap();
+    let linked = format!("{base}\n\n[[Transcript: Idea]]");
+    space
+        .update_node(note.id.clone(), None, Some(linked), me())
+        .unwrap();
+
+    let typed = format!("{base}\nmy own words");
+    let saved = space
+        .update_node_from(note.id.clone(), base, Some("Loom".into()), typed, me())
+        .unwrap();
+    assert_eq!(saved.title, "Loom");
+    assert_eq!(
+        saved.body,
+        "![[voice-note.m4a]]\nmy own words\n\n[[Transcript: Idea]]"
+    );
+    assert_eq!(space.get_node(note.id).unwrap().unwrap().body, saved.body);
+}

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use ulid::{Generator, Ulid};
 
+use crate::merge::merge;
 use crate::types::{ActorKind, ChangeOp};
 use crate::{
     BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION,
@@ -320,6 +321,23 @@ impl Space {
         by: &Provenance,
     ) -> Result<Node> {
         self.write_update(id, update, by, false)
+    }
+
+    /// Changes a node like [`update_node`](Self::update_node) with a body written over `base`, the
+    /// body its writer started from. What others wrote to the node since then stays: the two are
+    /// merged line by line, and where both changed the same lines both are kept.
+    pub fn update_node_from(
+        &mut self,
+        id: &NodeId,
+        base: &str,
+        mut update: NodeUpdate,
+        by: &Provenance,
+    ) -> Result<Node> {
+        if let Some(body) = update.body.take() {
+            let current = self.require_node(id)?;
+            update.body = Some(merge(base, &body, &current.body));
+        }
+        self.update_node(id, update, by)
     }
 
     /// Changes a node like [`update_node`](Self::update_node), keeping one history row for a run

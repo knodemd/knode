@@ -59,6 +59,7 @@ mod history;
 mod links;
 mod loro;
 mod manifest;
+mod merge;
 mod moving;
 mod projects;
 mod schema;
