@@ -7607,12 +7607,12 @@
         }
       }
     },
-    "It stops syncing and keeps the notes it has. Whoever can unlock it can come back in. If it was stolen, stop syncing here, start again with a new phrase and move your spaces to it." : {
+    "It stops syncing and keeps the notes it has. Whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deja de sincronizar y conserva las notas que tiene. Quien pueda desbloquearlo puede volver a entrar. Si te lo han robado, deja de sincronizar aquí, empieza de nuevo con otra frase y pasa tus espacios a ella."
+            "value" : "Deja de sincronizar y conserva las notas que tiene. Quien pueda desbloquearlo puede volver a entrar. Si te lo han robado, pasa tus espacios a una cuenta nueva: invítala como admin desde aquí, hazla propietaria y, desde ella, quita esta."
           }
         }
       }

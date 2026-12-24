@@ -120,9 +120,10 @@ edit of the document it had, so what others wrote meanwhile and what this person
 A Loro peer writes in one document, in one line: a document that does not end where the peer left it gets
 another peer. So no two operations have one name.
 
-The first 32 bits of a peer are those of SHA-256 of `"knode-peer-v1\0"` and the account that writes with it; the
-rest are random. So whose an operation is can be told from its name, also in a snapshot. If two accounts of a
-space have the same 32 bits, they are of the one that came first. An update of someone who was never an owner or
+The first 28 bits of a peer are those of SHA-256 of `"knode-peer-v1\0"` and the account that writes with it, the
+next 28 are random and the last 8 are 0. So whose an operation is can be told from its name, also in a snapshot. If
+two accounts of a space have the same 28 bits, they are of the one that came first. A peer with other last bits is of
+nobody. An update of someone who was never an owner or
 an admin waits while it has operations of another member that are not here: those come from their author. If anyone
 could bring them, they could take the names the author is about to use, and what the author wrote would be taken for
 known, on some devices and not on others. An owner or an admin may bring them, to give back what a server lost.
@@ -389,13 +390,16 @@ would last only until somebody puts another in its place. From then on it does n
 lost, so nothing it writes waits for them. A reader sends nothing.
 Nobody takes from an editor what other people wrote. So in a space of several people everyone writes what the server
 lost of a text again under new Loro peers, before merging anything else: the operations of a peer that the server does
-not have, from the counter `k` on, become those of the peer `SHA-256("knode-lost-v1" 0 node 0 clock 0 device 0 peer 0 k)`
-(numbers in decimal, its first 8 bytes), from 0 on, and whatever names them names the new ones. `node`, `clock` and
-`device` name the document. That peer has no mark of anyone, so any member may bring it, and everybody makes the same
-operations: whoever comes back, in any order and however late, the text is there once. A reader does it too, for
-themselves.
+not have, from the counter `k` on, become those of the same peer with other last 8 bits: 1 plus the remainder of dividing by 254 the first byte of
+`SHA-256("knode-lost-v1" 0 node 0 clock 0 device 0 peer 0 k)` (numbers in decimal), from 0 on, and whatever names them
+names the new ones. `node`, `clock` and `device` name the document. Loro orders what was written in one place at the same
+time by peer, so the new one has to be before and after the same ones as the old one: later changes count positions from
+there. That peer is of nobody, so any member may bring it, and everybody makes the same operations: whoever comes back,
+in any order and however late, the text is there once. A reader does it too, for themselves. A round that ends in the
+middle merges nothing until one has done this.
 A server can say at any time that it was put back: a device believes it once an hour at most, and all it
-gets is the same content again. The order in which devices come back changes nothing. Whoever made a space brings it
+gets is the same content again. Sooner than that, a device that sees that something was lost only gives the texts their
+new names, and sends no updates until the hour is over. The order in which devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
 
 On a server, a change of a text that builds on operations that are not here, or that has some of another person its signer
@@ -456,6 +460,10 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 - A member with a changed program can write two different texts under one of their own Loro peers, from two
   devices. Which one a device keeps depends on which came first, and what others write on top in that note may wait
   on some. The rest of what they write does not.
+- A server put back from one backup and later from another loses the end of a text at two different places, so what was
+  written between the two may be there twice. `OPERATING.md` of the server says to choose the backup first.
+- The names of what a server would lose can be worked out before. A member with a changed program can write under them
+  first: what an author wrote then may not come back from anyone but an owner or an admin.
 - A text that ended the program each of the three times it was merged is left out on that device. The round says so.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.

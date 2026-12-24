@@ -270,7 +270,7 @@ struct CarrierScreen: View {
                     do { try await sync.signOut(device.id, on: carrier); await load() } catch { problem = SyncProblem(error) }
                 }
             }
-        } message: { _ in Text("It keeps the notes it has. If it was stolen, whoever unlocks it could come back: make a new account and move your spaces to it.") }
+        } message: { _ in Text("It keeps the notes it has, and whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there.") }
         .task { await load() }
         .refreshable { await load() }
     }

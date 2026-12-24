@@ -339,7 +339,7 @@ private struct SyncDevicesSection: View {
     private func confirmSignOut(_ device: SyncDevice) {
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Sign \(device.name) out?"),
-            message: String(localized: "It stops syncing and keeps the notes it has. Whoever can unlock it can come back in. If it was stolen, stop syncing here, start again with a new phrase and move your spaces to it."),
+            message: String(localized: "It stops syncing and keeps the notes it has. Whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there."),
             confirmTitle: String(localized: "Sign out"), isDestructive: true
         ) { [sync, server] in Task { await sync.signOut(device, of: server.id) } }
     }

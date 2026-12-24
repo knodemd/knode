@@ -2,6 +2,8 @@
 //! `KNODE_CLOUD_BIN=.../knode-cloud cargo test -p knode-sync --test attacks`.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -1843,7 +1845,7 @@ fn an_owner_who_comes_back_late_repeats_nothing() {
 fn mark(account: &str) -> u64 {
     use sha2::Digest as _;
     let hash = sha2::Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
-    u64::from(u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])) << 32
+    u64::from(u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 4) << 36
 }
 
 /// Changes of a text under one Loro peer: `text` before all, or half of it written and taken out,
@@ -2132,4 +2134,260 @@ fn what_waits_has_no_text_of_an_erased_note() {
     laptop.try_sync().unwrap();
     assert_eq!(mac.try_sync().unwrap().waiting, 0);
     assert!(mac.body(&first).is_some() && mac.body(&later).is_some());
+}
+
+/// As if the last time a device believed a restore were long ago.
+fn an_hour_later(devices: &mut [&mut Device]) {
+    for device in devices {
+        device.space().set_sync_value("mended", None).unwrap();
+    }
+}
+
+#[test]
+fn lines_written_apart_and_changed_later_come_back_as_they_were() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let notes: Vec<_> = (0..10)
+        .map(|n| mac.write(&format!("Note {n}"), "Shopping\n"))
+        .collect();
+    let (_, mut vera) = vera(&garden, &mut mac);
+    let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+    settle(&mut all);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    for note in &notes {
+        edit(all[0], note, "Shopping\nmilk and bread\n");
+        edit(all[1], note, "phone\nShopping\n");
+        edit(all[2], note, "Shopping\ncall the bank\n");
+    }
+    settle(&mut all);
+    for note in &notes {
+        let text = all[0].body(note).unwrap();
+        edit(all[0], note, &text.replace("milk and bread\n", ""));
+        edit(all[4], note, &text.replace("bank", "bank on Monday"));
+    }
+    settle(&mut all);
+    let was: Vec<_> = notes.iter().map(|note| all[0].body(note)).collect();
+    let history = |device: &mut Device| -> i64 {
+        let count = "SELECT count(*) FROM history";
+        raw(device).query_row(count, [], |r| r.get(0)).unwrap()
+    };
+    let rows = history(all[0]);
+    garden.server.restore(Some(&backup));
+    settle(&mut all);
+    settle(&mut all);
+    for device in &mut all {
+        let now: Vec<_> = notes.iter().map(|note| device.body(note)).collect();
+        assert_eq!(now, was, "{}", device.name);
+    }
+    assert_eq!(history(all[0]), rows, "nothing changed");
+}
+
+/// The program is closed in the first round after a restore, when some of what others wrote again
+/// is here and the rest is not.
+#[test]
+fn a_round_that_does_not_end_after_a_restore_repeats_nothing() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start\n");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start\nTUESDAY\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    garden.server.restore(Some(&backup));
+    laptop.sync();
+    for n in 0..260 {
+        laptop.write(&format!("x{n}"), "x");
+        laptop.sync();
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let engine = std::mem::replace(&mut vera.engine, Engine::new(garden.ada.person()));
+    vera.engine = engine.stopping_with(stop.clone());
+    let path = vera.space().path().join("knode.db");
+    let inbox = "SELECT count(*) FROM sync_inbox";
+    // Twice: with the first page in, and as soon as something of it could have been read.
+    for full in [true, false] {
+        let (path, stop) = (path.clone(), stop.clone());
+        let ended = stop.clone();
+        let closes = std::thread::spawn(move || {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            for _ in 0..10_000 {
+                let count = conn.query_row(inbox, [], |r| r.get::<_, i64>(0));
+                if count.is_ok_and(|n| if full { n > 100 } else { n == 0 }) {
+                    return ended.store(true, SeqCst);
+                }
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        });
+        let _ = vera.try_sync();
+        closes.join().unwrap();
+        stop.store(false, SeqCst);
+        let text = vera.body(&note);
+        assert_eq!(text.as_deref(), Some("Start\nTUESDAY\n"), "{full}");
+    }
+    edit(&mut vera, &note, "Start\nTUESDAY\nVERA\n");
+    settle(&mut [&mut vera, &mut laptop, &mut mac, &mut phone, &mut pad]);
+    settle(&mut [&mut vera, &mut laptop, &mut mac, &mut phone, &mut pad]);
+    for device in [&mut vera, &mut laptop, &mut mac, &mut phone, &mut pad] {
+        assert_eq!(device.sync().waiting, 0);
+        let text = device.body(&note);
+        assert_eq!(
+            text.as_deref(),
+            Some("Start\nTUESDAY\nVERA\n"),
+            "{}",
+            device.name
+        );
+    }
+}
+
+/// The server is put back twice within the hour, and someone writes before, between and after.
+#[test]
+fn what_is_written_around_a_second_restore_reaches_everybody() {
+    for loses in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let (_, mut vera) = vera(&garden, &mut mac);
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        edit(&mut laptop, &note, "Start\nONE\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        garden.server.restore(Some(&backup));
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        let mut words = vec!["Start", "ONE"];
+        let mut write = |device: &mut Device, word: &'static str| {
+            let text = device.body(&note).unwrap() + word + "\n";
+            edit(device, &note, &text);
+            words.push(word);
+        };
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        if loses {
+            write(&mut mac, "ADA");
+            mac.sync();
+            laptop.sync();
+        }
+        write(&mut laptop, "TWO");
+        garden.server.restore(Some(&backup));
+        for word in ["THREE", "FOUR"] {
+            for _ in 0..3 {
+                for device in [&mut laptop, &mut mac, &mut phone, &mut pad, &mut vera] {
+                    let _ = device.try_sync();
+                }
+            }
+            write(&mut laptop, word);
+        }
+        an_hour_later(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        for _ in 0..4 {
+            for device in [&mut laptop, &mut mac, &mut phone, &mut pad, &mut vera] {
+                let _ = device.try_sync();
+            }
+        }
+        let text = laptop.body(&note).unwrap();
+        let mut lines: Vec<_> = text.lines().collect();
+        lines.sort_unstable();
+        words.sort_unstable();
+        assert_eq!(lines, words, "{loses}");
+        for device in [&mut laptop, &mut mac, &mut phone, &mut pad, &mut vera] {
+            assert_eq!(device.sync().waiting, 0, "{}", device.name);
+            assert_eq!(device.body(&note).as_ref(), Some(&text), "{}", device.name);
+        }
+    }
+}
+
+/// Five devices of two people write and take out lines, sync or not, and the server is put back
+/// from a backup once, or twice from the same one, soon or an hour later. `KNODE_SYNC_SEEDS`, such
+/// as `1..200`, says which cases.
+#[test]
+fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
+    let seeds = std::env::var("KNODE_SYNC_SEEDS").unwrap_or_else(|_| "1..7".into());
+    let (from, to) = seeds.split_once("..").unwrap();
+    let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+    for seed in from..to {
+        let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut random = |n: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as usize % n
+        };
+        let Some((mut garden, [mut mac, phone, laptop, pad])) = garden() else {
+            return;
+        };
+        let notes = [mac.write("One", "Start\n"), mac.write("Two", "Start\n")];
+        let (_, vera) = vera(&garden, &mut mac);
+        let mut all = [mac, phone, laptop, pad, vera];
+        settle(&mut all.each_mut());
+        let backup = garden.dir.path().join("backup");
+        let (kept, back) = (5 + random(10), 18 + random(10));
+        let (again, soon) = (random(3) > 0, random(2) == 0);
+        let (mut lines, mut gone) = ([vec![], vec![]], vec![]);
+        for step in 0..45 {
+            if step == kept {
+                garden.server.backup(&backup);
+            }
+            if step == back || again && step == back + 8 {
+                if step != back {
+                    std::thread::sleep(std::time::Duration::from_millis(1100));
+                    if !soon {
+                        an_hour_later(&mut all.each_mut());
+                    }
+                }
+                garden.server.restore(Some(&backup));
+            }
+            let device = &mut all[random(5)];
+            if random(2) == 0 {
+                let _ = device.try_sync();
+                continue;
+            }
+            let n = random(2);
+            let text = device.body(&notes[n]).unwrap();
+            let mut now: Vec<String> = text.lines().map(Into::into).collect();
+            if random(4) == 0 && now.len() > 1 {
+                gone.push(now.remove(random(now.len())));
+            } else {
+                // Letters of its own, so no change keeps some of another line.
+                let line: String = (0..3)
+                    .map(|n| char::from_u32(0x4E00 + step as u32 * 3 + n).unwrap())
+                    .collect();
+                let at = if random(2) == 0 {
+                    now.len()
+                } else {
+                    random(now.len() + 1)
+                };
+                now.insert(at, line.clone());
+                lines[n].push(line);
+            }
+            let text: String = now.iter().map(|line| format!("{line}\n")).collect();
+            edit(device, &notes[n], &text);
+        }
+        for _ in 0..3 {
+            for device in &mut all {
+                let _ = device.try_sync();
+            }
+        }
+        an_hour_later(&mut all.each_mut());
+        for _ in 0..6 {
+            for device in &mut all {
+                let _ = device.try_sync();
+            }
+        }
+        for (n, note) in notes.iter().enumerate() {
+            let text = all[0].body(note).unwrap();
+            for line in &lines[n] {
+                let times = usize::from(!gone.contains(line));
+                let there = text.matches(line.as_str()).count();
+                assert_eq!(there, times, "seed {seed}: {line} in {text}");
+            }
+            for device in &mut all {
+                assert_eq!(device.body(note).as_ref(), Some(&text), "seed {seed}");
+                assert_eq!(device.sync().waiting, 0, "seed {seed}");
+            }
+        }
+    }
 }

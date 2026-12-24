@@ -41,11 +41,17 @@ pub struct LoroBodies {
     later: bool,
 }
 
-/// The first half of the Loro peers an account writes with. The second half is random. So whose a
-/// peer is can be told wherever its operations come from, also from a snapshot.
+/// The first 28 bits of the Loro peers an account writes with. The next 28 are random and the last 8
+/// are 0. So whose a peer is can be told wherever its operations come from, also from a snapshot.
+/// With other last bits it is of nobody: see [`lost_peer`].
 pub(crate) fn mark_of(account: &str) -> u32 {
     let hash = Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
-    u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])
+    u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 4
+}
+
+/// The peer with the mark of someone and these 28 bits.
+pub(crate) fn peer_of(mark: u32, random: u32) -> u64 {
+    u64::from(mark) << 36 | u64::from(random >> 4) << 8
 }
 
 /// The marks of everyone but whoever signed some changes.
@@ -76,15 +82,17 @@ impl Others {
 
     /// Whether a peer is of one of them.
     fn have(&self, peer: u64) -> bool {
-        self.0.contains(&((peer >> 32) as u32))
+        peer & 0xFF == 0 && self.0.contains(&((peer >> 36) as u32))
     }
 }
 
-/// The peer of what a server lost of `peer` from `start` on, in the document `name`.
+/// The peer of what a server lost of `peer` from `start` on, in the document `name`: the same with
+/// other last bits, so it is of nobody. Loro puts what was written in one place at the same time in
+/// the order of the peers, and what came later counts positions from there: this one has to be
+/// before and after the same peers as the old one, or later changes would fall on other letters.
 fn lost_peer(name: &str, peer: u64, start: i32) -> u64 {
     let hash = Sha256::digest(format!("knode-lost-v1\0{name}\0{peer}\0{start}").as_bytes());
-    let peer = hash[..8].iter().fold(0, |n, b| n << 8 | u64::from(*b));
-    peer.min(u64::MAX - 1)
+    peer & !0xFF | u64::from(1 + hash[0] % 254)
 }
 
 /// How far each peer goes in some changes or in a document.
@@ -126,11 +134,10 @@ impl LoroBodies {
 
     /// A peer nothing in the document was written with, nor in another one in this run.
     fn new_peer(&self, before: &VersionVector) -> Option<u64> {
-        let mark = u64::from(self.mine?) << 32;
+        let mark = self.mine?;
         loop {
-            let random = ulid::Ulid::generate().random() as u32;
-            let peer = mark | u64::from(random);
-            if peer != u64::MAX && before.get(&peer).is_none() && !self.ends.contains_key(&peer) {
+            let peer = peer_of(mark, ulid::Ulid::generate().random() as u32);
+            if before.get(&peer).is_none() && !self.ends.contains_key(&peer) {
                 return Some(peer);
             }
         }
@@ -612,8 +619,7 @@ mod tests {
         let owned = Others::all(["ada", "grace"]);
         for backwards in [true, false] {
             let doc = LoroDoc::new();
-            doc.set_peer_id(u64::from(mark_of("ada")) << 32 | 7)
-                .unwrap();
+            doc.set_peer_id(peer_of(mark_of("ada"), 7 << 4)).unwrap();
             let text = doc.get_text(BODY);
             text.insert(0, "abcdef").unwrap();
             doc.commit();
@@ -664,5 +670,88 @@ mod tests {
         let updates = whole.export(ExportMode::all_updates()).unwrap();
         let fresh = grace.merge(None, &updates).unwrap().unwrap();
         assert_eq!(grace.text(&fresh).unwrap(), long("end"));
+    }
+
+    /// Writes, merges and a server that loses the end of what it had, at random, by two devices of
+    /// one person and two of others. Whoever writes it again and in whichever order it is merged,
+    /// the text is the one there was.
+    #[test]
+    fn what_was_lost_reads_the_same_when_it_is_written_again() {
+        let runs = std::env::var("KNODE_SYNC_SEEDS").map_or(300_u64, |r| r.parse().unwrap_or(300));
+        for seed in 1..=runs {
+            let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let mut random = |n: usize| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 11) as usize % n
+            };
+            let names = ["ada", "ada", "grace", "vera"];
+            let owned = Others::all(["ada", "grace", "vera"]);
+            let mut bodies = LoroBodies::default();
+            let mut who = names.map(LoroBodies::of);
+            let start = bodies.start("note", "Start of it.").unwrap();
+            let mut docs = vec![start.clone(); names.len()];
+            let mut server = start;
+            let mut known = None;
+            let steps = 10 + random(30);
+            let loss = 1 + random(steps - 1);
+            for step in 0..steps {
+                if step == loss {
+                    known = Some(ends_of(&server).unwrap());
+                }
+                let w = random(names.len());
+                if random(3) == 0 {
+                    if known.is_none() {
+                        server = bodies.merge(Some(&server), &docs[w]).unwrap().unwrap();
+                        docs[w] = server.clone();
+                    } else {
+                        let other = docs[random(names.len())].clone();
+                        docs[w] = bodies.merge(Some(&docs[w]), &other).unwrap().unwrap();
+                    }
+                    continue;
+                }
+                let mut text: Vec<char> = bodies.text(&docs[w]).unwrap().chars().collect();
+                let mut at = match random(3) {
+                    0 => text.len(),
+                    _ => random(text.len() + 1),
+                };
+                if random(3) == 0 {
+                    text.drain(at..(at + 1 + random(6)).min(text.len()));
+                    at = at.min(text.len());
+                }
+                let first = 0x4E00 + 8 * step as u32;
+                let word = (0..1 + random(5) as u32).map(|n| char::from_u32(first + n).unwrap());
+                text.splice(at..at, word.collect::<Vec<_>>());
+                let text: String = text.into_iter().collect();
+                if let Some((doc, _)) = who[w].edit(Some(&docs[w]), &text).unwrap() {
+                    docs[w] = doc;
+                }
+            }
+            let known = known.unwrap();
+            let mut whole = server.clone();
+            for doc in &docs {
+                whole = bodies.merge(Some(&whole), doc).unwrap().unwrap();
+            }
+            let was = bodies.text(&whole).unwrap();
+            let mut again = vec![server];
+            for doc in &docs {
+                let new = bodies.renamed("note", doc, &known, &owned);
+                assert_eq!(bodies.take_left_out(), Vec::<String>::new(), "seed {seed}");
+                let new = new.unwrap_or_else(|| doc.clone());
+                let same = bodies.text(&new).unwrap() == bodies.text(doc).unwrap();
+                assert!(same, "seed {seed}: the text of a device changed");
+                again.push(new);
+            }
+            for _ in 0..3 {
+                let mut left = again.clone();
+                let mut all = None;
+                while !left.is_empty() {
+                    let doc = left.remove(random(left.len()));
+                    all = bodies.merge(all.as_deref(), &doc).unwrap().or(all);
+                }
+                assert_eq!(bodies.text(&all.unwrap()).unwrap(), was, "seed {seed}");
+            }
+        }
     }
 }

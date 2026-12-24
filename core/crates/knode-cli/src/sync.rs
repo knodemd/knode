@@ -351,8 +351,9 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             println!(
                 "It is signed out of the server. The key of your account is still on it: whoever \
                  can unlock that device can use your account and read your spaces. If that may \
-                 happen, set sync up again as a new account, with your spaces in it, and stop \
-                 using this one."
+                 happen, move your spaces to a new account, made on a device where sync is off: \
+                 invite it with `knode team invite <space> --role admin`, make it the owner with \
+                 `knode team pass`, and from it take this one out with `knode team remove`."
             );
         }
         Action::Name { name, carrier } => {

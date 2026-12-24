@@ -394,6 +394,8 @@ pub struct Engine {
     held: (Duration, Option<Instant>),
     /// The last update of this device the server says it has.
     head: u64,
+    /// Whether the server says that it was put back too soon after the last time to believe it.
+    early: bool,
     /// The notes made since the last round of what purges had not seen.
     /// How far the log of each space was checked already.
     checked: Mutex<BTreeMap<String, Position>>,
@@ -444,6 +446,7 @@ impl Engine {
             bodies: LoroBodies::of(&person.account_id()),
             person,
             head: 0,
+            early: false,
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
@@ -1232,17 +1235,20 @@ impl Engine {
         let holds = transport.teams().is_some() && trust.log.everyone().count() > 1;
         self.bodies.hold(holds);
         self.capture_all(space, &trust)?;
-        // What waits may have what it needed since.
-        self.drain(space, &trust, Erased::Wait, &mut report)?;
+        let gives = match space.sync_value(GIVE_BACK)?.as_deref() {
+            Some(GIVE_NONE) => self.role(&trust.log)? != Role::Reader,
+            value => value.is_some(),
+        };
+        // What waits may have what it needed since. After a restore it may be what others wrote again
+        // and a round that did not end left there: see below.
+        if !gives {
+            self.drain(space, &trust, Erased::Wait, &mut report)?;
+        }
         if space.sync_value(CURSOR)?.is_none() {
             self.apply_snapshots(space, transport, &trust, &mut report)?;
         }
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
-        let gives = match space.sync_value(GIVE_BACK)?.as_deref() {
-            Some(GIVE_NONE) => self.role(&trust.log)? != Role::Reader,
-            value => value.is_some(),
-        };
         let mut there = There::default();
         if gives {
             cursor.clear();
@@ -1353,7 +1359,13 @@ impl Engine {
             // what is queued would be under a key nobody has.
             self.refresh(space, transport, &mut report)?;
         }
-        self.send(space, transport, &id, &trust, &mut report)?;
+        if self.early {
+            // What waits has the old names. It goes with all the rest, when this device believes that
+            // the server lost something.
+            report.lost = report.lost.max(space.sync_waiting()?.0);
+        } else {
+            self.send(space, transport, &id, &trust, &mut report)?;
+        }
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         self.try_held(space, &trust, &mut report)?;
         report.waiting = waiting(space)?;
@@ -1404,22 +1416,25 @@ impl Engine {
         let only_names = reads || value.as_deref() == Some(GIVE_NAMES);
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            if only_names {
-                with.rename_lost_texts(replica, there, bodies)?;
-                return Ok(replica.set_value(GIVE_BACK, reads.then_some(GIVE_NONE))?);
-            }
             let old = replica.device().to_owned();
             let sent = replica.last_sent()?;
             let last = |device: &str| there.last.get(device).copied().unwrap_or(0);
-            let mut lost = all || last(&old) < sent;
-            for (device, seq) in replica.applied()? {
-                if device != old && last(&device) < seq {
-                    lost = true;
-                    replica.lower_applied(&device, last(&device))?;
-                }
-            }
+            let applied = replica.applied()?;
+            let gone = applied
+                .iter()
+                .filter(|(device, seq)| *device != old && last(device) < *seq);
+            let gone: Vec<_> = gone.map(|(device, _)| device.clone()).collect();
+            let lost = all || last(&old) < sent || !gone.is_empty();
             if lost {
                 with.rename_lost_texts(replica, there, bodies)?;
+            }
+            if only_names {
+                return Ok(replica.set_value(GIVE_BACK, reads.then_some(GIVE_NONE))?);
+            }
+            for device in &gone {
+                replica.lower_applied(device, last(device))?;
+            }
+            if lost {
                 with.go_on_as_new_device(replica, Again::Restored, bodies)?;
                 replica.lower_applied(&old, last(&old))?;
             }
@@ -1456,6 +1471,7 @@ impl Engine {
     ) -> Result<(Option<SpaceState>, u64)> {
         let id = space.manifest().id.clone();
         self.head = 0;
+        self.early = false;
         if let Some(place) = transport.files_in()? {
             if space.sync_value(FILES_IN)?.as_ref() != Some(&place) {
                 space.forget_sent_blobs()?;
@@ -1494,6 +1510,7 @@ impl Engine {
         let known = space.sync_value(RESTORED)?;
         let restored = known.is_some() && known.as_ref() != Some(&now);
         let may = mended.is_none_or(|at| (today - at).abs() > MEND_AGAIN);
+        self.early = restored && !may;
         self.head = state.last_seq;
         if (restored || state.last_seq < sent) && may {
             space.forget_sent_blobs()?;
