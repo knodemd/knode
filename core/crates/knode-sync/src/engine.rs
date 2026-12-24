@@ -1172,7 +1172,7 @@ impl Engine {
         report.keys_missing = trust.missing();
         self.capture_all(space, &trust)?;
         // What waits may have what it needed since.
-        self.drain(space, &trust, &mut report)?;
+        self.drain(space, &trust, Erased::Wait, &mut report)?;
         if space.sync_value(CURSOR)?.is_none() {
             self.apply_snapshots(space, transport, &trust, &mut report)?;
         }
@@ -1219,7 +1219,12 @@ impl Engine {
                 }
             }
             self.receive(space, &trust, checked, &page.cursor, &page.forked)?;
-            self.drain(space, &trust, &mut report)?;
+            let erased = if page.more {
+                Erased::Wait
+            } else {
+                Erased::Last
+            };
+            self.drain(space, &trust, erased, &mut report)?;
             heads = page.heads;
             variants = page.variants;
             let done = !page.more && (page.updates.is_empty() || page.cursor == cursor);
@@ -1460,12 +1465,19 @@ impl Engine {
     }
 
     /// Applies the waiting updates whose turn has come.
-    fn drain(&mut self, space: &mut Space, trust: &Trust, report: &mut Report) -> Result<()> {
+    fn drain(
+        &mut self,
+        space: &mut Space,
+        trust: &Trust,
+        erased: Erased,
+        report: &mut Report,
+    ) -> Result<()> {
         while space.sync_waiting()?.1 > 0 {
             let mut received = 0;
             let turn = self.write(space, trust, |replica, with, bodies| {
                 with.queue_changes(replica, bodies)?;
-                let turn = drain(replica, bodies, Instant::now() + TURN, &mut received)?;
+                let until = Instant::now() + TURN;
+                let turn = drain(replica, bodies, until, erased, &mut received)?;
                 if matches!(turn, Turn::Stranger) {
                     with.go_on_as_new_device(replica, true, bodies)?;
                 }
@@ -1527,7 +1539,7 @@ impl Engine {
             left += u64::from(!applied);
         }
         // What waited may build on one of them.
-        self.drain(space, trust, report)?;
+        self.drain(space, trust, Erased::Last, report)?;
         Ok(left)
     }
 
@@ -1750,7 +1762,11 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         let id = space.manifest().id.clone();
-        for snapshot in transport.snapshots(&id)? {
+        let snapshots = transport.snapshots(&id)?;
+        if space.sync_value(CURSOR)?.is_none() {
+            self.learn_purges(space, transport, trust, &snapshots)?;
+        }
+        for snapshot in snapshots {
             let Some((cursor, update)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
@@ -1810,9 +1826,76 @@ impl Engine {
             let now = space.sync_value(CURSOR)?.unwrap_or_default();
             let cursor = transport.join_cursors(&now, &cursor);
             space.set_sync_value(CURSOR, Some(&cursor))?;
-            self.drain(space, trust, report)?;
+            self.drain(space, trust, Erased::Wait, report)?;
         }
         Ok(())
+    }
+
+    /// Notes which nodes are over before a space that has just joined takes what the others wrote,
+    /// so the text of one erased by then never gets here: the updates and the snapshots of before
+    /// still have it. Only of nodes this device knows nothing of: what it has of any other goes to
+    /// Recently Deleted, with all that is still to come. What this looks at is asked for again.
+    fn learn_purges(
+        &mut self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        trust: &Trust,
+        snapshots: &[SealedSnapshot],
+    ) -> Result<()> {
+        let id = space.manifest().id.clone();
+        let mut found = Vec::new();
+        let mut cursor = String::new();
+        for snapshot in snapshots {
+            let Some((at, update)) = open_snapshot(&id, snapshot, trust) else {
+                continue;
+            };
+            let covers = update.covers.iter();
+            let covers: Vec<_> = covers
+                .filter_map(|(d, seq)| {
+                    Some((id_of(update.devices.get(*d as usize)?).to_owned(), *seq))
+                })
+                .collect();
+            let at = transport.cursor_of(&covers).unwrap_or(at);
+            cursor = transport.join_cursors(&cursor, &at);
+            found.extend(only_purges(update));
+        }
+        loop {
+            self.go_on()?;
+            let page = transport.pull(&id, &cursor, PULL_COUNT)?;
+            for update in page.updates.iter().chain(&page.variants) {
+                if let Ok(payload) = check(&id, update, trust)
+                    && let Ok(update) = Update::decode(&payload)
+                {
+                    found.extend(only_purges(update));
+                }
+            }
+            if !page.more || page.updates.is_empty() || page.cursor == cursor {
+                break;
+            }
+            cursor = page.cursor;
+        }
+        if found.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, with, bodies| {
+            with.queue_changes(replica, bodies)?;
+            for mut update in found {
+                for group in &mut update.groups {
+                    let mut unknown = Vec::new();
+                    for op in std::mem::take(&mut group.ops) {
+                        if let Op::Field { id, .. } = &op
+                            && !replica.knows(id)?
+                        {
+                            unknown.push(op);
+                        }
+                    }
+                    group.ops = unknown;
+                }
+                update.groups.retain(|group| !group.ops.is_empty());
+                replica.apply(&update, bodies)?;
+            }
+            Ok(())
+        })
     }
 
     fn snapshot_if_due(
@@ -2184,6 +2267,20 @@ fn drop_purges(update: &mut Update) {
     update.groups.retain(|g| !g.ops.is_empty());
 }
 
+/// What an update says of the notes erased for good, if it says anything.
+fn only_purges(mut update: Update) -> Option<Update> {
+    if !has_purges(&update) {
+        return None;
+    }
+    update.after.clear();
+    update.covers.clear();
+    for group in &mut update.groups {
+        group.ops.retain(is_purge);
+    }
+    update.groups.retain(|g| !g.ops.is_empty());
+    Some(update)
+}
+
 /// Checks a snapshot and decrypts it: its cursor and its content.
 fn open_snapshot(
     space: &str,
@@ -2523,13 +2620,26 @@ fn split(update: Update) -> Vec<Update> {
     out
 }
 
+/// When the updates that say that a note is over are applied. What others wrote in it before they
+/// knew counts only if it comes first: it may be nowhere else by now.
+#[derive(Clone, Copy, PartialEq)]
+enum Erased {
+    /// Not yet: there is more to ask the carrier for.
+    Wait,
+    /// After everything else that can be applied.
+    Last,
+}
+
 /// Applies the waiting updates whose turn has come, until `until`.
 fn drain(
     replica: &mut Replica<'_>,
     bodies: &mut LoroBodies,
     until: Instant,
+    erased: Erased,
     count: &mut u64,
 ) -> Result<Turn> {
+    // Whether one with purges may be next.
+    let mut last = false;
     loop {
         let mut moved = false;
         for waiting in replica.waiting()? {
@@ -2553,6 +2663,9 @@ fn drain(
                     }
                     ready &= replica.applied_of(device)? >= *seq;
                 }
+                if !last && has_purges(&update) {
+                    continue;
+                }
                 // One that builds on changes that are not here waits, whatever the numbers say.
                 if !ready || !replica.apply(&update, bodies)? {
                     continue;
@@ -2564,9 +2677,13 @@ fn drain(
             if Instant::now() >= until {
                 return Ok(Turn::More);
             }
+            if last {
+                break;
+            }
         }
-        if !moved {
+        if !moved && (last || erased == Erased::Wait) {
             return Ok(Turn::Done);
         }
+        last = !moved;
     }
 }

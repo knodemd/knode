@@ -368,6 +368,10 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
   is in the history of its device only, and in Recently Deleted there if the note is erased elsewhere.
 - A title changed on two devices at once keeps the last one.
 - A note erased while the space does not sync says nothing to the others, and comes back when it does.
+- A folder that brings the text of a node before the purge that ended it, in separate rounds, puts that node
+  in Recently Deleted of a new device of its person.
+- What others wrote in a node, and arrives after the purge or waits for an update that does not come, is not
+  in the copies of the devices that did not have it.
 - A device that was away applies the updates of a node before the purge that ends it, and so may put in Recently
   Deleted a node its person never saw.
 - A computer cloned whole, disk and file numbers included, as with a copy of a virtual machine,
@@ -382,7 +386,11 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 
 - The history inside a Loro document is never trimmed: it would need to know that every device,
   also one that has been away for a year, has seen it.
-- Text that was purged stays, encrypted, in the updates of the carrier until they are dropped.
+- Text that was purged stays, encrypted, in the updates and the snapshot of the carrier until they are
+  dropped, and whoever comes into a space gets every key of it. Knode never shows that text, but a changed
+  client of someone who came in after the purge, or of anyone in the space, can read it for as long as the
+  carrier has it. Hiding it from them takes a carrier that drops the updates a snapshot covers, or keys of
+  before that newcomers do not get.
 - A title changed on one device while another writes a new `[[old title]]` leaves that link
   unresolved.
 - Whoever leaves by themselves says their own last numbers.

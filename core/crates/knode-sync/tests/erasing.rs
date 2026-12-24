@@ -57,6 +57,73 @@ fn a_note_erased_from_recently_deleted_is_told() {
     assert_eq!(trash(&phone).len(), 1);
 }
 
+/// The text is still in the updates, or in a snapshot, of before.
+#[test]
+fn a_device_that_joins_never_gets_what_was_erased() {
+    for snapshot in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut mac, mut phone, _) = two(dir.path());
+        let id = mac.note("Bank", "password hunter2");
+        settle(&mut mac, &mut phone);
+        if snapshot {
+            let carrier = mac.carrier();
+            mac.engine.compact(&mut mac.space, &carrier).unwrap();
+        }
+        erase(&mut mac, &id);
+        settle(&mut mac, &mut phone);
+        let mut pad = joins(dir.path(), &mac, "Pad");
+        pad.sync();
+        assert_eq!(trash(&pad), []);
+        assert!(!holds(&pad.space, "hunter2"), "snapshot {snapshot}");
+        assert!(pad.space.sync_kept().unwrap().is_empty());
+        settle(&mut mac, &mut pad);
+        assert_eq!(texts(&mac), texts(&pad));
+    }
+}
+
+/// meanwhile, goes to Recently Deleted.
+#[test]
+fn a_copy_of_before_joining_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    phone.write(&plan, "Written while off");
+    erase(&mut mac, &plan);
+    mac.sync();
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!(trash_with(&phone, "Written while off"), 1);
+}
+
+/// The author of the last words is gone, and the news that the note is over comes with them.
+#[test]
+fn what_only_the_carrier_has_comes_before_the_purge() {
+    // The order depends on the ids of the devices.
+    for _ in 0..8 {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut mac, mut phone, plan) = two(dir.path());
+        let mut pad = joins(dir.path(), &mac, "Pad");
+        pad.sync();
+        settle(&mut mac, &mut pad);
+        settle(&mut mac, &mut phone);
+        phone.write(&plan, "One. Two. A WEEK");
+        phone.sync();
+        erase(&mut mac, &plan);
+        mac.sync();
+        copy(&phone.folder, &pad.folder);
+        copy(&mac.folder, &pad.folder);
+        pad.sync();
+        assert_eq!(trash_with(&pad, "A WEEK"), 1);
+    }
+}
+
+fn space_of(dir: &Path, phrase: &str, name: &str, title: &str) -> Device {
+    let space = Space::create(dir.join(format!("{name}.knode")), title).unwrap();
+    let mut device = Device::new(dir, phrase, name, space);
+    device.sync();
+    device
+}
+
 /// is about everything the first one had seen too.
 #[test]
 fn a_note_deleted_and_brought_back_while_off_can_be_deleted_again() {
