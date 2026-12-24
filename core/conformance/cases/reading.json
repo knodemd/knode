@@ -119,5 +119,10 @@
   {"sql": "SELECT kind FROM links", "rows": [["made-with"]]},
   {"sql": "SELECT kind, name FROM views", "rows": [["timeline", "Weeks"]]},
   {"file": "notes.txt", "exists": true}
+]},
+{"id": "read-beside-sync", "spec": "5.10", "about": "What sync keeps is not content: a reader finds everything in the other tables", "space": "schema-6", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000002", "want": {"title": "Roadmap", "tags": []}},
+  {"op": "search", "query": "deploy", "want": {"nodes": ["01M5TZQ9000000000000000006"]}}
 ]}
 ]

@@ -133,5 +133,15 @@
   {"sql": "SELECT updated_at, (SELECT count(*) FROM history), (SELECT count(*) FROM changes) FROM nodes", "rows": [["${before}", 1, 1]]},
   {"op": "remove-property", "id": "${a}", "key": "mood"},
   {"sql": "SELECT count(*) FROM properties", "rows": [[0]]}
+]},
+{"id": "reference-is-text", "spec": "7.6, 18.1", "about": "A reference to another space is no link of this one, and its kind is reserved", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "body": "See [[knode:01M5TZQ9000000000000000050/01M5TZQ9000000000000000051|the budget]].", "as": "a"},
+  {"op": "create-node", "title": "B", "as": "b"},
+  {"sql": "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM unresolved_links)", "rows": [[0, 0]]},
+  {"op": "search", "query": "budget", "want": {"nodes": ["${a}"]}},
+  {"op": "search", "query": "01M5TZQ9000000000000000051", "want": {"nodes": []}},
+  {"op": "link", "from": "${a}", "kind": "refers-to", "to": "${b}", "error": "invalid"},
+  {"op": "set-link-kind", "kind": "refers-to", "label": "refers to", "inverse_label": "referred to by", "direction": "directed", "description": "", "error": "invalid"}
 ]}
 ]

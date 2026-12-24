@@ -23,6 +23,12 @@
 {"id": "wiki-links-in-code", "spec": "6", "about": "In code they are text, and an empty destination is not a link", "steps": [
   {"op": "markdown", "text": "`[[Roadmap]]`\n\n```\n[[Roadmap]]\n```\n\n[[]]\n", "want": {"links": []}}
 ]},
+{"id": "references", "spec": "7.6, 8", "about": "The plain text of a reference to another space is what its author wrote, never the ids", "steps": [
+  {"op": "markdown", "text": "See [[knode:01M5TZQ9000000000000000050/01M5TZQ9000000000000000051|the budget]].", "want": {"plain": "See the budget."}},
+  {"op": "markdown", "text": "See [[knode:01M5TZQ9000000000000000050/01M5TZQ9000000000000000051]].", "want": {"plain": "See …."}},
+  {"op": "markdown", "text": "| A |\n|---|\n| [[knode:01M5TZQ9000000000000000050/01M5TZQ9000000000000000051\\|the budget]] |\n", "want": {"plain": "A\nthe budget"}},
+  {"op": "markdown", "text": "`[[knode:01M5TZQ9000000000000000050/01M5TZQ9000000000000000051|the budget]]`", "want": {"plain": "the budget"}}
+]},
 {"id": "chunks-small", "spec": "19.3", "about": "Whole sections are packed together; empty text has one empty chunk", "steps": [
   {"op": "chunks", "text": "# A\n\none\n\n## B\n\ntwo", "want": {"chunks": [{"start": 0, "end": 11, "heading": "A"}]}},
   {"op": "chunks", "text": "", "want": {"chunks": [{"start": 0, "end": 0, "heading": ""}]}}
