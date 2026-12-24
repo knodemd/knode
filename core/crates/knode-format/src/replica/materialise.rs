@@ -10,8 +10,10 @@ use super::state::{
     shared_view_settings, value_field,
 };
 use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, keys, store};
-use crate::others::{folder_capture, folder_chosen, folder_unasked, has_others};
+use super::{
+    Bodies, Entity, Group, Op, Replica, Source, Update, Who, account_of, is_device, keys, store,
+};
+use crate::others::{ask_again, folder_capture, folder_chosen, folder_unasked, has_others};
 use crate::space::{
     Content, DELETED_PROPERTIES, Fields, Write, add_change_with_detail, apply_fields, delete_in,
     insert_link, insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
@@ -20,6 +22,7 @@ use crate::space::{
 use crate::types::ChangeOp;
 use crate::{
     ChangeId, Error, FolderCapture, NodeId, Result, Timestamp, actions, link_kinds, property_keys,
+    setting_keys,
 };
 
 /// The row in `changes` for what is being applied, made when something is first written.
@@ -32,19 +35,40 @@ impl Replica<'_> {
     /// Merges an update of another device and writes the result, with history rows by its
     /// authors. Local changes must have been captured first, in the same transaction. Returns
     /// `false`, and changes nothing, when it builds on changes that are not here.
-    pub fn apply(&mut self, update: &Update, bodies: &mut dyn Bodies) -> Result<bool> {
+    ///
+    /// An update says only what its signer may: the choices about capture of their own account.
+    pub fn apply(
+        &mut self,
+        update: &Update,
+        source: Source<'_>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         if !self.captured {
             return Err(Error::Invalid(
                 "the changes made here must be captured before others are applied".into(),
             ));
         }
+        let signer = match source {
+            Source::Update(device) => Some(device),
+            Source::Snapshot => None,
+        };
+        self.apply_from(update, signer, bodies)
+    }
+
+    fn apply_from(
+        &mut self,
+        update: &Update,
+        signer: Option<&str>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         self.tx.execute_batch("SAVEPOINT apply")?;
         let name = (self.name.clone(), self.renamed.clone());
         let purged = (self.purged_blobs.len(), self.purged_nodes.len());
         self.pending = false;
         for group in &update.groups {
             let mut touched = BTreeSet::new();
-            for op in &group.ops {
+            let may = |op: &&Op| signer.is_none_or(|device| may_say(op, account_of(device)));
+            for op in group.ops.iter().filter(may) {
                 touched.extend(self.merge(op, &update.devices, bodies)?);
             }
             if self.pending {
@@ -626,6 +650,11 @@ impl Replica<'_> {
             return Ok(());
         }
         self.change(log)?;
+        // Without a value it is on.
+        let on = |value: &Option<String>| value.as_ref().is_none_or(|v| v == "on");
+        if key == setting_keys::CAPTURE_ENABLED && on(&shown) != on(&now) {
+            ask_again(&self.tx)?;
+        }
         match shown {
             Some(value) => self.tx.execute(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -687,8 +716,13 @@ impl Replica<'_> {
                 |capture: &str| held.is_some_and(|h| h.v == capture_choice(capture, &path, &rules));
             // Off as the person said, whatever the folder takes now.
             let off = held.is_some_and(|h| h.v[0] == "off");
-            // With other people in the space, what arrives never turns it on here.
-            let on = is("on") && (!others || was_on);
+            // With other people in the space, what arrives never turns it on here, nor makes it
+            // take more.
+            let same = || {
+                now.text("rules")
+                    .is_some_and(|now| takes_no_more(&now, &rules))
+            };
+            let on = is("on") && (!others || (was_on && same()));
             let unasked = !on && !off;
             let capture = if on { "on" } else { "off" };
             let known = now.alive
@@ -989,6 +1023,36 @@ impl Replica<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// Whether a folder with the rules `then` takes nothing it did not take with the rules `now`.
+fn takes_no_more(now: &str, then: &str) -> bool {
+    let left_out = |rules: &str| -> Value {
+        let rules: Value = serde_json::from_str(rules).unwrap_or_default();
+        rules["exclude"].clone()
+    };
+    let (now, then) = (left_out(now), left_out(then));
+    now == then
+        || match (now.as_array(), then.as_array()) {
+            (Some(now), Some(then)) => now.iter().all(|pattern| then.contains(pattern)),
+            (None, _) => now.is_null(),
+            _ => false,
+        }
+}
+
+/// Whether an account may say this in an update: what a person wants captured, only they say.
+fn may_say(op: &Op, account: &str) -> bool {
+    match op {
+        Op::Field {
+            entity: Entity::Setting | Entity::Folder,
+            field,
+            ..
+        } => match field.split_once(':') {
+            Some(("v" | "capture", whose)) => whose == account,
+            _ => true,
+        },
+        _ => true,
     }
 }
 

@@ -16,7 +16,9 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use knode_format::replica::{Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Update, Waiting};
+use knode_format::replica::{
+    Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Source, Update, Waiting,
+};
 use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
 
@@ -1571,7 +1573,7 @@ impl Engine {
                 let Ok(update) = Update::decode(&payload) else {
                     return Ok(false);
                 };
-                let applied = replica.apply(&update, bodies)?;
+                let applied = replica.apply(&update, Source::Update(&device), bodies)?;
                 if applied {
                     replica.set_value(&key, Some("1"))?;
                 }
@@ -1849,7 +1851,7 @@ impl Engine {
             for part in split(update).into_iter().filter(|_| new) {
                 whole = self.write(space, trust, |replica, with, bodies| {
                     with.queue_changes(replica, bodies)?;
-                    Ok(replica.apply(&part, bodies)?)
+                    Ok(replica.apply(&part, Source::Snapshot, bodies)?)
                 })?;
                 if !whole {
                     break;
@@ -2654,7 +2656,7 @@ fn drain(
                     ready &= replica.applied_of(device)? >= *seq;
                 }
                 // One that builds on changes that are not here waits, whatever the numbers say.
-                if !ready || !replica.apply(&update, bodies)? {
+                if !ready || !replica.apply(&update, Source::Update(&waiting.device), bodies)? {
                     continue;
                 }
                 *count += 1;

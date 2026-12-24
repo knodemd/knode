@@ -30,7 +30,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
 pub use wire::MAX_CLOCK;
-pub use wire::{Entity, Group, Op, Update, Who, is_device};
+pub use wire::{Entity, Group, Op, Source, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
 use crate::error::READ_ONLY;

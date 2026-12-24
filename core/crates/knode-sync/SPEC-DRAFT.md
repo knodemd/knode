@@ -23,7 +23,7 @@ and then by the value.
 | Attachments | A set of (name, SHA-256). Two files of one name are both kept: the first added has the name, and the other gets ` (<8 digits of its hash>)` before the extension |
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
-| Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
+| Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree. In an update of any other account these fields are ignored (below) |
 | Purge | The field `purged` with the value `true`, never taken back: the node is over on every device (1.3). A purge with any other value is not one. Only owners and admins purge once a space has other people; one in an update or a snapshot of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
@@ -105,9 +105,10 @@ another peer. So no two operations have one name.
 
 ### Capture in a space with other people
 
-What arrives by sync never turns capture on. When a space has other people, by bringing it or
+What arrives by sync never turns capture on. Once it is turned off, on any device of the person, each of
+their devices asks again: only its person turns it on there, and then it takes what comes after that. When a space has other people, by bringing it or
 because the first one is invited or comes in, capture is off on each device until its person turns
-it on there, for the space and for each folder. A folder that someone else changes so that it would
+it on there, for the space and for each folder. A folder that is changed anywhere else so that it would
 take more is asked for again. Connectors and other sources belong to one device, and are paused there
 when the first person comes in.
 

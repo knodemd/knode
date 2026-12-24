@@ -3,7 +3,8 @@
 //! Capture and the connectors write what a person does on their computer. In a space of their own
 //! that is what they asked for. In one with other people it would send them conversations nobody
 //! meant to share, so there it stays off on each device until the person of that device turns it
-//! on, and then takes only what comes after.
+//! on, and then takes only what comes after. Once it is turned off, on any of their devices, only
+//! the person of this one turns it on here again.
 //!
 //! Two settings say so. They are about one device and never travel: `capture.others`, and
 //! `capture.folder.<id>` for a folder. Both stay when the space stops syncing.
@@ -51,6 +52,16 @@ fn set(conn: &Connection, key: &str, value: Option<&str>) -> Result<()> {
 /// Whether other people have the space.
 pub(crate) fn has_others(conn: &Connection) -> Result<bool> {
     Ok(get(conn, OTHERS)?.is_some())
+}
+
+/// Notes that whether conversations are captured is not as it was: with other people in the space,
+/// the person of this device has to turn capture on again, here, and then only what comes after is
+/// taken.
+pub(crate) fn ask_again(conn: &Connection) -> Result<()> {
+    if has_others(conn)? {
+        set(conn, OTHERS, Some(ASK))?;
+    }
+    Ok(())
 }
 
 /// Notes that the capture of a folder was changed here, from `before`.

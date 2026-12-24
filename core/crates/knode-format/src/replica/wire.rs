@@ -12,6 +12,15 @@ const VERSION: u8 = 1;
 /// by an honest edit.
 pub const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
 
+/// How an update came, which says what it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source<'a> {
+    /// In an update signed by the account of this device, whose name is `<account>.<device>`.
+    Update(&'a str),
+    /// In a snapshot: the state as someone else had it.
+    Snapshot,
+}
+
 /// Whether a text names a device: its ULID, after the account it belongs to and a dot when it has
 /// one. A device of someone else with the same ULID is another device.
 pub fn is_device(text: &str) -> bool {

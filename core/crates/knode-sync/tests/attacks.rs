@@ -1189,3 +1189,90 @@ fn a_note_erased_too_late_is_back_on_every_device() {
         assert!(device.body(&unsent).is_some(), "{name}");
     }
 }
+
+/// Only a person says what of theirs is captured, and a space with other people takes nothing
+/// again until they say so on that device.
+#[test]
+fn nobody_turns_the_capture_of_someone_else_on() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let key = setting_keys::CAPTURE_ENABLED;
+    let ada = mac.who.clone();
+    let consent = |mac: &mut Device| {
+        let on = mac.space().setting(key).unwrap().is_none_or(|v| v == "on");
+        on && mac.space().capture_among_others().unwrap() == Some(true)
+    };
+    let mine = format!("v:{}", garden.ada.account());
+    let on = |space: &mut Space| {
+        space.set_setting(key, Some("on"), &ada).unwrap();
+        space.allow_capture_among_others().unwrap();
+    };
+    on(mac.space());
+    mac.sync();
+    assert!(consent(&mut mac));
+    // Nor off: it is hers.
+    let off = field(Entity::Setting, key, &mine, held("off".into()), soon());
+    garden.send(&mut laptop, vec![off]);
+    mac.sync();
+    assert!(consent(&mut mac));
+
+    mac.space().set_setting(key, Some("off"), &ada).unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    for value in [held("on".into()), None] {
+        let clock = soon() + (5000 << 16);
+        let field = field(Entity::Setting, key, &mine, value, clock);
+        garden.send(&mut laptop, vec![field]);
+        mac.sync();
+        assert!(!consent(&mut mac));
+    }
+    // In a snapshot nothing tells whose it was, and it does not turn it on either.
+    let sql = "UPDATE sync_fields SET value = ?2, clock = ?3 WHERE field = ?1";
+    raw(&mut laptop)
+        .execute(
+            sql,
+            rusqlite::params![mine, held("on".into()), soon() as i64],
+        )
+        .unwrap();
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    mac.compact();
+    assert!(!consent(&mut mac));
+
+    // On another device of hers it is only for that one.
+    on(phone.space());
+    phone.sync();
+    mac.sync();
+    assert!(consent(&mut phone) && !consent(&mut mac));
+    on(mac.space());
+    assert!(consent(&mut mac));
+}
+
+/// A folder of a project takes no more because of what someone else wrote in the choice of its
+/// person.
+#[test]
+fn nobody_makes_the_folder_of_someone_else_take_more() {
+    let Some((garden, [mut mac, _, mut laptop, _])) = garden() else {
+        return;
+    };
+    let ada = mac.who.clone();
+    let spec = |rules| knode_format::FolderSpec {
+        id: None,
+        kind: "project".into(),
+        path: "~/garden".into(),
+        capture: true,
+        rules,
+    };
+    let narrow = serde_json::json!({ "exclude": ["private/**"] });
+    let made = mac.space().set_folder(&spec(narrow), &ada).unwrap();
+    settle(&mut [&mut mac, &mut laptop]);
+    assert!(mac.space().folder(&made.id).unwrap().unwrap().capture);
+    let choice = serde_json::json!(["on", "~/garden", null]);
+    let mine = format!("capture:{}", garden.ada.account());
+    let ops = vec![
+        field(Entity::Folder, &made.id, "rules", held("{}".into()), soon()),
+        field(Entity::Folder, &made.id, &mine, held(choice), soon()),
+    ];
+    garden.send(&mut laptop, ops);
+    mac.sync();
+    assert!(!mac.space().folder(&made.id).unwrap().unwrap().capture);
+}
