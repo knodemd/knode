@@ -137,7 +137,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `onboarding.apply_into` | `space`, `plan` (a reviewed `knode onboard analyze` plan), `by` | The onboarding receipt. Applies the plan into this space instead of a new one, only while `space.set_up` is `false`: the source is checked against the plan, the plan is rehearsed in a throwaway space, then its documents, a `project` node per project with the documents `part-of` it and `onboarding.json` are written into the space, and `capture.enabled` is set to `off`. What the space held stays. Fails with `invalid` when the space is set up, the source changed or a note of the source has the id of a node already in the space, and then writes nothing. People only. |
 | `space.rename` | `space`, `name`, `by` | Space info, with the new name. Changes `name` in `manifest.json`; the package keeps its folder name. People only. |
 | `settings.get` | `space` | Every setting of the space, by key: `{ "space.id": "01K8…", "space.icon": "🌱" }`. A key left out has its default. Agents never get the settings of sources (`source.<id>`), whose exclusions name chats and mailboxes; `changes` and `change` give agents those changes without their values. |
-| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off or waiting for setup also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
+| `settings.set` | `space`, `key`, `value` (`null` for the default), `by` | Every setting, as `settings.get`. `space.icon` is one emoji; `capture.enabled`, `recordings.summaries` and `photos.location` are `on` or `off`, all stored as the person's choice (`null` puts back the default, stored as no value); `photos.location` set to `off` removes the location of every photo of the space (see Photos); turning capture on for a space whose capture was off, waiting for setup or waiting for a yes among other people also records the time in `capture.since` (below). Other keys fail with `invalid`; the live Markdown folder is changed with `markdown.folder.set`. People only. |
 | `folders.list` | `space` | The folders that feed the space, oldest first. See below. |
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
@@ -159,7 +159,7 @@ epoch, in UTC. The shapes of nodes, links, history entries and search hits are t
 | `change` | `space`, `id` (a change id) | `{ "change", "versions", "links" }`: the change, the versions of nodes it wrote and the links it made or removed, or `null`. |
 | `undo` | `space`, `change`, `force`? (default `false`), `by` | The new change that undoes it. Fails with `undo_conflict` when later changes touched the same nodes or links, unless `force` is set; confirm with the person before forcing. |
 | `restore` | `space`, `id`, `version` (the `seq` of a row of its history), `by` | The node as it is now. Also recovers a deleted node: restore it to its `delete` version. |
-| `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge. |
+| `purge` | `space`, `id`, `by` | The change that records it. Erases the node and every version of it for good. Only a person can purge, and in a space with other people only its owner and admins: anyone else deletes the node instead. |
 | `project.move` | `space`, `to` (the space it moves to), `project`, `dry_run`? (default `false`), `by` | With `dry_run`, the preview and nothing written: `{ "project", "from", "to", "projects", "notes", "versions", "attachments", "attachment_bytes", "links_kept", "crossing", "folders", "stays", "conflicts" }`. Otherwise `{ "preview", "from_change", "to_change" }`: the project, every project `part-of` it at any depth and every node `part-of` any of them move to `to` with their ids, history (who made each version, and when), tags, properties, attachments, Loro documents, the links among them and the project folders that hold them, in one `project.move` change in each space. Links to nodes that stay do not cross spaces (`crossing` lists them): typed links are removed, `[[links]]` stay as their text. Canvases stay. Fails with `invalid` when `conflicts` is not empty, and with `invalid_params` when `to` is `space`. Sends `changed` for every node in both spaces and `space` (`folders`) for both. People only. |
 | `project.move.undo` | `space`, `change` (the `project.move` change in `space`), `other` (the other space of the move), `by` | `{ "project", "from", "to", "from_change", "to_change", "nodes" }`, with both `undo` changes. Puts the nodes, links, properties and folders back in the space they left and removes them, with what they brought, from the space they went to. Fails with `undo_conflict` when they changed since in either space (move the project back instead) and with `already_undone`. `undo` refuses a `project.move` change, which must be undone in both spaces at once. People only. |
 | `vault.export` | `space`, `dir` (absolute) | `{ "written", "unchanged", "removed", "files" }`. Writes the space to `dir` as Markdown files; see below. |
@@ -224,7 +224,9 @@ Space info is:
 ```
 
 `waits_for_setup` is true while the space is new and takes no captured conversations until it is
-set up, although its `capture.enabled` is not off.
+set up, although its `capture.enabled` is not off. `capture_asks` is true when other people have the
+space and capture is off on this device until its person turns it on (`settings.set`
+`capture.enabled` `on`), whatever the setting says elsewhere.
 
 ### Link kinds, views, canvases and attachments
 
@@ -574,6 +576,14 @@ only conversations started at or after it: "from now on" does not bring every ea
 the wait ends any other way (onboarding, a folder, a note), earlier sessions are caught up as
 before.
 
+In a space other people have, a person is asked first, on each device: it takes nothing until they turn
+capture on, and then only conversations started since. A folder of it takes nothing until they add it
+or change it themselves, on this device. A folder that has not been agreed to, or whose space can only
+be read, is left out of the matching above, so what is done there goes where it would without it.
+Bringing a space never sends anything. The first invitation stops capture and pauses the connectors of
+the space until the person turns them on again. If one space refuses a conversation, the others still
+get theirs.
+
 The service knows the spaces named in `$KNODE_HOME/config.toml` (`default_space` and `spaces`,
 which `knode init` and the app keep) and every space it has open. It reads the file and the
 folders of those spaces when it starts, again every few seconds, and at once when a client
@@ -893,7 +903,7 @@ computer. A device has one carrier at a time, for all its spaces.
 
 | Method | Params | Result |
 |---|---|---|
-| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "error_kind"?, "role"?, "synced_at"?, "to_send", "waiting", "missing", "missing_files", "refused"?, "people_waiting", "kept_here" }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, or some were refused), `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again every 10 minutes. `role` is what the person may do: the copy of a `reader` refuses changes with the kind `read_only_space`. `people_waiting` counts who accepted an invitation and waits to be let in; `kept_here`, updates that nobody else gets because the person may only read the space now. `error_kind` is as `data.kind` of an error, below. |
+| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "error_kind"?, "role"?, "synced_at"?, "to_send", "waiting", "missing", "missing_files", "refused"?, "people_waiting", "kept_here", "kept_notes"?, "left_out", "snapshot_refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, or some were refused), `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again at once, after an hour, 6 hours and a day, and then only when something new is refused or who is in the space changes. It also names a note that is too large for the carrier. `role` is what the person may do: the copy of a `reader` refuses changes with the kind `read_only_space`. `people_waiting` counts who accepted an invitation and waits to be let in; `kept_here`, updates that nobody else gets because the person may only read the space now. `kept_notes` are `{ "id", "title" }` of notes made here with what someone had not seen when they erased a note for good; nobody else gets them until they are changed. `left_out` counts things that do not travel because another program wrote something Knode never would, such as a tag with a space. `snapshot_refused` says why the carrier does not take a snapshot; everything else is sent and received anyway. `error_kind` is as `data.kind` of an error, below. |
 | `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase", "status" }`: a new account and its recovery phrase, 24 words. Show it once and never keep it in a file. |
 | `sync.join` | `carrier`, `phrase` | The status, with the account of the phrase. |
 | `sync.phrase` | none | The recovery phrase. |
@@ -909,8 +919,9 @@ computer. A device has one carrier at a time, for all its spaces.
 | `sync.name` | `name`? | The name the others see, after changing it if there is a new one. |
 
 A long round, as the first one, leaves the space free every 300 ms for others to write. `sync.add`,
-`sync.remove` and `sync.stop` end the round that runs; if a carrier that does not answer keeps it for
-10 seconds they fail, and can be tried again. `sync-copies` in the Knode home tells the packages of
+`sync.remove` and `sync.stop` end the round that runs. If a carrier that does not answer keeps it for
+10 seconds, `sync.add` fails and can be tried again; the other two do not wait for it. A `sync.get` that
+ended before anything arrived can be asked for again: it goes on in the same empty package. `sync-copies` in the Knode home tells the packages of
 this device from their copies: without it they go on as new devices, and nothing is lost.
 
 An error of these methods has code -32040 and one of these in `data.kind`. For any other code of the
@@ -944,7 +955,7 @@ grant counts as `read`.
 | Method | Params | Result |
 |---|---|---|
 | `team.people` | `space` | The team: `{ "id", "role", "people": [{ "account", "name", "role"?, "waiting", "you" }] }`. `role` is the person's. Names come from the server and two may be the same; an account is unique. |
-| `team.invite` | `space`, `role`, `expires_in`? (seconds; a week) | `{ "link", "invite": { "id", "role", "created_by", "expires_at" } }`. The link lets one person in, once, and is not kept: it cannot be shown again. |
+| `team.invite` | `space`, `role`, `expires_in`? (seconds; a week) | `{ "link", "invite": { "id", "role", "created_by", "expires_at" }, "capture", "paused_sources"? }`. The link lets one person in, once, and is not kept: it cannot be shown again. `capture` is `off`, `stopped` (conversations were captured into the space, and this first invitation stopped that until the person turns it on again) or `on` (they said yes, and others read what is captured). `paused_sources` are the connectors it paused. |
 | `team.invites` | `space` | The invitations nobody has used. |
 | `team.cancel_invite` | `space`, `id` | The invitations left. |
 | `team.look` | `link` | `{ "server", "invited"? }`, where `invited` is `{ "space", "role", "account", "name", "expires_at" }` with who invites. Without it, sync is off: asking the server takes an account. |

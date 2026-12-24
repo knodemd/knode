@@ -12,7 +12,8 @@ program that does not sync ignores them: triggers, there only while the space sy
 `sync_dirty` every row it changes. An older version of Knode refuses a space of schema version 6, as with every migration.
 
 Every write has a **clock**: `milliseconds since 1970 << 16 | counter`, never lower than any clock
-the device has seen, and at most the year 2200. Ties are broken by the name of the device (1.1),
+the device has seen, and at most the year 2200: a device whose clock is past that does not sync, and
+a clock that reaches it stays there. Ties are broken by the name of the device (1.1),
 and then by the value.
 
 | Kind of data | Rule |
@@ -22,7 +23,8 @@ and then by the value.
 | Attachments | A set of (name, SHA-256). Two files of one name are both kept: the first added has the name, and the other gets ` (<8 digits of its hash>)` before the extension |
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
-| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. An export that has the node brings it back under another id, the same on every device |
+| Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
+| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. It says what its author had seen of the text, `{"seen": [version vectors]}`. A device with edits of its own person that are not in there keeps them as a new note, which nobody else gets until it is changed. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
@@ -54,11 +56,20 @@ joins last never wins by being last. A device takes in first what the carrier ha
 | | Why |
 |---|---|
 | Embeddings, the full-text index, `mentions` and unresolved links | Every device makes them from the content |
+| `capture.others`, `capture.folder.<id>`, `capture.since` | What the person of this device agreed to capture into a space with other people, and since when |
 | Agents, their keys and their access | They are of one device. Another one starts with none |
 | `embedding.model`, `markdown.folder`, `storage.warn_at`, options and cursors of recordings, photos, calendar and other sources | About one device: two that read the same source would add everything twice |
 | Folders under an absolute path, and folders of agents and notes | The path means nothing elsewhere. `project` folders under `~` travel |
 | The part of a canvas that is in view | It would move under the person |
 | `sync/nodes` | The editing documents of one device; bodies travel as in the table |
+
+### Capture in a space with other people
+
+What arrives by sync never turns capture on. When a space has other people, by bringing it or
+because the first one is invited or comes in, capture is off on each device until its person turns
+it on there, for the space and for each folder. A folder that someone else changes so that it would
+take more is asked for again. Connectors and other sources belong to one device, and are paused there
+when the first person comes in.
 
 ### History
 
@@ -86,6 +97,14 @@ text is larger.
 A space is up to date only when, for every device, all the updates the carrier knows of (the highest
 number of a file, or of what a snapshot covers) are applied. Anything else is told as waiting or
 missing.
+
+What one person writes in a body can be larger than an update. It goes as several Loro changes of the
+same body, of 2 MiB at most, in an order in which each builds only on earlier ones. What cannot be cut,
+such as a title or one property, goes whole; if the carrier does not take it, the note is named to the
+person and is tried again.
+
+An update that was refused is asked for again at once, and after an hour, 6 hours and a day, and then no more
+until something new is refused or who is in the space changes.
 
 ## 3. Keys and bytes
 
@@ -165,6 +184,10 @@ contains, and merging it is the same as applying that. A device that is behind i
 applies it, also when nothing later of that device is left. A new device starts from the snapshots
 there are and goes on from their cursor. Only what is inside the signed bytes is believed.
 
+A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
+another: a new one never covers less. If the carrier does not take a snapshot, the updates go on and it
+is tried again after an hour.
+
 ### 3.5 Invitations
 
 A link is `https://<server>/i/<code>#<root>.<secret>`. What follows the `#` never goes to the server.
@@ -214,7 +237,11 @@ written and read back, but the last one of each device always stays.
 Its protocol is `PROTOCOL.md` in the repository of the server. Each space of each device is a device
 there, signed in by the key of the person. When the server was put back from a backup, which a new
 `restored_at` or a last update older than the one sent shows, every device gives back the entries of
-the log, the updates, the files and a snapshot that the server lost. Whoever made a space brings it
+the log, the updates, the files and a snapshot that the server lost. What a device no longer has as
+updates it owes as a snapshot: it writes down which `(device, seq)` are missing there, and makes
+snapshots, each after merging the one of the server, until one covers them. After a restore every
+new snapshot is read too, because it may bring what no update brings any more. So the order in which
+devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
 
 ## 4.2 A carrier of an app

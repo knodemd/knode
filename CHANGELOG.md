@@ -35,6 +35,13 @@ belongs to, newest first.
   change.
 - **A link to one note**: `knode share note <note>` makes a link that shows it in a browser to whoever
   has it, with nothing to install. `knode share list` and `knode share stop` end it.
+- **Nothing of yours goes to others by accident**: in a space with other people, conversations are
+  captured only after each person says so on their own device, folder by folder. Inviting the first
+  person stops capture and connectors there, and says it, until you turn them on again.
+- **No work is lost when someone erases a note for good**: what they had not seen of your edits stays
+  with you as a new note. With other people in a space, only its owner and admins can erase for good.
+- Notes of any size sync, and one that a server does not take is named and does not stop the rest.
+- Someone who can only read a space goes on getting what others write in the live Markdown folder.
 - Agents go on writing during the first sync of a large space.
 - Attached files come when they are asked for: `knode sync fetch`. Two files with one name are both
   kept.
