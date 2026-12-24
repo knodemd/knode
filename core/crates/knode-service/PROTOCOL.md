@@ -975,6 +975,7 @@ server, `sync_` and the code.
 | `sync_other_carrier` | The space syncs through another carrier. |
 | `sync_not_let_in` | The person accepted an invitation, and nobody has let them in. |
 | `sync_log` | The server shows a log that breaks the rules or is not the one this device saw. Nothing is taken from it. |
+| `sync_update_needed` | A newer Knode made an entry of the log of the space. It waits until Knode is updated here. |
 | `sync_key` | A phrase or a key is wrong. |
 | `sync` | Anything else; the message says it. |
 
@@ -1205,7 +1206,7 @@ match on.
 | -32025 | `no_access` | macOS keeps Knode Service from reading another app's notes (Apple Notes, Bear). The message says how to turn on Full Disk Access for the app that runs Knode, or to import an export instead. |
 | -32030 | `unknown_version` | An edit was based on a version of a document the service does not have. Open it again with `doc.open`. |
 | -32031 | `missing_history` | Loro updates depend on edits the document does not have yet. Send them from an earlier version. |
-| -32040 | `sync`, `sync_unreachable`, `sync_unknown_account`, `sync_key`, `sync_log` | Sync is not set up, or its carrier cannot be reached or said no; the recovery phrase or a key is wrong; or the log that says who is in the space cannot be believed. |
+| -32040 | `sync`, `sync_unreachable`, `sync_unknown_account`, `sync_key`, `sync_log`, `sync_update_needed` | Sync is not set up, or its carrier cannot be reached or said no; the recovery phrase or a key is wrong; or the log that says who is in the space cannot be believed. |
 
 ```json
 {"jsonrpc":"2.0","id":7,"error":{"code":-32001,"message":"node 01K83N6V4W5D2XQJ0Y7RZ9T1AB not found","data":{"kind":"not_found"}}}

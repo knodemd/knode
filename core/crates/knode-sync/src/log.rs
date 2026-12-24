@@ -47,6 +47,13 @@ pub enum LogError {
     /// An entry is broken, does not follow the one before or is not signed by its actor.
     #[error("entry {0} of the log of the space is not genuine")]
     Broken(u64),
+    /// An entry follows one that is not the one before it here: another branch, or one that has not
+    /// arrived.
+    #[error("entry {0} of the log of the space does not follow the one before it")]
+    Apart(u64),
+    /// An entry of a kind this version does not know.
+    #[error("entry {0} of the log of the space was made by a newer Knode; update Knode to go on")]
+    Newer(u64),
     /// An entry does something its actor may not.
     #[error("entry {0} of the log of the space breaks a rule: {1}")]
     Rule(u64, &'static str),
@@ -281,15 +288,53 @@ fn role_of(number: u8) -> Option<Role> {
 /// The number, the hash of the one before, the actor and what it does.
 type Parsed = (u64, [u8; 32], String, Entry);
 
+/// The last kind of entry there is: a later one is of a newer version.
+const LAST_KIND: u8 = 5;
+
+/// What every entry begins with, of any version.
+pub(crate) struct Head {
+    n: u64,
+    /// The hash of the one before.
+    pub(crate) previous: [u8; 32],
+    pub(crate) actor: String,
+    kind: u8,
+}
+
+impl Head {
+    fn take(space: &str, r: &mut Reader<'_>) -> Option<Head> {
+        if r.take(LABEL.len())? != LABEL || r.text()? != space {
+            return None;
+        }
+        Some(Head {
+            n: u64::from_be_bytes(r.array()?),
+            previous: r.array()?,
+            actor: r.account()?,
+            kind: r.array::<1>()?[0],
+        })
+    }
+
+    pub(crate) fn of(space: &str, entry: &[u8]) -> Option<Head> {
+        Head::take(space, &mut Reader(entry))
+    }
+
+    pub(crate) fn is_newer(&self) -> bool {
+        self.kind > LAST_KIND
+    }
+}
+
+/// The hash the next entry says it follows.
+pub(crate) fn hash_of(entry: &[u8]) -> [u8; 32] {
+    Sha256::digest(entry).into()
+}
+
 fn parse(space: &str, message: &[u8]) -> Option<Parsed> {
     let mut r = Reader(message);
-    if r.take(LABEL.len())? != LABEL || r.text()? != space {
-        return None;
-    }
-    let n = u64::from_be_bytes(r.array()?);
-    let previous = r.array()?;
-    let actor = r.account()?;
-    let [kind] = r.array()?;
+    let Head {
+        n,
+        previous,
+        actor,
+        kind,
+    } = Head::take(space, &mut r)?;
     let entry = match kind {
         1 => Entry::Create {
             sign_key: r.array()?,
@@ -410,6 +455,19 @@ impl Log {
         Ok(log)
     }
 
+    /// As [`read`](Self::read), up to the first entry that does not follow the one before it.
+    /// Returns whether there is one.
+    pub(crate) fn read_together(space: &str, entries: &[Vec<u8>]) -> Result<(Log, bool)> {
+        let mut log = Log::read(space, entries.first())?;
+        for entry in &entries[1..] {
+            match log.push(entry) {
+                Err(LogError::Apart(_)) => return Ok((log, true)),
+                done => done?,
+            }
+        }
+        Ok((log, false))
+    }
+
     fn empty(space: &str) -> Log {
         Log {
             space: space.to_owned(),
@@ -486,11 +544,20 @@ impl Log {
             .checked_sub(64)
             .map(|at| bytes.split_at(at))
             .ok_or_else(|| broken.clone())?;
-        let (number, previous, actor, entry) =
-            parse(&self.space, message).ok_or_else(|| broken.clone())?;
-        if number != n || previous != self.head().hash {
+        let head = Head::of(&self.space, message).ok_or_else(|| broken.clone())?;
+        if head.n != n {
             return Err(broken);
         }
+        if head.previous != self.head().hash {
+            return Err(LogError::Apart(n));
+        }
+        if head.is_newer() {
+            // Only someone of the space says that there is something newer.
+            let signer = self.member(&head.actor).map(|m| m.sign_key);
+            let real = signer.is_some_and(|key| verify(&key, message, signature).is_ok());
+            return Err(if real { LogError::Newer(n) } else { broken });
+        }
+        let (_, _, actor, entry) = parse(&self.space, message).ok_or_else(|| broken.clone())?;
         let sign_key = match &entry {
             Entry::Create { sign_key, .. } | Entry::Join { sign_key, .. } => *sign_key,
             _ => {
@@ -1092,6 +1159,40 @@ mod tests {
         assert_eq!((log.ended(&who), log.ended(&ada.account_id())), (3, 0));
         assert!(log.held(&who, Role::Reader, 2) && !log.held(&who, Role::Editor, 2));
         assert!(log.held(&who, Role::Editor, 4) && !log.held(&who, Role::Reader, 1));
+    }
+
+    #[test]
+    fn a_newer_entry_and_one_of_elsewhere_are_not_broken() {
+        let ada = Person::generate();
+        let first = Log::create("space", &ada, &SpaceKey::generate());
+        let mut log = Log::read("space", [&first]).unwrap();
+        let entry = Entry::Epoch {
+            epoch: 2,
+            commit: [7; 32],
+        };
+        let signed = |person: &Person, mut bytes: Vec<u8>, kind: u8| {
+            bytes.truncate(bytes.len() - 64);
+            let at = LABEL.len() + 4 + "space".len() + 8 + 32 + 4 + 26;
+            assert_eq!(bytes[at], 5);
+            bytes[at] = kind;
+            bytes.extend_from_slice(&person.sign_entry(&bytes));
+            bytes
+        };
+        let next = write("space", log.head(), &ada, &entry);
+        assert_eq!(
+            log.push(&signed(&ada, next.clone(), 6)),
+            Err(LogError::Newer(2))
+        );
+        // Anyone can say it, and only someone of the space is believed.
+        let other = Person::generate();
+        assert_eq!(log.push(&signed(&other, next, 6)), Err(LogError::Broken(2)));
+        let elsewhere = Position {
+            n: 1,
+            hash: [9; 32],
+        };
+        let next = write("space", elsewhere, &ada, &entry);
+        assert_eq!(log.push(&next), Err(LogError::Apart(2)));
+        assert_eq!(log.entries().len(), 1);
     }
 
     #[test]

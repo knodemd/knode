@@ -5,6 +5,7 @@
 //! spaces/<space id>/space.json            who it belongs to, its encrypted name, its sealed key and
 //!                                         the first entry of its log
 //! spaces/<space id>/log/<n>               the other entries, one file each, never written again
+//! spaces/<space id>/cut/<n>-<mark>        an entry taken out of the log: it is of a branch that lost
 //! spaces/<space id>/keys/<epoch>-<id>     the sealed keys of later epochs
 //! spaces/<space id>/updates/<device>/     one file per update, <number>-<start of its SHA-256>
 //! spaces/<space id>/snapshots/<device>    everything up to a point, by the device that made it
@@ -51,6 +52,8 @@ const AWAY: &str = "away";
 const MIRROR: &str = ".mirror";
 const WANT: &str = "want";
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// No update is smaller: its account and a line feed, the epoch, the signature and a nonce.
+const LEAST: u64 = 26 + 1 + 4 + 64 + 24;
 /// How much is read at a time, unless a single update is bigger.
 const PAGE_BYTES: usize = 16 * 1024 * 1024;
 
@@ -175,6 +178,30 @@ fn whole_of(mark: &str, paths: &[PathBuf]) -> TransportResult<Option<Vec<u8>>> {
     Ok(None)
 }
 
+/// Whether a file of this device is as it wrote it. Its content is read when it was written after
+/// `checked`, or without one. A damaged one is removed.
+fn is_whole(path: &Path, mark: &str, checked: Option<SystemTime>) -> TransportResult<bool> {
+    let found = match fs::metadata(path) {
+        Ok(found) => found,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(unreachable(e)),
+    };
+    // Some disks only keep even seconds.
+    let since = checked.and_then(|at| at.checked_sub(Duration::from_secs(2)));
+    let old = since.is_some_and(|since| found.modified().is_ok_and(|at| at < since));
+    if old && found.len() >= LEAST {
+        return Ok(true);
+    }
+    let Some(bytes) = read(path)? else {
+        return Ok(false);
+    };
+    if mark_of(&bytes) == mark {
+        return Ok(true);
+    }
+    fs::remove_file(path).map_err(unreachable)?;
+    Ok(false)
+}
+
 /// The update in a file. One that is not ours counts as an update nobody signed.
 fn unpack(device: &str, seq: u64, bytes: &[u8]) -> SealedUpdate {
     let mut update = SealedUpdate {
@@ -260,6 +287,11 @@ impl FolderTransport {
 
     fn log_file(&self, space: &str, n: u64) -> TransportResult<PathBuf> {
         Ok(self.space(space)?.join("log").join(format!("{n:020}")))
+    }
+
+    fn cut_file(&self, space: &str, n: u64, entry: &[u8]) -> TransportResult<PathBuf> {
+        let name = format!("{n:020}-{}", mark_of(entry));
+        Ok(self.space(space)?.join("cut").join(name))
     }
 
     fn updates(&self, space: &str) -> TransportResult<BTreeMap<String, Files>> {
@@ -424,22 +456,47 @@ impl Transport for FolderTransport {
             if !write_new(&self.log_file(space, n)?, entry)? {
                 return Err(TransportError::LogConflict);
             }
+            // One that was taken out and is given back is not to be taken out of anywhere.
+            match fs::remove_file(self.cut_file(space, n, entry)?) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(unreachable(e)),
+                _ => {}
+            }
         }
         // The program that fills the folder may have put other entries under these meanwhile.
         if !self.log(space, 0)?.starts_with(&there) {
-            if let Some(first) = entries.first() {
-                self.cut_log(space, after, first)?;
+            // These follow what is no longer there. From the end, so there is never a hole.
+            for (n, entry) in (after + 1..).zip(entries).collect::<Vec<_>>().iter().rev() {
+                self.cut_log(space, *n, entry)?;
             }
             return Err(TransportError::LogConflict);
         }
         Ok(())
     }
 
-    fn lacks(&self, space: &str, device: &str, sent: u64) -> TransportResult<u64> {
+    fn lacks(
+        &self,
+        space: &str,
+        device: &str,
+        sent: u64,
+        checked: Option<SystemTime>,
+    ) -> TransportResult<u64> {
         if sent == 0 {
             return Ok(0);
         }
-        let there = self.updates(space)?.remove(device).unwrap_or_default();
+        let mut there = self.updates(space)?.remove(device).unwrap_or_default();
+        for marks in there.values_mut() {
+            for (mark, paths) in marks.iter_mut() {
+                let mut whole = Vec::new();
+                for path in std::mem::take(paths) {
+                    if is_whole(&path, mark, checked)? {
+                        whole.push(path);
+                    }
+                }
+                *paths = whole;
+            }
+            marks.retain(|_, paths| !paths.is_empty());
+        }
+        there.retain(|_, marks| !marks.is_empty());
         let of_those = there.range(..=sent).count() as u64;
         if of_those == sent {
             return Ok(0);
@@ -451,17 +508,18 @@ impl Transport for FolderTransport {
         Ok(sent - covered - past.count() as u64)
     }
 
-    fn cut_log(&self, space: &str, after: u64, entry: &[u8]) -> TransportResult<()> {
-        let mut last = after + 1;
-        if read(&self.log_file(space, last)?)?.as_deref() != Some(entry) {
+    fn cut_log(&self, space: &str, n: u64, entry: &[u8]) -> TransportResult<()> {
+        let file = self.log_file(space, n)?;
+        if read(&file)?.as_deref() != Some(entry) {
             return Ok(());
         }
-        while self.log_file(space, last + 1)?.is_file() {
-            last += 1;
-        }
-        // From the end: what is left never has a hole.
-        for n in (after + 1..=last).rev() {
-            fs::remove_file(self.log_file(space, n)?).map_err(unreachable)?;
+        let aside = self.cut_file(space, n, entry)?;
+        fs::create_dir_all(aside.parent().unwrap_or(&aside)).map_err(unreachable)?;
+        fs::rename(&file, &aside).map_err(unreachable)?;
+        // The program that fills the folder may have put another one there at that moment.
+        if let Some(other) = read(&aside)?.filter(|bytes| bytes != entry) {
+            write_new(&file, &other)?;
+            write(&aside, entry)?;
         }
         Ok(())
     }
