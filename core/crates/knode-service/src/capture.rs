@@ -706,7 +706,10 @@ fn report(state: &State, router: &Router, result: Result<CaptureReport, CaptureE
                 }
             }
             if !grown.is_empty() {
-                let taken_out = sessions_taken_out(state, &router.routes());
+                // A copy: reading the spaces with the routes locked would wait for a client that
+                // holds one of them and waits for the routes, as `folder.set` does.
+                let routes = router.routes().clone();
+                let taken_out = sessions_taken_out(state, &routes);
                 for path in &grown {
                     link_to_projects(state, path, &taken_out);
                 }
