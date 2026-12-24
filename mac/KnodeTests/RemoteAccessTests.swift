@@ -51,7 +51,7 @@ final class FakeRemoteAccess: RemoteAccessClient {
     func approve(code: String, spaces: [URL: GrantLevel]) throws -> RemoteConnection {
         try note("approve \(code)")
         given = spaces
-        let made = Self.connection("claude", used: nil, finished: false)
+        let made = Self.connection("remote-claude", used: nil, finished: false)
         connected = [made]
         waiting = []
         return made
@@ -59,6 +59,10 @@ final class FakeRemoteAccess: RemoteAccessClient {
     func deny(_ request: RemoteRequest.ID) throws {
         try note("deny \(request)")
         waiting.removeAll { $0.id == request }
+    }
+    func denyAll() throws {
+        try note("deny all")
+        waiting = []
     }
     func connections() -> [RemoteConnection] { connected }
     func revoke(_ connection: RemoteConnection.ID) throws {
@@ -129,7 +133,7 @@ struct RemoteAccessTests {
         await model.approve()
         #expect(fake.calls.last == "approve K7F-3QX")
         #expect(fake.given[work] == .read)
-        #expect(model.approved == "claude")
+        #expect(model.approved == "remote-claude")
         #expect(model.found == nil && model.code.isEmpty && model.levels.isEmpty)
         #expect(model.connections.first?.lastUse == "Has not finished signing in")
     }
@@ -145,6 +149,32 @@ struct RemoteAccessTests {
         await model.revoke(model.connections[0])
         #expect(model.requests.isEmpty && model.connections.isEmpty)
         #expect(fake.calls == ["deny r1", "revoke c-claude"])
+
+        fake.waiting = [FakeRemoteAccess.request("r2"), FakeRemoteAccess.request("r3")]
+        await model.load()
+        await model.denyAll()
+        #expect(model.requests.isEmpty && fake.calls.last == "deny all")
+    }
+
+    /// The name of a remote agent is only what it says, wherever it is shown.
+    @Test func aRemoteAgentIsShownAsRemoteWithItsClaim() async {
+        struct Agents: AgentDirectory {
+            func agents() -> [AgentInfo] {
+                ["cursor", "remote-cursor"].map {
+                    AgentInfo(id: $0, name: $0, kind: $0 == "cursor" ? "cursor" : "remote", createdAt: 0, keys: [], spaces: [])
+                }
+            }
+            func setLevel(_ level: GrantLevel, for agent: String, in space: URL) {}
+            func revoke(_ agent: String) {}
+        }
+        var connection = FakeRemoteAccess.connection("remote-cursor")
+        connection.name = "Cursor"
+        connection.site = nil
+        let model = AgentsModel(directory: Agents(), command: { fatalError("not run") }, startService: {}, remote: { [connection] in [connection] })
+        await model.load()
+        #expect(model.agents.map(\.isRemote) == [false, true])
+        #expect(model.claims == ["remote-cursor": "It calls itself “Cursor”. Knode cannot check that."])
+        #expect(FakeRemoteAccess.request().who == "It calls itself “Claude”. It is an app of claude.ai. The browser goes back to claude.ai.")
     }
 
     @Test func aStoppedServiceIsSaid() async {
@@ -160,7 +190,7 @@ struct RemoteAccessTests {
         let request = try decoder.decode(RemoteRequest.self, from: Data("""
         {"id":"x","name":"Phone","site":null,"returns_to":"localhost","returns_to_this_computer":true,"created_at":1,"expires_at":2}
         """.utf8))
-        #expect(request.who.contains("cannot check it"))
+        #expect(request.who.contains("cannot check that"))
         let plan = try decoder.decode(RemotePlan.self, from: Data("""
         {"readiness":"not_running","advice":"Open Tailscale.","program":"/x","public_url":null,"https_port":null,"command":null}
         """.utf8))

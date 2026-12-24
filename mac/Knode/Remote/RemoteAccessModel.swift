@@ -112,6 +112,11 @@ final class RemoteAccessModel {
         await perform { try await self.client.deny(request.id) }
     }
 
+    func denyAll() async {
+        forget()
+        await perform { try await self.client.denyAll() }
+    }
+
     func revoke(_ connection: RemoteConnection) async {
         await perform { try await self.client.revoke(connection.id) }
     }

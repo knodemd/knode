@@ -63,7 +63,7 @@ struct RemoteAccessSections: View {
             KExplanation("Change what each one may do in Agents and access, under its name.")
             ForEach(remote.connections) { connection in
                 KHairline()
-                KSettingRow(connection.agent, detail: "\(connection.access). \(connection.lastUse). Signed in from \(connection.returnsTo).") {
+                KSettingRow(connection.agent, detail: "\(connection.claim) \(connection.access). \(connection.lastUse). Signed in from \(connection.returnsTo).") {
                     KButton("Revoke", icon: .key, kind: .destructive, size: .small) { confirmRevoke(connection) }
                         .disabled(remote.isBusy)
                 }
@@ -74,7 +74,7 @@ struct RemoteAccessSections: View {
     private func confirmRevoke(_ connection: RemoteConnection) {
         overlays?.confirmation = KConfirmation(
             title: "Revoke \(connection.agent)?",
-            message: "It is out at once and loses access to every space. Its past changes keep its name. To use it again, connect it again from \(connection.name).",
+            message: "It is out at once and loses access to every space. Its past changes keep its name. To use it again, connect it again from there.",
             confirmTitle: "Revoke",
             isDestructive: true
         ) { [remote] in Task { await remote.revoke(connection) } }
@@ -93,7 +93,7 @@ private struct RemoteSwitchSection: View {
         KSettingsSection("Remote access") {
             KSettingRow(title, detail: detail) {
                 if status.enabled {
-                    KChip(status.listening ? "On" : "Not working", icon: status.listening ? .done : .warning, kind: .accent)
+                    KChip(isWorking ? "On" : "Not working", icon: isWorking ? .done : .warning, kind: .accent)
                     KButton("Turn off", icon: .stop, size: .small) { Task { await remote.turnOff() } }
                         .disabled(remote.isBusy)
                 } else if remote.plan == nil {
@@ -123,6 +123,8 @@ private struct RemoteSwitchSection: View {
         }
     }
 
+    private var isWorking: Bool { status.listening && status.problem == nil }
+
     private var title: String { status.enabled ? "Agents elsewhere can ask to connect" : "Use Knode away from this Mac" }
 
     private var detail: String {
@@ -141,7 +143,7 @@ private struct RemoteSwitchSection: View {
         }
         KHairline()
         if usesOwnProxy {
-            KSettingRow("Your own https address", detail: "It must lead to http://127.0.0.1:\(String(status.port)) and keep the Host header.") {
+            KSettingRow("Your own https address", detail: "It must lead to http://127.0.0.1:\(String(status.port)), keep the Host header and set X-Forwarded-For to the caller. Stop it when you turn remote access off.") {
                 KTextField("https://knode.example.com", text: $ownAddress, size: .small) { turnOnWithProxy() }
                     .frame(width: 230)
             }
@@ -194,8 +196,16 @@ private struct RemoteRequestSection: View {
                 }
                 ForEach(remote.requests.prefix(3)) { request in
                     KHairline()
-                    KSettingRow("\(request.name) is waiting", detail: "\(request.who) Asked \(Date(unixMilliseconds: request.createdAt).formatted(.relative(presentation: .named))).") {
+                    KSettingRow("An agent is waiting", detail: "\(request.who) Asked \(Date(unixMilliseconds: request.createdAt).formatted(.relative(presentation: .named))).") {
                         KButton("Deny", kind: .ghost, size: .small) { Task { await remote.deny(request) } }
+                            .disabled(remote.isBusy)
+                    }
+                }
+                if remote.requests.count > 1 {
+                    KHairline()
+                    HStack {
+                        Spacer()
+                        KButton("Deny all \(remote.requests.count)", kind: .ghost, size: .small) { Task { await remote.denyAll() } }
                             .disabled(remote.isBusy)
                     }
                 }
@@ -207,7 +217,7 @@ private struct RemoteRequestSection: View {
     }
 
     @ViewBuilder private func choose(for request: RemoteRequest) -> some View {
-        KSettingRow("\(request.name) asks to use your Knode", detail: request.who) { EmptyView() }
+        KSettingRow("An agent from elsewhere asks to use your Knode", detail: request.who) { EmptyView() }
         if request.returnsToThisComputer {
             KWarningText("It goes back to a program on the computer where the browser is. Go on only if you have just started that program.")
         }

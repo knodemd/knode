@@ -65,6 +65,10 @@ public struct AgentInfo: Identifiable, Hashable, Sendable, Decodable {
         keys.last { $0.revokedAt == nil }
     }
 
+    /// Whether it connects from elsewhere, through remote access. Knode Service gives those names
+    /// that start with `remote-`, which no agent of this Mac can have.
+    public var isRemote: Bool { kind == "remote" }
+
     public var created: Date { Date(unixMilliseconds: createdAt) }
 
     /// The grant for the space at `url`, matching paths after resolving symbolic links.

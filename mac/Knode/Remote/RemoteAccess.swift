@@ -16,6 +16,8 @@ protocol RemoteAccessClient: Sendable {
     func find(code: String) async throws -> RemoteRequest
     func approve(code: String, spaces: [URL: GrantLevel]) async throws -> RemoteConnection
     func deny(_ request: RemoteRequest.ID) async throws
+    /// Refuses every request that waits.
+    func denyAll() async throws
     func connections() async throws -> [RemoteConnection]
     func revoke(_ connection: RemoteConnection.ID) async throws
 }
@@ -62,9 +64,14 @@ struct RemoteRequest: Hashable, Sendable, Decodable, Identifiable {
     var expiresAt: Int64
 
     /// Who asks, as far as Knode can tell.
-    var who: String {
-        let origin = site.map { "An app of \($0)." } ?? "It gave itself this name; Knode cannot check it."
-        return "\(origin) The browser goes back to \(returnsTo)."
+    var who: String { "\(RemoteClaim.text(name, site: site)) The browser goes back to \(returnsTo)." }
+}
+
+/// What an app says of itself: always shown as that, never as a fact.
+enum RemoteClaim {
+    static func text(_ name: String, site: String?) -> String {
+        let origin = site.map { "It is an app of \($0)." } ?? "Knode cannot check that."
+        return "It calls itself “\(name)”. \(origin)"
     }
 }
 
@@ -85,6 +92,9 @@ struct RemoteConnection: Hashable, Sendable, Decodable, Identifiable {
     var lastUsedAt: Int64?
     var finished: Bool
     var spaces: [Grant]
+
+    /// Who it says it is.
+    var claim: String { RemoteClaim.text(name, site: site) }
 
     /// When it was last used, for people.
     var lastUse: String {
@@ -141,6 +151,8 @@ struct ServiceRemoteAccess: RemoteAccessClient {
     func deny(_ request: RemoteRequest.ID) async throws {
         let _: Done = try await call("remote.deny", ["request": .string(request)])
     }
+
+    func denyAll() async throws { let _: Done = try await call("remote.deny_all") }
 
     func connections() async throws -> [RemoteConnection] { try await call("remote.connections") }
 
