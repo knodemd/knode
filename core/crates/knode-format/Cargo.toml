@@ -8,17 +8,25 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/knode-format"
+keywords = ["knode", "notes", "markdown", "sqlite", "memory"]
+categories = ["database-implementations", "text-processing"]
+# The spaces of the tests are not needed to use the library.
+exclude = ["tests"]
 
 [dependencies]
+# Published as a library: ranges, so it can be built beside other versions. The apps are built
+# with the versions of Cargo.lock.
 knode-md = { path = "../knode-md", version = "=0.0.0" }
-rusqlite = { version = "=0.40.2", features = ["bundled"] }
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-sha2 = "=0.10.9"
-sqlite-vec = { version = "=0.1.9", optional = true }
-thiserror = "=2.0.21"
-ulid = "=3.0.0"
-unicode-normalization = "=0.1.26"
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+sqlite-vec = { version = "0.1.9", optional = true }
+thiserror = "2.0.21"
+ulid = "3.0.0"
+unicode-normalization = "0.1.26"
 
 [dev-dependencies]
 tempfile = "=3.27.0"

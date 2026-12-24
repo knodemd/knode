@@ -8,6 +8,12 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/knode-md"
+keywords = ["markdown", "wikilinks", "notes", "knode"]
+categories = ["parser-implementations", "text-processing"]
 
 [dependencies]
-pulldown-cmark = { version = "=0.13.4", default-features = false }
+# Published as a library: ranges, so it can be built beside other versions. The apps are built
+# with the versions of Cargo.lock.
+pulldown-cmark = { version = "0.13.4", default-features = false }
