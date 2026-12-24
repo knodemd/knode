@@ -68,7 +68,11 @@ fn a_space_goes_to_another_device_with_the_recovery_phrase() {
         out.status.success() && said.contains("not on this device"),
         "{said}"
     );
-    two.ok(&["sync", "get", "Work"]);
+    let got = two.ok(&["sync", "get", "Work"]);
+    // What comes from elsewhere is never the default space until the person says so.
+    assert!(got.contains("knode spaces default"), "{got}");
+    assert!(two.fails(&["search", "plums"]).contains("no space to use"));
+    two.ok(&["spaces", "default", "Work"]);
     until("the note", || {
         two.ok(&["search", "plums"]).contains("Harvest plan")
     });

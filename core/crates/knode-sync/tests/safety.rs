@@ -16,6 +16,7 @@ use knode_sync::{
 use ulid::Ulid;
 
 mod common;
+#[allow(dead_code)]
 #[path = "common/cloud.rs"]
 mod server;
 use common::dump;
@@ -38,10 +39,6 @@ impl Somebody {
 
     fn person(&self) -> Person {
         Person::from_phrase(&self.0).unwrap()
-    }
-
-    fn account(&self) -> String {
-        self.person().account_id()
     }
 
     fn device(&self, dir: &Path, url: &str, who: &str, name: &'static str) -> Device {

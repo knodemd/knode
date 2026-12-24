@@ -819,6 +819,7 @@ mod tests {
             path: path.into(),
             capture,
             exclude: exclude.iter().map(|p| p.to_string()).collect(),
+            since: None,
         }
     }
 

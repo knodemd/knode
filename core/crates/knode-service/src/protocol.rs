@@ -732,7 +732,7 @@ pub struct SpaceInfo {
     #[serde(default)]
     pub waits_for_setup: bool,
     /// Whether other people have the space and capture is off on this device until its person
-    /// turns it on (`space.settings.set`, `capture.enabled` `on`).
+    /// turns it on (`settings.set`, `capture.enabled` `on`).
     #[serde(default)]
     pub capture_asks: bool,
 }

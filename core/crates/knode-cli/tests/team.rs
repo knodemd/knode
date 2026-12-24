@@ -65,7 +65,11 @@ fn a_space_with_other_people_from_the_terminal() {
     until("being let in", || {
         grace.ok(&["sync", "spaces"]).contains("not on this device")
     });
-    grace.ok(&["sync", "get", "garden"]);
+    let got = grace.ok(&["sync", "get", "garden"]);
+    // What comes from elsewhere is never the default space until the person says so.
+    assert!(got.contains("knode spaces default"), "{got}");
+    assert!(grace.fails(&["search", "july"]).contains("no space to use"));
+    grace.ok(&["spaces", "default", "garden"]);
     until("the note", || {
         grace.ok(&["search", "july"]).contains("Plums")
     });
