@@ -67,6 +67,9 @@ struct SyncBook: Codable, Equatable {
         var ends: Date?
         /// A note it shows was erased for good.
         var over: Over?
+
+        /// Whether it has not ended by itself.
+        var works: Bool { (ends ?? .distantFuture) > .now }
     }
 
     static func read(_ file: URL) -> SyncBook {

@@ -55,6 +55,8 @@ final class AppModel {
     var linksLeft: LinksLeft?
     var toast: Toast?
     var error: String?
+    /// The links that went on working when their server was removed: said like an error, with its own title.
+    var linksGoOn = 0
     /// The screens that can show an error, the one on top last.
     @ObservationIgnored var screens: [UUID] = []
     /// Moves on every change to the space, so what lists it reads it again.
@@ -260,7 +262,7 @@ final class AppModel {
             if let change { takeBack = { [weak self] in await self?.undoDelete(change, in: store) } }
             toast = Toast(message: "Deleted “\(title)”", undo: takeBack)
             AccessibilityNotification.Announcement(String(localized: "Deleted “\(title)”")).post()
-            linksLeft = LinksLeft(title: title, links: sync.links(showing: id, in: here))
+            linksLeft = LinksLeft(title: title, links: sync.links(showing: id))
         } catch { show(error) }
     }
 
@@ -334,6 +336,13 @@ final class AppModel {
             self?.retrying = nil
             await self?.retryUnsaved()
         }
+    }
+
+    /// Says how many links nothing on this device can end any more, over whatever screen is left.
+    func sayLinksGoOn(_ count: Int) {
+        guard count > 0 else { return }
+        linksGoOn = count
+        error = String(localized: "They can't be ended from this device any more. Use the same server again with your recovery phrase to see them.")
     }
 
     func show(_ error: any Error) {

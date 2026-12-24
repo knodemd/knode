@@ -133,7 +133,7 @@ struct NewSpaceLinkView: View {
                 if link == nil {
                     AsyncButton(problem: $problem) { try await make() } label: { Text("Make the link") }
                         .buttonStyle(KPrimaryButtonStyle())
-                        .disabled(contents.map { $0.tooLarge || $0.notes == 0 } ?? true)
+                        .disabled(contents.map { $0.tooLarge || $0.tooLong != nil || $0.notes == 0 } ?? true)
                 }
             }
             .task(id: choice) { await look() }
@@ -170,6 +170,7 @@ struct NewSpaceLinkView: View {
     /// What it would show, so that nothing goes by accident.
     static func says(_ contents: SpaceLinkContents) -> String {
         if contents.tooLarge { return String(localized: "That is too much for a link. Share one project instead.") }
+        if let note = contents.tooLong { return String(localized: "“\(note)” is too long for a link. Split it, or share a project without it.") }
         let written = contents.notes - contents.documents - contents.others
         var parts = [String(localized: "It shows the title and the text of \(Int(written)) notes, without the attached files.")]
         if contents.documents > 0 {
@@ -265,6 +266,11 @@ struct NoteLinksScreen: View {
 
     private func load() async {
         problem = nil
-        do { links = try await model.sync.sharedNotes(on: carrier) } catch { problem = SyncProblem(error) }
+        do { links = try await model.sync.sharedNotes(on: carrier) } catch {
+            problem = SyncProblem(error)
+            // What this device knows, with the problem below.
+            let known = model.sync.knownLinks(on: carrier)
+            links = known.isEmpty ? nil : known
+        }
     }
 }

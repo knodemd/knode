@@ -87,6 +87,8 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "not_member", "not_waiting": String(localized: "This person is not there any more.")
         case "already_owner": String(localized: "You own this space already.")
         case "too_large": String(localized: "This is too long to send.")
+        case "note_too_long": String(localized: "A note is too long for a link. Split it, or share a project without it.")
+        case "link_server_gone": String(localized: "This link is on a server that this device does not use any more, so it can't be ended from here. Add the server again with your recovery phrase.")
         case "contents_changed": String(localized: "What the link would show has changed. Look at it again before you make it.")
         case "nothing_to_share": String(localized: "There is no note to show.")
         case "read_only": String(localized: "You can only read this space.")

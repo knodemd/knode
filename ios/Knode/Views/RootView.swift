@@ -105,7 +105,8 @@ private struct ErrorAlert: ViewModifier {
         content
             .onAppear { model.screens.append(id) }
             .onDisappear { model.screens.removeAll { $0 == id } }
-            .alert("Something went wrong", isPresented: Binding { model.error != nil && model.screens.last == id } set: { if !$0 { model.error = nil } }) {
+            .alert(model.linksGoOn > 0 ? Text("\(model.linksGoOn) links go on working") : Text("Something went wrong"),
+                   isPresented: Binding { model.error != nil && model.screens.last == id } set: { if !$0 { model.error = nil; model.linksGoOn = 0 } }) {
                 Button("OK") {}
             } message: { Text(model.error ?? "") }
     }

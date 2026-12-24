@@ -1,6 +1,86 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link anyone can open was made on this device. It goes on working, and after this it can't be ended from here."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En este dispositivo se hizo %lld enlace que cualquiera puede abrir. Sigue funcionando, y después ya no se podrá terminar desde aquí."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En este dispositivo se hicieron %lld enlaces que cualquiera puede abrir. Siguen funcionando, y después ya no se podrán terminar desde aquí."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links go on working" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link goes on working"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links go on working"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlace sigue funcionando"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlaces siguen funcionando"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld notes are still being indexed. Until then they are found by their words." : {
       "localizations" : {
         "en" : {
@@ -67,6 +147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un enlace hecho en otro dispositivo"
+          }
+        }
+      }
+    },
+    "A note is too long for a link. Split it, or share a project without it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nota es demasiado larga para un enlace. Divídela o comparte un proyecto sin ella."
           }
         }
       }
@@ -157,6 +247,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cifrado. Has enviado %1$@ de los %2$@ que puedes añadir a este espacio."
+          }
+        }
+      }
+    },
+    "End the links and stop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminar los enlaces y dejarlo"
           }
         }
       }
@@ -451,6 +551,26 @@
         }
       }
     },
+    "They can't be ended from this device any more. Use the same server again with your recovery phrase to see them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no se pueden terminar desde este dispositivo. Vuelve a usar el mismo servidor con tu frase de recuperación para verlos."
+          }
+        }
+      }
+    },
+    "This link is on a server that this device does not use any more, so it can't be ended from here. Add the server again with your recovery phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este enlace está en un servidor que este dispositivo ya no usa, así que no se puede terminar desde aquí. Añade otra vez el servidor con tu frase de recuperación."
+          }
+        }
+      }
+    },
     "Turn Off and Delete the Model…" : {
       "localizations" : {
         "es" : {
@@ -597,6 +717,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@» ya está guardada"
+          }
+        }
+      }
+    },
+    "“%@” is too long for a link. Split it, or share a project without it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» es demasiado larga para un enlace. Divídela o comparte un proyecto sin ella."
           }
         }
       }
