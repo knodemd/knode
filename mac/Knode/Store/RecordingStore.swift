@@ -263,8 +263,8 @@ enum RecordingTitle {
         day.timeZone = timeZone
         let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: timeZone)
         let prefix = switch mode {
-        case .online: "Meeting"
-        case .inPerson: "In-person meeting"
+        case .online: String(localized: "Meeting")
+        case .inPerson: String(localized: "In-person meeting")
         }
         return "\(prefix), \(date.formatted(day)) \(date.formatted(time))"
     }

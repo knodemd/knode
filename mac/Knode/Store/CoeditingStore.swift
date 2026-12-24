@@ -43,5 +43,5 @@ public protocol CoeditingStore: SpaceStore {
 
 extension SpaceStoreError {
     /// The space is not shared through Knode Service now: bodies are written whole.
-    static let notCoediting = SpaceStoreError.unsupported("Editing together needs Knode Service")
+    static let notCoediting = SpaceStoreError.unsupported(String(localized: "Editing together needs Knode Service"))
 }

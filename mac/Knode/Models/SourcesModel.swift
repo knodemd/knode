@@ -363,9 +363,9 @@ final class SourceConnectFlow: Identifiable {
     /// The steps the person goes through, for the progress at the top.
     var steps: [String] {
         var steps: [String] = []
-        if source.needsFullDiskAccess { steps.append("Access") }
+        if source.needsFullDiskAccess { steps.append(String(localized: "Access")) }
         if signIn != nil { steps.append(signInStepName) }
-        steps.append("History")
+        steps.append(String(localized: "History"))
         steps.append(containerNoun.prefix(1).uppercased() + containerNoun.dropFirst())
         return steps
     }
@@ -373,7 +373,7 @@ final class SourceConnectFlow: Identifiable {
     /// What the sign-in step is called: a source that needs a system permission, such as the
     /// Photos library, asks for it there.
     private var signInStepName: String {
-        source.permissions.contains(.calendar) || source.permissions.contains(.photos) ? "Access" : "Sign in"
+        source.permissions.contains(.calendar) || source.permissions.contains(.photos) ? String(localized: "Access") : String(localized: "Sign in")
     }
 
     var stepIndex: Int {
@@ -637,7 +637,7 @@ struct MediaLimit: Equatable {
     /// `nil` for the connector's default.
     var megabytes: Int64?
 
-    static let invalidMessage = "Enter the largest file to download in MB: a whole number, 0 for none, or leave it empty for the default."
+    static let invalidMessage = String(localized: "Enter the largest file to download in MB: a whole number, 0 for none, or leave it empty for the default.")
 
     /// `nil` when the text is not a whole number of megabytes.
     init?(_ text: String) {
@@ -658,9 +658,9 @@ struct MediaLimit: Equatable {
     /// The limit in words, for the facts of a source.
     static func words(_ megabytes: Int64?) -> String {
         switch megabytes {
-        case nil: "Default"
-        case 0: "None"
-        case let mb?: "\(mb) MB"
+        case nil: String(localized: "Default")
+        case 0: String(localized: "None")
+        case let mb?: String(localized: "\(mb) MB")
         }
     }
 }
@@ -670,50 +670,50 @@ enum SourceText {
     /// What a connector reads, in the plural.
     static func containers(_ kind: String?) -> String {
         switch kind {
-        case "chat": "chats"
-        case "channel": "channels"
-        case "folder": "folders"
-        case "mailbox": "mailboxes"
-        case "calendar": "calendars"
-        case "album": "albums"
-        default: "conversations"
+        case "chat": String(localized: "chats")
+        case "channel": String(localized: "channels")
+        case "folder": String(localized: "folders")
+        case "mailbox": String(localized: "mailboxes")
+        case "calendar": String(localized: "calendars")
+        case "album": String(localized: "albums")
+        default: String(localized: "conversations")
         }
     }
 
     static func permission(_ permission: SourcePermission) -> String {
         switch permission {
-        case .fullDiskAccess: "Full Disk Access"
-        case .signIn: "Sign-in"
-        case .network: "Network"
-        case .calendar: "Calendar"
-        case .contacts: "Contacts"
-        case .microphone: "Microphone"
-        case .photos: "Photos"
+        case .fullDiskAccess: String(localized: "Full Disk Access")
+        case .signIn: String(localized: "Sign-in")
+        case .network: String(localized: "Network")
+        case .calendar: String(localized: "Calendar")
+        case .contacts: String(localized: "Contacts")
+        case .microphone: String(localized: "Microphone")
+        case .photos: String(localized: "Photos")
         default: permission.rawValue
         }
     }
 
     static func history(_ history: SourceHistory) -> String {
         switch history {
-        case .fromToday: "From today"
-        case .everything: "Everything"
+        case .fromToday: String(localized: "From today")
+        case .everything: String(localized: "Everything")
         }
     }
 
     /// The state, as the chip of a source shows it.
     static func state(_ state: SourceState) -> String {
         switch state {
-        case .importer: "Importer"
-        case .off: "Not connected"
-        case .paused: "Paused"
-        case .unavailable: "Not on this Mac"
-        case .stopped: "Stopped"
-        case .running: "Running"
-        case .idle: "On"
-        case .failing: "Failing"
-        case .needsUpdate: "Needs an update"
-        case .needsAttention: "Needs attention"
-        case .unknown: "Unknown"
+        case .importer: String(localized: "Importer")
+        case .off: String(localized: "Not connected")
+        case .paused: String(localized: "Paused")
+        case .unavailable: String(localized: "Not on this Mac")
+        case .stopped: String(localized: "Stopped")
+        case .running: String(localized: "Running")
+        case .idle: String(localized: "On")
+        case .failing: String(localized: "Failing")
+        case .needsUpdate: String(localized: "Needs an update")
+        case .needsAttention: String(localized: "Needs attention")
+        case .unknown: String(localized: "Unknown")
         }
     }
 
@@ -727,6 +727,6 @@ enum SourceText {
 
     /// How many items, in words.
     static func items(_ count: Int64) -> String {
-        count == 1 ? "1 item" : "\(count.formatted()) items"
+        String(localized: "\(count) items")
     }
 }

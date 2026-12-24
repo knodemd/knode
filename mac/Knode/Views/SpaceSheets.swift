@@ -14,7 +14,7 @@ private struct SheetActions<Extra: View>: View {
         HStack(spacing: KSpace.x2) {
             extra
             Spacer()
-            KButton("Cancel", action: cancel)
+            KButton(String(localized: "Cancel"), action: cancel)
             Button(action: confirm) {
                 HStack(spacing: KSpace.x2) {
                     if let confirmIcon { KIcon(confirmIcon, size: .sm) }
@@ -51,13 +51,13 @@ struct NewSpaceSheet: View {
     var body: some View {
         let folder = folder ?? model.settings.spacesFolder
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetHeader(kicker: "New space", title: "Name the space", message: "A space is a folder of notes that you and your agents read and write.")
+            KSheetHeader(kicker: String(localized: "New space"), title: String(localized: "Name the space"), message: String(localized: "A space is a folder of notes that you and your agents read and write."))
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                FieldLabel(title: "Name")
-                KTextField("Work", text: $name) { create(in: folder) }
+                FieldLabel(title: String(localized: "Name"))
+                KTextField(String(localized: "Work"), text: $name) { create(in: folder) }
             }
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                FieldLabel(title: "Location")
+                FieldLabel(title: String(localized: "Location"))
                 HStack(spacing: KSpace.x2) {
                     Text(folder.path(percentEncoded: false).replacing(NSHomeDirectory(), with: "~"))
                         .font(KFont.mono(12))
@@ -65,24 +65,24 @@ struct NewSpaceSheet: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    KButton("Choose", icon: .folder, size: .small) {
+                    KButton(String(localized: "Choose"), icon: .folder, size: .small) {
                         if let url = SpacePanels.chooseFolder(startingAt: folder) { self.folder = url }
                     }
                 }
             }
             VStack(alignment: .leading, spacing: KSpace.x1) {
-                KToggle("Use for agents and capture", isOn: $makeDefault)
+                KToggle(String(localized: "Use for agents and capture"), isOn: $makeDefault)
                 Text("Used when no space is specified. An agent configured for a particular space keeps using it.")
                     .font(KFont.ui(12))
                     .foregroundStyle(theme.muted)
             }
             VStack(alignment: .leading, spacing: KSpace.x1) {
-                KToggle("Add project folders next", isOn: $setupProjects)
+                KToggle(String(localized: "Add project folders next"), isOn: $setupProjects)
                 Text("Choose the folders where your projects' files live. Several projects can share a space; use separate spaces when agents need different access.")
                     .font(KFont.ui(12))
                     .foregroundStyle(theme.muted)
             }
-            SheetActions(confirmTitle: "Create", confirmIcon: .add, canConfirm: isValid, cancel: { model.sheet = nil },
+            SheetActions(confirmTitle: String(localized: "Create"), confirmIcon: .add, canConfirm: isValid, cancel: { model.sheet = nil },
                          confirm: { create(in: folder) }) { EmptyView() }
         }
         .onAppear { makeDefault = model.defaultSpaceURL == nil }
@@ -106,9 +106,9 @@ struct RenameSpaceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetHeader(kicker: "Rename space", title: "A new name for the space", message: "The package keeps its file name: \(url.lastPathComponent)")
-            KTextField("Name", text: $name) { rename() }
-            SheetActions(confirmTitle: "Rename", confirmIcon: .edit, canConfirm: isValid, cancel: { model.sheet = nil },
+            KSheetHeader(kicker: String(localized: "Rename space"), title: String(localized: "A new name for the space"), message: String(localized: "The package keeps its file name: \(url.lastPathComponent)"))
+            KTextField(String(localized: "Name"), text: $name) { rename() }
+            SheetActions(confirmTitle: String(localized: "Rename"), confirmIcon: .edit, canConfirm: isValid, cancel: { model.sheet = nil },
                          confirm: rename) { EmptyView() }
         }
         .onAppear { name = model.sidebarSpaces.first { $0.url == url }?.name ?? "" }
@@ -138,10 +138,10 @@ struct SpaceIconSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetHeader(kicker: "Space icon", title: "Choose an icon", message: "One emoji, shown beside the name of the space.")
+            KSheetHeader(kicker: String(localized: "Space icon"), title: String(localized: "Choose an icon"), message: String(localized: "One emoji, shown beside the name of the space."))
             HStack(spacing: KSpace.x2) {
-                KTextField("One emoji", text: $icon)
-                KButton("Emoji", icon: .grid, size: .regular) { NSApp.orderFrontCharacterPalette(nil) }
+                KTextField(String(localized: "One emoji"), text: $icon)
+                KButton(String(localized: "Emoji"), icon: .grid, size: .regular) { NSApp.orderFrontCharacterPalette(nil) }
             }
             if !isValid {
                 HStack(spacing: 6) {
@@ -154,8 +154,8 @@ struct SpaceIconSheet: View {
                     EmojiCell(emoji: suggestion, isSelected: icon == suggestion) { icon = suggestion }
                 }
             }
-            SheetActions(confirmTitle: "Save", confirmIcon: .done, canConfirm: isValid, cancel: { model.sheet = nil }, confirm: save) {
-                KButton("Remove icon", icon: .delete, kind: .ghost) {
+            SheetActions(confirmTitle: String(localized: "Save"), confirmIcon: .done, canConfirm: isValid, cancel: { model.sheet = nil }, confirm: save) {
+                KButton(String(localized: "Remove icon"), icon: .delete, kind: .ghost) {
                     model.sheet = nil
                     Task { await model.setIcon(nil, forSpaceAt: url) }
                 }

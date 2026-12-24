@@ -21,7 +21,7 @@ final class IncomingFiles {
 
     /// What is about to be added, by name when it is one file.
     var summary: String {
-        files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        files.count == 1 ? files[0].lastPathComponent : String(localized: "\(files.count) files")
     }
 }
 
@@ -43,18 +43,18 @@ struct IncomingFilesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: "Add to Knode", title: "Add \(incoming.summary)",
-                        message: spaces.isEmpty ? "Create or open a space first, then add it again."
-                            : "Choose the space. The originals are kept unchanged in it and read on this Mac.",
+            KSheetTitle(kicker: String(localized: "Add to Knode"), title: String(localized: "Add \(incoming.summary)"),
+                        message: spaces.isEmpty ? String(localized: "Create or open a space first, then add it again.")
+                            : String(localized: "Choose the space. The originals are kept unchanged in it and read on this Mac."),
                         close: incoming.clear)
             if !spaces.isEmpty {
                 KDropdown(selection: Binding(get: { chosen }, set: { destination = $0 }),
                           options: spaces.map { KOption(URL?.some($0.url), $0.name) })
             }
             HStack {
-                KButton("Cancel", kind: .secondary, action: incoming.clear)
+                KButton(String(localized: "Cancel"), kind: .secondary, action: incoming.clear)
                 Spacer()
-                KButton("Add", kind: .primary, action: add)
+                KButton(String(localized: "Add"), kind: .primary, action: add)
                     .keyboardShortcut(.defaultAction)
                     .disabled(chosen == nil || media.isAdding)
             }

@@ -14,7 +14,7 @@ struct KnodeCommand: Sendable {
 
         var errorDescription: String? {
             let detail = output.trimmingCharacters(in: .whitespacesAndNewlines)
-            return detail.isEmpty ? "knode \(arguments.joined(separator: " ")) failed (exit status \(status))." : detail
+            return detail.isEmpty ? String(localized: "knode \(arguments.joined(separator: " ")) failed (exit status \(status)).") : detail
         }
     }
 
@@ -60,6 +60,11 @@ extension KnodeCommand {
         let shell = await ShellEnvironment.shared.values()
         let environment = withShellPath(shell: shell, process: ProcessInfo.processInfo.environment, userHome: FileManager.default.homeDirectoryForCurrentUser)
         return KnodeCommand(executable: CommandLineTool.forThisApp.executable(), environment: environment)
+    }
+
+    /// Runs the `knode` command as a terminal session would, and returns what it printed.
+    @MainActor static func runWithShellPath(_ arguments: [String]) async throws -> String {
+        try await withShellPath().run(arguments)
     }
 
     /// This process's environment with the login shell's `PATH` and agent settings variables.

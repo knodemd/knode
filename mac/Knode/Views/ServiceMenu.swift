@@ -18,9 +18,9 @@ struct ServiceMenu: View {
     }
 
     static func summary(of status: ServiceMonitor.Status) -> String {
-        let spaces = status.spaces.count == 1 ? "1 space" : "\(status.spaces.count) spaces"
-        let clients = status.clients == 1 ? "1 client" : "\(status.clients) clients"
-        return "\(spaces) open, \(clients) connected"
+        let spaces = String(localized: "\(status.spaces.count) spaces open")
+        let clients = String(localized: "\(status.clients) clients connected")
+        return [spaces, clients].joined(separator: ", ")
     }
 
     static func name(ofSpaceAt path: String) -> String {
@@ -46,7 +46,7 @@ private struct ServiceMenuPanel: View {
             VStack(alignment: .leading, spacing: KSpace.x4) {
                 if let error = monitor.errorMessage { KErrorText(error) }
                 if monitor.isOutdated {
-                    KErrorText("Knode Service is older than this app, so some of what the app asks of it fails. Restart it; if the knode command was installed apart from the app, update it first.")
+                    KErrorText(String(localized: "Knode Service is older than this app, so some of what the app asks of it fails. Restart it; if the knode command was installed apart from the app, update it first."))
                 }
                 RecordingMenuSection(controller: recording, processor: recordings)
                 PhotosMenuSection()
@@ -80,8 +80,8 @@ private struct ServiceMenuPanel: View {
 
     private var statusLine: String {
         switch monitor.state {
-        case .checking: "Checking"
-        case .stopped: "Agents cannot reach your spaces"
+        case .checking: String(localized: "Checking")
+        case .stopped: String(localized: "Agents cannot reach your spaces")
         case .running(let status): ServiceMenu.summary(of: status)
         }
     }
@@ -89,7 +89,7 @@ private struct ServiceMenuPanel: View {
     @ViewBuilder private var openSpaces: some View {
         if case .running(let status) = monitor.state, !status.spaces.isEmpty {
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                KSectionLabel("Open spaces")
+                KSectionLabel(String(localized: "Open spaces"))
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(status.spaces, id: \.self) { path in
                         HStack(spacing: KSpace.x2) {
@@ -109,9 +109,9 @@ private struct ServiceMenuPanel: View {
     private var spaceForAgents: some View {
         let spaces = model.sidebarSpaces.filter { !$0.isExample && !$0.isMissing }
         return VStack(alignment: .leading, spacing: KSpace.x1) {
-            KSectionLabel("Space for agents")
+            KSectionLabel(String(localized: "Space for agents"))
             if spaces.isEmpty {
-                KExplanation("No spaces yet").padding(.horizontal, KSpace.x1)
+                KExplanation(String(localized: "No spaces yet")).padding(.horizontal, KSpace.x1)
             }
             VStack(spacing: 1) {
                 ForEach(spaces) { item in
@@ -131,27 +131,27 @@ private struct ServiceMenuPanel: View {
 
     private var actions: some View {
         VStack(spacing: 1) {
-            ServiceMenuAction("Open Knode", icon: .home) {
+            ServiceMenuAction(String(localized: "Open Knode"), icon: .home) {
                 openWindow(id: "main")
                 NSApp.activate()
             }
-            ServiceMenuAction("Agents and access", icon: .private) {
+            ServiceMenuAction(String(localized: "Agents and access"), icon: .private) {
                 SettingsTab.select(.agents)
                 NSApp.activate()
                 openSettings()
             }
             if monitor.isRunning {
                 if monitor.isOutdated {
-                    ServiceMenuAction("Restart Knode Service", icon: .play) { Task { await monitor.restartService() } }
+                    ServiceMenuAction(String(localized: "Restart Knode Service"), icon: .play) { Task { await monitor.restartService() } }
                         .disabled(monitor.isBusy)
                 }
-                ServiceMenuAction("Stop Knode Service", icon: .stop) { Task { await monitor.stopService() } }
+                ServiceMenuAction(String(localized: "Stop Knode Service"), icon: .stop) { Task { await monitor.stopService() } }
                     .disabled(monitor.isBusy)
             } else {
-                ServiceMenuAction("Start Knode Service", icon: .play) { Task { await monitor.startService() } }
+                ServiceMenuAction(String(localized: "Start Knode Service"), icon: .play) { Task { await monitor.startService() } }
                     .disabled(monitor.isBusy)
             }
-            KToggle("Start at login", isOn: Binding(
+            KToggle(String(localized: "Start at login"), isOn: Binding(
                 get: { monitor.runsAtLogin },
                 set: { on in Task { await monitor.setRunsAtLogin(on) } }
             ))
@@ -160,7 +160,7 @@ private struct ServiceMenuPanel: View {
             .frame(height: 30)
             .disabled(monitor.isBusy)
             KHairline().padding(.vertical, KSpace.x1).padding(.horizontal, KSpace.x2)
-            ServiceMenuAction("Quit Knode", icon: .close, shortcut: [.command, .char("Q")]) { NSApp.terminate(nil) }
+            ServiceMenuAction(String(localized: "Quit Knode"), icon: .close, shortcut: [.command, .char("Q")]) { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
     }

@@ -106,7 +106,7 @@ final class MediaImporter {
             sum + ((try? self.size(of: url)) ?? 0)
         }
         guard size > 0, let check = try? await storage.storageCheck(adding: size, in: space), check.warn else { return nil }
-        return "Adding \(StorageText.size(size)) takes this space to \(StorageText.size(check.after)), past its limit of \(StorageText.size(check.warnAt)). You can change the limit or remove large files in Settings > Spaces > Storage."
+        return String(localized: "Adding \(StorageText.size(size)) takes this space to \(StorageText.size(check.after)), past its limit of \(StorageText.size(check.warnAt)). You can change the limit or remove large files in Settings > Spaces > Storage.")
     }
 
     /// Whether any of these files is one `add` takes, or a folder.
@@ -120,12 +120,12 @@ final class MediaImporter {
         var report = Report()
         let (files, empty) = await Task.detached(priority: .userInitiated) { Self.expand(urls) }.value
         for folder in empty {
-            report.refused.append("\(folder.lastPathComponent) has no photos (HEIC, JPEG, PNG), audio files or videos.")
+            report.refused.append(String(localized: "\(folder.lastPathComponent) has no photos (HEIC, JPEG, PNG), audio files or videos."))
         }
         for url in files {
             let name = url.lastPathComponent
             guard let kind = MediaKind.of(url) else {
-                report.refused.append("\(name) is not a photo (HEIC, JPEG, PNG), an audio file or a video.")
+                report.refused.append(String(localized: "\(name) is not a photo (HEIC, JPEG, PNG), an audio file or a video."))
                 continue
             }
             do {
@@ -136,7 +136,7 @@ final class MediaImporter {
                 report.nodes.append(id)
                 didAdd(spaceURL, kind)
             } catch {
-                report.refused.append("\(name) could not be added: \(error.localizedDescription)")
+                report.refused.append(String(localized: "\(name) could not be added: \(error.localizedDescription)"))
             }
         }
         return report
@@ -234,9 +234,9 @@ enum MediaImportError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .tooLarge(let name, let limit):
-            "\(name) is larger than \(limit / (1024 * 1024)) MB, the most a space keeps."
+            String(localized: "\(name) is larger than \(limit / (1024 * 1024)) MB, the most a space keeps.")
         case .audioTooLong(let name, let limit):
-            "even its audio alone is larger than \(limit / (1024 * 1024)) MB, the most a space keeps; \(name) was not changed."
+            String(localized: "even its audio alone is larger than \(limit / (1024 * 1024)) MB, the most a space keeps; \(name) was not changed.")
         }
     }
 }
@@ -266,7 +266,7 @@ struct AACAudioExtractor: AudioExtractor {
         try? FileManager.default.removeItem(at: output)
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
-            throw TranscriptionError.unreadableAudio("the file has no audio")
+            throw TranscriptionError.unreadableAudio(String(localized: "the file has no audio"))
         }
         let reader = try AVAssetReader(asset: asset)
         let readerOutput = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -278,7 +278,7 @@ struct AACAudioExtractor: AudioExtractor {
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
         ])
-        guard reader.canAdd(readerOutput) else { throw TranscriptionError.unreadableAudio("the audio cannot be decoded") }
+        guard reader.canAdd(readerOutput) else { throw TranscriptionError.unreadableAudio(String(localized: "the audio cannot be decoded")) }
         reader.add(readerOutput)
         let writer = try AVAssetWriter(outputURL: output, fileType: .m4a)
         let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
@@ -288,24 +288,24 @@ struct AACAudioExtractor: AudioExtractor {
             AVEncoderBitRateKey: Self.bitRate,
         ])
         input.expectsMediaDataInRealTime = false
-        guard writer.canAdd(input) else { throw TranscriptionError.unreadableAudio("the audio cannot be encoded") }
+        guard writer.canAdd(input) else { throw TranscriptionError.unreadableAudio(String(localized: "the audio cannot be encoded")) }
         writer.add(input)
         guard reader.startReading() else {
-            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? "the audio cannot be decoded")
+            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? String(localized: "the audio cannot be decoded"))
         }
         guard writer.startWriting() else {
-            throw TranscriptionError.unreadableAudio(writer.error?.localizedDescription ?? "the audio cannot be encoded")
+            throw TranscriptionError.unreadableAudio(writer.error?.localizedDescription ?? String(localized: "the audio cannot be encoded"))
         }
         writer.startSession(atSourceTime: .zero)
         let pump = SamplePump(reader: reader, output: readerOutput, input: input)
         await pump.run()
         if reader.status == .failed {
             writer.cancelWriting()
-            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? "the audio cannot be decoded")
+            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? String(localized: "the audio cannot be decoded"))
         }
         await writer.finishWriting()
         if writer.status != .completed {
-            throw TranscriptionError.unreadableAudio(writer.error?.localizedDescription ?? "the audio cannot be encoded")
+            throw TranscriptionError.unreadableAudio(writer.error?.localizedDescription ?? String(localized: "the audio cannot be encoded"))
         }
         return output
     }

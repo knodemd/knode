@@ -15,7 +15,7 @@ struct RecordingBar: View {
             VStack(spacing: 0) {
                 HStack(spacing: KSpace.x2) {
                     RecordingDot(paused: state.isPaused)
-                    Text(state.isPaused ? "Recording paused" : "Recording").font(KFont.ui(13, .semibold))
+                    Text(state.isPaused ? String(localized: "Recording paused") : String(localized: "Recording")).font(KFont.ui(13, .semibold))
                     Text(RecordingText.elapsed(controller.elapsedSeconds)).font(KFont.mono(12)).foregroundStyle(theme.muted)
                     Text([target.spaceName, target.projectTitle].compactMap { $0 }.joined(separator: " / "))
                         .font(KFont.ui(12)).foregroundStyle(theme.muted).lineLimit(1)
@@ -23,15 +23,15 @@ struct RecordingBar: View {
                         Text(notice).font(KFont.ui(11)).foregroundStyle(theme.muted).lineLimit(1).kTooltip(notice)
                     }
                     Spacer(minLength: KSpace.x2)
-                    KButton(state.isPaused ? "Resume" : "Pause", icon: state.isPaused ? .play : .pause, size: .small) {
+                    KButton(state.isPaused ? String(localized: "Resume") : String(localized: "Pause"), icon: state.isPaused ? .play : .pause, size: .small) {
                         state.isPaused ? controller.resume() : controller.pause()
                     }
-                    KButton("Stop", icon: .stop, kind: .primary, size: .small) {
+                    KButton(String(localized: "Stop"), icon: .stop, kind: .primary, size: .small) {
                         controller.stop()
                         RecordingWindow.show(openWindow)
                     }
                     .keyboardShortcut(".", modifiers: .command)
-                    .kTooltip("Stop and save (Command-Period)")
+                    .kTooltip(String(localized: "Stop and save (Command-Period)"))
                 }
                 .padding(.horizontal, KSpace.x4)
                 .frame(height: 36)
@@ -61,8 +61,8 @@ struct RecordButton: View {
     private func menu(_ state: RecordingCommandState) -> some View {
         KMenuButton(entries: {
             [
-                .action("Record Meeting…", icon: .people, shortcut: [.shift, .command, .char("R")]) { begin(.online(.allApps)) },
-                .action("Record In Person…", icon: .chat, shortcut: [.option, .shift, .command, .char("R")]) { begin(.inPerson) },
+                .action(String(localized: "Record Meeting…"), icon: .people, shortcut: [.shift, .command, .char("R")]) { begin(.online(.allApps)) },
+                .action(String(localized: "Record In Person…"), icon: .chat, shortcut: [.option, .shift, .command, .char("R")]) { begin(.inPerson) },
             ]
         }) {
             HStack(spacing: 6) {
@@ -71,7 +71,7 @@ struct RecordButton: View {
             }
         }
         .disabled(!state.canStart)
-        .kTooltip(state.isProcessing ? "Saving the last recording" : "Record a meeting or a conversation")
+        .kTooltip(state.isProcessing ? String(localized: "Saving the last recording") : String(localized: "Record a meeting or a conversation"))
         .accessibilityLabel("Record")
     }
 

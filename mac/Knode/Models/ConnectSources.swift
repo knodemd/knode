@@ -91,13 +91,13 @@ struct SourceConnectPreset: Equatable, Sendable {
     static let gmailAppPassword = SourceConnectPreset(
         stepID: "mail",
         values: ["server": "imap.gmail.com"],
-        title: "Gmail with an app password",
+        title: String(localized: "Gmail with an app password"),
         steps: [
-            "Open App passwords in your Google account. It needs 2-Step Verification turned on.",
-            "Name it Knode and create it. Google shows a 16-letter password once.",
-            "Enter your Gmail address and paste that password here. Knode reads over TLS and changes nothing.",
+            String(localized: "Open App passwords in your Google account. It needs 2-Step Verification turned on."),
+            String(localized: "Name it Knode and create it. Google shows a 16-letter password once."),
+            String(localized: "Enter your Gmail address and paste that password here. Knode reads over TLS and changes nothing."),
         ],
-        linkTitle: "Open App passwords",
+        linkTitle: String(localized: "Open App passwords"),
         link: URL(string: "https://myaccount.google.com/apppasswords")!
     )
 }
@@ -117,10 +117,10 @@ enum SourceTileState: Equatable {
 
     var label: String {
         switch self {
-        case .connect, .otherWays: "Connect"
-        case .connected: "Connected"
-        case .needsAccess: "Needs access"
-        case .comingSoon: "Coming soon"
+        case .connect, .otherWays: String(localized: "Connect")
+        case .connected: String(localized: "Connected")
+        case .needsAccess: String(localized: "Needs access")
+        case .comingSoon: String(localized: "Coming soon")
         }
     }
 

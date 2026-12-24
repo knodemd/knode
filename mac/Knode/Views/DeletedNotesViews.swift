@@ -8,8 +8,8 @@ struct DeletedNotesBanner: View {
 
     var body: some View {
         let count = deleted.waiting.count
-        KBanner(.warning, title: count == 1 ? "1 note was deleted from the Markdown folder" : "\(count) notes were deleted from the Markdown folder", actionsBelow: true, actions: {
-            KButton("Review", icon: .list, size: .small, action: review)
+        KBanner(.warning, title: String(localized: "\(count) notes were deleted from the Markdown folder"), actionsBelow: true, actions: {
+            KButton(String(localized: "Review"), icon: .list, size: .small, action: review)
         })
         .padding(.horizontal, KSpace.x2)
         .padding(.vertical, KSpace.x1)
@@ -26,13 +26,13 @@ struct DeletedNotesSheet: View {
     var body: some View {
         let notes = deleted.waiting
         KSheetSurface(width: 560) {
-            KSheetTitle(kicker: "Markdown folder", title: "Deleted from the Markdown folder",
-                        message: "These files were deleted from the live Markdown folder. Their notes are still in Knode, and are not written to the folder until you decide.",
+            KSheetTitle(kicker: String(localized: "Markdown folder"), title: String(localized: "Deleted from the Markdown folder"),
+                        message: String(localized: "These files were deleted from the live Markdown folder. Their notes are still in Knode, and are not written to the folder until you decide."),
                         close: close)
 
             if notes.isEmpty {
                 KCard(padding: 0) {
-                    KEmptyState(icon: .done, title: "Nothing to decide", message: "Every note is in step with the folder.")
+                    KEmptyState(icon: .done, title: String(localized: "Nothing to decide"), message: String(localized: "Every note is in step with the folder."))
                         .frame(height: 200)
                 }
             } else {
@@ -42,7 +42,7 @@ struct DeletedNotesSheet: View {
                             ForEach(notes) { note in
                                 KRow {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(note.title.isEmpty ? "Untitled" : note.title).font(KFont.ui(13, .semibold)).lineLimit(1)
+                                        Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.ui(13, .semibold)).lineLimit(1)
                                         Text(note.path)
                                             .font(KFont.mono(11))
                                             .foregroundStyle(theme.muted)
@@ -50,13 +50,13 @@ struct DeletedNotesSheet: View {
                                             .truncationMode(.middle)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    KIconButton(.undo, title: "Keep the note and write its file again", size: .small) {
+                                    KIconButton(.undo, title: String(localized: "Keep the note and write its file again"), size: .small) {
                                         Task { await deleted.keep([note.id]) }
                                     }
-                                    KIconButton(.delete, title: "Delete the note in Knode too. You can undo it.", size: .small) {
+                                    KIconButton(.delete, title: String(localized: "Delete the note in Knode too. You can undo it."), size: .small) {
                                         Task { await deleted.delete([note.id]) }
                                     }
-                                    KIconButton(.history, title: "Decide later", size: .small) {
+                                    KIconButton(.history, title: String(localized: "Decide later"), size: .small) {
                                         deleted.decideLater([note.id])
                                     }
                                 }
@@ -69,10 +69,10 @@ struct DeletedNotesSheet: View {
 
             if !deleted.lastDeleted.isEmpty {
                 HStack(spacing: KSpace.x2) {
-                    Text(deleted.lastDeleted.count == 1 ? "Deleted 1 note." : "Deleted \(deleted.lastDeleted.count) notes.")
+                    Text("Deleted \(deleted.lastDeleted.count) notes.")
                         .font(KFont.ui(13))
                         .foregroundStyle(theme.muted)
-                    KButton("Undo", icon: .undo, kind: .ghost, size: .small) {
+                    KButton(String(localized: "Undo"), icon: .undo, kind: .ghost, size: .small) {
                         Task { await deleted.undoDelete() }
                     }
                 }
@@ -82,12 +82,12 @@ struct DeletedNotesSheet: View {
             }
 
             HStack(spacing: KSpace.x2) {
-                KButton("Decide later", icon: .history, kind: .ghost) {
+                KButton(String(localized: "Decide later"), icon: .history, kind: .ghost) {
                     deleted.decideLater(notes.map(\.id))
                     close()
                 }
                 Spacer()
-                KButton("Delete all in Knode", icon: .delete, kind: .destructive) {
+                KButton(String(localized: "Delete all in Knode"), icon: .delete, kind: .destructive) {
                     Task { await deleted.delete(notes.map(\.id)) }
                 }
                 .disabled(notes.isEmpty)

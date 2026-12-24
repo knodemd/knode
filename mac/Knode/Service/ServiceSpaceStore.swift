@@ -137,7 +137,7 @@ public actor ServiceSpaceStore: CoeditingStore {
         let params: [String: JSONValue] = ["space": .string(path), "query": .string(query), "limit": .int(Self.searchLimit), "mode": .string(mode.rawValue)]
         let data = try await callJSON("search", params)
         if let results = try? ServiceConnection.decoder.decode(WireSearchResults.self, from: data) {
-            return SearchResults(mode: SearchMode(rawValue: results.mode) ?? .words, hits: results.hits.map(SearchHit.init), note: results.note)
+            return SearchResults(mode: SearchMode(rawValue: results.mode) ?? .words, hits: results.hits.map(SearchHit.init), note: results.notice?.text ?? results.note)
         }
         // A service from before `mode` answers with the bare list, ranked as words and meaning.
         let hits = try ServiceConnection.decoder.decode([WireHit].self, from: data)
@@ -395,7 +395,8 @@ public actor ServiceSpaceStore: CoeditingStore {
         switch kind {
         case "undo_conflict": return SpaceStoreError.undoConflict(change: change ?? 0, later: later, message: message)
         case "cannot_undo", "already_undone": return SpaceStoreError.cannotUndo(message)
-        case "forbidden", "unauthenticated": return SpaceStoreError.personOnly(message)
+        case "forbidden": return SpaceStoreError.personOnly(message)
+        case "unauthenticated": return SpaceStoreError.signedOut(message)
         case "not_found": return node.map(SpaceStoreError.nodeNotFound) ?? SpaceStoreError.invalid(message)
         case "not_a_space": return url.map(SpaceStoreError.notASpace) ?? SpaceStoreError.invalid(message)
         case "already_exists": return url.map(SpaceStoreError.alreadyExists) ?? SpaceStoreError.invalid(message)
@@ -489,6 +490,7 @@ struct WireSearchResults: Decodable, Sendable {
     var mode: String
     var hits: [WireHit]
     var note: String?
+    var notice: CoreNotice?
 }
 
 extension SearchHit {

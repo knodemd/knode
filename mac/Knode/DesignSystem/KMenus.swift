@@ -227,7 +227,7 @@ struct KConfirmation {
     var title: String
     var message: String?
     var confirmTitle: String
-    var cancelTitle = "Cancel"
+    var cancelTitle = String(localized: "Cancel")
     var isDestructive = false
     /// The icon of the action's button, and with it a close icon on the cancel button.
     var confirmIcon: KGlyph? = nil

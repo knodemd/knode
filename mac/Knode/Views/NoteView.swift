@@ -9,9 +9,9 @@ enum EditorLayout: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .edit: "Source"
-        case .split: "Split"
-        case .preview: "Preview"
+        case .edit: String(localized: "Source")
+        case .split: String(localized: "Split")
+        case .preview: String(localized: "Preview")
         }
     }
 
@@ -120,13 +120,22 @@ struct NoteView: View {
                 meta
             }
             Spacer(minLength: 0)
-            KSegmented(selection: $layout, options: EditorLayout.allCases.map { KOption($0, $0.title, icon: $0.glyph) })
+            ViewThatFits(in: .horizontal) {
+                layoutPicker(showsTitles: true)
+                layoutPicker(showsTitles: false)
+            }
                 .disabled(model.history?.selectedVersion != nil)
-                .kTooltip("Source, preview, or both")
+                .kTooltip(String(localized: "Source, preview, or both"))
         }
         .padding(.horizontal, 28)
         .padding(.top, KSpace.x5)
         .padding(.bottom, KSpace.x4)
+    }
+
+    /// The names of the layouts, or their icons alone where the names do not fit.
+    private func layoutPicker(showsTitles: Bool) -> some View {
+        KSegmented(selection: $layout, options: EditorLayout.allCases.map { KOption($0, $0.title, icon: $0.glyph) }, showsTitles: showsTitles)
+            .fixedSize()
     }
 
     private var meta: some View {
@@ -189,7 +198,7 @@ private struct WriterChip: View {
     @State private var dim = false
 
     var body: some View {
-        KChip("\(name) is editing", icon: .edit, kind: .accent)
+        KChip(String(localized: "\(name) is editing"), icon: .edit, kind: .accent)
             .opacity(dim ? 0.55 : 1)
             .onAppear {
                 guard !reduceMotion else { return }
@@ -253,7 +262,7 @@ private struct InspectorSlot: View {
             HStack(alignment: .center) {
                 KTabs(selection: selection, options: options, spacing: KSpace.x4)
                 Spacer(minLength: KSpace.x2)
-                KIconButton(.close, title: "Close panel", size: .small) {
+                KIconButton(.close, title: String(localized: "Close panel"), size: .small) {
                     model.isShowingAttachments = false
                     model.isShowingLinks = false
                     model.isShowingHistory = false
@@ -283,9 +292,9 @@ private struct InspectorSlot: View {
 
     private var options: [KOption<InspectorPanel>] {
         var options: [KOption<InspectorPanel>] = []
-        if model.links != nil { options.append(KOption(.links, "Links", icon: .link)) }
-        if model.canAttach { options.append(KOption(.attachments, "Files", icon: .attach)) }
-        options.append(KOption(.history, "History", icon: .history))
+        if model.links != nil { options.append(KOption(.links, String(localized: "Links"), icon: .link)) }
+        if model.canAttach { options.append(KOption(.attachments, String(localized: "Files"), icon: .attach)) }
+        options.append(KOption(.history, String(localized: "History"), icon: .history))
         return options
     }
 

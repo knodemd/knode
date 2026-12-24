@@ -28,7 +28,7 @@ struct HistoryPanel: View {
                         KIcon(.folder, size: .sm, color: theme.muted)
                         Text("Moved here from \(move.from.name)").font(KFont.ui(12, .medium)).foregroundStyle(theme.fg)
                         Spacer(minLength: KSpace.x2)
-                        KButton("Undo", kind: .secondary, size: .small) { Task { await history.undoMove() } }
+                        KButton(String(localized: "Undo"), kind: .secondary, size: .small) { Task { await history.undoMove() } }
                             .disabled(history.isUndoingMove)
                     }
                     .padding(KSpace.x3)
@@ -36,7 +36,7 @@ struct HistoryPanel: View {
                 }
                 KScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        KSectionLabel("Versions") {
+                        KSectionLabel(String(localized: "Versions")) {
                             Text("\(history.versions.count)").kLineStyle(10).foregroundStyle(theme.muted).monospacedDigit()
                         }
                         .padding(.horizontal, KSpace.x3)
@@ -75,7 +75,7 @@ struct VersionRow: View {
             HStack(spacing: 6) {
                 AuthorLabel(author: version.author)
                 Spacer(minLength: 4)
-                if isLatest { KChip("Current", kind: .accent) }
+                if isLatest { KChip(String(localized: "Current"), kind: .accent) }
             }
             HStack(spacing: KSpace.x2) {
                 Text(VersionRow.action(of: version)).font(KFont.ui(12, .medium)).foregroundStyle(theme.fg)
@@ -96,11 +96,11 @@ struct VersionRow: View {
     }
 
     static func action(of version: NoteVersion) -> String {
-        if version.restoredFrom != nil { return "Put back an earlier version" }
+        if version.restoredFrom != nil { return String(localized: "Put back an earlier version") }
         return switch version.operation {
-        case .create: "Created"
-        case .update: "Edited"
-        case .delete: "Deleted"
+        case .create: String(localized: "Created")
+        case .update: String(localized: "Edited")
+        case .delete: String(localized: "Deleted")
         }
     }
 }
@@ -119,7 +119,7 @@ struct AuthorLabel: View {
                     .font(KFont.mono(10))
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
-                    .kTooltip("Session \(session)")
+                    .kTooltip(String(localized: "Session \(session)"))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -136,8 +136,8 @@ struct AuthorLabel: View {
 
     private var kindName: String {
         switch author.kind {
-        case .person: "Person"
-        case .agent: "Agent"
+        case .person: String(localized: "Person")
+        case .agent: String(localized: "Agent")
         case .system: "Knode"
         }
     }
@@ -190,23 +190,23 @@ struct VersionComparisonView: View {
             HStack(spacing: KSpace.x3) {
                 KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
                     .fixedSize()
-                Text(history.isCurrent(version) ? "Same as now" : "Compared with now")
+                Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
                     .kLineStyle(10)
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
                 Spacer(minLength: KSpace.x2)
-                KButton("Undo this change", icon: .undo, size: .small) {
+                KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
                     Task { await history.undo(version) }
                 }
                 .fixedSize()
                 .disabled(!history.canUndo(version))
-                .kTooltip("Undo only what this change did, keeping later changes when they do not overlap")
-                KButton("Restore this version", icon: .history, kind: .primary, size: .small) {
+                .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
+                KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
                     Task { await history.restore(version) }
                 }
                 .fixedSize()
                 .disabled(history.isCurrent(version))
-                .kTooltip("Put the whole note back as it was in this version, as a new version")
+                .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
             }
             if let error = history.errorMessage {
                 KBanner(.error, title: error, onClose: { history.errorMessage = nil })
@@ -230,9 +230,9 @@ struct VersionComparisonView: View {
 
     private var sideBySide: some View {
         HStack(spacing: 0) {
-            column("This version", text: version.body)
+            column(String(localized: "This version"), text: version.body)
             Rectangle().fill(theme.line).frame(width: 1)
-            column("Now", text: history.currentBody())
+            column(String(localized: "Now"), text: history.currentBody())
         }
     }
 
@@ -321,14 +321,14 @@ private struct UndoConflictCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(
-                kicker: "History",
-                title: conflict.isRedo ? "Redo this change anyway?" : "Undo this change anyway?",
-                message: "\(conflict.message) To go back to a version without undoing a single change, use Restore this version in the history."
+                kicker: String(localized: "History"),
+                title: conflict.isRedo ? String(localized: "Redo this change anyway?") : String(localized: "Undo this change anyway?"),
+                message: String(localized: "\(conflict.message) To go back to a version without undoing a single change, use Restore this version in the history.")
             )
             HStack(spacing: KSpace.x2) {
                 Spacer()
-                KButton("Cancel", kind: .secondary, action: cancel)
-                Button(action: confirm) { Text(conflict.isRedo ? "Redo anyway" : "Undo anyway") }
+                KButton(String(localized: "Cancel"), kind: .secondary, action: cancel)
+                Button(action: confirm) { Text(conflict.isRedo ? String(localized: "Redo anyway") : String(localized: "Undo anyway")) }
                     .buttonStyle(KButtonStyle(kind: .destructive))
                     .keyboardShortcut(.defaultAction)
             }
@@ -391,8 +391,8 @@ struct DiffLineView: View {
     private var accessibility: String {
         switch line.kind {
         case .same: line.text
-        case .removed: "Only in this version: \(line.text)"
-        case .added: "Only now: \(line.text)"
+        case .removed: String(localized: "Only in this version: \(line.text)")
+        case .added: String(localized: "Only now: \(line.text)")
         }
     }
 }

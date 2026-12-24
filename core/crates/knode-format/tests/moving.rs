@@ -317,6 +317,12 @@ fn only_projects_move_and_not_twice() {
         preview.conflicts,
         vec!["it is already in that space".to_string()]
     );
+    assert_eq!(preview.conflict_notices.len(), 1);
+    assert_eq!(preview.conflict_notices[0].key, "move.same_space");
+    assert_eq!(
+        preview.conflict_notices[0].message,
+        "it is already in that space"
+    );
 }
 
 #[test]
@@ -479,7 +485,10 @@ fn a_canvas_stays_and_is_listed() {
         .link(&board, &s.acme, link_kinds::PART_OF, &ada())
         .unwrap();
     let preview = s.personal.preview_move(&s.acme, &s.team).unwrap();
-    assert!(preview.stays.iter().any(|x| x.node == Some(board)));
+    let stays = preview.stays.iter().find(|x| x.node == Some(board));
+    let notice = stays.unwrap().notice.as_ref().unwrap();
+    assert_eq!(notice.key, "move.stays.canvas");
+    assert_eq!(notice.message, stays.unwrap().reason);
     s.personal
         .move_project(&s.acme, &mut s.team, &ada())
         .unwrap();

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use knode_config::{Config, Paths};
-use knode_format::{GrantLevel, Manifest};
+use knode_format::{GrantLevel, Manifest, Notice};
 use knode_service::AgentInfo;
 use knode_service::spaces::{self, MappedFolder};
 use serde::Serialize;
@@ -109,6 +109,8 @@ pub struct Problem {
     /// `no_access` or `ambiguous_project`.
     pub code: &'static str,
     pub message: String,
+    /// The message by its stable key, for apps that say it in the person's language.
+    pub notice: Notice,
 }
 
 /// The result of a check, as `--check --json` prints it.
@@ -134,6 +136,8 @@ pub struct Report {
     pub problems: Vec<Problem>,
     /// Things worth knowing that do not stop it, such as read-only access.
     pub notes: Vec<String>,
+    /// The notes by their stable keys, one per note, in the same order.
+    pub note_notices: Vec<Notice>,
 }
 
 /// What a check needs, read from this machine: the inputs of [`assess`].
@@ -161,8 +165,16 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
         agents,
     } = inputs;
     let mut problems = Vec::new();
-    let mut notes = Vec::new();
-    let problem = |code, message: String| Problem { code, message };
+    let mut notes: Vec<Notice> = Vec::new();
+    let problem = |code, key: &str, args: Vec<String>, message: String| Problem {
+        code,
+        notice: Notice::new(key, args, message.clone()),
+        message,
+    };
+    let (name, arg) = (agent.name().to_string(), agent.arg().to_string());
+    let folder = project
+        .as_deref()
+        .map_or_else(String::new, |p| p.display().to_string());
 
     let default = config
         .default_space
@@ -191,6 +203,8 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             let names: Vec<String> = several.iter().map(|s| Named::of(s).shown()).collect();
             problems.push(problem(
                 "ambiguous_project",
+                "check.ambiguous_project",
+                vec![destinations[0].path.to_string(), names.join(", ")],
                 format!(
                     "{} is a project folder of several spaces ({}): its conversations are \
                      captured into each, and an agent uses one space. Remove the folder from \
@@ -208,9 +222,13 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
         destinations.first(),
         intended.as_ref().map_or(Meant::Flag, |i| i.from),
     ) {
-        notes.push(format!(
-            "No project folder holds {}: its conversations go to the default space.",
-            project.display()
+        notes.push(Notice::new(
+            "check.note.no_project_folder",
+            vec![folder.clone()],
+            format!(
+                "No project folder holds {}: its conversations go to the default space.",
+                project.display()
+            ),
         ));
     }
 
@@ -239,6 +257,8 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
     match used {
         None => problems.push(problem(
             "not_connected",
+            "check.not_connected",
+            vec![name.clone(), arg.clone()],
             format!(
                 "Knode is not in the settings of {}. `knode connect {}` adds it.",
                 agent.name(),
@@ -249,6 +269,12 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             match reach.runs_as.as_deref() {
                 None => problems.push(problem(
                     "no_key",
+                    "check.no_key",
+                    vec![
+                        name.clone(),
+                        reach.entry.file.display().to_string(),
+                        arg.clone(),
+                    ],
                     format!(
                         "{} runs Knode without an agent key ({}), set up before keys: it gets \
                          nothing. `knode connect {}` gives it a key.",
@@ -257,10 +283,17 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                         agent.arg()
                     ),
                 )),
-                Some(name) if name != agent.name() => problems.push(problem(
+                Some(other) if other != agent.name() => problems.push(problem(
                     "other_agent",
+                    "check.other_agent",
+                    vec![
+                        name.clone(),
+                        other.to_string(),
+                        reach.entry.file.display().to_string(),
+                        arg.clone(),
+                    ],
                     format!(
-                        "{} runs Knode as the agent {name} ({}), with that agent's access. \
+                        "{} runs Knode as the agent {other} ({}), with that agent's access. \
                          `knode connect {}` sets it up as itself.",
                         agent.name(),
                         reach.entry.file.display(),
@@ -272,12 +305,16 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             match &reach.space {
                 None => problems.push(problem(
                     "no_space",
+                    "check.no_space.none",
+                    vec![],
                     "Knode has no default space, and the agent's settings name none: it can \
                      see nothing. `knode init <name>` creates one."
                         .into(),
                 )),
                 Some(space) if !space.space.exists() => problems.push(problem(
                     "no_space",
+                    "check.no_space.missing",
+                    vec![space.space.display().to_string()],
                     format!(
                         "The agent uses {}, which does not exist on this machine.",
                         space.space.display()
@@ -311,78 +348,111 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                     {
                         let why = match intended.from {
                             Meant::Flag => "you asked to check".to_string(),
-                            Meant::Project => format!(
-                                "the conversations of {} go to",
-                                project
-                                    .as_deref()
-                                    .map_or_else(String::new, |p| p.display().to_string())
-                            ),
+                            Meant::Project => format!("the conversations of {folder} go to"),
                             Meant::Default => "is the default space".to_string(),
                         };
-                        let message = if follows_folder {
-                            format!(
-                                "{} follows the folder it works in, but may not write to {}, \
+                        let wanted = intended.space.shown();
+                        let at = intended.space.space.display().to_string();
+                        let (key, mut args, message) = if follows_folder {
+                            (
+                                "check.wrong_space.folder",
+                                vec![name.clone(), wanted, space.shown(), at],
+                                format!(
+                                    "{} follows the folder it works in, but may not write to {}, \
                                  which {why}, so it saves to {} there, the default space. \
                                  Only you can change that: `knode agents grant {} {} write`.",
-                                agent.name(),
-                                intended.space.shown(),
-                                space.shown(),
-                                agent.name(),
-                                intended.space.space.display()
+                                    agent.name(),
+                                    intended.space.shown(),
+                                    space.shown(),
+                                    agent.name(),
+                                    intended.space.space.display()
+                                ),
                             )
                         } else if reach.follows_default {
-                            format!(
-                                "{} follows the default space, {}, not {}, which {why}: it \
+                            (
+                                match intended.from {
+                                    Meant::Project => "check.wrong_space.default.project",
+                                    _ => "check.wrong_space.default.flag",
+                                },
+                                vec![name.clone(), space.shown(), wanted, arg.clone(), at],
+                                format!(
+                                    "{} follows the default space, {}, not {}, which {why}: it \
                                  saves to another space only in that space's project folders. \
                                  `knode connect {} --space {}` fixes it to that space; it gets \
                                  access only if it has none anywhere, else `knode agents grant \
                                  {} <space> write`.",
-                                agent.name(),
-                                space.shown(),
-                                intended.space.shown(),
-                                agent.arg(),
-                                intended.space.space.display(),
-                                agent.name()
+                                    agent.name(),
+                                    space.shown(),
+                                    intended.space.shown(),
+                                    agent.arg(),
+                                    intended.space.space.display(),
+                                    agent.name()
+                                ),
                             )
                         } else {
-                            format!(
-                                "{} is fixed to {} by its settings ({}), so it saves there \
+                            (
+                                match intended.from {
+                                    Meant::Flag => "check.wrong_space.fixed.flag",
+                                    Meant::Project => "check.wrong_space.fixed.project",
+                                    Meant::Default => "check.wrong_space.fixed.default",
+                                },
+                                vec![
+                                    name.clone(),
+                                    space.shown(),
+                                    reach.entry.file.display().to_string(),
+                                    wanted,
+                                    arg.clone(),
+                                    at,
+                                ],
+                                format!(
+                                    "{} is fixed to {} by its settings ({}), so it saves there \
                                  wherever it works, not to {}, which {why}. `knode connect {} \
                                  --space <default space>` lets it follow the default space \
                                  and the project folder it works in; `knode connect {} --space {}` \
                                  fixes it to {} instead.",
-                                agent.name(),
-                                space.shown(),
-                                reach.entry.file.display(),
-                                intended.space.shown(),
-                                agent.arg(),
-                                agent.arg(),
-                                intended.space.space.display(),
-                                intended.space.shown()
+                                    agent.name(),
+                                    space.shown(),
+                                    reach.entry.file.display(),
+                                    intended.space.shown(),
+                                    agent.arg(),
+                                    agent.arg(),
+                                    intended.space.space.display(),
+                                    intended.space.shown()
+                                ),
                             )
                         };
-                        problems.push(problem("wrong_space", message));
+                        if intended.from == Meant::Project {
+                            args.push(folder.clone());
+                        }
+                        problems.push(problem("wrong_space", key, args, message));
                     } else if follows_folder {
-                        notes.push(format!(
-                            "{} has no space in its settings, so in {} it saves to {}, the \
+                        notes.push(Notice::new(
+                            "check.note.follows_folder",
+                            vec![name.clone(), folder.clone(), space.shown()],
+                            format!(
+                                "{} has no space in its settings, so in {} it saves to {}, the \
                              space of that project folder.",
-                            agent.name(),
-                            project
-                                .as_deref()
-                                .map_or_else(String::new, |p| p.display().to_string()),
-                            space.shown()
+                                agent.name(),
+                                project
+                                    .as_deref()
+                                    .map_or_else(String::new, |p| p.display().to_string()),
+                                space.shown()
+                            ),
                         ));
                     }
                     match agents
                         .as_ref()
                         .map(|all| all.iter().find(|a| a.name == agent.name()))
                     {
-                        None => notes.push(
-                            "Knode Service did not answer, so the agent's access is not known."
-                                .into(),
-                        ),
+                        None => notes.push(Notice::new(
+                            "check.note.no_answer",
+                            vec![],
+                            "Knode Service did not answer, so the agent's access is not known.",
+                        )),
                         Some(None) => problems.push(problem(
                             "unknown_agent",
+                            "check.unknown_agent",
+                            vec![name.clone(), arg.clone()],
                             format!(
                                 "Knode does not know the agent {}: it has no key. `knode \
                                  connect {}` gives it one.",
@@ -392,6 +462,8 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                         )),
                         Some(Some(info)) if !info.has_valid_key() => problems.push(problem(
                             "unknown_agent",
+                            "check.revoked",
+                            vec![name.clone(), arg.clone()],
                             format!(
                                 "The keys of {} were revoked. `knode connect {}` gives it a \
                                  new one.",
@@ -410,6 +482,12 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                             match level {
                                 GrantLevel::None => problems.push(problem(
                                     "no_access",
+                                    "check.no_access",
+                                    vec![
+                                        name.clone(),
+                                        space.shown(),
+                                        space.space.display().to_string(),
+                                    ],
                                     format!(
                                         "{} may not see {}, so it can read nothing there. \
                                          Only you can change that: `knode agents grant {} {} \
@@ -420,10 +498,14 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                                         space.space.display()
                                     ),
                                 )),
-                                GrantLevel::Read => notes.push(format!(
-                                    "{} may only read {}: it cannot save there.",
-                                    agent.name(),
-                                    space.shown()
+                                GrantLevel::Read => notes.push(Notice::new(
+                                    "check.note.read_only",
+                                    vec![name.clone(), space.shown()],
+                                    format!(
+                                        "{} may only read {}: it cannot save there.",
+                                        agent.name(),
+                                        space.shown()
+                                    ),
                                 )),
                                 GrantLevel::Write => {}
                             }
@@ -437,12 +519,20 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
         if other.space.as_ref().map(|s| &s.space)
             != used.and_then(|u| u.space.as_ref().map(|s| &s.space))
         {
-            notes.push(format!(
-                "{} also has a Knode entry in {} that uses another space; the agent reads {} \
+            notes.push(Notice::new(
+                "check.note.other_entry",
+                vec![
+                    name.clone(),
+                    other.entry.file.display().to_string(),
+                    used.map_or_else(String::new, |u| u.entry.file.display().to_string()),
+                ],
+                format!(
+                    "{} also has a Knode entry in {} that uses another space; the agent reads {} \
                  first.",
-                agent.name(),
-                other.entry.file.display(),
-                used.map_or_else(String::new, |u| u.entry.file.display().to_string())
+                    agent.name(),
+                    other.entry.file.display(),
+                    used.map_or_else(String::new, |u| u.entry.file.display().to_string())
+                ),
             ));
         }
     }
@@ -456,7 +546,8 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
         settings,
         access,
         problems,
-        notes,
+        notes: notes.iter().map(|n| n.message.clone()).collect(),
+        note_notices: notes,
     }
 }
 
@@ -873,6 +964,10 @@ mod tests {
         );
         assert_eq!(codes(&report), ["wrong_space"]);
         assert!(report.problems[0].message.contains("may not write to"));
+        let notice = &report.problems[0].notice;
+        assert_eq!(notice.key, "check.wrong_space.folder");
+        assert_eq!(notice.message, report.problems[0].message);
+        assert_eq!(notice.args.len(), 5);
 
         // The right space, but no grant there: never granted by the check.
         let report = check(vec![pinned(&work)], &[(&personal, GrantLevel::Write)]);
@@ -882,6 +977,8 @@ mod tests {
         let report = check(vec![pinned(&work)], &[(&work, GrantLevel::Read)]);
         assert!(report.ok);
         assert!(report.notes[0].contains("only read"), "{report:?}");
+        assert_eq!(report.note_notices[0].key, "check.note.read_only");
+        assert_eq!(report.note_notices[0].message, report.notes[0]);
 
         // KNODE_SPACE in the entry's environment counts like --space.
         let mut by_env = entry(&["mcp", "--agent", "gemini-cli"]);

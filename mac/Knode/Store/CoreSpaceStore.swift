@@ -262,7 +262,7 @@ public final class CoreSpaceStore: SpaceStore {
         case .Invalid(let message), .ReadOnly(let message), .SyncOffline(let message), .Sync(_, let message):
             SpaceStoreError.invalid(message)
         case .Storage(let message): SpaceStoreError.storage(message)
-        case .ChangeNotFound(let id): SpaceStoreError.invalid("change \(id) not found")
+        case .ChangeNotFound(let id): SpaceStoreError.invalid(String(localized: "change \(String(id)) not found"))
         case .CannotUndo(let message): SpaceStoreError.cannotUndo(message)
         case .UndoConflict(let change, let later, let message): SpaceStoreError.undoConflict(change: change, later: later, message: message)
         case .PersonOnly(let message): SpaceStoreError.personOnly(message)
@@ -413,7 +413,7 @@ extension CoreSpaceStore: MapStore {
         let author = author
         let filter = filter.isEmpty ? nil : filter.core
         let view = try await run { try core.setGraphView(id: id, name: name, filter: filter, by: author) }
-        guard let view = MapView(view) else { throw SpaceStoreError.storage("the view could not be read back") }
+        guard let view = MapView(view) else { throw SpaceStoreError.storage(String(localized: "the view could not be read back")) }
         return view
     }
 
@@ -459,7 +459,7 @@ extension CoreSpaceStore: MapStore {
         let core = try self.core(space)
         let author = author
         let view = try await run { try core.createCanvas(title: title, body: "", by: author) }
-        guard let view = MapView(view) else { throw SpaceStoreError.storage("the canvas could not be read back") }
+        guard let view = MapView(view) else { throw SpaceStoreError.storage(String(localized: "the canvas could not be read back")) }
         return view
     }
 

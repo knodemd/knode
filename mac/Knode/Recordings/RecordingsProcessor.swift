@@ -211,7 +211,7 @@ final class RecordingsProcessor {
         wake()
     }
 
-    static let cancelled = "Cancelled"
+    static let cancelled = String(localized: "Cancelled")
 
     // MARK: Finding work
 
@@ -361,7 +361,7 @@ final class RecordingsProcessor {
         guard recording.transcript == .done, recording.summary == .pending else { return Self.outcome(of: recording) }
         if transcript == nil {
             guard let transcriptID = recording.transcriptID else {
-                let message = "The transcript of this recording is missing."
+                let message = String(localized: "The transcript of this recording is missing.")
                 await fail(recording, in: space, stage: .summary, failure: .failed, message: message, engine: .minutes)
                 return .done(note: message)
             }
@@ -392,11 +392,11 @@ final class RecordingsProcessor {
             if stopped || (jobIsPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
             if error is CancellationError {
                 await fail(recording, in: space, stage: .summary, failure: .failed, message: Self.cancelled, engine: .minutes)
-                return .done(note: "Minutes were cancelled. The transcript is kept.")
+                return .done(note: String(localized: "Minutes were cancelled. The transcript is kept."))
             }
             let message = error.localizedDescription
             await fail(recording, in: space, stage: .summary, failure: .failed, message: message, engine: .minutes)
-            return .done(note: "Minutes could not be written: \(message) The transcript is kept.")
+            return .done(note: String(localized: "Minutes could not be written: \(message)") + " " + String(localized: "The transcript is kept."))
         }
         do {
             _ = try await store.setSummary(summary, by: .minutes, of: recording.id, in: space)
@@ -456,8 +456,8 @@ final class RecordingsProcessor {
 
     private static func outcome(of recording: StoredRecording) -> Outcome {
         switch recording.transcript {
-        case .failed: return .failed(recording.error ?? "The transcript failed.")
-        case .pending: return .deferred("The transcript is still to be made.")
+        case .failed: return .failed(recording.error ?? String(localized: "The transcript failed."))
+        case .pending: return .deferred(String(localized: "The transcript is still to be made."))
         case .done:
             switch recording.summary {
             case .unavailable, .failed: return .done(note: recording.error)
@@ -481,7 +481,7 @@ extension RecordingsProcessor.Failure {
         }
         self.init(
             space: space, spaceURL: url, recording: recording.id, title: recording.title, stage: stage,
-            message: recording.error ?? (stage == .transcript ? "The transcript failed." : "The minutes failed.")
+            message: recording.error ?? (stage == .transcript ? String(localized: "The transcript failed.") : String(localized: "The minutes failed."))
         )
     }
 }
@@ -492,8 +492,8 @@ enum RecordingsProcessorError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .noAudio: "This recording has no audio to transcribe."
-        case .missingAudio(let name): "The audio file \(name) is missing from the space."
+        case .noAudio: String(localized: "This recording has no audio to transcribe.")
+        case .missingAudio(let name): String(localized: "The audio file \(name) is missing from the space.")
         }
     }
 }

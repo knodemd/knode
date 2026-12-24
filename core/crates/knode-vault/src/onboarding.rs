@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-use knode_format::{Manifest, NewNode, Provenance, Space};
+use knode_format::{Manifest, NewNode, Notice, Provenance, Space};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -76,6 +76,9 @@ pub struct Plan {
     pub files: Vec<SourceFile>,
     /// Ignored paths, potential incompatibilities and interpretation limits.
     pub warnings: Vec<String>,
+    /// The same warnings, in the same order, with keys for apps in other languages.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notices: Vec<Notice>,
 }
 impl Plan {
     /// Whether this Knode reads the plan: version 1 has no mounts, version 2 has only mounts.
@@ -251,7 +254,7 @@ struct Inventory {
     /// Excluded paths, by reason.
     excluded: BTreeMap<&'static str, Vec<String>>,
     /// Per-file notes, such as canvases.
-    warnings: Vec<String>,
+    warnings: Vec<Notice>,
 }
 impl Inventory {
     fn exclude(&mut self, reason: &'static str, path: String) {
@@ -338,8 +341,12 @@ fn inventory(root: &Path, prefix: &str, found: &mut Inventory) -> Result<()> {
                 continue;
             }
             if name.ends_with(".canvas") {
-                found.warnings.push(format!(
-                    "{rel}: Obsidian canvas layout is not converted; review it separately."
+                found.warnings.push(Notice::new(
+                    "onboarding.canvas",
+                    [rel.clone()],
+                    format!(
+                        "{rel}: Obsidian canvas layout is not converted; review it separately."
+                    ),
                 ));
             }
             found.files.push(rel);
@@ -424,22 +431,56 @@ fn repo_of<'a>(path: &str, repos: &'a BTreeSet<String>) -> Option<&'a str> {
     }
     None
 }
+/// The stable name of an exclusion reason, for the key of its notice.
+fn reason_key(reason: &str) -> &'static str {
+    match reason {
+        HIDDEN => "hidden",
+        GENERATED => "generated",
+        SYMLINKS => "symlinks",
+        SPACES => "spaces",
+        WORKTREES => "worktrees",
+        SUBMODULES => "submodules",
+        LINKED => "linked",
+        OVERSIZED => "oversized",
+        CREDENTIALS => "credentials",
+        NON_UTF8 => "non_utf8",
+        _ => "other",
+    }
+}
+/// A notice about `count` things with a few `shown`. When `left` of them are not shown its key
+/// ends in `.more` and `left` is its last argument.
+fn listed(key: &str, count: usize, shown: String, left: usize, message: String) -> Notice {
+    let mut args = vec![count.to_string(), shown];
+    let mut key = key.to_owned();
+    if left > 0 {
+        key.push_str(".more");
+        args.push(left.to_string());
+    }
+    Notice::new(key, args, message)
+}
 /// One line per exclusion reason, with a few examples, instead of one line per path.
-fn summarize(excluded: &BTreeMap<&'static str, Vec<String>>) -> Vec<String> {
+fn summarize(excluded: &BTreeMap<&'static str, Vec<String>>) -> Vec<Notice> {
     excluded
         .iter()
         .map(|(reason, paths)| {
             let shown: Vec<_> = paths.iter().take(3).map(String::as_str).collect();
-            let more = paths.len().saturating_sub(shown.len());
-            let more = if more > 0 {
-                format!(" and {more} more")
+            let left = paths.len().saturating_sub(shown.len());
+            let more = if left > 0 {
+                format!(" and {left} more")
             } else {
                 String::new()
             };
-            format!(
+            let message = format!(
                 "Excluded {} {reason}: {}{more}.",
                 paths.len(),
                 shown.join(", ")
+            );
+            listed(
+                &format!("onboarding.excluded.{}", reason_key(reason)),
+                paths.len(),
+                shown.join(", "),
+                left,
+                message,
             )
         })
         .collect()
@@ -618,8 +659,13 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
         documents: vec![],
         files: vec![],
         warnings: vec![],
+        notices: vec![],
     };
-    let mut notices = vec!["Folder-based suggestions only: no AI summaries or inferred decisions. Review assignments. Sources stay unchanged; changes in Knode are not synchronized back. Plugin behavior is not migrated. Review documents for private information before connecting an external agent.".to_owned()];
+    let mut notices = vec![Notice::new(
+        "onboarding.limits",
+        [],
+        "Folder-based suggestions only: no AI summaries or inferred decisions. Review assignments. Sources stay unchanged; changes in Knode are not synchronized back. Plugin behavior is not migrated. Review documents for private information before connecting an external agent.",
+    )];
     if plan.source.is_some() || !plan.mounts.is_empty() {
         let mut found = Inventory::default();
         if let Some(root) = &plan.source {
@@ -672,9 +718,11 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
             let text = match fs::read_to_string(&full) {
                 Ok(t) => t,
                 Err(e) => {
-                    found
-                        .warnings
-                        .push(format!("{path}: not imported as UTF-8 Markdown ({e})."));
+                    found.warnings.push(Notice::new(
+                        "onboarding.not_utf8",
+                        [path.clone()],
+                        format!("{path}: not imported as UTF-8 Markdown ({e})."),
+                    ));
                     continue;
                 }
             };
@@ -687,8 +735,12 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
             };
             groups.insert(id.clone(), name);
             if text.contains("```dataview") || text.contains("```tasks") || text.contains("<%") {
-                found.warnings.push(format!(
-                    "{path}: possible plugin/template code is preserved as text, not executed."
+                found.warnings.push(Notice::new(
+                    "onboarding.plugin_code",
+                    [path.clone()],
+                    format!(
+                        "{path}: possible plugin/template code is preserved as text, not executed."
+                    ),
                 ));
             }
             let parent = path.rsplit_once('/').map_or("", |(p, _)| p);
@@ -731,11 +783,22 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
         if !unchecked.is_empty() {
             let shown: Vec<_> = unchecked.iter().take(3).copied().collect();
             let more = unchecked.len() - shown.len();
-            notices.push(format!(
+            let message = format!(
                 "Unchecked {} documents tracked by git in the repositories inside this folder ({}{}): they live with their code, where agents read them, and a copy here would not follow their changes. Check any you want to bring anyway.",
                 unchecked.len(),
                 shown.join(", "),
-                if more > 0 { format!(" and {more} more") } else { String::new() }
+                if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                }
+            );
+            notices.push(listed(
+                "onboarding.tracked",
+                unchecked.len(),
+                shown.join(", "),
+                unchecked.len() - shown.len(),
+                message,
             ));
         }
         // Only files a note may reference are copied and fingerprinted: every file with a
@@ -763,11 +826,22 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
         if !missing.is_empty() {
             let shown: Vec<_> = missing.iter().take(5).map(String::as_str).collect();
             let more = missing.len() - shown.len();
-            notices.push(format!(
+            let message = format!(
                 "{} attachment references were not found in the source, or match several files, and stay as written: {}{}.",
                 missing.len(),
                 shown.join("; "),
-                if more > 0 { format!(" and {more} more") } else { String::new() }
+                if more > 0 {
+                    format!(" and {more} more")
+                } else {
+                    String::new()
+                }
+            );
+            notices.push(listed(
+                "onboarding.missing_attachments",
+                missing.len(),
+                shown.join("; "),
+                more,
+                message,
             ));
         }
         notices.extend(summarize(&found.excluded));
@@ -778,7 +852,7 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
                 name: source_name,
             });
         }
-        found.warnings.sort();
+        found.warnings.sort_by(|a, b| a.message.cmp(&b.message));
         found.warnings.dedup();
         notices.extend(found.warnings);
     } else {
@@ -787,7 +861,8 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
             name: "My project".into(),
         });
     }
-    plan.warnings = notices;
+    plan.warnings = notices.iter().map(|n| n.message.clone()).collect();
+    plan.notices = notices;
     Ok(plan)
 }
 
@@ -1756,6 +1831,21 @@ mod tests {
         );
         let files: BTreeSet<_> = plan.files.iter().map(|f| f.path.as_str()).collect();
         assert!(files.contains("Solo/shot.png"));
+        for key in [
+            "onboarding.excluded.worktrees",
+            "onboarding.excluded.submodules",
+        ] {
+            assert!(plan.notices.iter().any(|n| n.key == key), "{key}");
+        }
+        // A plan saved by an older Knode has no notices.
+        let mut old = serde_json::to_value(&plan).unwrap();
+        old.as_object_mut().unwrap().remove("notices");
+        assert!(
+            serde_json::from_value::<Plan>(old)
+                .unwrap()
+                .notices
+                .is_empty()
+        );
         assert!(!files.contains("Solo/unused.png") && !files.contains("Solo/main.rs"));
         assert!(
             plan.warnings
@@ -1876,6 +1966,11 @@ mod tests {
                 .iter()
                 .any(|w| w.starts_with("Unchecked 3 documents tracked by git"))
         );
+        let said: Vec<_> = plan.notices.iter().map(|n| n.message.clone()).collect();
+        assert_eq!(said, plan.warnings);
+        assert_eq!(plan.notices[0].key, "onboarding.limits");
+        let tracked = plan.notices.iter().find(|n| n.key == "onboarding.tracked");
+        assert_eq!(tracked.unwrap().args[0], "3");
         let repository: BTreeMap<_, _> = plan
             .documents
             .iter()

@@ -153,7 +153,7 @@ struct KProgress: View {
         }
         .accessibilityElement()
         .accessibilityLabel("Progress")
-        .accessibilityValue(value.map { "\(Int($0 * 100)) percent" } ?? "In progress")
+        .accessibilityValue(value.map { String(localized: "\(Int($0 * 100)) percent") } ?? String(localized: "In progress"))
     }
 }
 
@@ -300,7 +300,7 @@ struct KBanner<Actions: View>: View {
             }
             Spacer(minLength: KSpace.x2)
             if !actionsBelow { actions }
-            if let onClose { KIconButton(.close, title: "Close", size: .small, action: onClose) }
+            if let onClose { KIconButton(.close, title: String(localized: "Close"), size: .small, action: onClose) }
         }
         .padding(.horizontal, KSpace.x4)
         .padding(.vertical, KSpace.x3)

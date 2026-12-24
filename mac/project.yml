@@ -5,6 +5,8 @@ options:
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: en
+  knownRegions: [en, es, Base]
   generateEmptyDirectories: false
 settings:
   base:
@@ -21,6 +23,8 @@ settings:
     KNODE_ICLOUD_CONTAINER: ""
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # The Rust core, built by scripts/build-xcframework.sh. Xcode reads the library and the
     # KnodeCoreFFI module map straight from the XCFramework: it only accepts an XCFramework
     # dependency that exists before the build starts, and this one is made during the build.
@@ -71,6 +75,7 @@ targets:
             LSItemContentTypes: [public.heic, public.heif, public.jpeg, public.png, public.movie, public.audio]
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
+        CFBundleLocalizations: [en, es]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         KnodeICloudContainer: $(KNODE_ICLOUD_CONTAINER)
@@ -201,6 +206,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: md.knode.KnodeTests
+        SWIFT_EMIT_LOC_STRINGS: NO
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Knode.app/Contents/MacOS/Knode"
         BUNDLE_LOADER: "$(TEST_HOST)"
@@ -232,4 +238,7 @@ schemes:
     test:
       targets:
         - KnodeTests
+      # The tests check the English texts, also on a Mac in another language.
+      language: en
+      region: US
       gatherCoverageData: false

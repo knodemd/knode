@@ -129,13 +129,13 @@ struct LinkKindDraft: Equatable {
     /// Why the kind cannot be defined as it is, or nil when it can.
     func problem(existing: [LinkKindInfo]) -> String? {
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if label.isEmpty { return "A kind needs a label, such as “depends on”." }
-        if label.count > 64 || inverseLabel.count > 64 { return "Labels are at most 64 characters." }
+        if label.isEmpty { return String(localized: "A kind needs a label, such as “depends on”.") }
+        if label.count > 64 || inverseLabel.count > 64 { return String(localized: "Labels are at most 64 characters.") }
         let name = effectiveName
         if !LinkKindInfo.isValidName(name) {
-            return "The name is lower-case letters, digits and hyphens, starting with a letter."
+            return String(localized: "The name is lower-case letters, digits and hyphens, starting with a letter.")
         }
-        if existing.contains(where: { $0.kind == name }) { return "A kind named \(name) already exists." }
+        if existing.contains(where: { $0.kind == name }) { return String(localized: "A kind named \(name) already exists.") }
         return nil
     }
 

@@ -19,16 +19,16 @@ struct CalendarOptionsRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSettingRow("Days back", detail: "With From today, never before the day it was connected.") {
+            KSettingRow(String(localized: "Days back"), detail: String(localized: "With From today, never before the day it was connected.")) {
                 KDropdown(selection: binding(\.daysBack), options: Self.choices(Self.back, current: options.daysBack))
                     .frame(width: 140)
             }
-            KSettingRow("Days ahead") {
+            KSettingRow(String(localized: "Days ahead")) {
                 KDropdown(selection: binding(\.daysAhead), options: Self.choices(Self.ahead, current: options.daysAhead))
                     .frame(width: 140)
             }
-            KSettingToggle("Attendees' addresses",
-                           detail: "Off: attendees are named, never written with their mail address.",
+            KSettingToggle(String(localized: "Attendees' addresses"),
+                           detail: String(localized: "Off: attendees are named, never written with their mail address."),
                            isOn: binding(\.attendeeEmails))
             if let error { KErrorText(error) }
         }
@@ -46,7 +46,7 @@ struct CalendarOptionsRows: View {
     }
 
     private static func choices(_ days: [Int], current: Int) -> [KOption<Int>] {
-        (days.contains(current) ? days : (days + [current]).sorted()).map { KOption($0, $0 == 1 ? "1 day" : "\($0) days") }
+        (days.contains(current) ? days : (days + [current]).sorted()).map { KOption($0, String(localized: "\($0) days")) }
     }
 
     private func binding<Value: Equatable>(_ key: WritableKeyPath<CalendarOptions, Value>) -> Binding<Value> {
@@ -79,8 +79,8 @@ struct RecordingEventRow: View {
     var body: some View {
         Group {
             if let found {
-                KSettingToggle("Link to \(found.title)",
-                               detail: "Happening now in your calendar. The meeting takes its title and is linked to it.",
+                KSettingToggle(String(localized: "Link to \(found.title)"),
+                               detail: String(localized: "Happening now in your calendar. The meeting takes its title and is linked to it."),
                                isOn: Binding(get: { event != nil }, set: { event = $0 ? found : nil }))
             }
         }

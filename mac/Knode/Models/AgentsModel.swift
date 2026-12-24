@@ -274,8 +274,7 @@ final class ConnectAgentsModel {
         case .elsewhere:
             guard temporary.contains(where: { folder.hasPrefix($0) }) else { return nil }
         }
-        return "Move Knode to the Applications folder first. Agents run the knode command inside Knode, "
-            + "and this copy goes away when its disk image is ejected or its folder is cleaned."
+        return String(localized: "Move Knode to the Applications folder first. Agents run the knode command inside Knode, and this copy goes away when its disk image is ejected or its folder is cleaned.")
     }
 
     var isBusy: Bool { outcomes.values.contains(.connecting) }
@@ -342,12 +341,11 @@ final class ConnectAgentsModel {
 
     /// What to do next once `agent` is connected.
     static func nextStep(for title: String) -> String {
-        "Open a new \(title) session: it will set up your memory."
+        String(localized: "Open a new \(title) session: it will set up your memory.")
     }
 
     /// What to do when `knode` is older than `knode connect --list --json`.
-    static let updateKnode = "This knode is too old to list your agents. Update it with "
-        + "brew upgrade knodemd/tap/knode (or install the latest Knode), then check again."
+    static let updateKnode = String(localized: "This knode is too old to list your agents. Update it with brew upgrade knodemd/tap/knode (or install the latest Knode), then check again.")
 
     /// Whether `knode` refused `--list --json` because it does not know them yet.
     private static func isTooOld(_ error: any Error) -> Bool {
@@ -374,9 +372,11 @@ struct AgentCheck: Decodable, Equatable, Sendable {
         /// `no_access` or `ambiguous_project`, or a code of a newer version.
         var code: String
         var message: String
+        /// The same by its key, from the core since it writes keys.
+        var notice: CoreNotice?
 
         /// The message as a sentence, without the backticks around commands.
-        var text: String { message.replacingOccurrences(of: "`", with: "") }
+        var text: String { (notice?.text ?? message).replacingOccurrences(of: "`", with: "") }
         /// The `knode` commands the message suggests, in order.
         var commands: [String] { AgentCheck.commands(in: message) }
     }
@@ -403,6 +403,16 @@ struct AgentCheck: Decodable, Equatable, Sendable {
     var ok: Bool
     var problems: [Problem]
     var notes: [String]
+    /// The notes by their keys, from the core since it writes keys.
+    var noteNotices: [CoreNotice]?
+
+    private enum CodingKeys: String, CodingKey {
+        case agent, name, project, intended, access, ok, problems, notes
+        case noteNotices = "note_notices"
+    }
+
+    /// What is worth knowing, in the app's language.
+    var noteTexts: [String] { noteNotices?.map(\.text) ?? notes }
 
     /// The report `--check --json` printed. Anything printed before the JSON is skipped.
     static func decode(_ text: String) throws -> AgentCheck {
@@ -463,15 +473,14 @@ final class AgentChecks {
         } catch let failure as KnodeCommand.Failure where !failure.output.isEmpty {
             results[agent] = .failed(failure.output.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch is DecodingError {
-            results[agent] = .failed("Could not read what knode connect --check printed.")
+            results[agent] = .failed(String(localized: "Could not read what knode connect --check printed."))
         } catch {
             results[agent] = .failed(error.localizedDescription)
         }
     }
 
     /// What to do when `knode` is older than `knode connect --check`.
-    static let updateKnode = "This knode is too old to check agents. Update it with "
-        + "brew upgrade knodemd/tap/knode (or install the latest Knode), then check again."
+    static let updateKnode = String(localized: "This knode is too old to check agents. Update it with brew upgrade knodemd/tap/knode (or install the latest Knode), then check again.")
 }
 
 extension URL {

@@ -82,7 +82,7 @@ final class RecordingPlayer {
                 try composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)?
                     .insertTimeRange(range, of: source, at: .zero)
             }
-            guard composition.duration.seconds > 0 else { throw TranscriptionError.unreadableAudio("the file has no audio") }
+            guard composition.duration.seconds > 0 else { throw TranscriptionError.unreadableAudio(String(localized: "the file has no audio")) }
             duration = Int(composition.duration.seconds * 1000)
             let item = AVPlayerItem(asset: composition.copy() as? AVComposition ?? composition)
             player.replaceCurrentItem(with: item)
@@ -103,7 +103,7 @@ final class RecordingPlayer {
             close()
         } catch {
             close()
-            errorMessage = "The audio could not be opened: \(error.localizedDescription)"
+            errorMessage = String(localized: "The audio could not be opened: \(error.localizedDescription)")
         }
     }
 
@@ -154,14 +154,14 @@ struct RecordingPlayerBar: View {
 
     var body: some View {
         HStack(spacing: KSpace.x3) {
-            KIconButton(player.isPlaying ? .pause : .play, title: player.isPlaying ? "Pause" : "Play", size: .small) {
+            KIconButton(player.isPlaying ? .pause : .play, title: player.isPlaying ? String(localized: "Pause") : String(localized: "Play"), size: .small) {
                 player.isPlaying ? player.pause() : player.play()
             }
             Text(Moment.text(player.position)).font(KFont.mono(12)).foregroundStyle(theme.fg)
             track
             Text(Moment.text(player.duration)).font(KFont.mono(12)).foregroundStyle(theme.muted)
             if let copyLink {
-                KIconButton(.link, title: "Copy a link to this moment", size: .small) { copyLink(player.position) }
+                KIconButton(.link, title: String(localized: "Copy a link to this moment"), size: .small) { copyLink(player.position) }
             }
         }
         .padding(.horizontal, 28)

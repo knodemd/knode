@@ -14,6 +14,8 @@ on:
       - "brand"
       # The files the app takes from the Mac app (FromMac in ios/project.yml).
       - "mac/Knode/DesignSystem/KIcon.swift"
+      - "mac/Knode/Localization/CoreText.swift"
+      - "mac/Knode/Resources/Core.xcstrings"
       - "mac/Knode/Media/PhotoReader.swift"
       - "mac/Knode/Markdown/MarkdownBlock.swift"
       - "mac/Knode/Editor/MarkdownSyntax.swift"
@@ -64,8 +66,18 @@ jobs:
 
       - name: Make a simulator
         run: |
-          runtime="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and .platform == "iOS")] | last | .identifier')"
-          device="$(xcrun simctl create knode-tests com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          # The newest iOS that runs this iPhone: the machine also has systems for one model only,
+          # and lists them in no order.
+          model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+          runtime="$(xcrun simctl list runtimes -j | jq -r --arg model "$model" '[.runtimes[]
+            | select(.isAvailable and .platform == "iOS" and any(.supportedDeviceTypes[]; .identifier == $model))]
+            | max_by(.version | split(".") | map(tonumber)) | .identifier // empty')"
+          if [ -z "$runtime" ]; then
+            echo "::error::This runner has no iOS for $model"
+            xcrun simctl list runtimes
+            exit 1
+          fi
+          device="$(xcrun simctl create knode-tests "$model" "$runtime")"
           xcrun simctl bootstatus "$device" -b
           echo "DEVICE=$device" >> "$GITHUB_ENV"
 
