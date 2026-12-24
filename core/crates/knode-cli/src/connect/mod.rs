@@ -23,7 +23,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use knode_config::Paths;
-use knode_format::GrantLevel;
+use knode_format::{GrantLevel, Manifest};
 use knode_service::keys::{KeyStore, default_key_store, fingerprint, generate_key};
 use knode_service::{AgentInfo, SpaceGrant};
 use serde_json::Value;
@@ -310,11 +310,16 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
 /// its keys were revoked, which takes every space away: connecting it again starts over.
 fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
     let space = crate::spaces::canonical(space);
+    let refuses = |agent: &AgentInfo| {
+        let id = Manifest::read(&space).map(|m| m.id).unwrap_or_default();
+        agent.has_valid_key() && agent.refused.iter().any(|r| r.is(&id, &space))
+    };
     agent.is_none_or(|agent| {
-        agent.spaces.iter().all(|g| {
-            g.level.unwrap_or(GrantLevel::None) == GrantLevel::None
-                && (!agent.has_valid_key() || crate::spaces::canonical(&g.space) != space)
-        })
+        !refuses(agent)
+            && agent.spaces.iter().all(|g| {
+                g.level.unwrap_or(GrantLevel::None) == GrantLevel::None
+                    && (!agent.has_valid_key() || crate::spaces::canonical(&g.space) != space)
+            })
     })
 }
 
@@ -328,7 +333,8 @@ fn taken_away(agent: &AgentInfo) -> bool {
         return !agent.keys.is_empty();
     }
     let sees = |g: &SpaceGrant| g.level.is_some_and(|l| l > GrantLevel::None);
-    !agent.spaces.is_empty() && !agent.spaces.iter().any(sees)
+    let decided = !agent.spaces.is_empty() || !agent.refused.is_empty();
+    decided && !agent.spaces.iter().any(sees)
 }
 
 /// Whether an agent whose settings already run Knode is still to be given its first access, such

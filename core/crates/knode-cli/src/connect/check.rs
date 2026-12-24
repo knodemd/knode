@@ -1003,6 +1003,7 @@ mod tests {
                     level: Some(*level),
                 })
                 .collect(),
+            refused: Vec::new(),
         }
     }
 

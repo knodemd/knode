@@ -4,13 +4,14 @@
 //! and the spaces it was given a level in, so a revocation reaches every one of them. Only
 //! Knode Service writes it.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agents::KeyInfo;
+use crate::agents::{KeyInfo, RefusedSpace};
 use crate::keys::write_private;
 
 /// The file in the Knode home with the agents of this machine.
@@ -26,6 +27,27 @@ pub(crate) struct MachineAgent {
     pub keys: Vec<KeyInfo>,
     #[serde(default)]
     pub spaces: Vec<PathBuf>,
+    /// The id of each of `spaces`, once known: what a space is, wherever its disk puts it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ids: BTreeMap<PathBuf, String>,
+    /// Spaces its access was taken away from. It is written into the space too, unless the space
+    /// was not here, such as one on a disk that was not connected. This counts until the agent is
+    /// given a level there again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<RefusedSpace>,
+}
+
+impl MachineAgent {
+    /// Remembers that the agent may see nothing in the space that is, or was, at `path`.
+    pub fn refuse(&mut self, path: &Path) {
+        let refused = RefusedSpace {
+            space: path.to_path_buf(),
+            id: self.ids.get(path).cloned(),
+        };
+        if !self.refused.contains(&refused) {
+            self.refused.push(refused);
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -125,6 +147,8 @@ mod tests {
                 },
             ],
             spaces: vec![],
+            ids: BTreeMap::new(),
+            refused: vec![],
         });
         registry.save().unwrap();
         let registry = Registry::load(dir.path()).unwrap();
