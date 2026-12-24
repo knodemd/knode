@@ -348,10 +348,11 @@ fn print_list(list: &[SourceStatus]) {
         );
         if let Some(setting) = &s.setting {
             let mut line = format!(
-                "  {:<14} history {}, {} items",
+                "  {:<14} history {}, {} {}",
                 "",
                 setting.history.id(),
-                s.items
+                s.items,
+                if s.items == 1 { "item" } else { "items" }
             );
             if let Some(run) = s.last_run {
                 line.push_str(&format!(", last run {}", ago(now, run)));
@@ -408,6 +409,7 @@ fn ago(now: Timestamp, then: Timestamp) -> String {
         0..60 => "just now".to_string(),
         60..3600 => format!("{} min ago", secs / 60),
         3600..86400 => format!("{} h ago", secs / 3600),
+        86400..172_800 => "1 day ago".to_string(),
         _ => format!("{} days ago", secs / 86400),
     }
 }

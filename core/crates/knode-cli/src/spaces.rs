@@ -188,11 +188,7 @@ pub fn known_spaces(paths: &Paths) -> Result<Vec<PathBuf>> {
 /// The space named by `arg`: a path to a `.knode` package, or the name of a known space.
 pub fn find(paths: &Paths, arg: &str) -> Result<PathBuf> {
     let as_path = Path::new(arg);
-    if as_path.exists()
-        || as_path
-            .extension()
-            .is_some_and(|e| e == knode_format::EXTENSION)
-    {
+    if !crate::is_space_name(as_path) {
         let path = crate::absolute(as_path)?;
         if !path.exists() {
             bail!("there is no space at {}", path.display());

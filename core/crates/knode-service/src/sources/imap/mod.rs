@@ -7,9 +7,10 @@
 //!   them. Only IMAP over TLS (port 993) is spoken: never plain text, never `STARTTLS`.
 //! - **New mail**: every minute the connector asks each mailbox for its `UIDVALIDITY` and
 //!   `UIDNEXT` (`STATUS`) and reads only the mailboxes that changed, from the last UID read on
-//!   (`UID SEARCH`, `UID FETCH ... BODY.PEEK[]`, which leaves messages unread). It does not
-//!   keep a connection open with `IDLE`: Knode Service runs every connector on one thread, and
-//!   a run must end. The cursor keeps, per mailbox, the `UIDVALIDITY`, the last UID read and
+//!   (`UID SEARCH`, `UID FETCH ... BODY.PEEK[]`, which leaves messages unread). Between runs a
+//!   thread of its own keeps a connection open on the inbox with `IDLE`
+//!   ([`listen`](Connector::listen)), and new mail there starts a run at once; the other
+//!   mailboxes, and servers without `IDLE`, wait for the next minute. The cursor keeps, per mailbox, the `UIDVALIDITY`, the last UID read and
 //!   the `UIDNEXT` seen; when the server changes a mailbox's `UIDVALIDITY` the mailbox is read
 //!   again, and what was read before is found by its `Message-ID` and not added twice.
 //! - **Gmail**: when the server speaks Gmail's extension (`X-GM-EXT-1`), only `All Mail` is

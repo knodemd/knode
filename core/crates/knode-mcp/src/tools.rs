@@ -1724,11 +1724,11 @@ fn non_empty(value: Option<String>) -> Option<String> {
 }
 
 fn count(n: usize, noun: &str) -> String {
-    if n == 1 {
-        format!("1 {noun}")
-    } else {
-        format!("{n} {noun}s")
-    }
+    count_as(n, noun, &format!("{noun}s"))
+}
+
+fn count_as(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 fn one_line(text: &str) -> String {
