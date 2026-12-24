@@ -464,21 +464,29 @@ fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_with_it() {
     assert!(!lines.into_iter().any(|l| l.contains("write")), "{listed}");
 }
 
+/// A copy has the id of its space: that one of them is here does not say which was meant.
 #[test]
-fn forgetting_where_a_space_was_leaves_what_was_given_where_it_is() {
+fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_through_a_copy() {
     let sb = Sandbox::new();
     fs::create_dir_all(sb.home().join(".gemini")).unwrap();
     sb.ok(&["init", "A"]);
     keep_a_note(&sb);
     sb.ok(&["connect", "gemini"]);
-    let old = fs::canonicalize(sb.space("A")).unwrap();
-    let new = old.with_file_name("Moved.knode");
-    fs::rename(&old, &new).unwrap();
-    let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
-    sb.ok(&["agents", "grant", "gemini-cli", new, "write"]);
-    sb.ok(&["agents", "grant", "gemini-cli", old, "none"]);
-    let allowed = asked(&sb, &["--space", new, "--agent", "gemini-cli"]);
-    assert!(allowed.contains("Kept on the disk"), "{allowed}");
+    let disk = fs::canonicalize(sb.space("A")).unwrap();
+    let away = disk.with_file_name("Away.knode");
+    let copy = disk.with_file_name("Copy.knode");
+    let (at, here) = (disk.to_str().unwrap(), copy.to_str().unwrap());
+    let copied = std::process::Command::new("cp")
+        .args(["-R", at, here])
+        .status();
+    assert!(copied.unwrap().success());
+    sb.ok(&["agents", "grant", "gemini-cli", here, "read"]);
+    fs::rename(&disk, &away).unwrap();
+    let said = sb.ok(&["agents", "grant", "gemini-cli", at, "none"]);
+    assert!(said.contains("somewhere else"), "{said}");
+    fs::rename(&away, &disk).unwrap();
+    let refused = asked(&sb, &["--space", at, "--agent", "gemini-cli"]);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
 }
 
 #[test]

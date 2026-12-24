@@ -984,17 +984,10 @@ fn set_grant(state: &State, p: GrantSetParams) -> Result<Value, RpcError> {
         .ok_or_else(|| unknown_agent(&p.agent))?;
     // Grants live in the space: for one that is gone, taking access away is forgetting it.
     if p.level == GrantLevel::None && !p.space.exists() && agent.spaces.contains(&p.space) {
-        // One that moved, and that the agent was given again where it is now, is only forgotten
-        // where it was. Looked at before the registry is locked: a disk may be slow.
-        let id = agent.ids.get(&p.space);
-        let same = |s: &&PathBuf| id.is_some() && agent.ids.get(*s) == id;
-        let moved = agent.spaces.iter().filter(same).any(|s| s.exists());
         let mut registry = lock_ignoring_poison(&state.auth.registry);
         if let Some(agent) = registry.by_name_mut(&p.agent) {
             agent.spaces.retain(|space| *space != p.space);
-            if !moved {
-                agent.refuse(&p.space);
-            }
+            agent.refuse(&p.space);
             agent.ids.remove(&p.space);
             registry
                 .save()
