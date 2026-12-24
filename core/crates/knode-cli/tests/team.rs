@@ -104,6 +104,10 @@ fn a_space_with_other_people_from_the_terminal() {
     ada.ok(&[&role[..], &["--code", code]].concat());
     ada.ok(&["team", "role", "garden", "grace", "reader"]);
     ada.ok(&["team", "new-key", "garden"]);
+    // She was an admin for a moment.
+    until("the role back", || {
+        grace.ok(&["sync", "status"]).contains("not change it")
+    });
     let text = grace.path("Pears.md");
     std::fs::write(&text, "Not here").unwrap();
     let refused = grace.fails(&["import", text.to_str().unwrap()]);
