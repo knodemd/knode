@@ -122,13 +122,18 @@ fn list(paths: &Paths) -> Result<()> {
     if agents.is_empty() {
         println!("No agents yet. Connect one with `knode connect claude-code`.");
     }
+    let remote = crate::remote::claims(&client, &agents);
     for agent in &agents {
         let key = if agent.has_valid_key() {
             "has a key"
         } else {
             "revoked"
         };
-        println!("{} ({}, {key})", agent.name, agent.kind);
+        let claim = remote
+            .get(&agent.name)
+            .map(|claim| format!(", from elsewhere: {claim}"))
+            .unwrap_or_default();
+        println!("{} ({}, {key}){claim}", agent.name, agent.kind);
         for grant in &agent.spaces {
             if !grant.space.exists() {
                 println!(

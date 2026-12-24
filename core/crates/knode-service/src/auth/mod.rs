@@ -712,12 +712,110 @@ fn sync_everywhere(state: &State, agent: &MachineAgent, by: &Provenance, revoke:
     }
 }
 
+/// The kind of the agents that connect from elsewhere (remote access). Only they have it.
+pub const REMOTE_AGENT_KIND: &str = "remote";
+/// What the names of those agents start with. No agent of this computer may have such a name,
+/// so a name in the history, a key and a grant are never of both.
+pub const REMOTE_AGENT_PREFIX: &str = "remote-";
+/// The most characters of a claimed name that go into the name of an agent.
+const CLAIMED_NAME: usize = 40;
+
+/// `remote-` and what is left of the name a program claims, as lower case letters, digits and
+/// `-`: `Claude Code` is `remote-claude-code`. One without any is `remote-agent`.
+fn remote_name(claimed: &str) -> String {
+    let words: String = claimed
+        .chars()
+        .map(|c| match c.is_ascii_alphanumeric() {
+            true => c.to_ascii_lowercase(),
+            false => '-',
+        })
+        .collect();
+    let mut name = words
+        .split('-')
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    name.truncate(CLAIMED_NAME);
+    match name.trim_end_matches('-') {
+        "" => format!("{REMOTE_AGENT_PREFIX}agent"),
+        name => format!("{REMOTE_AGENT_PREFIX}{name}"),
+    }
+}
+
+/// Adds an agent for a program elsewhere that calls itself `claimed`, under a name nobody has
+/// or had on this machine. The name is chosen and taken under one lock, so two at once never
+/// share one, and no key or grant of an agent that exists is touched.
+pub(crate) fn add_remote(
+    state: &State,
+    claimed: &str,
+    fingerprint: &str,
+    by: &Provenance,
+) -> Result<AgentInfo, RpcError> {
+    person(by)?;
+    check_fingerprint(fingerprint)?;
+    let now = knode_format::Timestamp::now().0;
+    let base = remote_name(claimed);
+    let mut registry = lock_ignoring_poison(&state.auth.registry);
+    if !matches!(registry.lookup(fingerprint), Lookup::Unknown) {
+        return Err(RpcError::invalid_params("this key is already in use"));
+    }
+    let mut name = base.clone();
+    let mut n = 1;
+    while registry.by_name(&name).is_some() {
+        n += 1;
+        name = format!("{base}-{n}");
+    }
+    check_agent_name("name", &name)?;
+    let agent = MachineAgent {
+        id: ulid::Ulid::generate().to_string(),
+        name,
+        kind: REMOTE_AGENT_KIND.into(),
+        created_at: now,
+        keys: vec![KeyInfo {
+            fingerprint: fingerprint.to_string(),
+            created_at: now,
+            revoked_at: None,
+        }],
+        spaces: Vec::new(),
+    };
+    registry.agents.push(agent.clone());
+    if let Err(e) = registry.save() {
+        registry.agents.pop();
+        return Err(RpcError::new(codes::INTERNAL_ERROR, e.to_string()));
+    }
+    drop(registry);
+    Ok(info(state, &agent))
+}
+
+/// Revokes the remote agent whose key has this fingerprint, and never another one. Nothing to
+/// do when there is none.
+pub(crate) fn revoke_remote(
+    state: &State,
+    fingerprint: &str,
+    by: &Provenance,
+) -> Result<(), RpcError> {
+    let name = match lock_ignoring_poison(&state.auth.registry).lookup(fingerprint) {
+        Lookup::Valid(agent) | Lookup::Revoked(agent) if agent.kind == REMOTE_AGENT_KIND => {
+            agent.name.clone()
+        }
+        _ => return Ok(()),
+    };
+    let by = by.clone();
+    revoke(state, AgentRevokeParams { agent: name, by }).map(|_| ())
+}
+
 /// `agents.add`: adds an agent with the fingerprint of its new key, or gives an agent a new key
 /// and revokes its old ones.
 fn add(state: &State, p: AgentAddParams) -> Result<Value, RpcError> {
     person(&p.by)?;
     check_agent_name("name", &p.name)?;
     check_agent_name("kind", &p.kind)?;
+    if p.name.starts_with(REMOTE_AGENT_PREFIX) || p.kind == REMOTE_AGENT_KIND {
+        return Err(RpcError::invalid_params(format!(
+            "names that start with {REMOTE_AGENT_PREFIX} and the kind {REMOTE_AGENT_KIND} are for \
+             agents that connect from elsewhere: approve one with `knode remote approve`"
+        )));
+    }
     check_fingerprint(&p.fingerprint)?;
     let now = knode_format::Timestamp::now().0;
     let agent = {

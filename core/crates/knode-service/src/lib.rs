@@ -65,7 +65,7 @@ pub mod sources;
 pub mod spaces;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, SpaceGrant};
-pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE};
+pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE, REMOTE_AGENT_KIND, REMOTE_AGENT_PREFIX};
 pub use capture::{CAPTURE_DIR, CAPTURE_STATE_FILE, CaptureOptions};
 pub use client::{
     Client, Credential, SPAWN_TIMEOUT, Subscription, connect_or_spawn, connect_or_spawn_as,

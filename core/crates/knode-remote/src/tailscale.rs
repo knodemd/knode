@@ -2,7 +2,13 @@
 //! tailnet. TLS ends in Tailscale on this computer, so nobody on the way reads anything.
 //!
 //! Knode never signs in to Tailscale or changes anything else in it. It adds one public port
-//! that nothing used, and takes away only that one.
+//! that nothing used, and takes away only what leads to its own local port. It does so while it
+//! listens there and no longer: `funnel --bg` outlives the program that ran it, and what comes
+//! in carries the tokens of the agents.
+//!
+//! A Unix socket would leave no port for another program to take, but Tailscale only leads to
+//! one when it is set by root, and its Mac apps not at all. A secret in the path would tell
+//! Knode that a request came through Tailscale, not Tailscale that Knode is the one listening.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -19,8 +25,10 @@ pub const PORTS: [u16; 3] = [443, 8443, 10000];
 /// The first version without TS-2026-008: before it, anyone could keep a processor busy with
 /// one request to a Funnel.
 const OLDEST: (u32, u32, u32) = (1, 98, 9);
-/// How long the program may take to answer.
-const WAIT: Duration = Duration::from_secs(20);
+/// How long the program may take in all, when a person waits for it.
+pub const PATIENT: Duration = Duration::from_secs(30);
+/// The same when the service is stopping, or trying again by itself.
+pub const BRIEF: Duration = Duration::from_secs(4);
 
 /// Whether Tailscale can publish Knode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +101,7 @@ struct Output {
     err: String,
 }
 
-fn run(program: &Path, args: &[&str], wait: Duration) -> Result<Output, String> {
+fn run(program: &Path, args: &[&str], until: Instant) -> Result<Output, String> {
     let mut child = Command::new(program)
         .args(args)
         // The program inside the Mac app is the app itself unless told otherwise.
@@ -115,12 +123,11 @@ fn run(program: &Path, args: &[&str], wait: Duration) -> Result<Output, String> 
         rx
     }
     let (out, err) = (collect(child.stdout.take()), collect(child.stderr.take()));
-    let started = Instant::now();
     let ok = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status.success(),
             // Funnel waits for the person to allow it on a web page: do not wait with it.
-            None if started.elapsed() >= wait => {
+            None if Instant::now() >= until => {
                 let _ = child.kill();
                 let _ = child.wait();
                 break false;
@@ -138,8 +145,8 @@ fn run(program: &Path, args: &[&str], wait: Duration) -> Result<Output, String> 
     })
 }
 
-fn json(program: &Path, args: &[&str]) -> Result<Value, String> {
-    let output = run(program, args, WAIT)?;
+fn json(program: &Path, args: &[&str], until: Instant) -> Result<Value, String> {
+    let output = run(program, args, until)?;
     if !output.ok {
         return Err(said(&output));
     }
@@ -166,6 +173,9 @@ fn version(text: &str) -> Option<(u32, u32, u32)> {
     let mut parts = text.split(['.', '-']).map(|p| p.parse().ok());
     Some((parts.next()??, parts.next()??, parts.next()??))
 }
+
+/// Asks what is published. Changes nothing.
+const STATUS: [&str; 3] = ["funnel", "status", "--json"];
 
 fn target(port: u16) -> String {
     format!("http://127.0.0.1:{port}")
@@ -219,8 +229,50 @@ fn used_for(status: &Value, https_port: u16, port: u16) -> Use {
     found
 }
 
+/// The public ports that lead to the local port `port`, whatever else they serve.
+fn lead_to(status: &Value, port: u16) -> Vec<String> {
+    let here = |target: &str| {
+        let target = target.split_once("://").map_or(target, |(_, rest)| rest);
+        let host = target.split('/').next().unwrap_or("");
+        host.rsplit_once(':')
+            .is_some_and(|(_, p)| p == port.to_string())
+    };
+    let mut configs = vec![status];
+    if let Some(foreground) = status.get("Foreground").and_then(Value::as_object) {
+        configs.extend(foreground.values());
+    }
+    let mut found = Vec::new();
+    for config in configs {
+        let web = config.get("Web").and_then(Value::as_object);
+        for (host, served) in web.into_iter().flatten() {
+            let https_port = host.rsplit(':').next().unwrap_or("");
+            let handlers = served.get("Handlers").and_then(Value::as_object);
+            let ours = handlers.into_iter().flatten().any(|(_, handler)| {
+                handler
+                    .get("Proxy")
+                    .and_then(Value::as_str)
+                    .is_some_and(here)
+            });
+            if ours && is_public(config, https_port) {
+                found.push(https_port.to_string());
+            }
+        }
+        let tcp = config.get("TCP").and_then(Value::as_object);
+        for (https_port, served) in tcp.into_iter().flatten() {
+            let to = served.get("TCPForward").and_then(Value::as_str);
+            if to.is_some_and(here) && is_public(config, https_port) {
+                found.push(https_port.clone());
+            }
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
 /// Finds out whether Tailscale can publish the local port `port`, and how. Changes nothing.
-pub fn plan(given: Option<&Path>, port: u16) -> Plan {
+/// `ours` is the local port Knode published before, which is given up for this one.
+pub fn plan(given: Option<&Path>, port: u16, ours: Option<u16>) -> Plan {
     let Some(program) = find(given) else {
         return Plan::stop(
             Readiness::NotInstalled,
@@ -229,7 +281,8 @@ pub fn plan(given: Option<&Path>, port: u16) -> Plan {
              free for personal use. Then try again.",
         );
     };
-    let status = match json(&program, &["status", "--json", "--peers=false"]) {
+    let until = Instant::now() + PATIENT;
+    let status = match json(&program, &["status", "--json", "--peers=false"], until) {
         Ok(status) => status,
         Err(e) => {
             return Plan::stop(
@@ -264,13 +317,18 @@ pub fn plan(given: Option<&Path>, port: u16) -> Plan {
             ),
         );
     }
-    let published = match json(&program, &["funnel", "status", "--json"]) {
+    let published = match json(&program, &STATUS, until) {
         Ok(published) => published,
         Err(e) => return Plan::stop(Readiness::NotRunning, Some(program), e),
     };
     let free = PORTS
         .into_iter()
-        .find(|p| used_for(&published, *p, port) == Use::Knode)
+        .find(|p| {
+            [Some(port), ours]
+                .into_iter()
+                .flatten()
+                .any(|port| used_for(&published, *p, port) == Use::Knode)
+        })
         .or_else(|| {
             PORTS
                 .into_iter()
@@ -303,17 +361,18 @@ pub fn plan(given: Option<&Path>, port: u16) -> Plan {
 }
 
 /// Publishes the local port `port` at the public port `https_port`, which must be free or
-/// already serve it. Returns whether Knode turned it on, and not somebody before.
-pub fn publish(program: &Path, https_port: u16, port: u16) -> Result<bool, String> {
-    let status = ["funnel", "status", "--json"];
-    let before = json(program, &status)?;
+/// already serve it. On an error it may be public or not: [`unpublish`] finds out.
+pub fn publish(program: &Path, https_port: u16, port: u16, wait: Duration) -> Result<(), String> {
+    let until = Instant::now() + wait;
+    let public = https_port.to_string();
+    let before = json(program, &STATUS, until)?;
     match used_for(&before, https_port, port) {
         Use::Other => {
             return Err(format!(
                 "Tailscale uses its public port {https_port} for something else"
             ));
         }
-        Use::Knode if is_public(&before, https_port) => return Ok(false),
+        Use::Knode if is_public(&before, &public) => return Ok(()),
         Use::Knode | Use::Free => {}
     }
     let output = run(
@@ -324,11 +383,12 @@ pub fn publish(program: &Path, https_port: u16, port: u16) -> Result<bool, Strin
             &format!("--https={https_port}"),
             &target(port),
         ],
-        WAIT,
+        until,
     )?;
-    let after = json(program, &status)?;
-    if used_for(&after, https_port, port) == Use::Knode && is_public(&after, https_port) {
-        return Ok(true);
+    // The first time it waits for the person, so it may have used all the time there was.
+    let after = json(program, &STATUS, until.max(Instant::now() + BRIEF))?;
+    if used_for(&after, https_port, port) == Use::Knode && is_public(&after, &public) {
+        return Ok(());
     }
     let text = said(&output);
     // The address of the page where the person allows Funnel in their tailnet, the first time.
@@ -343,7 +403,7 @@ pub fn publish(program: &Path, https_port: u16, port: u16) -> Result<bool, Strin
     })
 }
 
-fn is_public(status: &Value, https_port: u16) -> bool {
+fn is_public(status: &Value, https_port: &str) -> bool {
     let ending = format!(":{https_port}");
     status
         .get("AllowFunnel")
@@ -355,23 +415,47 @@ fn is_public(status: &Value, https_port: u16) -> bool {
         })
 }
 
-/// Takes away the public port `https_port`, if it still serves only the local port `port`.
-pub fn unpublish(program: &Path, https_port: u16, port: u16) -> Result<(), String> {
-    let status = ["funnel", "status", "--json"];
-    match used_for(&json(program, &status)?, https_port, port) {
-        // Somebody changed it since: not Knode's to take away.
-        Use::Free | Use::Other => return Ok(()),
-        Use::Knode => {}
+/// Takes away every public port that serves only the local port `port`, and returns `Ok` only
+/// after Tailscale said that none leads there any more. What others published is left alone.
+pub fn unpublish(program: &Path, port: u16, wait: Duration) -> Result<(), String> {
+    let until = Instant::now() + wait;
+    let mut status = json(program, &STATUS, until)?;
+    let ours = |status: &Value| {
+        PORTS
+            .into_iter()
+            .filter(|p| used_for(status, *p, port) == Use::Knode)
+            .collect::<Vec<_>>()
+    };
+    let mut said_last = None;
+    let found = ours(&status);
+    if !found.is_empty() {
+        for https_port in found {
+            let output = run(
+                program,
+                &["funnel", &format!("--https={https_port}"), "off"],
+                until,
+            )?;
+            said_last = (!output.ok).then(|| said(&output)).or(said_last);
+        }
+        status = json(program, &STATUS, until)?;
     }
-    let output = run(
-        program,
-        &["funnel", &format!("--https={https_port}"), "off"],
-        WAIT,
-    )?;
-    if used_for(&json(program, &status)?, https_port, port) == Use::Knode {
-        return Err(said(&output));
-    }
-    Ok(())
+    let mut left = lead_to(&status, port);
+    left.extend(ours(&status).iter().map(u16::to_string));
+    left.sort();
+    left.dedup();
+    let Some(https_port) = left.first() else {
+        return Ok(());
+    };
+    Err(match said_last {
+        Some(text) => {
+            format!("the public port {https_port} is still there. Tailscale said: {text}")
+        }
+        None => format!(
+            "the public port {https_port} still leads to Knode, set up by something else or next \
+             to other things. See it with `tailscale funnel status` and take it away with \
+             `tailscale funnel --https={https_port} off`"
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -424,5 +508,30 @@ mod tests {
             ),
             Use::Other
         );
+    }
+
+    #[test]
+    fn any_public_way_to_the_port_is_found() {
+        let web = |to: &str| {
+            json!({ "Web": { "mac.example.ts.net:443": { "Handlers": {
+                "/blog": { "Path": "/srv" }, "/x": { "Proxy": to } } } },
+                "AllowFunnel": { "mac.example.ts.net:443": true } })
+        };
+        for to in ["http://127.0.0.1:47821", "http://localhost:47821/a"] {
+            assert_eq!(lead_to(&web(to), 47821), ["443"], "{to}");
+        }
+        assert!(lead_to(&web("http://127.0.0.1:478"), 47821).is_empty());
+        assert!(lead_to(&Value::Null, 47821).is_empty());
+        let tcp = json!({ "TCP": { "8443": { "TCPForward": "127.0.0.1:47821" } },
+            "AllowFunnel": { "mac.example.ts.net:8443": true } });
+        assert_eq!(lead_to(&tcp, 47821), ["8443"]);
+        assert_eq!(
+            lead_to(&json!({ "Foreground": { "s": tcp } }), 47821),
+            ["8443"]
+        );
+        // In the tailnet only: not public.
+        let mut private = web("http://127.0.0.1:47821");
+        private["AllowFunnel"] = json!({});
+        assert!(lead_to(&private, 47821).is_empty());
     }
 }

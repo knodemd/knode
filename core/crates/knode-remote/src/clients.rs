@@ -67,10 +67,47 @@ pub fn from_document(client_id: &str, bytes: &[u8]) -> Result<App, String> {
     if doc.get("client_id").and_then(Value::as_str) != Some(client_id) {
         return Err("its document is for another program".into());
     }
+    let name = doc.get("client_name").and_then(Value::as_str).unwrap_or("");
+    if plain_name(name).is_empty() {
+        return Err("its document has no client_name".into());
+    }
+    check_authentication(&doc)?;
     let site = WebUrl::parse(client_id)?.host.to_string();
     let mut app = from_metadata(client_id, &doc)?;
     app.site = Some(site);
     Ok(app)
+}
+
+/// Refuses a document with a shared secret, which anyone could read there, and a program that
+/// does not take `none`, the only way Knode offers: PKCE ties the code to the program that
+/// started, and there is no key to check. One that prefers another way and also takes `none`,
+/// as ChatGPT does, says so in `token_endpoint_auth_methods_supported`.
+fn check_authentication(doc: &Value) -> Result<(), String> {
+    let has = |field: &str| doc.get(field).is_some_and(|v| !v.is_null());
+    let methods: Vec<String> = if has("token_endpoint_auth_methods_supported") {
+        serde_json::from_value(doc["token_endpoint_auth_methods_supported"].clone())
+            .map_err(|_| "token_endpoint_auth_methods_supported must be a list of names")?
+    } else if has("token_endpoint_auth_method") {
+        let one = doc["token_endpoint_auth_method"].as_str();
+        vec![
+            one.ok_or("token_endpoint_auth_method must be a name")?
+                .into(),
+        ]
+    } else {
+        vec!["none".into()]
+    };
+    let shared = methods.iter().any(|m| m.starts_with("client_secret_"));
+    if shared || has("client_secret") || has("client_secret_expires_at") {
+        return Err("its document uses a shared secret, which a public document cannot".into());
+    }
+    if !methods.iter().any(|m| m == "none") {
+        return Err(format!(
+            "it only signs in with {}, and Knode takes programs that sign in with PKCE alone \
+             (none)",
+            shown_name(&methods.join(", "))
+        ));
+    }
+    Ok(())
 }
 
 /// Reads the metadata a program registers with, or its document.
@@ -106,9 +143,19 @@ pub fn from_metadata(id: &str, doc: &Value) -> Result<App, String> {
     })
 }
 
-/// A name as it is shown: one line of plain, visible characters, not too long. Marks that
-/// reorder or hide text are left out.
+/// A name as it is shown, or words for a program that has none.
 fn shown_name(name: &str) -> String {
+    let name = plain_name(name);
+    if name.is_empty() {
+        "An app without a name".into()
+    } else {
+        name
+    }
+}
+
+/// A name on one line of plain, visible characters, not too long. Marks that
+/// reorder or hide text are left out.
+fn plain_name(name: &str) -> String {
     let plain: String = name
         .chars()
         .map(|c| if c.is_whitespace() { ' ' } else { c })
@@ -123,12 +170,7 @@ fn shown_name(name: &str) -> String {
         })
         .collect();
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = plain.chars().take(MAX_NAME).collect();
-    if short.is_empty() {
-        "An app without a name".into()
-    } else {
-        short
-    }
+    plain.chars().take(MAX_NAME).collect()
 }
 
 /// Whether an address is on the public internet, and so not this machine, its network, its

@@ -29,32 +29,32 @@ pub mod url;
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use knode_format::Provenance;
-use knode_mcp::{KnodeServer, ServiceBackend};
 use knode_service::keys::{KeyStore, default_key_store, fingerprint, generate_key};
 use knode_service::protocol::{codes, methods};
 use knode_service::{AgentInfo, RemoteAccess, RemoteHost, RpcError};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use api::{Approve, Connected, Deny, Find, PlanFor, Revoke, Status, TurnOn};
+use api::{Approve, Connected, Denied, Deny, Find, PlanFor, Revoke, Status, TurnOn};
 use clients::{App, Fetcher, WebFetcher};
 use config::{Funnel, Settings, public_origin};
 use door::{Connection, Door, Pending};
 use limits::Limiter;
 use tailscale::{Plan, Readiness};
 
-/// The kind of the agents that connect from elsewhere, next to `claude-code` and the like.
-pub const AGENT_KIND: &str = "remote";
-
 /// How long a document of a program is kept: at least, by default, and at most.
 const KEEP_DOCUMENT: (u64, u64, u64) = (60, 300, 3600);
-/// The most documents kept.
+/// The most documents kept, and read at once: a read is slow, and any stranger can ask for one.
 const MAX_DOCUMENTS: usize = 64;
+const MAX_READING: usize = 8;
+/// How long Knode waits before it asks Tailscale again: at first, and at most.
+const AGAIN: (Duration, Duration) = (Duration::from_secs(2), Duration::from_secs(60));
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -117,6 +117,7 @@ pub(crate) struct Shared {
     door: Mutex<Door>,
     backends: mcp::Backends,
     documents: Mutex<HashMap<String, (App, Instant)>>,
+    reading: Arc<tokio::sync::Semaphore>,
     limits: Limits,
 }
 
@@ -144,20 +145,21 @@ impl Shared {
         (self.options.clock)()
     }
 
-    /// The program `client_id`: registered here, or read from its document. Blocking.
-    fn app(&self, client_id: &str) -> Result<App, String> {
+    /// The program `client_id`, when it registered here or its document was read lately.
+    fn known_app(&self, client_id: &str) -> Option<App> {
         if !clients::is_document(client_id) {
-            return lock(&self.door)
-                .registered(client_id)
-                .ok_or_else(|| "it is not registered".into());
+            return lock(&self.door).registered(client_id);
         }
         let now = Instant::now();
-        {
-            let mut documents = lock(&self.documents);
-            documents.retain(|_, (_, until)| now < *until);
-            if let Some((app, _)) = documents.get(client_id) {
-                return Ok(app.clone());
-            }
+        let mut documents = lock(&self.documents);
+        documents.retain(|_, (_, until)| now < *until);
+        documents.get(client_id).map(|(app, _)| app.clone())
+    }
+
+    /// Reads the document of the program `client_id`. Blocking.
+    fn read_app(&self, client_id: &str) -> Result<App, String> {
+        if !clients::is_document(client_id) {
+            return Err("it is not registered".into());
         }
         let (bytes, max_age) = self
             .options
@@ -169,7 +171,7 @@ impl Shared {
         let keep = Duration::from_secs(max_age.unwrap_or(usual).clamp(least, most));
         let mut documents = lock(&self.documents);
         if documents.len() < MAX_DOCUMENTS {
-            documents.insert(client_id.to_string(), (app.clone(), now + keep));
+            documents.insert(client_id.to_string(), (app.clone(), Instant::now() + keep));
         }
         Ok(app)
     }
@@ -184,7 +186,7 @@ impl Shared {
         self.host.key_is_valid(&connection.fingerprint)
     }
 
-    fn server(&self, connection: &Connection) -> Result<KnodeServer<ServiceBackend>, String> {
+    fn server(&self, connection: &Connection) -> Result<mcp::RemoteServer, String> {
         self.backends
             .server(connection, self.host.as_ref(), self.keys.as_ref())
     }
@@ -193,11 +195,22 @@ impl Shared {
     fn end(&self, connection: &Connection) {
         self.backends.close(&connection.id);
         let by = Provenance::person(&connection.approved_by);
-        let _ = self.host.call(
-            methods::AGENTS_REVOKE,
-            json!({ "agent": connection.agent, "by": by }),
-        );
-        let _ = self.keys.delete(&connection.agent);
+        self.unmake(&connection.agent, &connection.fingerprint, &by);
+    }
+
+    /// Revokes a remote agent by the fingerprint of its key, and forgets the key. Blocking.
+    fn unmake(&self, agent: &str, print: &str, by: &Provenance) {
+        let _ = self.host.revoke_remote_agent(print, by);
+        self.forget_key(agent, print);
+    }
+
+    /// Forgets the key filed under the name `agent`, if it is the one with this fingerprint.
+    fn forget_key(&self, agent: &str, print: &str) {
+        if let Ok(Some(key)) = self.keys.get(agent)
+            && fingerprint(&key) == print
+        {
+            let _ = self.keys.delete(agent);
+        }
     }
 
     /// Forgets what expired, and the connections whose agent was revoked elsewhere. Blocking.
@@ -214,7 +227,7 @@ impl Shared {
         for connection in connections.iter().filter(|c| !self.is_valid(c)) {
             self.backends.close(&connection.id);
             let _ = lock(&self.door).remove(&connection.id);
-            let _ = self.keys.delete(&connection.agent);
+            self.forget_key(&connection.agent, &connection.fingerprint);
         }
     }
 
@@ -264,7 +277,7 @@ impl Shared {
             let approved =
                 lock(&self.door).approved(&request, &agent, &print, &p.by.actor, self.now());
             approved.map_err(|e| {
-                self.unmake(&agent, &p.by);
+                self.unmake(&agent, &print, &p.by);
                 io_error(e)
             })
         });
@@ -280,23 +293,11 @@ impl Shared {
         }
     }
 
+    /// Makes the agent of a program: a new one always, under a name of its own.
     fn make_agent(&self, app: &App, p: &Approve) -> Result<(String, String), RpcError> {
-        let taken = self.agents()?;
-        let base = agent_name(&app.name);
-        // A name nobody had: an old agent keeps its history, and its key is never replaced.
-        let name = (1..)
-            .map(|n| match n {
-                1 => base.clone(),
-                n => format!("{base}-{n}"),
-            })
-            .find(|name| !taken.iter().any(|a| a.name == *name))
-            .unwrap_or(base);
         let key = generate_key().map_err(io_error)?;
         let print = fingerprint(&key);
-        self.host.call(
-            methods::AGENTS_ADD,
-            json!({ "name": name, "kind": AGENT_KIND, "fingerprint": print, "by": p.by }),
-        )?;
+        let name = self.host.add_remote_agent(&app.name, &print, &p.by)?.name;
         let given = self
             .keys
             .set(&name, &key)
@@ -318,17 +319,10 @@ impl Shared {
                 })
             });
         if let Err(e) = given {
-            self.unmake(&name, &p.by);
+            self.unmake(&name, &print, &p.by);
             return Err(e);
         }
         Ok((name, print))
-    }
-
-    fn unmake(&self, agent: &str, by: &Provenance) {
-        let _ = self
-            .host
-            .call(methods::AGENTS_REVOKE, json!({ "agent": agent, "by": by }));
-        let _ = self.keys.delete(agent);
     }
 
     fn revoke(&self, p: &Revoke) -> Result<(), RpcError> {
@@ -340,41 +334,9 @@ impl Shared {
         // Its tokens stop first: whatever happens next, it is out.
         lock(&self.door).remove(&found.id).map_err(io_error)?;
         self.backends.close(&found.id);
-        let revoked = self.host.call(
-            methods::AGENTS_REVOKE,
-            json!({ "agent": found.agent, "by": p.by }),
-        );
-        let _ = self.keys.delete(&found.agent);
-        revoked.map(|_| ())
-    }
-}
-
-/// The name of the agent for a program: `Claude` is `claude`. Lower case letters, digits and
-/// `-`, starting with a letter, as Knode wants them.
-fn agent_name(app: &str) -> String {
-    let words: String = app
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let mut name = words
-        .split('-')
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join("-");
-    name.truncate(40);
-    let name = name.trim_end_matches('-');
-    if name.starts_with(|c: char| c.is_ascii_lowercase()) {
-        name.to_string()
-    } else if name.is_empty() {
-        "remote-agent".into()
-    } else {
-        format!("remote-{name}")
+        let revoked = self.host.revoke_remote_agent(&found.fingerprint, &p.by);
+        self.forget_key(&found.agent, &found.fingerprint);
+        revoked
     }
 }
 
@@ -382,6 +344,13 @@ struct Running {
     shared: Arc<Shared>,
     server: Option<http::Server>,
     problem: Option<String>,
+    /// Why remote access cannot be used at all: one of its files cannot be read. It is not
+    /// written over.
+    broken: Option<String>,
+    /// Whether that file is the settings, so the port is a guess.
+    guessed: bool,
+    /// Names the thread that may still ask Tailscale for something: only the last one does.
+    turn: u64,
 }
 
 /// Remote access, given to [`knode_service::run_with`].
@@ -389,7 +358,11 @@ pub struct Remote {
     options: Options,
     /// Set while the service runs. Held while remote access is turned on or off, so two
     /// commands do not cross; never while a request is answered.
-    running: Mutex<Option<Running>>,
+    running: Arc<Mutex<Option<Running>>>,
+}
+
+fn not_started() -> RpcError {
+    failed("remote access could not start; see service.log")
 }
 
 impl Remote {
@@ -397,22 +370,87 @@ impl Remote {
     pub fn new(options: Options) -> Self {
         Remote {
             options,
-            running: Mutex::new(None),
+            running: Arc::new(Mutex::new(None)),
         }
     }
 
     fn shared(&self) -> Result<Arc<Shared>, RpcError> {
-        lock(&self.running)
-            .as_ref()
-            .map(|r| r.shared.clone())
-            .ok_or_else(|| failed("remote access could not start; see service.log"))
+        let running = lock(&self.running);
+        let running = running.as_ref().ok_or_else(not_started)?;
+        match &running.broken {
+            Some(broken) => Err(failed(broken.clone())),
+            None => Ok(running.shared.clone()),
+        }
+    }
+
+    /// Makes Tailscale agree with the settings in a thread of its own, trying again until it
+    /// does: at login it may start after Knode.
+    fn settle(&self, running: &mut Running) {
+        let turn = running.new_turn();
+        let all = Arc::downgrade(&self.running);
+        std::thread::spawn(move || keep_settling(&all, turn));
     }
 }
 
+fn keep_settling(all: &Weak<Mutex<Option<Running>>>, turn: u64) {
+    let (mut wait, most) = AGAIN;
+    loop {
+        {
+            let Some(all) = all.upgrade() else { return };
+            let mut running = lock(&all);
+            let mine = running.as_mut().filter(|r| r.turn == turn);
+            if mine.is_none_or(Running::settle) {
+                return;
+            }
+        }
+        std::thread::sleep(wait);
+        wait = (wait * 2).min(most);
+    }
+}
+
+/// The `tailscale` program to undo with: the one Knode published with, or the one there is now.
+fn program_of(funnel: &Funnel, given: Option<&Path>) -> Result<PathBuf, String> {
+    let known = Some(&*funnel.program).filter(|p| p.is_absolute());
+    known
+        .and_then(|known| tailscale::find(Some(known)))
+        .or_else(|| tailscale::find(given))
+        .ok_or_else(|| {
+            "the tailscale program is not on this computer any more, so Knode cannot check".into()
+        })
+}
+
+/// Takes away the public port of the Knode home `home` when the service is not running and
+/// could not do it itself: it was killed, or Tailscale did not answer. Returns whether there was
+/// anything to do.
+pub fn take_away(home: &Path, tailscale: Option<&Path>) -> Result<bool, String> {
+    let mut settings = Settings::load(home).map_err(|e| {
+        format!("{e}. See whether anything is public with `tailscale funnel status`")
+    })?;
+    let port = settings.port;
+    let Some(funnel) = settings.tailscale.as_mut().filter(|f| f.active) else {
+        return Ok(false);
+    };
+    let program = program_of(funnel, tailscale)?;
+    tailscale::unpublish(&program, port, tailscale::PATIENT)?;
+    funnel.active = false;
+    settings.save(home).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 impl Running {
+    fn new_turn(&mut self) -> u64 {
+        static TURNS: AtomicU64 = AtomicU64::new(1);
+        self.turn = TURNS.fetch_add(1, Ordering::Relaxed);
+        self.turn
+    }
+
+    fn settings(&self) -> Settings {
+        lock(&self.shared.settings).clone()
+    }
+
     /// Listens on the port in the settings, or keeps why it cannot.
     fn listen(&mut self) {
-        let port = lock(&self.shared.settings).port;
+        let port = self.settings().port;
         if self.server.as_ref().is_some_and(|s| s.port == port) {
             return;
         }
@@ -421,8 +459,8 @@ impl Running {
             Ok(server) => self.server = Some(server),
             Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
                 self.problem = Some(format!(
-                    "Another program uses port {port} on this computer. Choose another one with \
-                     `knode remote setup --port <port>`."
+                    "Another program uses port {port} on this computer, so nothing is public. \
+                     Choose another one with `knode remote setup --port <port>`."
                 ));
             }
             Err(e) => self.problem = Some(format!("Cannot listen on port {port}: {e}.")),
@@ -438,37 +476,94 @@ impl Running {
     }
 
     fn status(&self) -> Status {
-        let settings = lock(&self.shared.settings).clone();
+        let settings = self.settings();
         Status {
             enabled: settings.enabled,
-            listening: self.server.is_some(),
+            listening: self.server.is_some() && settings.enabled,
             port: settings.port,
             address: settings.address(),
             tailscale: settings.tailscale.is_some(),
-            problem: self.problem.clone(),
+            problem: self.broken.clone().or_else(|| self.problem.clone()),
             waiting: lock(&self.shared.door).pending(self.shared.now()).len(),
         }
     }
 
-    fn keep(&self, settings: Settings) -> Result<(), RpcError> {
-        settings.save(&self.shared.host.home()).map_err(io_error)?;
+    fn keep(&self, settings: Settings) -> io::Result<()> {
+        let saved = match self.guessed {
+            true => Ok(()),
+            false => settings.save(&self.shared.host.home()),
+        };
         *lock(&self.shared.settings) = settings;
-        Ok(())
+        saved
     }
 
-    /// Takes away the public port Knode set up, if it is still there.
-    fn unpublish(&self) -> Result<(), String> {
-        let settings = lock(&self.shared.settings).clone();
-        match settings.tailscale {
-            Some(funnel) if funnel.active => {
-                tailscale::unpublish(&funnel.program, funnel.https_port, settings.port)
-            }
-            _ => Ok(()),
+    /// Writes down whether the port may be public. Always before it is, and only after it is not.
+    fn mark(&self, active: bool) -> Result<(), String> {
+        let mut settings = self.settings();
+        match &mut settings.tailscale {
+            Some(funnel) if funnel.active != active => funnel.active = active,
+            _ => return Ok(()),
         }
+        self.keep(settings).map_err(|e| e.to_string())
+    }
+
+    /// Makes the port public, as set up. Only while Knode listens on it.
+    fn publish(&self, wait: Duration) -> Result<(), String> {
+        let settings = self.settings();
+        let Some(funnel) = settings.tailscale else {
+            return Ok(());
+        };
+        self.mark(true)?;
+        let program = program_of(&funnel, self.shared.options.tailscale.as_deref())?;
+        tailscale::publish(&program, funnel.https_port, settings.port, wait)
+    }
+
+    /// Takes the public port away and makes sure that it is gone.
+    fn unpublish(&self, wait: Duration) -> Result<(), String> {
+        let settings = self.settings();
+        let Some(funnel) = settings.tailscale else {
+            return Ok(());
+        };
+        let program = program_of(&funnel, self.shared.options.tailscale.as_deref())?;
+        tailscale::unpublish(&program, settings.port, wait)?;
+        self.mark(false)
+    }
+
+    /// Makes what is public agree with the settings and with whether Knode listens. Returns
+    /// whether it does now.
+    fn settle(&mut self) -> bool {
+        let settings = self.settings();
+        let may_be_public = settings.tailscale.as_ref().is_some_and(|f| f.active);
+        if settings.enabled && self.server.is_some() {
+            return match self.publish(tailscale::BRIEF) {
+                Ok(()) => {
+                    self.problem = None;
+                    true
+                }
+                Err(e) => {
+                    self.problem = Some(format!(
+                        "Agents cannot reach this address yet: {}. Knode tries again by itself.",
+                        sentence(e)
+                    ));
+                    false
+                }
+            };
+        }
+        if may_be_public && let Err(e) = self.unpublish(tailscale::BRIEF) {
+            self.problem = Some(still_public(&e));
+            return false;
+        }
+        if !settings.enabled {
+            self.close();
+        }
+        true
     }
 
     fn turn_on(&mut self, p: TurnOn) -> Result<Status, RpcError> {
-        let before = lock(&self.shared.settings).clone();
+        if let Some(broken) = &self.broken {
+            return Err(failed(broken.clone()));
+        }
+        let before = self.settings();
         if p.public_url.is_some() && p.tailscale.is_some() {
             return Err(invalid(
                 "give an address of your own or use Tailscale, not both",
@@ -483,99 +578,126 @@ impl Running {
             port,
             ..before.clone()
         };
-        let mut plan = None;
         if let Some(url) = &p.public_url {
             next.public_url = Some(public_origin(url).map_err(invalid)?);
             next.tailscale = None;
         } else if p.tailscale.is_some() || before.tailscale.is_some() {
             let expected = p.tailscale.clone().or(before.public_url.clone());
-            let found = tailscale::plan(self.shared.options.tailscale.as_deref(), port);
-            if found.readiness != Readiness::Ready {
+            let found = self.plan(port);
+            let Plan {
+                readiness: Readiness::Ready,
+                program: Some(program),
+                https_port: Some(https_port),
+                public_url,
+                ..
+            } = found
+            else {
                 return Err(failed(found.advice.unwrap_or_default()));
-            }
-            if found.public_url != expected {
+            };
+            if public_url != expected {
                 return Err(failed(
                     "Tailscale would publish Knode at another address than the one you agreed \
                      to. Run `knode remote setup` again.",
                 ));
             }
-            plan = Some(found);
+            next.public_url = public_url;
+            next.tailscale = Some(Funnel {
+                program,
+                https_port,
+                active: true,
+            });
         } else if next.public_url.is_none() {
             return Err(invalid(
                 "remote access is not set up yet: run `knode remote setup`",
             ));
         }
-        // What Knode published before, when it is not the same any more.
-        let same = plan.as_ref().is_some_and(|plan| {
-            port == before.port
-                && before.tailscale.as_ref().map(|f| f.https_port) == plan.https_port
-        });
-        if !same {
-            self.unpublish().map_err(failed)?;
+        // What Knode published before goes first, when it is not the same any more: its port is
+        // let go below.
+        let place = |s: &Settings| (s.port, s.tailscale.as_ref().map(|f| f.https_port));
+        if place(&before) != place(&next) {
+            self.unpublish(tailscale::PATIENT)
+                .map_err(|e| failed(format!("the old public port is still there: {e}")))?;
         }
-        if before.tailscale.is_some() && !same {
-            // Written now, so a failure below does not leave a record of what is gone.
-            self.keep(Settings {
-                tailscale: None,
-                ..before.clone()
-            })?;
-        }
-        // Listen first: a public address never leads to a port another program could take.
-        let old = lock(&self.shared.settings).clone();
+        let before = self.settings();
+        // Listen first, then write it down, then publish: a public address never leads to a
+        // port another program could take, nor is it forgotten.
         lock(&self.shared.settings).port = port;
         self.listen();
         if self.server.is_none() {
             let problem = self.problem.clone().unwrap_or_default();
-            *lock(&self.shared.settings) = old;
+            self.go_back(before);
             return Err(failed(problem));
         }
-        if let Some(Plan {
-            program: Some(program),
-            https_port: Some(https_port),
-            public_url,
-            ..
-        }) = plan
-        {
-            let was_ours = same && before.tailscale.as_ref().is_some_and(|f| f.active);
-            match tailscale::publish(&program, https_port, port) {
-                Ok(new) => {
-                    next.public_url = public_url;
-                    next.tailscale = Some(Funnel {
-                        program,
-                        https_port,
-                        active: new || was_ours,
-                    });
-                }
-                Err(e) => {
-                    *lock(&self.shared.settings) = old;
-                    if !before.enabled {
-                        self.close();
-                    }
-                    return Err(failed(e));
+        if let Err(e) = self.keep(next) {
+            self.go_back(before);
+            return Err(io_error(e));
+        }
+        if let Err(e) = self.publish(tailscale::PATIENT) {
+            // It may be public all the same.
+            match self.unpublish(tailscale::PATIENT) {
+                Ok(()) => self.go_back(before),
+                Err(_) => {
+                    lock(&self.shared.settings).enabled = false;
+                    let _ = self.keep(self.settings());
                 }
             }
+            return Err(failed(e));
         }
-        self.keep(next)?;
+        self.problem = None;
         Ok(self.status())
     }
 
-    fn turn_off(&mut self) -> Result<Status, RpcError> {
-        self.close();
-        let unpublished = self.unpublish();
-        let mut next = lock(&self.shared.settings).clone();
-        next.enabled = false;
-        if let (Ok(()), Some(funnel)) = (&unpublished, &mut next.tailscale) {
+    /// Leaves everything as it was, after something that did not work. Nothing is public now.
+    fn go_back(&mut self, mut before: Settings) {
+        if let Some(funnel) = &mut before.tailscale {
             funnel.active = false;
         }
-        self.keep(next)?;
-        // It is off either way: nothing listens. Say so if the public port is still there.
-        unpublished.map_err(|e| {
-            failed(format!(
-                "Remote access is off, but Tailscale did not take the public port away: {e}"
-            ))
-        })?;
-        Ok(self.status())
+        let enabled = before.enabled;
+        let _ = self.keep(before);
+        if enabled {
+            self.listen();
+        } else {
+            self.close();
+        }
     }
+
+    fn plan(&self, port: u16) -> Plan {
+        let settings = self.settings();
+        let ours = settings.tailscale.map(|_| settings.port);
+        tailscale::plan(self.shared.options.tailscale.as_deref(), port, ours)
+    }
+
+    fn turn_off(&mut self) -> Result<Status, RpcError> {
+        // From here on every request is refused, whatever happens next.
+        let mut next = self.settings();
+        next.enabled = false;
+        let kept = self.keep(next);
+        self.shared.backends.close_all();
+        if let Err(e) = self.unpublish(tailscale::PATIENT) {
+            // Knode keeps the port and answers nobody on it, so no other program gets it.
+            let problem = still_public(&e);
+            self.problem = Some(problem.clone());
+            return Err(failed(problem));
+        }
+        self.close();
+        kept.map_err(io_error)?;
+        match &self.broken {
+            Some(broken) if self.guessed => Err(failed(format!(
+                "{broken} Nothing public leads to port {} now, but it may have been set up with \
+                 another one: look with `tailscale funnel status`",
+                self.settings().port
+            ))),
+            _ => Ok(self.status()),
+        }
+    }
+}
+
+fn still_public(e: &str) -> String {
+    format!(
+        "Knode answers nobody from elsewhere now, but its public port may still be there: {}. \
+         Knode tries again by itself while it runs.",
+        sentence(e)
+    )
 }
 
 fn read<T: DeserializeOwned>(params: Value) -> Result<T, RpcError> {
@@ -590,15 +712,34 @@ fn write(value: impl serde::Serialize) -> Result<Value, RpcError> {
 impl RemoteAccess for Remote {
     fn start(&self, host: Arc<dyn RemoteHost>) {
         let home = host.home();
-        let loaded = Settings::load(&home).and_then(|s| Ok((s, Door::load(&home)?)));
-        let (settings, door) = match loaded {
-            Ok(loaded) => loaded,
-            Err(e) => {
-                eprintln!("Knode Service: remote access stays off: {e}");
-                return;
-            }
+        let (settings, guessed) = match Settings::load(&home) {
+            Ok(settings) => (Ok(settings), false),
+            Err(e) => (Err(e), true),
         };
-        let enabled = settings.enabled && settings.public_url.is_some();
+        let (door, mut broken) = match Door::load(&home) {
+            Ok(door) => (door, None),
+            Err(e) => (Door::empty(&home), Some(e)),
+        };
+        let settings = settings.unwrap_or_else(|e| {
+            broken = Some(e);
+            // It was set up once, so the usual port may be public.
+            Settings {
+                tailscale: Some(Funnel {
+                    program: PathBuf::from("tailscale"),
+                    https_port: tailscale::PORTS[0],
+                    active: true,
+                }),
+                ..Settings::default()
+            }
+        });
+        let broken = broken.map(|e| {
+            eprintln!("Knode Service: remote access stays off: {e}");
+            format!(
+                "Remote access cannot be used: {e}. Move that file out of {} and set it up again.",
+                home.display()
+            )
+        });
+        let listens = settings.enabled && settings.public_url.is_some() && broken.is_none();
         let mut running = Running {
             shared: Arc::new(Shared {
                 keys: self
@@ -612,6 +753,7 @@ impl RemoteAccess for Remote {
                 door: Mutex::new(door),
                 backends: mcp::Backends::default(),
                 documents: Mutex::new(HashMap::new()),
+                reading: Arc::new(tokio::sync::Semaphore::new(MAX_READING)),
                 limits: Limits {
                     pages: Mutex::new(Limiter::new(60, 120)),
                     authorize: Mutex::new(Limiter::new(10, 10)),
@@ -622,34 +764,47 @@ impl RemoteAccess for Remote {
             }),
             server: None,
             problem: None,
+            broken,
+            guessed,
+            turn: 0,
         };
-        if enabled {
+        if listens {
             running.listen();
             if let Some(problem) = &running.problem {
                 eprintln!("Knode Service: remote access: {problem}");
             }
         }
-        *lock(&self.running) = Some(running);
+        let mut all = lock(&self.running);
+        // Publishes, or takes away what a service that was killed left public.
+        self.settle(all.insert(running));
     }
 
     fn call(&self, method: &str, params: Value) -> Result<Value, RpcError> {
         match method {
-            api::STATUS | api::TURN_ON | api::TURN_OFF => {
+            api::STATUS => write(
+                lock(&self.running)
+                    .as_ref()
+                    .ok_or_else(not_started)?
+                    .status(),
+            ),
+            api::TURN_ON | api::TURN_OFF => {
                 let mut running = lock(&self.running);
-                let running = running
-                    .as_mut()
-                    .ok_or_else(|| failed("remote access could not start; see service.log"))?;
-                write(match method {
-                    api::TURN_ON => running.turn_on(read(params)?)?,
-                    api::TURN_OFF => running.turn_off()?,
-                    _ => running.status(),
-                })
+                let running = running.as_mut().ok_or_else(not_started)?;
+                running.new_turn();
+                let done = match method {
+                    api::TURN_ON => read(params).and_then(|p| running.turn_on(p)),
+                    _ => running.turn_off(),
+                };
+                if done.is_err() {
+                    self.settle(running);
+                }
+                write(done?)
             }
             api::PLAN => {
-                let shared = self.shared()?;
                 let p: PlanFor = read(params)?;
-                let port = p.port.unwrap_or_else(|| lock(&shared.settings).port);
-                write(tailscale::plan(shared.options.tailscale.as_deref(), port))
+                let running = lock(&self.running);
+                let running = running.as_ref().ok_or_else(not_started)?;
+                write(running.plan(p.port.unwrap_or_else(|| running.settings().port)))
             }
             api::REQUESTS => {
                 let shared = self.shared()?;
@@ -664,6 +819,10 @@ impl RemoteAccess for Remote {
                     return Err(invalid("that request is not waiting any more"));
                 }
                 Ok(json!({}))
+            }
+            api::DENY_ALL => {
+                let denied = lock(&self.shared()?.door).deny_all();
+                write(Denied { denied })
             }
             api::CONNECTIONS => {
                 let shared = self.shared()?;
@@ -689,22 +848,17 @@ impl RemoteAccess for Remote {
 
     fn stop(&self) {
         if let Some(mut running) = lock(&self.running).take() {
+            // The public port goes first: nobody may take the local one while it is there.
+            let settings = running.settings();
+            let may_be_public = settings.tailscale.is_some_and(|f| f.active);
+            if may_be_public && let Err(e) = running.unpublish(tailscale::BRIEF) {
+                eprintln!(
+                    "Knode Service: remote access: the public port may still be there: {e}. The \
+                     next start tries again."
+                );
+            }
             running.close();
             let _ = lock(&running.shared.door).flush();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn agents_are_named_after_their_program() {
-        assert_eq!(agent_name("Claude"), "claude");
-        assert_eq!(agent_name("MCP Inspector (dev)"), "mcp-inspector-dev");
-        assert_eq!(agent_name("4chan"), "remote-4chan");
-        assert_eq!(agent_name("数据"), "remote-agent");
-        assert!(agent_name(&"a".repeat(90)).len() <= 40);
     }
 }

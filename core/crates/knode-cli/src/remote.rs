@@ -1,6 +1,7 @@
 //! `knode remote`: remote access for agents that do not run on this computer, such as
 //! claude.ai, Claude on a phone and ChatGPT.
 
+use std::collections::HashMap;
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 
@@ -10,7 +11,7 @@ use knode_config::Paths;
 use knode_remote::api::{self, Connected, Status};
 use knode_remote::door::Pending;
 use knode_remote::tailscale::Plan;
-use knode_service::Client;
+use knode_service::{AgentInfo, Client, REMOTE_AGENT_KIND};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -35,8 +36,8 @@ pub enum Action {
     Status,
     /// Turn it on again, as it was set up.
     On,
-    /// Turn it off: nothing listens, and the public port Knode set up is taken away. The agents
-    /// stay approved for when it is on again.
+    /// Turn it off: nothing listens, and the public port Knode set up is taken away, which is
+    /// checked. The agents stay approved for when it is on again.
     Off,
     /// List the requests waiting for you and the agents connected from elsewhere.
     List,
@@ -54,14 +55,18 @@ pub enum Action {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Refuse a request.
+    /// Refuse a request, or all that wait.
     Deny {
         /// The code the browser shows, or the id in `knode remote list`.
-        request: String,
+        #[arg(required_unless_present = "all")]
+        request: Option<String>,
+        /// Refuse every request that waits.
+        #[arg(long, conflicts_with = "request")]
+        all: bool,
     },
     /// Remove an agent connected from elsewhere. It is out at once.
     Revoke {
-        /// Its name in `knode remote list`, such as claude.
+        /// Its name in `knode remote list`, such as remote-claude.
         agent: String,
     },
 }
@@ -77,8 +82,17 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             Ok(())
         }
         Action::Off => {
-            ask::<Status>(&client, api::TURN_OFF, json!({}))?;
+            let status: Status = ask(&client, api::TURN_OFF, json!({}))?;
             println!("Remote access is off. `knode remote on` turns it on again.");
+            if status.tailscale {
+                println!("Tailscale confirms that nothing public leads to Knode.");
+            } else if status.address.is_some() {
+                println!(
+                    "Your own proxy still leads to port {}: stop it too, or another program that \
+                     takes that port gets what your agents send.",
+                    status.port
+                );
+            }
             Ok(())
         }
         Action::List => list(&client),
@@ -88,7 +102,12 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             write,
             yes,
         } => approve(paths, &client, &code, &read, &write, yes),
-        Action::Deny { request } => {
+        Action::Deny { request, .. } => {
+            let Some(request) = request else {
+                let done: api::Denied = ask(&client, api::DENY_ALL, json!({}))?;
+                println!("Refused: {}. Nothing was shared.", done.denied);
+                return Ok(());
+            };
             let found: Result<Pending> = ask(&client, api::FIND, json!({ "code": request }));
             let id = found.map_or(request, |found| found.id);
             ask::<Value>(&client, api::DENY, json!({ "request": id }))?;
@@ -180,7 +199,9 @@ fn setup(client: &Client, url: Option<String>, port: Option<u16>, yes: bool) -> 
     print_status(&status);
     if !status.tailscale {
         println!(
-            "Point your proxy to http://127.0.0.1:{} and make it keep the Host header.",
+            "Point your proxy to http://127.0.0.1:{} and make it keep the Host header \
+             and set X-Forwarded-For to the caller. Without the second, all callers share one \
+             limit.",
             status.port
         );
     }
@@ -194,7 +215,7 @@ fn setup(client: &Client, url: Option<String>, port: Option<u16>, yes: bool) -> 
 
 fn print_status(status: &Status) {
     match &status.address {
-        Some(address) if status.enabled && status.listening => {
+        Some(address) if status.enabled && status.listening && status.problem.is_none() => {
             println!("Remote access is on.\nAddress for your agents: {address}");
         }
         Some(_) if status.enabled => println!("Remote access is on, but it is not working."),
@@ -219,12 +240,29 @@ fn status(client: &Client) -> Result<()> {
     Ok(())
 }
 
-/// Who asks, as far as Knode can tell.
+/// Who asks, as far as Knode can tell. The name is always what the program says of itself.
 fn who(name: &str, site: Option<&str>, returns_to: &str) -> String {
     match site {
-        Some(site) => format!("{name} (an app of {site}, goes back to {returns_to})"),
-        None => format!("{name:?} (it named itself; goes back to {returns_to})"),
+        Some(site) => {
+            format!("calls itself {name:?} (an app of {site}, goes back to {returns_to})")
+        }
+        None => format!("calls itself {name:?} (nothing backs that; goes back to {returns_to})"),
     }
+}
+
+/// What each remote agent calls itself, by the name of its agent.
+pub fn claims(client: &Client, agents: &[AgentInfo]) -> HashMap<String, String> {
+    if !agents.iter().any(|a| a.kind == REMOTE_AGENT_KIND) {
+        return HashMap::new();
+    }
+    let connected: Vec<Connected> = ask(client, api::CONNECTIONS, json!({})).unwrap_or_default();
+    connected
+        .into_iter()
+        .map(|c| {
+            let claim = who(&c.name, c.site.as_deref(), &c.returns_to);
+            (c.agent, claim)
+        })
+        .collect()
 }
 
 fn day(ms: i64) -> String {
@@ -290,7 +328,7 @@ fn approve(
 ) -> Result<()> {
     let request: Pending = ask(client, api::FIND, json!({ "code": code }))?;
     println!(
-        "{} asks to use your Knode.",
+        "An agent from elsewhere asks to use your Knode. It {}.",
         who(&request.name, request.site.as_deref(), &request.returns_to)
     );
     if request.returns_to_this_computer {

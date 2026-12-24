@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-/// How many names are remembered before the full buckets are forgotten.
+/// How many names are remembered.
 const NAMES: usize = 1024;
 
 /// A limit of `burst` at once and `per_minute` over time, for each name.
@@ -32,9 +32,16 @@ impl Limiter {
         };
         if self.buckets.len() >= NAMES && !self.buckets.contains_key(name) {
             self.buckets.retain(|_, bucket| level(*bucket) < burst);
-            // Still full: many callers at once. Refuse the new one rather than grow.
-            if self.buckets.len() >= NAMES {
-                return false;
+            // Still full: many callers at once. Forget the one that asked least of late, rather
+            // than grow or refuse everybody who is new.
+            if self.buckets.len() >= NAMES
+                && let Some(calm) = self
+                    .buckets
+                    .iter()
+                    .max_by(|(_, a), (_, b)| level(**a).total_cmp(&level(**b)))
+                    .map(|(name, _)| name.clone())
+            {
+                self.buckets.remove(&calm);
             }
         }
         let tokens = level(self.buckets.get(name).copied().unwrap_or((burst, now)));
@@ -70,6 +77,8 @@ mod tests {
             limiter.allow(&i.to_string(), now);
         }
         assert!(limiter.buckets.len() <= NAMES);
+        // One more is not refused for what the others did.
+        assert!(limiter.allow("new", now));
         assert!(limiter.allow("later", now + Duration::from_secs(120)));
     }
 }

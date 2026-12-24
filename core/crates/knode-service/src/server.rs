@@ -368,10 +368,11 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         }
     }
     drop(listener);
-    let _ = fs::remove_file(&socket);
+    // Before the socket goes, so who waits for that knows that nothing is public any more.
     if let Some(remote) = state.remote.get().cloned() {
         tokio::task::spawn_blocking(move || remote.stop()).await?;
     }
+    let _ = fs::remove_file(&socket);
     connections.shutdown().await;
     // Indexing and capture hold spaces open: stop them before the spaces close.
     if let Some(index) = index {

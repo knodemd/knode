@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use knode_format::GrantLevel;
 use knode_mcp::{Backend, KnodeServer, ServiceBackend, mcp_tools, tool_result, tools};
-use knode_service::keys::KeyStore;
+use knode_service::keys::{KeyStore, fingerprint};
 use knode_service::{Client, RemoteHost};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, Implementation, InitializeRequestParams,
@@ -39,7 +39,7 @@ impl Backends {
         connection: &Connection,
         host: &dyn RemoteHost,
         keys: &dyn KeyStore,
-    ) -> Result<KnodeServer<ServiceBackend>, String> {
+    ) -> Result<RemoteServer, String> {
         let known = lock(&self.open).get(&connection.id).cloned();
         let base = match known {
             Some(base) => base,
@@ -47,6 +47,7 @@ impl Backends {
                 let key = keys
                     .get(&connection.agent)
                     .map_err(|e| e.to_string())?
+                    .filter(|key| fingerprint(key) == connection.fingerprint)
                     .ok_or("the key of this connection is missing")?;
                 let socket = host.socket();
                 let base = ServiceBackend::new(PathBuf::from("/"), move || {
@@ -79,7 +80,18 @@ impl Backends {
             .or_else(|| spaces.iter().find(is_default))
             .or_else(|| spaces.first())
             .ok_or("this connection may not see any space now")?;
-        Ok(KnodeServer::new(base.for_space(&home.path)))
+        // The longest first, in case one is inside another.
+        let mut places: Vec<(String, String)> = spaces
+            .iter()
+            .map(|r| (r.path.display().to_string(), r.name.clone()))
+            .collect();
+        places.extend(std::env::var("HOME").ok().map(|home| (home, "~".into())));
+        places.retain(|(path, _)| path.len() > 1);
+        places.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
+        Ok(RemoteServer {
+            server: KnodeServer::new(base.for_space(&home.path)),
+            places: places.into(),
+        })
     }
 
     /// Closes the connection to the service of a connection that ended.
@@ -104,7 +116,12 @@ pub fn level(text: &str) -> Option<GrantLevel> {
 
 /// [`KnodeServer`] for an agent that is not on this computer: the same tools, without what
 /// only makes sense next to the person's files and terminal.
-pub struct RemoteServer(pub KnodeServer<ServiceBackend>);
+#[derive(Clone)]
+pub struct RemoteServer {
+    server: KnodeServer<ServiceBackend>,
+    /// Folders of this computer and what an error calls them: they name the person.
+    places: Arc<[(String, String)]>,
+}
 
 impl RemoteServer {
     fn info(&self) -> ServerConfig {
@@ -114,7 +131,7 @@ impl RemoteServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(server)
             // No client name: an agent elsewhere cannot run commands here, whatever its name.
-            .with_instructions(block_in_place(|| self.0.instructions(None)))
+            .with_instructions(block_in_place(|| self.server.instructions(None)))
     }
 }
 
@@ -169,10 +186,17 @@ impl ServerHandler for RemoteServer {
         }
         // The service records the agent of the key; this name is only for results.
         block_in_place(|| {
-            self.0
+            self.server
                 .call(knode_mcp::UNKNOWN_AGENT, &request.name, arguments)
         })
-        .map(|output| tool_result(output).into())
+        .map(|mut output| {
+            if output.is_error {
+                for (path, name) in self.places.iter() {
+                    output.text = output.text.replace(path, name);
+                }
+            }
+            tool_result(output).into()
+        })
         .ok_or_else(|| ErrorData::invalid_params("there is no such tool", None))
     }
 }

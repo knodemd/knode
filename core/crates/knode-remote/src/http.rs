@@ -5,7 +5,8 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -26,7 +27,6 @@ use tokio::sync::Semaphore;
 use crate::Shared;
 use crate::config::MCP_PATH;
 use crate::door::{ACCESS_LIFE, Asked, Refused, Tokens, View, may_return_to, with_query};
-use crate::mcp::RemoteServer;
 use crate::{lock, page};
 
 /// The only scope: what an agent may do is chosen by the person, space by space.
@@ -40,8 +40,12 @@ const KNOWN_ORIGINS: [&str; 3] = [
     "https://claude.com",
     "https://chatgpt.com",
 ];
-/// The most connections open at once.
-const MAX_CONNECTIONS: usize = 128;
+/// The most connections open at once that carry no request of an approved agent. When one more
+/// comes, the one that did nothing for longest is closed, so nobody holds the places: a real
+/// request is over in a moment.
+const MAX_STRANGERS: usize = 64;
+/// The most connections with a request of an approved agent. Strangers never take these.
+const MAX_MEMBERS: usize = 64;
 /// The most agent requests answered at once, in all and for one connection.
 const MAX_ACTIVE: usize = 16;
 const MAX_ACTIVE_EACH: usize = 4;
@@ -51,6 +55,8 @@ const MAX_MCP_BODY: usize = 8 * 1024 * 1024;
 const MAX_FORM: usize = 16 * 1024;
 /// How long the headers, a sign-in request and an agent request may take.
 const HEADERS_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the body of a sign-in request may take: it is a few hundred bytes.
+const BODY_TIMEOUT: Duration = Duration::from_secs(2);
 const FORM_TIMEOUT: Duration = Duration::from_secs(9);
 const MCP_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -157,7 +163,7 @@ impl Server {
 }
 
 async fn serve(listener: TcpListener, shared: Arc<Shared>) {
-    let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+    let guests = Arc::new(Guests::default());
     let active = Arc::new(Active::default());
     let mut sweep = tokio::time::interval(Duration::from_secs(60));
     loop {
@@ -175,14 +181,12 @@ async fn serve(listener: TcpListener, shared: Arc<Shared>) {
                 continue;
             }
         };
-        let Ok(permit) = connections.clone().try_acquire_owned() else {
-            continue;
-        };
         let (shared, active) = (shared.clone(), active.clone());
-        tokio::spawn(async move {
+        guests.enter(|seat| async move {
+            let seat = Arc::new(seat);
             let service = service_fn(move |request| {
-                let (shared, active) = (shared.clone(), active.clone());
-                async move { Ok::<_, Infallible>(answer(shared, active, request).await) }
+                let (shared, active, seat) = (shared.clone(), active.clone(), seat.clone());
+                async move { Ok::<_, Infallible>(answer(shared, active, seat, request).await) }
             });
             let _ = hyper::server::conn::http1::Builder::new()
                 .timer(TokioTimer::new())
@@ -190,15 +194,107 @@ async fn serve(listener: TcpListener, shared: Arc<Shared>) {
                 .max_buf_size(32 * 1024)
                 .serve_connection(TokioIo::new(stream), service)
                 .await;
-            drop(permit);
         });
+    }
+}
+
+/// The open connections. The proxy reuses them for anybody, so what counts is the request each
+/// one carries now.
+#[derive(Default)]
+struct Guests {
+    open: Mutex<HashMap<u64, Guest>>,
+    next: AtomicU64,
+}
+
+struct Guest {
+    /// When it came, began its last request or finished one of an approved agent.
+    since: Instant,
+    /// Whether it carries a request of an approved agent.
+    member: bool,
+    task: Option<tokio::task::AbortHandle>,
+}
+
+impl Guests {
+    /// Serves a connection, closing the calmest stranger when there are too many.
+    fn enter<F: Future<Output = ()> + Send + 'static>(
+        self: &Arc<Self>,
+        serve: impl FnOnce(Seat) -> F,
+    ) {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let calmest = {
+            let mut open = lock(&self.open);
+            let strangers = open.iter().filter(|(_, g)| !g.member);
+            let calmest = (strangers.clone().count() >= MAX_STRANGERS)
+                .then(|| strangers.min_by_key(|(_, g)| g.since).map(|(id, _)| *id))
+                .flatten();
+            let calmest = calmest.and_then(|id| open.remove(&id));
+            open.insert(
+                id,
+                Guest {
+                    since: Instant::now(),
+                    member: false,
+                    task: None,
+                },
+            );
+            calmest
+        };
+        if let Some(task) = calmest.and_then(|guest| guest.task) {
+            task.abort();
+        }
+        let guests = self.clone();
+        let task = tokio::spawn(serve(Seat { guests, id })).abort_handle();
+        if let Some(guest) = lock(&self.open).get_mut(&id) {
+            guest.task = Some(task);
+        }
+    }
+}
+
+/// The place of a connection, given back when it closes.
+struct Seat {
+    guests: Arc<Guests>,
+    id: u64,
+}
+
+impl Seat {
+    fn begin(&self) {
+        if let Some(guest) = lock(&self.guests.open).get_mut(&self.id) {
+            guest.since = Instant::now();
+        }
+    }
+
+    /// Keeps the connection from being closed for others while a request of an approved agent
+    /// is answered. `None` when approved agents have too many.
+    fn member(self: &Arc<Self>) -> Option<Member> {
+        let mut open = lock(&self.guests.open);
+        if open.values().filter(|g| g.member).count() >= MAX_MEMBERS {
+            return None;
+        }
+        open.get_mut(&self.id)?.member = true;
+        Some(Member(self.clone()))
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        lock(&self.guests.open).remove(&self.id);
+    }
+}
+
+struct Member(Arc<Seat>);
+
+impl Drop for Member {
+    fn drop(&mut self) {
+        if let Some(guest) = lock(&self.0.guests.open).get_mut(&self.0.id) {
+            guest.member = false;
+            guest.since = Instant::now();
+        }
     }
 }
 
 /// How many agent requests are being answered.
 struct Active {
     all: Arc<Semaphore>,
-    each: std::sync::Mutex<HashMap<String, Arc<Semaphore>>>,
+    each: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
 
 impl Default for Active {
@@ -227,8 +323,12 @@ struct Site {
     host: String,
 }
 
+/// `None` while remote access is off, when the port may still be held.
 fn site(shared: &Shared) -> Option<Site> {
-    let issuer = lock(&shared.settings).public_url.clone()?;
+    let issuer = {
+        let settings = lock(&shared.settings);
+        settings.public_url.clone().filter(|_| settings.enabled)?
+    };
     let host = issuer.split_once("://")?.1.to_string();
     Some(Site {
         resource: format!("{issuer}{MCP_PATH}"),
@@ -273,7 +373,7 @@ fn right_origin(site: &Site, headers: &HeaderMap) -> bool {
 }
 
 /// Who is calling, to limit how often: the address the nearest proxy saw. An IPv6 caller is
-/// its network, since one has many addresses.
+/// its network, a /56, since one home or server has many addresses.
 fn caller(headers: &HeaderMap) -> String {
     let last = headers
         .get_all("x-forwarded-for")
@@ -286,14 +386,20 @@ fn caller(headers: &HeaderMap) -> String {
         Some(std::net::IpAddr::V4(ip)) => ip.to_string(),
         Some(std::net::IpAddr::V6(ip)) => {
             let s = ip.segments();
-            format!("{:x}:{:x}:{:x}:{:x}", s[0], s[1], s[2], s[3])
+            format!("{:x}:{:x}:{:x}:{:x}", s[0], s[1], s[2], s[3] & 0xff00)
         }
         None => "local".into(),
     }
 }
 
-async fn answer(shared: Arc<Shared>, active: Arc<Active>, request: Request<Incoming>) -> Reply {
-    let mut response = route(shared, active, request).await;
+async fn answer(
+    shared: Arc<Shared>,
+    active: Arc<Active>,
+    seat: Arc<Seat>,
+    request: Request<Incoming>,
+) -> Reply {
+    seat.begin();
+    let mut response = route(shared, active, seat, request).await;
     let headers = response.headers_mut();
     for (name, value) in [
         (header::CACHE_CONTROL, "no-store"),
@@ -310,7 +416,12 @@ fn not_found() -> Reply {
     reply(StatusCode::NOT_FOUND, "text/plain", "not found")
 }
 
-async fn route(shared: Arc<Shared>, active: Arc<Active>, request: Request<Incoming>) -> Reply {
+async fn route(
+    shared: Arc<Shared>,
+    active: Arc<Active>,
+    seat: Arc<Seat>,
+    request: Request<Incoming>,
+) -> Reply {
     let Some(site) = site(&shared) else {
         return not_found();
     };
@@ -322,7 +433,8 @@ async fn route(shared: Arc<Shared>, active: Arc<Active>, request: Request<Incomi
     }
     let path = request.uri().path().to_string();
     if path == MCP_PATH {
-        return match tokio::time::timeout(MCP_TIMEOUT, mcp(shared, active, &site, request)).await {
+        let answered = mcp(shared, active, seat, &site, request);
+        return match tokio::time::timeout(MCP_TIMEOUT, answered).await {
             Ok(reply) => reply,
             Err(_) => reply(
                 StatusCode::GATEWAY_TIMEOUT,
@@ -351,7 +463,9 @@ async fn route(shared: Arc<Shared>, active: Arc<Active>, request: Request<Incomi
         "/token" | "/revoke" => &limits.token,
         _ => &limits.pages,
     };
-    if !lock(limit).allow(&caller, Instant::now()) {
+    let allowed = lock(limit).allow(&caller, Instant::now());
+    // What an approved agent sends to renew its tokens is known only by its body.
+    if !allowed && !matches!(path.as_str(), "/token" | "/revoke") {
         return too_many();
     }
     let answered = async {
@@ -359,8 +473,8 @@ async fn route(shared: Arc<Shared>, active: Arc<Active>, request: Request<Incomi
             "/authorize" => authorize(&shared, &site, &request, caller).await,
             "/authorize/wait" => wait(&shared, &site, &request),
             "/register" => register(&shared, request).await,
-            "/token" => token(&shared, &site, request).await,
-            "/revoke" => revoke(&shared, request).await,
+            "/token" => token(&shared, &site, request, allowed).await,
+            "/revoke" => revoke(&shared, request, allowed).await,
             "/.well-known/oauth-authorization-server" => {
                 json_reply(StatusCode::OK, &server_metadata(&site))
             }
@@ -441,22 +555,32 @@ async fn read(request: Request<Incoming>, kind: &str) -> Result<Bytes, Box<Reply
             &format!("the content type must be {kind}"),
         )));
     }
-    Limited::new(request.into_body(), MAX_FORM)
-        .collect()
-        .await
-        .map(|body| body.to_bytes())
-        .map_err(|_| {
-            Box::new(oauth_error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "invalid_request",
-                "the request is too large",
-            ))
-        })
+    let body = Limited::new(request.into_body(), MAX_FORM).collect();
+    let Ok(body) = tokio::time::timeout(BODY_TIMEOUT, body).await else {
+        return Err(Box::new(oauth_error(
+            StatusCode::REQUEST_TIMEOUT,
+            "invalid_request",
+            "the request took too long",
+        )));
+    };
+    body.map(|body| body.to_bytes()).map_err(|_| {
+        Box::new(oauth_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "invalid_request",
+            "the request is too large",
+        ))
+    })
 }
 
-async fn form(request: Request<Incoming>) -> Result<HashMap<String, String>, Box<Reply>> {
+/// Reads a form. A caller over its limit is only heard with a token or code that Knode gave: the
+/// servers of a provider ask for strangers and approved agents from the same addresses.
+async fn form(
+    shared: &Shared,
+    request: Request<Incoming>,
+    allowed: bool,
+) -> Result<HashMap<String, String>, Box<Reply>> {
     let bytes = read(request, "application/x-www-form-urlencoded").await?;
-    std::str::from_utf8(&bytes)
+    let form = std::str::from_utf8(&bytes)
         .ok()
         .and_then(fields)
         .ok_or_else(|| {
@@ -465,7 +589,17 @@ async fn form(request: Request<Incoming>) -> Result<HashMap<String, String>, Box
                 "invalid_request",
                 "the form is not valid",
             ))
-        })
+        })?;
+    let known = || {
+        ["refresh_token", "code", "token"]
+            .iter()
+            .filter_map(|name| form.get(*name))
+            .any(|secret| lock(&shared.door).knows(secret))
+    };
+    if !allowed && !known() {
+        return Err(Box::new(too_many()));
+    }
+    Ok(form)
 }
 
 /// `GET /authorize`: a browser starts a request. Until the program and its address are
@@ -490,9 +624,17 @@ async fn authorize(
     let (Some(client_id), Some(redirect)) = (get("client_id"), get("redirect_uri")) else {
         return wrong("The app did not say who it is or where to go back to.");
     };
-    let app = {
-        let (shared, id) = (shared.clone(), client_id.to_string());
-        tokio::task::spawn_blocking(move || shared.app(&id)).await
+    let app = match shared.known_app(client_id) {
+        Some(app) => Ok(Ok(app)),
+        None => {
+            let turn = shared.reading.clone().acquire_owned().await;
+            let (shared, id) = (shared.clone(), client_id.to_string());
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                shared.read_app(&id)
+            })
+            .await
+        }
     };
     let app = match app {
         Ok(Ok(app)) => app,
@@ -644,8 +786,13 @@ async fn register(shared: &Arc<Shared>, request: Request<Incoming>) -> Reply {
 }
 
 /// `POST /token`: a code or a refresh token for new tokens.
-async fn token(shared: &Arc<Shared>, site: &Site, request: Request<Incoming>) -> Reply {
-    let form = match form(request).await {
+async fn token(
+    shared: &Arc<Shared>,
+    site: &Site,
+    request: Request<Incoming>,
+    allowed: bool,
+) -> Reply {
+    let form = match form(shared, request, allowed).await {
         Ok(form) => form,
         Err(reply) => return *reply,
     };
@@ -706,8 +853,8 @@ async fn token(shared: &Arc<Shared>, site: &Site, request: Request<Incoming>) ->
 
 /// `POST /revoke`: a program gives a token back (RFC 7009). The answer never says whether it
 /// was one.
-async fn revoke(shared: &Arc<Shared>, request: Request<Incoming>) -> Reply {
-    let form = match form(request).await {
+async fn revoke(shared: &Arc<Shared>, request: Request<Incoming>, allowed: bool) -> Reply {
+    let form = match form(shared, request, allowed).await {
         Ok(form) => form,
         Err(reply) => return *reply,
     };
@@ -755,6 +902,7 @@ fn sign_in(site: &Site, tried: bool) -> Reply {
 async fn mcp(
     shared: Arc<Shared>,
     active: Arc<Active>,
+    seat: Arc<Seat>,
     site: &Site,
     request: Request<Incoming>,
 ) -> Reply {
@@ -774,6 +922,9 @@ async fn mcp(
     if !lock(&shared.limits.mcp).allow(&connection.id, Instant::now()) {
         return too_many();
     }
+    let Some(_member) = seat.member() else {
+        return too_many();
+    };
     let each = active.of(&connection.id);
     let turn = tokio::time::timeout(Duration::from_secs(10), async {
         (
@@ -808,7 +959,7 @@ async fn mcp(
         // Host and Origin were checked for every path before this.
         .disable_allowed_hosts();
     let service = StreamableHttpService::new(
-        move || Ok(RemoteServer(server.clone())),
+        move || Ok(server.clone()),
         Arc::new(NeverSessionManager::default()),
         config,
     );
@@ -835,7 +986,7 @@ mod tests {
         headers.append("x-forwarded-for", "1.2.3.4, 5.6.7.8".parse().unwrap());
         assert_eq!(caller(&headers), "5.6.7.8");
         headers.append("x-forwarded-for", "2606:4700:1:2:3::1".parse().unwrap());
-        assert_eq!(caller(&headers), "2606:4700:1:2");
+        assert_eq!(caller(&headers), "2606:4700:1:0");
         headers.append("x-forwarded-for", "nonsense".parse().unwrap());
         assert_eq!(caller(&headers), "local");
     }

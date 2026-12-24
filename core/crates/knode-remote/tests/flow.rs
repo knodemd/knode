@@ -61,7 +61,7 @@ fn an_agent_finds_its_way_signs_in_and_works() {
         .unwrap();
     assert_eq!(found["id"], waiting[0]["id"]);
     let made = f.approve(&browser.code, &[("Work", "write")]).unwrap();
-    assert_eq!(made["agent"], "claude");
+    assert_eq!(made["agent"], "remote-claude");
     assert_eq!(made["finished"], false);
 
     let back = f.come_back(&browser);
@@ -93,7 +93,7 @@ fn an_agent_finds_its_way_signs_in_and_works() {
     );
     assert_ne!(wrote["isError"], true, "{wrote}");
     let changes = f.person.changes(f.space("Work"), 1, None).unwrap();
-    assert_eq!(changes[0].changed_by.actor, "claude");
+    assert_eq!(changes[0].changed_by.actor, "remote-claude");
 
     // Counted as used, and shown to the person.
     let list = f.call("remote.connections", json!({})).unwrap();
@@ -299,7 +299,7 @@ fn approving_needs_real_spaces_and_leaves_nothing_behind_when_it_fails() {
     );
     // It still waits, and a name is never given to a second agent.
     let made = f.approve(&browser.code, &[("Work", "read")]).unwrap();
-    assert_eq!(made["agent"], "claude-2");
+    assert_eq!(made["agent"], "remote-claude-2");
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn revoking_takes_effect_at_once_wherever_it_is_done() {
     assert!(ok(&first));
     f.call(
         "remote.revoke",
-        json!({ "connection": "claude", "by": me() }),
+        json!({ "connection": "remote-claude", "by": me() }),
     )
     .unwrap();
     assert!(!ok(&first));
@@ -400,7 +400,7 @@ fn revoking_takes_effect_at_once_wherever_it_is_done() {
     // From the list of agents, like any agent.
     let (second, refresh) = f.sign_in(&[("Work", "read")]);
     assert!(ok(&second));
-    f.person.revoke_agent("claude-2", &me()).unwrap();
+    f.person.revoke_agent("remote-claude-2", &me()).unwrap();
     assert!(!ok(&second));
     assert_eq!(f.call("remote.connections", json!({})).unwrap(), json!([]));
     assert_eq!(f.refresh(&refresh).status, 400);
@@ -426,7 +426,7 @@ fn revoking_takes_effect_at_once_wherever_it_is_done() {
     // Taking the space away is enough to see nothing.
     let (fifth, _) = f.sign_in(&[("Work", "read")]);
     f.person
-        .set_grant("claude-5", f.space("Work"), GrantLevel::None, &me())
+        .set_grant("remote-claude-5", f.space("Work"), GrantLevel::None, &me())
         .unwrap();
     let blind = f.mcp(
         &fifth,
@@ -444,9 +444,13 @@ fn the_service_checks_every_call_as_for_any_agent() {
     let note = json!({ "title": "No", "body": "No." });
     let refused = f.tool(&access, "write_node", note.clone());
     assert_eq!(refused["isError"], true, "{refused}");
-    // The other space is not empty: it is not there.
-    let missing = f.tool(&access, "read_node", json!({ "node": "Personal plan" }));
+    // The other space is not empty: it is not there. What its own space holds is.
+    let read = |title: &str| f.tool(&access, "read_node", json!({ "title": title }));
+    let found = read("Work plan");
+    assert!(found.to_string().contains("The Work secret"), "{found}");
+    let missing = read("Personal plan");
     assert_eq!(missing["isError"], true, "{missing}");
+    assert!(!missing.to_string().contains("The Personal secret"));
     for (tool, arguments) in [
         ("recent", json!({})),
         ("projects", json!({})),
@@ -466,7 +470,7 @@ fn the_service_checks_every_call_as_for_any_agent() {
     assert_eq!(titles, ["Work plan"]);
     // A change of level counts on the next call.
     f.person
-        .set_grant("claude", f.space("Work"), GrantLevel::Write, &me())
+        .set_grant("remote-claude", f.space("Work"), GrantLevel::Write, &me())
         .unwrap();
     assert_ne!(f.tool(&access, "write_node", note)["isError"], true);
     // Files and commands of this computer are not for an agent elsewhere.

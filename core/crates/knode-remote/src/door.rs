@@ -33,6 +33,8 @@ pub const REFRESH_LIFE: i64 = 60 * DAY;
 /// The most requests waiting at once, and from one address.
 const MAX_WAITING: usize = 40;
 const MAX_WAITING_EACH: usize = 5;
+/// The most answers kept for a browser that did not come back for them.
+const MAX_ANSWERED: usize = 100;
 /// The most programs that registered themselves and were never approved.
 const MAX_REGISTERED: usize = 100;
 /// The most registered programs in all.
@@ -253,6 +255,11 @@ fn host_of(uri: &str) -> (String, bool) {
 }
 
 impl Request {
+    /// Whether it still takes one of the places of the requests that wait.
+    fn waits(&self) -> bool {
+        matches!(self.answer, Answer::Waiting | Answer::Approving)
+    }
+
     fn pending(&self, id: &str) -> Pending {
         let (returns_to, returns_to_this_computer) = host_of(&self.asked.redirect);
         Pending {
@@ -290,6 +297,17 @@ impl Door {
         })
     }
 
+    /// No connections, for a home whose file cannot be read. Never written: see [`crate::Remote`].
+    pub(crate) fn empty(home: &Path) -> Door {
+        Door {
+            file: home.join(CONNECTIONS_FILE),
+            saved: Saved::default(),
+            requests: HashMap::new(),
+            codes: Vec::new(),
+            stale: false,
+        }
+    }
+
     fn save(&mut self) -> io::Result<()> {
         let text = serde_json::to_vec_pretty(&self.saved).map_err(io::Error::other)?;
         write_private(&self.file, &text)?;
@@ -321,7 +339,20 @@ impl Door {
             created_at: now,
             approved: false,
         });
-        self.save()
+        // Written with the next sweep: anyone may register, and a write takes the time of all.
+        self.stale = true;
+        Ok(())
+    }
+
+    /// Whether a token or code was given to a connection, so its request goes ahead of those of
+    /// strangers. It may still be refused.
+    pub fn knows(&self, secret: &str) -> bool {
+        let hash = secret::hash(secret);
+        self.codes.iter().any(|c| c.hash == hash)
+            || self.saved.connections.iter().any(|c| {
+                c.refresh.as_ref().is_some_and(|r| r.hash == hash)
+                    || c.access.iter().any(|t| t.hash == hash)
+            })
     }
 
     /// The program that registered itself as `id`.
@@ -334,14 +365,24 @@ impl Door {
     }
 
     /// Keeps a request waiting for the person. Returns its id and the secret for the cookie of
-    /// the browser, or `None` when too many wait already.
+    /// the browser, or `None` when too many wait already. One that was denied, approved or left
+    /// for too long does not count.
     pub fn ask(&mut self, asked: Asked, now: i64) -> io::Result<Option<(String, String)>> {
         self.requests.retain(|_, r| now < r.created_at + WAIT);
-        let same = |r: &&Request| r.asked.caller == asked.caller;
-        if self.requests.len() >= MAX_WAITING
-            || self.requests.values().filter(same).count() >= MAX_WAITING_EACH
+        let waiting = || self.requests.values().filter(|r| r.waits());
+        if waiting().count() >= MAX_WAITING
+            || waiting().filter(|r| r.asked.caller == asked.caller).count() >= MAX_WAITING_EACH
         {
             return Ok(None);
+        }
+        if self.requests.len() >= MAX_WAITING + MAX_ANSWERED {
+            let oldest = self
+                .requests
+                .iter()
+                .filter(|(_, r)| !r.waits())
+                .min_by_key(|(_, r)| r.created_at)
+                .map(|(id, _)| id.clone());
+            oldest.and_then(|id| self.requests.remove(&id));
         }
         let mut code = secret::code()?;
         while self.requests.values().any(|r| r.code == code) {
@@ -505,6 +546,15 @@ impl Door {
             }
             _ => false,
         }
+    }
+
+    /// The person denied every request that waits. Returns how many.
+    pub fn deny_all(&mut self) -> usize {
+        let waiting = self
+            .requests
+            .values_mut()
+            .filter(|r| r.answer == Answer::Waiting);
+        waiting.map(|r| r.answer = Answer::Denied).count()
     }
 
     /// The connections, newest first.

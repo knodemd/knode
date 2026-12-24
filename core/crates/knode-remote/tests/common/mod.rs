@@ -76,6 +76,7 @@ pub fn fake_tailscale(dir: &Path) -> PathBuf {
         r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" >> "$here/calls.log"
+if [ -f "$here/down" ]; then echo "Tailscale is not running" >&2; exit 1; fi
 case "$*" in
   "status --json --peers=false")
     version=$(cat "$here/version" 2>/dev/null || echo 1.104.4)
@@ -88,6 +89,8 @@ case "$*" in
       echo "Funnel is not enabled on your tailnet. To enable, visit: https://login.tailscale.com/f/funnel?node=x" >&2
       exit 1
     fi
+    # What was written down before anything was public.
+    cp "$here/home/remote.json" "$here/recorded.json"
     port=${3#--https=}
     echo "{\"TCP\":{\"$port\":{\"HTTPS\":true}},\"Web\":{\"mac.example.ts.net:$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"$4\"}}}},\"AllowFunnel\":{\"mac.example.ts.net:$port\":true}}" > "$here/serve.json" ;;
   "funnel --https="*" off")
@@ -161,10 +164,17 @@ impl Fixture {
     }
 
     pub fn restart(&mut self) {
-        self.service.take().unwrap().stop().unwrap();
+        if let Some(service) = self.service.take() {
+            service.stop().unwrap();
+        }
         let service = Self::serve(self.dir.path(), &self.documents, &self.now);
         self.person = Client::connect(service.socket_path()).unwrap();
         self.service = Some(service);
+    }
+
+    /// Stops the service and leaves it so.
+    pub fn stop(&mut self) {
+        self.service.take().unwrap().stop().unwrap();
     }
 
     pub fn space(&self, name: &str) -> PathBuf {

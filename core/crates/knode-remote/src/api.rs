@@ -23,6 +23,8 @@ pub const FIND: &str = "remote.find";
 pub const APPROVE: &str = "remote.approve";
 /// `remote.deny`: [`Deny`] to `{}`.
 pub const DENY: &str = "remote.deny";
+/// `remote.deny_all`: refuses every request that waits, to a [`Denied`].
+pub const DENY_ALL: &str = "remote.deny_all";
 /// `remote.connections`: a list of [`Connected`], newest first.
 pub const CONNECTIONS: &str = "remote.connections";
 /// `remote.revoke`: [`Revoke`] to `{}`.
@@ -102,6 +104,13 @@ pub struct Approve {
 pub struct Deny {
     /// The id of the request.
     pub request: String,
+}
+
+/// The result of `remote.deny_all`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Denied {
+    /// How many requests were refused.
+    pub denied: usize,
 }
 
 /// Parameters of `remote.revoke`.
