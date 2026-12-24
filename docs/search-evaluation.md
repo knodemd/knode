@@ -260,7 +260,7 @@ model embeds 800 of them; the rest are copies with every vector moved a little.
 ```sh
 cd core
 cargo run -p knode-embed --release --features accelerate,metal --example search-bench -- \
-    ~/.cargo/registry/src
+    ~/.cargo/registry/src --embed 800
 ```
 
 | Search by meaning | p50 | p95 |

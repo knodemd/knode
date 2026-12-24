@@ -1,6 +1,6 @@
 //! The vectors of a large space in memory, so a search by meaning takes a millisecond (#176).
 //!
-//! sqlite-vec reads every vector on each search: 40 ms in a space of 10,000 notes. Here each number
+//! sqlite-vec reads every vector on each search: 25 ms in a space of 10,000 notes. Here each number
 //! of a vector is one byte, and what the space gained since the last search is added before
 //! the next. Nothing is written to the space: it is another way to read its vector table (19.5).
 
@@ -23,6 +23,8 @@ pub(crate) struct Nearest {
     dimensions: usize,
     /// The last chunk that was read. Chunk ids only grow and are never used again (19.4).
     last: i64,
+    /// How many there were the last time all of them were chunks there are.
+    clean: usize,
     chunks: Vec<i64>,
     /// One over the length of each vector.
     scales: Vec<f32>,
@@ -85,6 +87,13 @@ impl Nearest {
             None => Nearest::read(conn, model)?,
         };
         vectors.catch_up(conn, model)?;
+        // A note that is written again and again leaves its old chunks here.
+        if vectors.chunks.len() > vectors.clean + vectors.clean / 4 {
+            vectors.clean_up(conn, model)?;
+        }
+        if vectors.chunks.len() < WORTH_IT {
+            return Ok(None);
+        }
         let found = vectors.nearest(conn, model, query, count)?;
         *kept = Some(vectors);
         Ok(Some(found))
@@ -98,6 +107,7 @@ impl Nearest {
             model: (model.id, model.created_at),
             dimensions,
             last: 0,
+            clean: 0,
             chunks: Vec::with_capacity(live.len()),
             scales: Vec::with_capacity(live.len()),
             values: Vec::with_capacity(live.len() * dimensions),
@@ -115,6 +125,7 @@ impl Nearest {
             }
         }
         vectors.last = live.into_iter().max().unwrap_or(0);
+        vectors.clean = vectors.chunks.len();
         Ok(vectors)
     }
 
@@ -173,7 +184,12 @@ impl Nearest {
                 .chunks_exact(self.dimensions)
                 .zip(&self.scales)
                 .enumerate()
-                .map(|(place, (vector, of))| (1.0 - dot(vector, &query) as f32 * of * scale, place))
+                .map(|(place, (vector, of))| {
+                    (
+                        (1.0 - dot(vector, &query) as f32 * of * scale).max(0.0),
+                        place,
+                    )
+                })
                 .collect();
             if near.len() > count {
                 near.select_nth_unstable_by(count, |a, b| a.0.total_cmp(&b.0));
@@ -198,16 +214,25 @@ impl Nearest {
                 gone.sort_unstable_by(|a, b| b.cmp(a));
             } else {
                 // There are many: all go at once.
-                let live = live(conn, model)?;
-                gone = (0..self.chunks.len())
-                    .rev()
-                    .filter(|place| !live.contains(&self.chunks[*place]))
-                    .collect();
+                self.clean_up(conn, model)?;
+                continue;
             }
             for place in gone {
                 self.remove(place);
             }
         }
+    }
+
+    /// Takes out every chunk that is gone.
+    fn clean_up(&mut self, conn: &Connection, model: &EmbeddingModel) -> Result<()> {
+        let live = live(conn, model)?;
+        for place in (0..self.chunks.len()).rev() {
+            if !live.contains(&self.chunks[place]) {
+                self.remove(place);
+            }
+        }
+        self.clean = self.chunks.len();
+        Ok(())
     }
 
     /// Takes out the chunk at `place`; the last one goes there.
@@ -230,6 +255,7 @@ fn live(conn: &Connection, model: &EmbeddingModel) -> Result<HashSet<i64>> {
 #[cfg(test)]
 #[cfg(feature = "vector-search")]
 mod tests {
+    use super::live;
     use crate::{ChunkVector, EmbeddingModelSpec, NewNode, NodeId, NodeUpdate, Provenance, Space};
 
     const DIMENSIONS: usize = 32;
@@ -309,7 +335,6 @@ mod tests {
         for _ in 0..10 {
             let query = random.vector();
             let found = space.vector_search(model, &query, 50).unwrap();
-            assert!(space.nearest.borrow().is_some());
             let mut exact = exact(space, model, &query);
             exact.truncate(50);
             for (hit, (_, distance)) in found.iter().zip(&exact) {
@@ -338,6 +363,7 @@ mod tests {
 
         ids.extend(write(&mut space, &mut random, model, 60));
         agree(&mut space, &mut random, model);
+        assert!(space.nearest.borrow().is_some());
 
         // A few new notes, written by another process.
         let mut other = Space::open(&path).unwrap();
@@ -362,10 +388,27 @@ mod tests {
             other.delete_node(id, &by()).unwrap();
         }
         agree(&mut space, &mut random, model);
+        assert!(space.nearest.borrow().is_none(), "it is small again");
 
         // Many new ones at once.
-        write(&mut other, &mut random, model, 60);
+        write(&mut other, &mut random, model, 120);
         agree(&mut space, &mut random, model);
+
+        // One that is written again and again does not fill the memory.
+        let there_are = live(&space.conn, &space.embedding_model().unwrap().unwrap())
+            .unwrap()
+            .len();
+        for n in 0..100 {
+            let update = NodeUpdate {
+                body: Some(format!("version {n}")),
+                ..Default::default()
+            };
+            other.update_node(&ids[90], update, &by()).unwrap();
+            embed(&mut other, &mut random, model);
+            space.vector_search(model, &random.vector(), 1).unwrap();
+        }
+        let kept = space.nearest.borrow().as_ref().unwrap().chunks.len();
+        assert!(kept <= there_are * 5 / 4, "{kept} of {there_are}");
 
         // Another model has other vectors.
         let spec = EmbeddingModelSpec::new("another", DIMENSIONS as u32);
@@ -374,7 +417,6 @@ mod tests {
         space.use_embedding_model(another, &by()).unwrap();
         // It may be small now.
         let found = space.vector_search(another, &random.vector(), 50).unwrap();
-        assert_eq!(found.len(), 50.min(found.len()));
-        assert!(!found.is_empty());
+        assert_eq!(found.len(), 50);
     }
 }
