@@ -1019,3 +1019,95 @@ fn fetch(url: &str, path: &str) -> Option<Vec<u8>> {
     let mut answer = ureq::get(format!("{url}{path}")).call().ok()?;
     answer.body_mut().read_to_vec().ok()
 }
+
+/// Each role says no to someone who waits, deletes the space and deletes their account.
+#[test]
+fn ways_out_by_each_role() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let server = Server::start(&program, &dir.join("server"));
+    let url = server.url();
+    let (_ada, grace, [mut mac, mut phone, mut laptop, mut pad], id) = two_people(dir, &url);
+    let hal = Somebody::new();
+    let hals = hal.device(dir, &url, "Hal", "hal-pc");
+    register("Hal", &hals);
+    let ask_in = |mac: &mut Device| {
+        let made = mac.team(|e, s, t| e.invite(s, t, Role::Reader, None));
+        let link = made.unwrap().link;
+        let (open, _) = link.rsplit_once('.').unwrap();
+        let bare = InviteLink::parse(&format!("{open}.{}", "A".repeat(43))).unwrap();
+        hals.engine.accept_invite(&bare, &hals.carrier).unwrap();
+    };
+    let refuse = |d: &mut Device| d.team(|e, s, t| e.refuse(s, t, &hal.account()));
+    let set = |mac: &mut Device, role| {
+        mac.team(|e, s, t| e.set_role(s, t, &grace.account(), role))
+            .unwrap();
+    };
+
+    // An editor and a reader do not decide, and an admin and an owner do.
+    assert_eq!(code(refuse(&mut mac)), "not_waiting");
+    ask_in(&mut mac);
+    assert_eq!(code(refuse(&mut laptop)), "not_allowed");
+    set(&mut mac, Role::Reader);
+    assert_eq!(code(refuse(&mut laptop)), "not_allowed");
+    set(&mut mac, Role::Admin);
+    let teams = hals.carrier.teams().unwrap();
+    assert_eq!(teams.refusals().unwrap(), Vec::<String>::new());
+    let epoch = |d: &mut Device| d.team(|e, s, _| e.missing_keys(s)).unwrap().len();
+    refuse(&mut laptop).unwrap();
+    assert_eq!(teams.refusals().unwrap(), std::slice::from_ref(&id));
+    assert!(hals.carrier.spaces().unwrap().is_empty());
+    assert_eq!(epoch(&mut laptop), 0);
+    ask_in(&mut mac);
+    assert_eq!(teams.refusals().unwrap(), Vec::<String>::new());
+    refuse(&mut mac).unwrap();
+    let grace_in = mac.team(|e, s, t| e.refuse(s, t, &grace.account()));
+    assert_eq!(code(grace_in), "not_waiting", "that is for who waits");
+    ask_in(&mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+
+    // Only an owner deletes the space, and only with its name.
+    for role in [Role::Admin, Role::Editor, Role::Reader] {
+        set(&mut mac, role);
+        let done = laptop.team(|e, s, t| e.delete_space(s, t, "Garden"));
+        assert_eq!(code(done), "owners_only", "{role:?}");
+    }
+    let done = mac.team(|e, s, t| e.delete_space(s, t, "garden shed"));
+    assert_eq!(code(done), "wrong_name");
+
+    // Nor does the owner of a space with other people delete their account.
+    match mac.engine.delete_account(&mac.carrier) {
+        Err(SyncError::Team { code, message }) => {
+            assert_eq!(code, "owns_shared");
+            assert!(message.contains("Garden"), "{message}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // Grace does: she leaves it, with all she sent, and her own spaces go.
+    set(&mut mac, Role::Editor);
+    laptop.sync();
+    let hers = laptop.write("Hers", "Sent before leaving");
+    laptop.sync();
+    let path = dir.join("alone.knode");
+    let mut alone = Space::create(path, "Alone").unwrap();
+    laptop.engine.set_up(&mut alone, &laptop.carrier).unwrap();
+    laptop.engine.sync(&mut alone, &laptop.carrier).unwrap();
+    laptop.engine.delete_account(&laptop.carrier).unwrap();
+    assert!(matches!(
+        pad.try_sync(),
+        Err(SyncError::Transport(TransportError::UnknownAccount))
+    ));
+    mac.sync();
+    assert_eq!(mac.body(&hers).unwrap(), "Sent before leaving");
+    let people = mac.engine.people(mac.space.as_ref().unwrap()).unwrap();
+    assert!(people.iter().all(|p| p.account != grace.account()));
+
+    // Hal still waits, which does not keep Ada from deleting the space.
+    mac.team(|e, s, t| e.delete_space(s, t, "Garden")).unwrap();
+    for device in [&mut mac, &mut phone] {
+        assert!(matches!(device.try_sync(), Err(SyncError::Deleted)));
+    }
+    assert!(mac.body(&hers).is_some(), "the copy stays");
+    mac.engine.delete_account(&mac.carrier).unwrap();
+}

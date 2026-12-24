@@ -14,9 +14,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::{ChangeId, NodeId, Space};
 use serde_json::json;
 
-use crate::engine::{Engine, Result, SyncError, Trust, now_seconds, sealed};
+use crate::engine::{Engine, Report, Result, SyncError, Trust, now_seconds, sealed};
 use crate::keys::{
-    InviteRecord, account_code, invite_code, invite_id, invite_proof, is_invite_proof, seal_link,
+    InviteRecord, account_code, invite_code, invite_id, invite_proof, is_invite_proof, plain_text,
+    seal_link,
 };
 use crate::log::{Entry, Log};
 use crate::transport::{Invite, RemoteMember, Role, SpaceState, Teams, Transport, TransportError};
@@ -651,10 +652,114 @@ impl Engine {
             }
             match log.with_role(account, role) {
                 Some(entry) => Ok(vec![entry]),
-                None => refuse("not_waiting", "nobody with that account waits to be let in"),
+                None => not_waiting(),
             }
         };
         self.amend(space, transport, false, plan).map(|_| ())
+    }
+
+    /// Says no to someone who waits. They get nothing, are told, and may come back with another
+    /// invitation.
+    pub fn refuse(
+        &self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        account: &str,
+    ) -> Result<()> {
+        teams(transport)?;
+        let plan = |log: &Log| {
+            self.manages(log)?;
+            if !log.waiting().any(|(who, _)| who == account) {
+                return not_waiting();
+            }
+            let account = account.to_owned();
+            let last = Vec::new();
+            Ok(vec![Entry::Remove { account, last }])
+        };
+        self.amend(space, transport, false, plan).map(|_| ())
+    }
+
+    /// Deletes a space from the server, for everyone and for good, as its owner. `name` is its
+    /// name, which the person wrote to say that they mean it. Every copy stays where it is, also
+    /// this one, which the caller stops syncing.
+    pub fn delete_space(
+        &self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        name: &str,
+    ) -> Result<()> {
+        let teams = teams(transport)?;
+        let trust = self.refresh(space, transport, &mut Report::default())?;
+        if self.role(&trust.log)? != Role::Owner {
+            return refuse("owners_only", "only an owner can delete the space");
+        }
+        let manifest = space.manifest();
+        if ![manifest.name.trim(), &plain_text(&manifest.name)].contains(&name.trim()) {
+            return refuse(
+                "wrong_name",
+                "that is not the name of the space: nothing was deleted",
+            );
+        }
+        Ok(teams.delete_space(&manifest.id)?)
+    }
+
+    /// Deletes the account of the person from the server, with the spaces only they are in, after
+    /// leaving those of others. Not while they own one with other people. What is on their devices
+    /// stays.
+    pub fn delete_account(&self, transport: &dyn Transport) -> Result<()> {
+        let teams = teams(transport)?;
+        let (mut owned, mut others) = (Vec::new(), Vec::new());
+        for remote in transport.spaces()?.into_iter().filter(|s| !s.waiting) {
+            // One that cannot be believed cannot be left either: the server says if it matters.
+            let Ok(log) = Log::read(&remote.id, transport.log(&remote.id, 0)?) else {
+                continue;
+            };
+            if log.members().len() < 2 {
+                continue;
+            }
+            match log.member(&self.me()).map(|m| m.role) {
+                Some(Role::Owner) => owned.push(match self.look(&remote, transport) {
+                    Ok(space) => space.name,
+                    Err(_) => remote.id,
+                }),
+                Some(_) => others.push(remote.id),
+                None => {}
+            }
+        }
+        if !owned.is_empty() {
+            return refuse(
+                "owns_shared",
+                format!(
+                    "you own spaces with other people: {}. Make someone else the owner, take the \
+                     others out or delete the space, and then your account",
+                    owned.join(", ")
+                ),
+            );
+        }
+        for id in others {
+            self.leave_unseen(&id, transport)?;
+        }
+        Ok(teams.delete_account()?)
+    }
+
+    /// Leaves a space that may have no copy on this device.
+    fn leave_unseen(&self, id: &str, transport: &dyn Transport) -> Result<()> {
+        for _ in 0..5 {
+            let mut log = Log::read(id, transport.log(id, 0)?)?;
+            let after = log.head().n;
+            let account = self.me();
+            let last = Vec::new();
+            let out = Entry::Remove { account, last };
+            let out = self.with_last(id, None, transport, &log, &out)?;
+            let entry = log.add(self.person(), &out)?;
+            match transport.append_log(id, after, &[entry], &[]) {
+                Ok(()) => return Ok(()),
+                Err(TransportError::LogConflict) => {}
+                Err(TransportError::Refused { code, .. }) if code == "updates_missing" => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Err(TransportError::LogConflict.into())
     }
 
     /// Gives someone another role.
@@ -783,6 +888,10 @@ impl InviteLink {
 
 fn not_in<T>() -> Result<T> {
     refuse("not_member", "nobody with that account is in the space")
+}
+
+fn not_waiting<T>() -> Result<T> {
+    refuse("not_waiting", "nobody with that account waits to be let in")
 }
 
 fn last_owner_stays(log: &Log, account: &str, role: Option<Role>) -> Result<()> {

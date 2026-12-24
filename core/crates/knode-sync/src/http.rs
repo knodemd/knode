@@ -1054,6 +1054,22 @@ impl Teams for HttpTransport {
         .collect()
     }
 
+    fn refusals(&self) -> TransportResult<Vec<String>> {
+        let answer = self.get("/v1/refusals")?;
+        let list = list(&answer, "the refusals")?.iter();
+        list.map(|refusal| space_id(&refusal["space_id"])).collect()
+    }
+
+    fn delete_space(&self, space: &str) -> TransportResult<()> {
+        self.ask(Method::DELETE, &format!("/v1/spaces/{space}"), Value::Null)?;
+        Ok(())
+    }
+
+    fn delete_account(&self) -> TransportResult<()> {
+        self.ask(Method::DELETE, "/v1/me", Value::Null)?;
+        Ok(())
+    }
+
     fn drop_key(&self, space: &str, epoch: u32) -> TransportResult<()> {
         let path = format!("/v1/spaces/{space}/keys/{epoch}");
         self.ask(Method::DELETE, &path, Value::Null)?;
