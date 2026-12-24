@@ -68,7 +68,12 @@ belongs to, newest first.
 - **No single admin and no server can lock you out of a space**: a missing key holds back only what is locked
   with it, `knode sync status` says who made it, and `knode team new-key` puts a new one.
 - **A text that is not one stops nobody**: what others send is checked before it is merged. Bytes made to end
-  Knode, or to take its memory, are left out once and the rest goes on syncing.
+  Knode, or to take its memory, are left out once and the rest goes on syncing. If Knode gives up on a text for
+  another reason, it says so.
+- **No editor can silence a colleague**: someone who can write in a space, with a changed program, cannot make
+  what others write stop reaching the rest, write under their name, or make their devices send everything again. This
+  also holds after a server is put back from a backup, when what only an editor still has reaches everyone.
+- **Erasing a note for good also clears it from changes that were still waiting** on your devices.
 - **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
   with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
   out, leave, or pass the space on. Whoever is taken out gets nothing that comes next, which has a new
