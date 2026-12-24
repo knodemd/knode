@@ -141,7 +141,7 @@ struct SpaceFoldersForm: View {
     private func confirmProject(at url: URL) {
         overlays?.addingProject = PendingProject(
             url: url, spaceName: folders.spaceName, spaceCaptureEnabled: folders.captureEnabled,
-            overlaps: { [folders] in try await folders.overlapsWhenAdding(url) }
+            overlaps: { [folders] capture in try await folders.overlapsWhenAdding(url, capture: capture) }
         ) { [folders] capture in Task { await folders.addFolder(.project, at: url, capture: capture) } }
     }
 
@@ -302,8 +302,9 @@ struct PendingProject {
     let url: URL
     let spaceName: String
     let spaceCaptureEnabled: Bool
-    /// What it would overlap in this space and the others, asked before adding it.
-    let overlaps: @MainActor () async throws -> [FolderOverlap]
+    /// What it would overlap in this space and the others, with its conversations captured or not,
+    /// asked before adding it.
+    let overlaps: @MainActor (Bool) async throws -> [FolderOverlap]
     let add: (Bool) -> Void
 }
 
@@ -339,8 +340,10 @@ struct AddProjectSheet: View {
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .task {
-            do { overlaps = .success(try await project.overlaps()) } catch { overlaps = .failure(error) }
+        .task(id: capture) {
+            let found: Result<[FolderOverlap], any Error>
+            do { found = .success(try await project.overlaps(capture)) } catch { found = .failure(error) }
+            if !Task.isCancelled { overlaps = found }
         }
     }
 

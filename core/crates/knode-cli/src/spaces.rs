@@ -122,6 +122,9 @@ pub enum FoldersAction {
         /// it. Nothing is written.
         #[arg(long, value_name = "PATH")]
         adding: Option<PathBuf>,
+        /// With --adding: as if conversations held in the folder were not captured.
+        #[arg(long, requires = "adding")]
+        no_capture: bool,
         /// Print the overlaps as JSON.
         #[arg(long)]
         json: bool,
@@ -573,13 +576,17 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
             );
             Ok(())
         }
-        FoldersAction::Overlaps { adding, json } => {
+        FoldersAction::Overlaps {
+            adding,
+            no_capture,
+            json,
+        } => {
             let overlaps = match &adding {
                 Some(folder) => spaces::overlaps_when_adding(
                     &routed_spaces(paths, client.as_ref(), Some(space))?,
                     &canonical(space),
                     &crate::absolute(folder)?,
-                    true,
+                    !no_capture,
                 ),
                 None => overlaps(paths, client.as_ref(), Some(space))?,
             };

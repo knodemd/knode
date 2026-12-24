@@ -83,15 +83,15 @@ final class SpaceFoldersModel {
 
     /// What `folder` would overlap as a project folder of this space, before it is added.
     /// Nothing is written.
-    func overlapsWhenAdding(_ folder: URL) async throws -> [FolderOverlap] {
+    func overlapsWhenAdding(_ folder: URL, capture: Bool) async throws -> [FolderOverlap] {
         guard let spaceURL else { return [] }
         let command = KnodeCommand(executable: CommandLineTool.forThisApp.executable())
-        let text = try await command.run(Self.overlapArguments(adding: folder, to: spaceURL))
+        let text = try await command.run(Self.overlapArguments(adding: folder, to: spaceURL, capture: capture))
         return try JSONDecoder().decode([FolderOverlap].self, from: Data(text.utf8))
     }
 
-    static func overlapArguments(adding folder: URL, to space: URL) -> [String] {
-        ["--space", space.path(percentEncoded: false), "folders", "overlaps", "--adding", folder.path(percentEncoded: false), "--json"]
+    static func overlapArguments(adding folder: URL, to space: URL, capture: Bool) -> [String] {
+        ["--space", space.path(percentEncoded: false), "folders", "overlaps", "--adding", folder.path(percentEncoded: false), "--json"] + (capture ? [] : ["--no-capture"])
     }
 
     /// What the core says about each overlap of one folder of this space.

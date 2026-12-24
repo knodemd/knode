@@ -395,6 +395,7 @@ struct OnboardingSheet: View {
                 KExplanation("Optional: add Knode's memory instructions to a working folder. You see the exact text first. Only that file is edited, with a numbered backup, and it does not connect the agent or give it access. In a notes import, a folder you brought in cannot be chosen, so your source stays unchanged.")
                 HStack {
                     KSegmented(selection: $instructionsAgent, options: InstructionsPreview.agents.map { KOption($0, $0.title) })
+                        .disabled(busy)
                     KButton("Choose working folder", icon: .folder, size: .small) { Task { await previewInstructions() } }
                     if let instructions, workingFolder != nil {
                         KButton(instructions.applied ? "Instructions installed" : "Install this text", size: .small) { Task { await installInstructions() } }

@@ -462,6 +462,14 @@ fn overlapping_project_folders_are_shown_with_their_spaces() {
     assert_eq!(nested[0]["kind"], "nested", "{nested}");
     assert_eq!(nested[0]["outer"]["space_name"], "work");
     assert_eq!(adding("work", site), serde_json::json!([]));
+    // And without capturing its conversations.
+    let args = [
+        "--space", "personal", "folders", "overlaps", "--adding", site,
+    ];
+    let both = sb.ok(&args);
+    assert!(both.contains("captured into both"), "{both}");
+    let one = sb.ok(&[&args[..], &["--no-capture"]].concat());
+    assert!(one.contains("captured into \"work\" only"), "{one}");
     let listed = sb.ok(&["--space", "personal", "folders", "list"]);
     assert!(!listed.contains("code/site"), "{listed}");
 

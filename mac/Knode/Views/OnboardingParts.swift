@@ -18,7 +18,7 @@ struct SourceFoldersField: View {
                     KIcon(.folder, size: .sm, color: theme.muted)
                     Text(source.path(percentEncoded: false)).font(KFont.mono(12)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: KSpace.x2)
-                    KIconButton(.close, title: "Leave this folder out", size: .small) { sources.removeAll { $0 == source } }
+                    KIconButton(.close, title: "Leave \(source.lastPathComponent) out", size: .small) { sources.removeAll { $0 == source } }
                 }
             }
             KButton(sources.isEmpty ? "Choose folder" : "Add another folder", icon: sources.isEmpty ? .folder : .add, size: .small) {

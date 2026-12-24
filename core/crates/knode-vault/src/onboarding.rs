@@ -586,11 +586,13 @@ pub fn analyze_folders(folders: &[PathBuf], mode: Mode) -> Result<Plan> {
             })
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| "Folder".into());
-        // Two names that differ only in case would be one folder where the notes are staged.
+        // Two names that differ only in case would be one folder where the notes are staged, and
+        // `project` and `shared` are groups with a meaning of their own.
         let taken = |n: &str| {
-            mounts
-                .keys()
-                .any(|k: &String| k.to_lowercase() == n.to_lowercase())
+            [PROJECT_KIND, "shared"].contains(&n)
+                || mounts
+                    .keys()
+                    .any(|k: &String| k.to_lowercase() == n.to_lowercase())
         };
         let unique = std::iter::once(name.clone())
             .chain((2..).map(|i| format!("{name} {i}")))
@@ -2319,5 +2321,34 @@ mod tests {
         assert!(guide.contains("Source folders: /work/a, /work/b c"));
         assert!(guide.contains("--mode vault --source \"/work/a\" --source \"/work/b c\""));
         assert!(!guide.contains("{source}"));
+    }
+
+    #[test]
+    fn a_folder_named_project_or_shared_is_a_project_like_the_others() {
+        for odd in ["project", "shared"] {
+            let dir = tempfile::tempdir().unwrap();
+            let base = dir.path().canonicalize().unwrap();
+            for file in [format!("a/{odd}/One.md"), "b/other/Two.md".to_string()] {
+                let file = base.join(file);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, "x").unwrap();
+            }
+            let folders = [base.join("a").join(odd), base.join("b/other")];
+            let plan = analyze_folders(&folders, Mode::Vault).unwrap();
+            let names: Vec<_> = plan.groups.iter().map(|g| g.name.clone()).collect();
+            assert_eq!(names.len(), 2);
+            assert!(names.contains(&format!("{odd} 2")), "{names:?}");
+            assert!(names.contains(&"other".to_string()), "{names:?}");
+            let target = base.join("W.knode");
+            apply(&plan, &target, "W", &Provenance::person("Ada")).unwrap();
+            let space = Space::open(&target).unwrap();
+            for name in names {
+                let found = space.find_by_title(&name).unwrap();
+                assert!(
+                    found.iter().any(|n| n.kind == "project"),
+                    "{name}: {found:?}"
+                );
+            }
+        }
     }
 }

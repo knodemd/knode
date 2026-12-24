@@ -76,8 +76,10 @@ struct OnboardingTests {
     }
 
     @Test func addingAFolderAsksForItsOverlapsFirst() {
-        let arguments = SpaceFoldersModel.overlapArguments(adding: URL(filePath: "/tmp/app"), to: URL(filePath: "/tmp/Work.knode"))
+        let arguments = SpaceFoldersModel.overlapArguments(adding: URL(filePath: "/tmp/app"), to: URL(filePath: "/tmp/Work.knode"), capture: true)
         #expect(arguments == ["--space", "/tmp/Work.knode", "folders", "overlaps", "--adding", "/tmp/app", "--json"])
+        let without = SpaceFoldersModel.overlapArguments(adding: URL(filePath: "/tmp/app"), to: URL(filePath: "/tmp/Work.knode"), capture: false)
+        #expect(without == arguments + ["--no-capture"])
     }
 
     @Test func rendersTheNewScreens() throws {
@@ -96,7 +98,7 @@ struct OnboardingTests {
             .padding(24)
         }
         try Screens.render("add-project", width: 600, height: 520) {
-            AddProjectSheet(project: PendingProject(url: URL(filePath: "/tmp/ada/code/app"), spaceName: "Home", spaceCaptureEnabled: true, overlaps: { found }, add: { _ in }), close: {})
+            AddProjectSheet(project: PendingProject(url: URL(filePath: "/tmp/ada/code/app"), spaceName: "Home", spaceCaptureEnabled: true, overlaps: { _ in found }, add: { _ in }), close: {})
         }
     }
 
