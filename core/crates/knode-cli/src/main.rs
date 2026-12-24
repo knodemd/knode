@@ -251,8 +251,11 @@ enum Command {
     #[command(group = clap::ArgGroup::new("json_with").args(["list", "check"]))]
     Connect {
         /// The agent.
-        #[arg(required_unless_present = "list")]
+        #[arg(required_unless_present_any = ["list", "detected"])]
         agent: Option<connect::Agent>,
+        /// Connect every agent found on this machine that is not connected yet.
+        #[arg(long, conflicts_with_all = ["agent", "list", "check", "instructions"])]
+        detected: bool,
         /// Only show what would be done.
         #[arg(long)]
         print: bool,
@@ -493,7 +496,16 @@ fn run(cli: Cli) -> Result<()> {
             markdown::deleted(&space, keep.as_deref(), delete.as_deref(), &person())
         }
         Command::Connect {
+            detected: true,
+            print,
+            ..
+        } => {
+            let space = named_space(&paths, cli.space.as_deref())?;
+            connect::run_detected(&paths, print, space.as_deref())
+        }
+        Command::Connect {
             agent,
+            detected: false,
             print,
             list,
             json,
@@ -541,6 +553,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),
         Command::Spaces { action, json } => spaces::run(&paths, action, json),
+        Command::Folders {
+            action: spaces::FoldersAction::Check { folder, json },
+        } => connect::check_projects(&paths, folder.as_deref(), json),
         Command::Folders { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             spaces::folders(&paths, &space, action)
@@ -636,7 +651,9 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
             path.display()
         );
     }
-    println!("Next: `knode connect claude-code` to give Claude Code this memory.");
+    println!("Next:");
+    println!("  knode connect --detected  gives the agents on this machine this memory");
+    println!("  knode onboard found       lists the notes on this machine you can bring in");
     Ok(())
 }
 

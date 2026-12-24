@@ -589,22 +589,24 @@ pub struct FolderOverlap {
     pub notice: Option<Notice>,
 }
 
+/// The project folders of `spaces`, in their order.
+pub fn project_folders(spaces: &[SpaceFolders]) -> impl Iterator<Item = MappedFolder> {
+    spaces.iter().flat_map(|space| {
+        space
+            .folders
+            .iter()
+            .filter(|f| f.kind == folder_kinds::PROJECT)
+            .map(move |f| MappedFolder::of(space, f))
+    })
+}
+
 /// The project folders of `spaces` that overlap: the same folder in two spaces, or a folder
 /// inside another. Capture sends a conversation to the project folder nearest to where it was
 /// held, and to every space that has that folder, so both are worth a look: the same folder in
 /// two spaces is captured into both, and a nested folder takes its conversations away from the
 /// folder around it. Each pair once, in the order of `spaces` and their folders.
 pub fn folder_overlaps(spaces: &[SpaceFolders]) -> Vec<FolderOverlap> {
-    let projects: Vec<MappedFolder> = spaces
-        .iter()
-        .flat_map(|space| {
-            space
-                .folders
-                .iter()
-                .filter(|f| f.kind == folder_kinds::PROJECT)
-                .map(move |f| MappedFolder::of(space, f))
-        })
-        .collect();
+    let projects: Vec<MappedFolder> = project_folders(spaces).collect();
     let mut overlaps = Vec::new();
     for (i, a) in projects.iter().enumerate() {
         overlaps.extend(projects[i + 1..].iter().filter_map(|b| overlap(a, b)));
@@ -756,14 +758,7 @@ fn overlap_notice(key: &str, outer: &MappedFolder, inner: &MappedFolder, message
 /// no project folder holds it. Whether capture is on is not considered.
 pub fn project_destinations(spaces: &[SpaceFolders], folder: &Path) -> Vec<MappedFolder> {
     let recorded = record_path(folder);
-    let projects = spaces.iter().flat_map(|space| {
-        space
-            .folders
-            .iter()
-            .filter(|f| f.kind == folder_kinds::PROJECT)
-            .map(move |f| MappedFolder::of(space, f))
-    });
-    nearest(projects, |f| &f.path, &recorded)
+    nearest(project_folders(spaces), |f| &f.path, &recorded)
 }
 
 /// The space an agent working in `folder` saves to (decision 0017 of the handbook): the space of

@@ -13,11 +13,16 @@ pub enum Agent {
     ClaudeCode,
 }
 impl Agent {
-    fn filename(self) -> &'static str {
+    pub(crate) fn filename(self) -> &'static str {
         match self {
             Self::Codex => "AGENTS.md",
             Self::ClaudeCode => "CLAUDE.md",
         }
+    }
+
+    /// Whether another file in `folder` makes the agent leave this one unread.
+    pub(crate) fn is_overridden(self, folder: &Path) -> bool {
+        matches!(self, Self::Codex) && folder.join("AGENTS.override.md").exists()
     }
 
     /// When the agent reads the file, and what else it reads with it.
@@ -88,10 +93,7 @@ pub fn run(options: Options) -> Result<()> {
             "This does not connect an agent, change its space or permissions, or enable capture."
         );
     }
-    if !options.remove
-        && matches!(options.agent, Agent::Codex)
-        && project.join("AGENTS.override.md").exists()
-    {
+    if !options.remove && options.agent.is_overridden(&project) {
         bail!(
             "AGENTS.override.md takes precedence here; resolve it before installing AGENTS.md guidance"
         );
@@ -146,7 +148,7 @@ pub fn run(options: Options) -> Result<()> {
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+pub(crate) fn read(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => {
             bail!("refusing non-regular instruction file {}", path.display())

@@ -114,6 +114,16 @@ pub enum FoldersAction {
         /// The folder's path, or its id from `knode folders list`.
         folder: String,
     },
+    /// Show, for the project folders of every space Knode knows, where their conversations go,
+    /// what they overlap, and what each connected agent may do and where it saves there.
+    /// Changes nothing. Fails when an agent does not reach the space of a project.
+    Check {
+        /// Only the project folder that holds this one.
+        folder: Option<PathBuf>,
+        /// Print it as JSON, and succeed whatever it says.
+        #[arg(long)]
+        json: bool,
+    },
     /// List the project folders of every space Knode knows that overlap: the same folder in two
     /// spaces (its conversations are captured into both), or a folder inside another (its
     /// conversations go to the inner folder's space only).
@@ -576,6 +586,7 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
             );
             Ok(())
         }
+        FoldersAction::Check { .. } => unreachable!("handled before a space is chosen"),
         FoldersAction::Overlaps {
             adding,
             no_capture,
@@ -641,7 +652,7 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
     }
 }
 
-fn canonical(path: &Path) -> PathBuf {
+pub(crate) fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

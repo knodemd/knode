@@ -41,10 +41,19 @@ impl Entry {
             .map(|w| w[1].as_str())
     }
 
-    fn runs_mcp(&self) -> bool {
+    pub(super) fn runs_mcp(&self) -> bool {
         self.command.iter().any(|a| a == "mcp")
     }
+
+    /// Whether `knode connect` writes this entry. It writes the person's own settings, not those
+    /// Claude Code keeps for one project, which it reads first.
+    fn written_by_connect(&self) -> bool {
+        self.label != CLAUDE_LOCAL && self.label != CLAUDE_PROJECT
+    }
 }
+
+const CLAUDE_LOCAL: &str = "Claude Code (local)";
+const CLAUDE_PROJECT: &str = "Claude Code (project)";
 
 /// A space, with its name when it can be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -102,6 +111,64 @@ pub struct Reach {
     pub follows_default: bool,
 }
 
+/// What a [`Fix`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FixKind {
+    /// Adds Knode to the agent's settings, or gives it a new key.
+    Connect,
+    /// Takes the space out of the agent's settings: it follows the default space, and the
+    /// project folder it works in where it may write.
+    Follow,
+    /// Fixes the agent to a space, wherever it works.
+    Fix,
+    /// Lets the agent read and write a space.
+    Grant,
+}
+
+/// The step that solves a problem, for the person to take: nothing takes it by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Fix {
+    pub kind: FixKind,
+    /// The arguments of `knode` that do it.
+    pub args: Vec<String>,
+    /// The space it is about: the one granted or fixed, or the default one it follows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space: Option<Named>,
+}
+
+impl Fix {
+    fn connect(agent: Agent) -> Self {
+        Fix {
+            kind: FixKind::Connect,
+            args: vec!["connect".into(), agent.arg().into()],
+            space: None,
+        }
+    }
+
+    fn use_space(kind: FixKind, agent: Agent, space: Named) -> Self {
+        let path = space.space.display().to_string();
+        Fix {
+            kind,
+            args: ["--space", &path, "connect", agent.arg()]
+                .map(String::from)
+                .into(),
+            space: Some(space),
+        }
+    }
+
+    fn grant(agent: Agent, space: &Named) -> Self {
+        let path = space.space.display().to_string();
+        Fix {
+            kind: FixKind::Grant,
+            args: ["agents", "grant", agent.name(), &path, "write"]
+                .map(String::from)
+                .into(),
+            space: Some(space.clone()),
+        }
+    }
+}
+
 /// One thing that stops the agent from using the intended space.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
@@ -111,6 +178,9 @@ pub struct Problem {
     pub message: String,
     /// The message by its stable key, for apps that say it in the person's language.
     pub notice: Notice,
+    /// The step that solves it, when one command does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Fix>,
 }
 
 /// The result of a check, as `--check --json` prints it.
@@ -153,6 +223,50 @@ pub struct Inputs<'a> {
     pub agents: Option<Vec<AgentInfo>>,
 }
 
+/// The step that solves the problem `code`, when one command does. `reaches` is whether
+/// the agent uses the intended space.
+fn fix_for(
+    code: &str,
+    agent: Agent,
+    used: Option<&Reach>,
+    intended: Option<&Intended>,
+    default: Option<&Path>,
+    reaches: bool,
+) -> Option<Fix> {
+    let Some(used) = used else {
+        return (code == "not_connected").then(|| Fix::connect(agent));
+    };
+    let writable = used.entry.written_by_connect();
+    let default = default.filter(|d| d.exists()).map(Named::of);
+    match code {
+        "unknown_agent" => Some(Fix::connect(agent)),
+        "no_key" | "other_agent" if writable => Some(Fix::connect(agent)),
+        "no_space" if writable && !used.follows_default => {
+            default.map(|d| Fix::use_space(FixKind::Follow, agent, d))
+        }
+        "wrong_space" => {
+            let intended = intended?;
+            if used.follows_default && intended.from == Meant::Project {
+                return Some(Fix::grant(agent, &intended.space));
+            }
+            if !writable {
+                return None;
+            }
+            Some(match default {
+                Some(default) if intended.from == Meant::Project || default == intended.space => {
+                    Fix::use_space(FixKind::Follow, agent, default)
+                }
+                _ => Fix::use_space(FixKind::Fix, agent, intended.space.clone()),
+            })
+        }
+        "no_access" if reaches => {
+            let space = intended.map(|i| &i.space).or(used.space.as_ref())?;
+            Some(Fix::grant(agent, space))
+        }
+        _ => None,
+    }
+}
+
 /// Decides whether the agent reaches the intended space. Pure: everything comes in `inputs`.
 pub fn assess(inputs: Inputs<'_>) -> Report {
     let Inputs {
@@ -170,6 +284,7 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
         code,
         notice: Notice::new(key, args, message.clone()),
         message,
+        fix: None,
     };
     let (name, arg) = (agent.name().to_string(), agent.arg().to_string());
     let folder = project
@@ -536,6 +651,17 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             ));
         }
     }
+    let reaches = !problems.iter().any(|p| p.code == "wrong_space");
+    for problem in &mut problems {
+        problem.fix = fix_for(
+            problem.code,
+            agent,
+            used,
+            intended.as_ref(),
+            default,
+            reaches,
+        );
+    }
     Report {
         agent: agent.arg(),
         name: agent.name(),
@@ -621,12 +747,12 @@ pub fn entries(agent: Agent, project: Option<&Path>) -> Vec<Entry> {
                         .and_then(|p| p.get("mcpServers"))
                         .and_then(|s| s.get(SERVER))
                         .cloned();
-                    found.extend(json_entry(file, "Claude Code (local)", entry));
+                    found.extend(json_entry(file, CLAUDE_LOCAL, entry));
                 }
                 let shared = project.join(".mcp.json");
                 if let Some(text) = read(&shared) {
                     let entry = json::get_entry(&text, "mcpServers", SERVER);
-                    found.extend(json_entry(&shared, "Claude Code (project)", entry));
+                    found.extend(json_entry(&shared, CLAUDE_PROJECT, entry));
                 }
             }
             for (file, value) in &parsed {
@@ -855,6 +981,18 @@ mod tests {
         }
     }
 
+    /// The step the first problem that has one offers: what it does and what it runs.
+    fn step(report: &Report) -> (&'static str, Vec<&str>) {
+        let fix = report.problems.iter().find_map(|p| p.fix.as_ref()).unwrap();
+        let kind = match fix.kind {
+            FixKind::Connect => "connect",
+            FixKind::Follow => "follow",
+            FixKind::Fix => "fix",
+            FixKind::Grant => "grant",
+        };
+        (kind, fix.args.iter().map(String::as_str).collect())
+    }
+
     fn codes(report: &Report) -> Vec<&'static str> {
         report.problems.iter().map(|p| p.code).collect()
     }
@@ -943,6 +1081,22 @@ mod tests {
         // Pinned to another space: wrong space, and access is about the space it uses.
         let report = check(vec![pinned(&personal)], &[(&work, GrantLevel::Write)]);
         assert_eq!(codes(&report), ["wrong_space", "no_access"]);
+        // The step frees it to follow the project folder; access to a space the project does not
+        // use is no step of its own.
+        let personal_arg = personal.to_str().unwrap();
+        let free = vec!["--space", personal_arg, "connect", "gemini"];
+        assert_eq!(step(&report), ("follow", free));
+        assert!(report.problems[1].fix.is_none());
+
+        // Settings Claude Code keeps for the project are not the ones `knode connect` writes.
+        let mut local = pinned(&personal);
+        local.label = CLAUDE_LOCAL.into();
+        let report = check(vec![local], &[(&work, GrantLevel::Write)]);
+        assert!(
+            report.problems.iter().all(|p| p.fix.is_none()),
+            "{report:?}"
+        );
+        let report = check(vec![pinned(&personal)], &[(&work, GrantLevel::Write)]);
         assert!(
             report.problems[0]
                 .message
@@ -964,6 +1118,9 @@ mod tests {
         );
         assert_eq!(codes(&report), ["wrong_space"]);
         assert!(report.problems[0].message.contains("may not write to"));
+        let work_arg = work.to_str().unwrap();
+        let grant = vec!["agents", "grant", "gemini-cli", work_arg, "write"];
+        assert_eq!(step(&report), ("grant", grant.clone()));
         let notice = &report.problems[0].notice;
         assert_eq!(notice.key, "check.wrong_space.folder");
         assert_eq!(notice.message, report.problems[0].message);
@@ -972,6 +1129,7 @@ mod tests {
         // The right space, but no grant there: never granted by the check.
         let report = check(vec![pinned(&work)], &[(&personal, GrantLevel::Write)]);
         assert_eq!(codes(&report), ["no_access"]);
+        assert_eq!(step(&report), ("grant", grant));
 
         // Read only is a note, not a problem.
         let report = check(vec![pinned(&work)], &[(&work, GrantLevel::Read)]);
@@ -999,6 +1157,8 @@ mod tests {
             &[(&work, GrantLevel::Write)],
         );
         assert_eq!(codes(&report), ["other_agent"]);
+
+        assert_eq!(step(&report), ("connect", vec!["connect", "gemini"]));
 
         // Unknown to Knode Service.
         let report = assess(Inputs {

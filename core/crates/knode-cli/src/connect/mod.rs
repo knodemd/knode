@@ -13,6 +13,7 @@
 mod check;
 mod json;
 mod places;
+mod projects;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -29,6 +30,7 @@ use serde_json::Value;
 use places::Place;
 
 pub use check::run as check;
+pub use projects::run as check_projects;
 
 /// The name of the MCP server in every agent's settings.
 const SERVER: &str = "knode";
@@ -299,6 +301,46 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
             Ok(())
         }
     }
+}
+
+/// `knode connect --detected`: connects every agent on this machine whose settings do not run
+/// Knode yet, one after another. One that fails does not stop the others.
+pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<()> {
+    let found: Vec<Agent> = Agent::ALL
+        .into_iter()
+        .filter(|&agent| agent != Agent::Aider && places::detected(agent))
+        .collect();
+    if found.is_empty() {
+        println!(
+            "No agents found on this machine. `knode connect --list` shows the ones Knode knows."
+        );
+        return Ok(());
+    }
+    let mut missed = Vec::new();
+    for agent in found {
+        println!("{}", agent.title());
+        if connected(agent) {
+            println!("Already connected.\n");
+            continue;
+        }
+        if let Err(error) = run(paths, agent, print, space) {
+            eprintln!("error: {error:#}");
+            missed.push(agent.arg());
+        } else if !print && !connected(agent) {
+            missed.push(agent.arg());
+        }
+        println!();
+    }
+    if !missed.is_empty() {
+        bail!(
+            "not connected: {}. `knode connect <agent>` tries one again",
+            missed.join(", ")
+        );
+    }
+    if !print {
+        println!("Open a new session of each agent: it reads its settings when it starts.");
+    }
+    Ok(())
 }
 
 /// What to do for Aider, which cannot run MCP servers.
@@ -632,7 +674,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// A command line as a person would type it, quoting what needs it.
-fn shell_line<I, S>(program: &str, args: I) -> String
+pub(crate) fn shell_line<I, S>(program: &str, args: I) -> String
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
