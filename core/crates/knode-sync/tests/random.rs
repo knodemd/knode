@@ -358,7 +358,13 @@ impl World {
 
     fn carrier(&self, device: &Device) -> FolderTransport {
         let path = &self.folders[device.folder].path;
-        FolderTransport::new(path, &self.person()).keeping(Duration::ZERO)
+        let carrier = FolderTransport::new(path, &self.person());
+        // Two clones that nothing here can tell apart are found by their updates. They must see
+        // each other's before those are removed: section 6 of SPEC-DRAFT.md.
+        if self.chaos.notes == Notes::Cloned && self.chaos.lagging && self.chaos.copies {
+            return carrier;
+        }
+        carrier.keeping(Duration::ZERO)
     }
 
     /// The folder of a new computer, or the only one there is.

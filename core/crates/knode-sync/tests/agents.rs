@@ -1,7 +1,7 @@
 //! Agents go on writing while a space syncs: no write fails, waits for long or is lost.
 //!
 //! `cargo test --release -p knode-sync --test agents -- --nocapture --test-threads 1` tries 10,000
-//! notes and tells how long the longest wait was.
+//! notes and a note of a megabyte, and tells how long the longest wait was.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -152,7 +152,11 @@ fn an_agent_writes_while_a_big_note_syncs() {
     let carrier = world.carrier();
     let ada = Provenance::person("Ada");
     let mut space = Space::create(world.path("Mac"), "Garden").unwrap();
-    let lines = 60_000;
+    let lines = if cfg!(debug_assertions) {
+        6_000
+    } else {
+        60_000
+    };
     let text = |k: usize| -> String {
         (0..lines)
             .map(|n| format!("{k} {} line\n", n * k))

@@ -191,9 +191,11 @@ is in the space, and when. It cannot read content, change it, put a person in or
 
 - Two unrelated copies of a note, both edited before sync, show the text edited last. The other one
   is in the history of its device only.
-- A computer cloned whole, with the same file numbers, writes as its twin until the carrier shows
-  it. If it leaves sync or is lost before that, and the updates of the twin were dropped meanwhile,
-  the others may not get what it sent.
+- A computer cloned whole, disk and file numbers included, as with a copy of a virtual machine,
+  writes as its twin until the carrier shows it. If their updates take more than 30 days to reach
+  each other, so those of one are gone when those of the other come, or if one leaves sync before
+  it knows, the devices may stay different and miss what one of the two sent. Each still has its
+  own. A copied package, a backup put back and a computer set up from another are always told apart.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.
 
