@@ -175,6 +175,8 @@ pub struct StorageMediaFile {
     pub title: String,
     /// Its name in the node.
     pub name: String,
+    /// The hash of its bytes.
+    pub hash: String,
     /// Its size in bytes.
     pub size: u64,
     /// Its media type.
@@ -196,6 +198,8 @@ pub struct StorageDiscardedFile {
     pub title: String,
     /// Its name in the node.
     pub name: String,
+    /// The hash of its bytes.
+    pub hash: String,
     /// Its size in bytes.
     pub size: u64,
     /// When it is freed, in Unix milliseconds.
@@ -208,11 +212,7 @@ impl KnodeSpace {
     /// discarded too long ago to be put back are freed first.
     pub fn storage_summary(&self, top: u32) -> Result<StorageSummary> {
         let mut space = self.lock();
-        kp::free_expired(
-            &mut space,
-            Timestamp::now(),
-            &knode_format::Provenance::system(),
-        )?;
+        space.free_expired(Timestamp::now(), &knode_format::Provenance::system())?;
         Ok(st::summary(&space, top as usize)?.into())
     }
 
@@ -225,6 +225,7 @@ impl KnodeSpace {
                 node: f.node.to_string(),
                 title: f.title,
                 name: f.name,
+                hash: f.hash,
                 size: f.size,
                 media_type: f.media_type,
                 added_by: f.added_by,
@@ -234,12 +235,13 @@ impl KnodeSpace {
             .collect())
     }
 
-    /// Keeps a smaller copy of a file (`copy`, a path) or only its text. Returns the bytes that
-    /// will be freed.
+    /// Keeps a smaller copy of a file (`copy`, a path) or only its text. Fails when the file under
+    /// `name` is no longer the one with `hash`. Returns the bytes that will be freed.
     pub fn storage_keep(
         &self,
         node: String,
         name: String,
+        hash: String,
         keep: StorageKeep,
         copy: Option<String>,
         by: Provenance,
@@ -254,6 +256,7 @@ impl KnodeSpace {
             &mut self.lock(),
             &node,
             &name,
+            Some(&hash),
             keep,
             copy,
             &by.into(),
@@ -261,9 +264,21 @@ impl KnodeSpace {
     }
 
     /// Puts back a file that was not kept.
-    pub fn storage_restore(&self, node: String, name: String, by: Provenance) -> Result<()> {
+    pub fn storage_restore(
+        &self,
+        node: String,
+        name: String,
+        hash: String,
+        by: Provenance,
+    ) -> Result<()> {
         let node = NodeId::parse(&node)?;
-        Ok(kp::restore(&mut self.lock(), &node, &name, &by.into())?)
+        Ok(kp::restore(
+            &mut self.lock(),
+            &node,
+            &name,
+            Some(&hash),
+            &by.into(),
+        )?)
     }
 
     /// The files that can still be put back, the last discarded first.
@@ -274,8 +289,9 @@ impl KnodeSpace {
             .map(|f| StorageDiscardedFile {
                 node: f.node.to_string(),
                 title: f.title,
-                name: f.file.name,
-                size: f.file.size,
+                name: f.name,
+                hash: f.hash,
+                size: f.size,
                 until: f.until,
             })
             .collect())

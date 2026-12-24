@@ -54,6 +54,9 @@ struct KeepParams {
     node: NodeId,
     /// The file's name in the node.
     name: String,
+    /// The file the person chose about: another under that name by now is left alone.
+    #[serde(default)]
+    hash: Option<String>,
     keep: keep::Keep,
     /// The smaller copy, made by the app.
     #[serde(default)]
@@ -66,6 +69,9 @@ struct RestoreParams {
     space: PathBuf,
     node: NodeId,
     name: String,
+    /// Which one, when several files of that name were discarded.
+    #[serde(default)]
+    hash: Option<String>,
     by: Provenance,
 }
 
@@ -82,7 +88,7 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
             // Files discarded too long ago to be put back go now, so the sizes are true.
-            keep::free_expired(&mut space, Timestamp::now(), &Provenance::system())?;
+            space.free_expired(Timestamp::now(), &Provenance::system())?;
             let top = p.top.unwrap_or(storage::DEFAULT_TOP).min(MAX_TOP);
             to_value(storage::summary(&space, top)?)
         }
@@ -115,8 +121,8 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let p: KeepParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
-            let copy = p.copy.as_deref();
-            let freed = keep::keep(&mut space, &p.node, &p.name, p.keep, copy, &p.by)?;
+            let (hash, copy) = (p.hash.as_deref(), p.copy.as_deref());
+            let freed = keep::keep(&mut space, &p.node, &p.name, hash, p.keep, copy, &p.by)?;
             state.notify(&space, p.node, ChangeKind::Update);
             to_value(freed)
         }
@@ -124,7 +130,7 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let p: RestoreParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
-            keep::restore(&mut space, &p.node, &p.name, &p.by)?;
+            keep::restore(&mut space, &p.node, &p.name, p.hash.as_deref(), &p.by)?;
             state.notify(&space, p.node, ChangeKind::Update);
             to_value(true)
         }

@@ -5,27 +5,22 @@
 //! each. [`keep`] does it to one file, [`restore`] takes it back, and [`free`] gives the room back.
 //! What leaves the space is only its own copy: the person's file outside it is never touched.
 //!
-//! Nothing is lost at once. The file stays in the space's `blobs/` for [`KEEP_DAYS`] days, noted in
-//! the node's [`DISCARDED`] property, and can be restored until then; [`free_expired`] frees it
-//! after. Only photos that were read and recordings that were transcribed can be kept as text.
-//! Making the smaller copy needs the device's codecs, so the app makes it and hands it over.
+//! Nothing is lost at once. The file stays in the space's `blobs/` for [`KEEP_DAYS`] days, listed
+//! by [`discarded`], and can be restored until then; [`Space::free_expired`] frees it after. Only
+//! photos that were read and recordings that were transcribed can be kept as text. Making the
+//! smaller copy needs the device's codecs, so the app makes it and hands it over.
 
-use std::collections::BTreeSet;
 use std::fs::File;
 use std::path::Path;
 
-use knode_format::{Error, NodeId, Provenance, Result, Space, Timestamp};
+use knode_format::{
+    Discarded, Error, FileRename, Node, NodeId, Properties, Provenance, Result, Space,
+};
 use serde::{Deserialize, Serialize};
 
+pub use knode_format::KEEP_DAYS;
+
 use crate::{photos, recordings};
-
-/// The node property with the files a person chose not to keep, as JSON: [`Discarded`] entries.
-pub const DISCARDED: &str = "media.discarded";
-
-/// How many days a discarded file can be restored.
-pub const KEEP_DAYS: i64 = 30;
-
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// What to keep of a media file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,25 +32,6 @@ pub enum Keep {
     Text,
 }
 
-/// A file a person chose not to keep, still in the space until [`free_expired`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Discarded {
-    /// Its name in the node.
-    pub name: String,
-    /// The hash of its bytes.
-    pub hash: String,
-    /// Its size in bytes.
-    pub size: u64,
-    /// When it was discarded, in Unix milliseconds.
-    pub at: i64,
-    /// The name of the smaller copy kept in its place; none when only the text is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub smaller: Option<String>,
-    /// The hash of the smaller copy, once it was discarded too: it is freed with the file.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub copy: Option<String>,
-}
-
 /// A media file of a space and what can be done to it: [`files`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaFile {
@@ -65,6 +41,8 @@ pub struct MediaFile {
     pub title: String,
     /// Its name in the node.
     pub name: String,
+    /// The hash of its bytes.
+    pub hash: String,
     /// Its size in bytes.
     pub size: u64,
     /// Its media type.
@@ -84,10 +62,18 @@ pub struct DiscardedFile {
     pub node: NodeId,
     /// The node's title.
     pub title: String,
-    /// The file.
-    #[serde(flatten)]
-    pub file: Discarded,
-    /// When it is freed, in Unix milliseconds.
+    /// Its name in the node.
+    pub name: String,
+    /// The hash of its bytes.
+    pub hash: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// When it was discarded, in Unix milliseconds.
+    pub at: i64,
+    /// The name of the smaller copy made of it, if one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smaller: Option<String>,
+    /// When it is freed, in Unix milliseconds. Later when Knode does not run every day.
     pub until: i64,
 }
 
@@ -103,15 +89,14 @@ pub fn files(space: &Space, source: Option<&str>) -> Result<Vec<MediaFile>> {
         if !is_media(kind, &file.media_type) || source.is_some_and(|s| s != file.created_by.actor) {
             continue;
         }
-        let entries = entries(space, &file.node_id)?;
+        let entries = space.discarded_of(&file.node_id)?;
         found.push(MediaFile {
             has_text: has_text(space, &file.node_id, kind)?,
-            is_smaller: entries
-                .iter()
-                .any(|e| e.smaller.as_deref() == Some(&file.name)),
+            is_smaller: is_copy(&entries, &file.name, &file.hash),
             node: file.node_id,
             title: file.node_title.unwrap_or_default(),
             name: file.name,
+            hash: file.hash,
             size: file.size,
             media_type: file.media_type,
             added_by: file.created_by.actor,
@@ -120,13 +105,15 @@ pub fn files(space: &Space, source: Option<&str>) -> Result<Vec<MediaFile>> {
     Ok(found)
 }
 
-/// Keeps a smaller copy of a file (`copy`, made on this device) or only its text. Returns the bytes
-/// the space will have back once the file is freed. Fails, changing nothing, when the text was not
-/// read yet or the copy is not smaller.
+/// Keeps a smaller copy of a file (`copy`, made on this device) or only its text. `hash` is the
+/// file the person chose about, when the caller knows it: another one under that name by now is
+/// left alone. Returns the bytes the space will have back once the file is freed. Fails, changing
+/// nothing, when the text was not read yet or the copy is not smaller.
 pub fn keep(
     space: &mut Space,
     node: &NodeId,
     name: &str,
+    hash: Option<&str>,
     keep: Keep,
     copy: Option<&Path>,
     by: &Provenance,
@@ -135,6 +122,9 @@ pub fn keep(
     let file = space
         .attachment(node, name)?
         .ok_or_else(|| Error::Invalid(format!("{} has no file named {name}", owner.title)))?;
+    if hash.is_some_and(|h| h != file.hash) {
+        return Err(Error::Invalid(format!("{name} changed meanwhile")));
+    }
     if !is_media(&owner.kind, &file.media_type) {
         return Err(Error::Invalid(format!(
             "{name} is not the photo, video or audio of a photo or a recording"
@@ -146,22 +136,12 @@ pub fn keep(
             owner.title
         )));
     }
-    let mut list = entries(space, node)?;
     if keep == Keep::Text {
-        space.detach(node, name, by)?;
-        // The smaller copy of a file goes too: what is noted is its original.
-        if let Some(entry) = list.iter_mut().find(|e| e.smaller.as_deref() == Some(name)) {
-            entry.smaller = None;
-            entry.copy = Some(file.hash.clone());
-            entry.at = Timestamp::now().0;
-        } else {
-            list.push(note(name, &file.hash, file.size, None));
-        }
-        write(space, node, &list, by)?;
+        space.discard(node, name, &file.hash, None, renamed, by)?;
         return Ok(file.size);
     }
 
-    if list.iter().any(|e| e.smaller.as_deref() == Some(name)) {
+    if is_copy(&space.discarded_of(node)?, name, &file.hash) {
         return Err(Error::Invalid(format!("{name} is a smaller copy already")));
     }
     let copy = copy.ok_or_else(|| Error::Invalid("no smaller copy was given".into()))?;
@@ -188,107 +168,55 @@ pub fn keep(
             .unwrap_or_else(|| name.to_string());
         format!("{stem}.{}", extension(&copied).unwrap_or_default())
     };
-    let source = File::open(copy)?;
-    space.detach(node, name, by)?;
-    let kept = match space.attach(node, &wanted, source, by) {
-        Ok(kept) => kept,
-        Err(e) => {
-            put_back(space, node, name, &file.hash, by)?;
-            return Err(e);
-        }
-    };
-    rename(space, node, name, &kept.name, by)?;
-    list.push(note(name, &file.hash, file.size, Some(kept.name)));
-    write(space, node, &list, by)?;
+    let mut source = File::open(copy)?;
+    let copy = Some((wanted.as_str(), &mut source as &mut dyn std::io::Read));
+    space.discard(node, name, &file.hash, copy, renamed, by)?;
     Ok(file.size - size)
 }
 
-/// Puts back a file of a node that was discarded, in place of its smaller copy if it had one.
-/// Fails when it was freed already.
-pub fn restore(space: &mut Space, node: &NodeId, name: &str, by: &Provenance) -> Result<()> {
-    let mut list = entries(space, node)?;
-    let index = list
-        .iter()
-        .position(|e| e.name == name)
-        .ok_or_else(|| Error::Invalid(format!("{name} was not discarded")))?;
-    let entry = list.remove(index);
-    if space.blob_path(&entry.hash)?.is_none_or(|p| !p.is_file()) {
-        return Err(Error::Invalid(format!(
-            "{name} is no longer in the space: it was freed"
-        )));
-    }
-    if let Some(smaller) = &entry.smaller {
-        space.detach(node, smaller, by)?;
-    }
-    let restored = put_back(space, node, &entry.name, &entry.hash, by)?;
-    rename(
-        space,
-        node,
-        entry.smaller.as_deref().unwrap_or(&entry.name),
-        &restored,
-        by,
-    )?;
-    write(space, node, &list, by)
+/// Puts back a file of a node that was discarded, in place of its smaller copy if it had one;
+/// `hash` says which when several had that name. Fails when it was freed already.
+pub fn restore(
+    space: &mut Space,
+    node: &NodeId,
+    name: &str,
+    hash: Option<&str>,
+    by: &Provenance,
+) -> Result<()> {
+    space.put_back(node, name, hash, renamed, by).map(|_| ())
 }
 
 /// The files that can still be restored, the last discarded first.
 pub fn discarded(space: &Space) -> Result<Vec<DiscardedFile>> {
-    let mut found = Vec::new();
-    for node in nodes_with_discarded(space)? {
-        let title = space.get_node(&node)?.map(|n| n.title).unwrap_or_default();
-        for file in entries(space, &node)? {
-            if space.blob_path(&file.hash)?.is_some_and(|p| p.is_file()) {
-                found.push(DiscardedFile {
-                    node,
-                    title: title.clone(),
-                    until: file.at + KEEP_DAYS * DAY_MS,
-                    file,
-                });
-            }
-        }
-    }
-    found.sort_by_key(|f| std::cmp::Reverse(f.file.at));
-    Ok(found)
+    let files = space.discarded()?;
+    Ok(files
+        .into_iter()
+        .map(|(node, title, file)| DiscardedFile {
+            node,
+            title,
+            until: file.until(),
+            name: file.name,
+            hash: file.hash,
+            size: file.size,
+            at: file.at,
+            smaller: file.smaller,
+        })
+        .collect())
 }
 
 /// Frees at once every discarded or removed file, which can then not be restored. Only a person
 /// can. Returns the bytes freed.
 pub fn free(space: &mut Space, by: &Provenance) -> Result<u64> {
     let before = space.blob_bytes()?;
-    space.purge_blobs(by)?;
-    for node in nodes_with_discarded(space)? {
-        write(space, &node, &[], by)?;
-    }
+    space.free_discarded(by)?;
     Ok(before.saturating_sub(space.blob_bytes()?))
 }
 
-/// Frees the files discarded more than [`KEEP_DAYS`] days before `now`, as the person who
-/// discarded them was told. Returns the bytes freed.
-pub fn free_expired(space: &mut Space, now: Timestamp, by: &Provenance) -> Result<u64> {
-    let before = space.blob_bytes()?;
-    let mut hashes = BTreeSet::new();
-    let mut changed = Vec::new();
-    for node in nodes_with_discarded(space)? {
-        let (old, left): (Vec<_>, Vec<_>) = entries(space, &node)?
-            .into_iter()
-            .partition(|e| e.at + KEEP_DAYS * DAY_MS <= now.0);
-        if !old.is_empty() {
-            hashes.extend(
-                old.into_iter()
-                    .flat_map(|e| [Some(e.hash), e.copy])
-                    .flatten(),
-            );
-            changed.push((node, left));
-        }
-    }
-    if hashes.is_empty() {
-        return Ok(0);
-    }
-    space.drop_unused_blobs(hashes, by)?;
-    for (node, left) in changed {
-        write(space, &node, &left, by)?;
-    }
-    Ok(before.saturating_sub(space.blob_bytes()?))
+/// Whether a file is the smaller copy of a discarded one, not another that took its name.
+fn is_copy(entries: &[Discarded], name: &str, hash: &str) -> bool {
+    entries
+        .iter()
+        .any(|e| e.smaller.as_deref() == Some(name) && e.copy.as_deref() == Some(hash))
 }
 
 fn is_media(node_kind: &str, media_type: &str) -> bool {
@@ -311,85 +239,34 @@ fn has_text(space: &Space, node: &NodeId, kind: &str) -> Result<bool> {
     })
 }
 
-fn note(name: &str, hash: &str, size: u64, smaller: Option<String>) -> Discarded {
-    Discarded {
-        name: name.to_string(),
-        hash: hash.to_string(),
-        size,
-        at: Timestamp::now().0,
-        smaller,
-        copy: None,
+/// The body and the properties of a photo or a recording that name `new` instead of `old`.
+fn renamed(node: &Node, properties: &Properties, old: &str, new: &str) -> FileRename {
+    let mut changed = FileRename {
+        body: Some(
+            node.body
+                .replace(&format!("![[{old}]]"), &format!("![[{new}]]")),
+        ),
+        ..Default::default()
+    };
+    let property = |key: &str| properties.get(key).map(String::as_str);
+    if property(photos::keys::FILE) == Some(old) {
+        changed
+            .properties
+            .insert(photos::keys::FILE.into(), new.into());
     }
-}
-
-fn entries(space: &Space, node: &NodeId) -> Result<Vec<Discarded>> {
-    Ok(space
-        .property(node, DISCARDED)?
-        .and_then(|v| serde_json::from_str(&v).ok())
-        .unwrap_or_default())
-}
-
-fn write(space: &mut Space, node: &NodeId, list: &[Discarded], by: &Provenance) -> Result<()> {
-    if list.is_empty() {
-        space.remove_property(node, DISCARDED)?;
-    } else {
-        let value = serde_json::to_string(list).unwrap_or_default();
-        space.set_property(node, DISCARDED, &value, by)?;
-    }
-    Ok(())
-}
-
-fn nodes_with_discarded(space: &Space) -> Result<Vec<NodeId>> {
-    Ok(space
-        .find_by_property_key(DISCARDED)?
-        .into_iter()
-        .map(|n| n.id)
-        .collect())
-}
-
-/// Attaches a blob of the space to a node again and returns the name it got.
-fn put_back(
-    space: &mut Space,
-    node: &NodeId,
-    name: &str,
-    hash: &str,
-    by: &Provenance,
-) -> Result<String> {
-    let path = space
-        .blob_path(hash)?
-        .ok_or_else(|| Error::Invalid(format!("{name} is no longer in the space")))?;
-    Ok(space.attach(node, name, File::open(path)?, by)?.name)
-}
-
-/// Makes the body and the properties of a photo or a recording name `new` instead of `old`.
-fn rename(space: &mut Space, node: &NodeId, old: &str, new: &str, by: &Provenance) -> Result<()> {
-    if old == new {
-        return Ok(());
-    }
-    let current = space.get_node(node)?.ok_or(Error::NotFound(*node))?;
-    let body = current
-        .body
-        .replace(&format!("![[{old}]]"), &format!("![[{new}]]"));
-    if body != current.body {
-        let update = knode_format::NodeUpdate {
-            body: Some(body),
-            ..Default::default()
-        };
-        space.update_node(node, update, by)?;
-    }
-    if space.property(node, photos::keys::FILE)?.as_deref() == Some(old) {
-        space.set_property(node, photos::keys::FILE, new, by)?;
-    }
-    if let Some(tracks) = space.property(node, recordings::keys::TRACKS)?
-        && let Ok(mut list) = serde_json::from_str::<Vec<recordings::AudioTrack>>(&tracks)
+    if let Some(tracks) = property(recordings::keys::TRACKS)
+        && let Ok(mut list) = serde_json::from_str::<Vec<recordings::AudioTrack>>(tracks)
     {
         for track in list.iter_mut().filter(|t| t.name == old) {
             track.name = new.to_string();
         }
-        let value = serde_json::to_string(&list).unwrap_or(tracks);
-        space.set_property(node, recordings::keys::TRACKS, &value, by)?;
+        if let Ok(value) = serde_json::to_string(&list) {
+            changed
+                .properties
+                .insert(recordings::keys::TRACKS.into(), value);
+        }
     }
-    Ok(())
+    changed
 }
 
 #[cfg(test)]
@@ -397,7 +274,44 @@ mod tests {
     use super::*;
     use crate::photos::{NewPhoto, PhotoReading};
     use crate::recordings::{AudioInput, NewRecording, RecordingKind, Segment, Track, Transcript};
-    use knode_format::NewNode;
+    use knode_format::{NewNode, NodeUpdate, Timestamp};
+    use std::os::unix::fs::PermissionsExt;
+
+    const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+    fn keep(
+        space: &mut Space,
+        node: &NodeId,
+        name: &str,
+        what: Keep,
+        copy: Option<&Path>,
+        by: &Provenance,
+    ) -> Result<u64> {
+        super::keep(space, node, name, None, what, copy, by)
+    }
+
+    fn restore(space: &mut Space, node: &NodeId, name: &str, by: &Provenance) -> Result<()> {
+        super::restore(space, node, name, None, by)
+    }
+
+    /// The service running for `days` days from `from`, looking once a day. Returns when it ends.
+    fn pass(space: &mut Space, from: Timestamp, days: i64) -> Timestamp {
+        for day in 1..=days {
+            let now = Timestamp(from.0 + day * DAY_MS);
+            space.free_expired(now, &Provenance::system()).unwrap();
+        }
+        Timestamp(from.0 + days * DAY_MS)
+    }
+
+    /// Runs `work` while no new file can be written to `blobs/`, as when the disk is full.
+    fn full_disk<T>(space: &mut Space, work: impl FnOnce(&mut Space) -> T) -> T {
+        let blobs = space.path().join("blobs");
+        let mode = |m| std::fs::set_permissions(&blobs, std::fs::Permissions::from_mode(m));
+        mode(0o555).unwrap();
+        let done = work(space);
+        mode(0o755).unwrap();
+        done
+    }
 
     fn png(size: usize) -> Vec<u8> {
         let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -486,7 +400,8 @@ mod tests {
         assert!(body.contains("Ship on Friday"));
         let waiting = discarded(&f.space).unwrap();
         assert_eq!(waiting.len(), 1);
-        assert_eq!(waiting[0].file.name, "board.png");
+        assert_eq!(waiting[0].name, "board.png");
+        assert_eq!(waiting[0].until, waiting[0].at + KEEP_DAYS * DAY_MS);
         // The person's own file is where it was.
         assert_eq!(
             std::fs::read(f.dir.path().join("board.png")).unwrap(),
@@ -496,7 +411,6 @@ mod tests {
         restore(&mut f.space, &f.photo, "board.png", &f.ada).unwrap();
         assert_eq!(f.space.attachments(&f.photo).unwrap()[0].size, 5000);
         assert!(discarded(&f.space).unwrap().is_empty());
-        assert_eq!(f.space.property(&f.photo, DISCARDED).unwrap(), None);
     }
 
     #[test]
@@ -567,6 +481,10 @@ mod tests {
         keep(&mut f.space, &f.photo, "board.jpg", Keep::Text, None, &by).unwrap();
         restore(&mut f.space, &f.photo, "board.png", &by).unwrap();
         assert_eq!(f.space.attachments(&f.photo).unwrap()[0].size, 5000);
+        let photo = photos::get(&f.space, &f.photo).unwrap();
+        assert_eq!(photo.file, "board.png");
+        let body = f.space.get_node(&f.photo).unwrap().unwrap().body;
+        assert!(body.contains("![[board.png]]") && !body.contains("![[board.jpg]]"));
     }
 
     #[test]
@@ -593,11 +511,11 @@ mod tests {
         )
         .unwrap();
 
-        let system = Provenance::system();
         let now = Timestamp::now();
-        assert_eq!(free_expired(&mut f.space, now, &system).unwrap(), 0);
-        let later = Timestamp(now.0 + (KEEP_DAYS + 1) * DAY_MS);
-        assert_eq!(free_expired(&mut f.space, later, &system).unwrap(), 5000);
+        let later = pass(&mut f.space, now, KEEP_DAYS - 1);
+        assert_eq!(f.space.blob_bytes().unwrap(), 5070);
+        assert_eq!(discarded(&f.space).unwrap().len(), 1);
+        pass(&mut f.space, later, 1);
         assert!(discarded(&f.space).unwrap().is_empty());
         assert!(restore(&mut f.space, &f.photo, "board.png", &f.ada).is_err());
         assert_eq!(f.space.blob_bytes().unwrap(), 70);
@@ -675,5 +593,260 @@ mod tests {
             recordings::get(&f.space, &id).unwrap().transcript,
             recordings::TranscriptState::Done
         );
+    }
+
+    /// Another photo with the same bytes, as two of a photo library can have.
+    fn same_photo(f: &mut Fixture) -> NodeId {
+        let path = f.dir.path().join("same.png");
+        std::fs::write(&path, png(5000)).unwrap();
+        let new = NewPhoto {
+            path,
+            title: "Same".into(),
+            project: None,
+            metadata: Default::default(),
+        };
+        let library = crate::sources::provenance("photos-library");
+        let id = photos::create_separate(&mut f.space, &new, "photos-library:2", &library)
+            .unwrap()
+            .id;
+        let reading = PhotoReading {
+            engine: "Test".into(),
+            text: "x".into(),
+            ..Default::default()
+        };
+        photos::set_reading(&mut f.space, &id, &reading, &f.ada).unwrap();
+        assert_ne!(id, f.photo);
+        id
+    }
+
+    #[test]
+    fn a_file_two_nodes_discarded_stays_until_the_days_of_the_last_are_over() {
+        let mut f = fixture();
+        read(&mut f);
+        let (a, b, ada) = (f.photo, same_photo(&mut f), f.ada.clone());
+        keep(&mut f.space, &a, "board.png", Keep::Text, None, &ada).unwrap();
+        let later = pass(&mut f.space, Timestamp::now(), 20);
+        keep(&mut f.space, &b, "same.png", Keep::Text, None, &ada).unwrap();
+        // Its count starts today, when the other has ten days left.
+        let mut now = later;
+        for _ in 0..10 {
+            now = pass(&mut f.space, now, 1);
+        }
+        let left = discarded(&f.space).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].node, b);
+        restore(&mut f.space, &b, "same.png", &ada).unwrap();
+        assert_eq!(f.space.attachments(&b).unwrap()[0].size, 5000);
+    }
+
+    #[test]
+    fn a_file_removed_by_hand_elsewhere_can_still_be_undone() {
+        let mut f = fixture();
+        read(&mut f);
+        let (a, b, ada) = (f.photo, same_photo(&mut f), f.ada.clone());
+        keep(&mut f.space, &a, "board.png", Keep::Text, None, &ada).unwrap();
+        f.space.detach(&b, "same.png", &ada).unwrap();
+        let removal = f.space.changes(1, None).unwrap()[0].id;
+        pass(&mut f.space, Timestamp::now(), KEEP_DAYS + 1);
+        assert!(discarded(&f.space).unwrap().is_empty());
+        f.space.undo(removal, &ada, false).unwrap();
+        assert_eq!(f.space.attachments(&b).unwrap()[0].size, 5000);
+    }
+
+    #[test]
+    fn a_wrong_clock_does_not_free_anything_early() {
+        let mut f = fixture();
+        read(&mut f);
+        let ada = f.ada.clone();
+        keep(&mut f.space, &f.photo, "board.png", Keep::Text, None, &ada).unwrap();
+        let (now, system) = (Timestamp::now(), Provenance::system());
+        for days in [400, 0, 800, -300, 0] {
+            let wrong = Timestamp(now.0 + days * DAY_MS);
+            assert!(f.space.free_expired(wrong, &system).unwrap().is_empty());
+        }
+        assert_eq!(discarded(&f.space).unwrap().len(), 1);
+        restore(&mut f.space, &f.photo, "board.png", &ada).unwrap();
+    }
+
+    #[test]
+    fn a_full_disk_leaves_the_file_attached() {
+        let mut f = fixture();
+        read(&mut f);
+        let copy = f.dir.path().join("small.png");
+        std::fs::write(&copy, png(100)).unwrap();
+        let (id, ada) = (f.photo, f.ada.clone());
+        let smaller =
+            |space: &mut Space| keep(space, &id, "board.png", Keep::Smaller, Some(&copy), &ada);
+        assert!(full_disk(&mut f.space, smaller).is_err());
+        assert_eq!(f.space.attachments(&id).unwrap()[0].size, 5000);
+        assert!(discarded(&f.space).unwrap().is_empty());
+
+        // Putting back writes no file, so it works on a full disk too.
+        smaller(&mut f.space).unwrap();
+        full_disk(&mut f.space, |s| restore(s, &id, "board.png", &ada)).unwrap();
+        let files = f.space.attachments(&id).unwrap();
+        assert_eq!((files.len(), files[0].size), (1, 5000));
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_written_whole_is_not_written() {
+        let mut f = fixture();
+        read(&mut f);
+        let copy = f.dir.path().join("small.jpg");
+        std::fs::write(&copy, [b"\xff\xd8\xff\xe0".as_slice(), &[0; 500]].concat()).unwrap();
+        let (id, ada) = (f.photo, f.ada.clone());
+        // Any write that fails after the file was taken out: here, the list of what was discarded.
+        let db = rusqlite::Connection::open(f.space.path().join("knode.db")).unwrap();
+        db.execute_batch(
+            "CREATE TRIGGER broken BEFORE INSERT ON settings BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+        for (what, copy) in [(Keep::Text, None), (Keep::Smaller, Some(copy.as_path()))] {
+            assert!(keep(&mut f.space, &id, "board.png", what, copy, &ada).is_err());
+            let files = f.space.attachments(&id).unwrap();
+            assert_eq!((files.len(), files[0].size), (1, 5000));
+            assert_eq!(photos::get(&f.space, &id).unwrap().file, "board.png");
+        }
+        db.execute_batch("DROP TRIGGER broken").unwrap();
+    }
+
+    #[test]
+    fn only_the_file_the_person_saw_is_replaced_and_a_new_one_is_not_taken_for_the_copy() {
+        let mut f = fixture();
+        read(&mut f);
+        let copy = f.dir.path().join("small.png");
+        std::fs::write(&copy, png(100)).unwrap();
+        let (id, ada) = (f.photo, f.ada.clone());
+        let seen = files(&f.space, None).unwrap()[0].hash.clone();
+        keep(
+            &mut f.space,
+            &id,
+            "board.png",
+            Keep::Smaller,
+            Some(&copy),
+            &ada,
+        )
+        .unwrap();
+        // The person puts another original where the copy was.
+        f.space.detach(&id, "board.png", &ada).unwrap();
+        f.space
+            .attach(&id, "board.png", &png(7000)[..], &ada)
+            .unwrap();
+        let stale = super::keep(
+            &mut f.space,
+            &id,
+            "board.png",
+            Some(&seen),
+            Keep::Text,
+            None,
+            &ada,
+        );
+        assert!(stale.unwrap_err().to_string().contains("changed"));
+        assert!(!files(&f.space, None).unwrap()[0].is_smaller);
+        keep(&mut f.space, &id, "board.png", Keep::Text, None, &ada).unwrap();
+        // Both originals can be put back, each by its hash.
+        let listed = discarded(&f.space).unwrap();
+        assert_eq!(listed.len(), 2);
+        for file in &listed {
+            super::restore(&mut f.space, &id, &file.name, Some(&file.hash), &ada).unwrap();
+        }
+        let mut sizes: Vec<_> = f.space.attachments(&id).unwrap();
+        sizes.sort_by_key(|a| a.size);
+        let sizes: Vec<_> = sizes.iter().map(|a| a.size).collect();
+        assert_eq!(sizes, [5000, 7000]);
+    }
+
+    #[test]
+    fn deleting_or_purging_a_note_loses_no_file_another_can_put_back() {
+        let mut f = fixture();
+        read(&mut f);
+        let (a, b, ada) = (f.photo, same_photo(&mut f), f.ada.clone());
+        keep(&mut f.space, &a, "board.png", Keep::Text, None, &ada).unwrap();
+        // Another note with the file is purged: the file stays for the one that discarded it.
+        f.space.purge(&b, &ada).unwrap();
+        assert_eq!(discarded(&f.space).unwrap().len(), 1);
+        assert_eq!(f.space.purge_blobs(&ada).unwrap().len(), 0);
+        // Its own note is deleted: still listed, and back once the note is.
+        f.space.delete_node(&a, &ada).unwrap();
+        let deletion = f.space.changes(1, None).unwrap()[0].id;
+        assert_eq!(discarded(&f.space).unwrap()[0].title, "Board");
+        let refused = restore(&mut f.space, &a, "board.png", &ada).unwrap_err();
+        assert!(refused.to_string().contains("note back first"));
+        f.space.undo(deletion, &ada, false).unwrap();
+        restore(&mut f.space, &a, "board.png", &ada).unwrap();
+        // Purging it is the person's own choice: what it had discarded goes with it.
+        keep(&mut f.space, &a, "board.png", Keep::Text, None, &ada).unwrap();
+        f.space.purge(&a, &ada).unwrap();
+        assert!(discarded(&f.space).unwrap().is_empty());
+        assert_eq!(f.space.blob_bytes().unwrap(), 0);
+    }
+
+    #[test]
+    fn undoing_a_discard_in_the_history_leaves_nothing_to_put_back() {
+        let mut f = fixture();
+        read(&mut f);
+        let ada = f.ada.clone();
+        keep(&mut f.space, &f.photo, "board.png", Keep::Text, None, &ada).unwrap();
+        let removal = f.space.changes(1, None).unwrap()[0].id;
+        f.space.undo(removal, &ada, false).unwrap();
+        assert!(discarded(&f.space).unwrap().is_empty());
+        pass(&mut f.space, Timestamp::now(), KEEP_DAYS + 1);
+        assert!(f.space.blob_bytes().unwrap() == 5000);
+        // An update of the note by anyone changes nothing either.
+        let update = NodeUpdate {
+            body: Some("x".into()),
+            ..Default::default()
+        };
+        let agent = Provenance::agent("codex");
+        f.space.update_node(&f.photo, update, &agent).unwrap();
+        let text = Keep::Text;
+        assert!(keep(&mut f.space, &f.photo, "board.png", text, None, &agent).is_err());
+        assert_eq!(f.space.attachments(&f.photo).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_meeting_without_one_of_its_tracks_is_not_transcribed_again() {
+        let mut f = fixture();
+        let ada = f.ada.clone();
+        let track = |name: &str, byte: u8, track| {
+            let path = f.dir.path().join(name);
+            std::fs::write(&path, vec![byte; 4000]).unwrap();
+            AudioInput { track, path }
+        };
+        let new = NewRecording {
+            kind: RecordingKind::Meeting,
+            title: "Call".into(),
+            started_at: 0,
+            ended_at: 1000,
+            project: None,
+            key: Some("k".into()),
+            app: None,
+            summaries: false,
+            original: None,
+            audio: vec![
+                track("mic.wav", 1, Track::Microphone),
+                track("others.wav", 2, Track::System),
+            ],
+        };
+        let id = recordings::create(&mut f.space, &new, &ada).unwrap().id;
+        let transcript = Transcript {
+            engine: "Test".into(),
+            language: None,
+            segments: vec![Segment {
+                start_ms: 0,
+                end_ms: 900,
+                speaker: "Me".into(),
+                text: "Hello".into(),
+            }],
+        };
+        let made = recordings::set_transcript(&mut f.space, &id, &transcript, &ada).unwrap();
+        let others = made.tracks[1].name.clone();
+        keep(&mut f.space, &id, &others, Keep::Text, None, &ada).unwrap();
+        let again = recordings::Stage::Transcript;
+        assert!(recordings::retry(&mut f.space, &id, again, &ada).is_err());
+        let still = recordings::get(&f.space, &id).unwrap();
+        assert_eq!(still.transcript, recordings::TranscriptState::Done);
+        restore(&mut f.space, &id, &others, &ada).unwrap();
+        recordings::retry(&mut f.space, &id, again, &ada).unwrap();
     }
 }

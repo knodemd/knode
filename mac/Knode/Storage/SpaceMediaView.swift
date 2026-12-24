@@ -52,6 +52,7 @@ struct SpaceMediaSheet: View {
                 }
                 .frame(height: min(CGFloat(max(model.listed.count, 1)) * 44, 220))
             }
+            KExplanation("A choice changes the files here now, also when you pick all that a source added. Files it adds later come with their originals.")
             HStack(spacing: KSpace.x2) {
                 Text(selection).font(KFont.ui(12)).foregroundStyle(theme.muted)
                 Spacer()
@@ -110,6 +111,7 @@ struct SpaceMediaSheet: View {
                                 Spacer(minLength: KSpace.x2)
                                 KButton("Put back", icon: .undo, size: .small) { Task { await model.restore(file) } }
                                     .disabled(model.isBusy)
+                                    .accessibilityLabel("Put back \(file.name) of \(file.title)")
                             }
                             .padding(.horizontal, KSpace.x2)
                             .frame(height: 42)

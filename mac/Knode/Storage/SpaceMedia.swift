@@ -18,6 +18,8 @@ struct MediaFile: Hashable, Sendable, Decodable, Identifiable {
     var node: Node.ID
     var title: String
     var name: String
+    /// The hash of its bytes: a choice is about this file, not another that takes its name.
+    var hash: String
     var size: Int64
     var mediaType: String
     var addedBy: String
@@ -32,11 +34,12 @@ struct DiscardedMedia: Hashable, Sendable, Decodable, Identifiable {
     var node: Node.ID
     var title: String
     var name: String
+    var hash: String
     var size: Int64
     /// When it is freed, in Unix milliseconds.
     var until: Int64
 
-    var id: String { "\(node)/\(name)" }
+    var id: String { "\(node)/\(name)/\(hash)" }
 }
 
 /// Choosing what a space keeps of its media (`PROTOCOL.md`, "Storage").
@@ -59,15 +62,22 @@ protocol MediaShrinking: Sendable {
 
 enum MediaShrinkError: Error, LocalizedError {
     case unreadable(String)
+    /// A smaller copy would be one still picture of several: an animation or pages.
+    case severalImages(String)
+    /// A smaller copy would have no transparency.
+    case transparent(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadable(let name): "\(name) could not be read to make a smaller copy."
+        case .severalImages(let name): "\(name) is animated or has several pages, which a smaller copy would lose."
+        case .transparent(let name): "\(name) has transparent parts, which a smaller copy would lose."
         }
     }
 }
 
-/// Photos at 2048 pixels on their long side, video at 960 x 540, audio as mono AAC at 64 kbit/s.
+/// Photos at 2048 pixels on their long side (not those that are animated, have several pages or have
+/// transparent parts: the copy would lose them), video at 960 x 540, audio as mono AAC at 64 kbit/s.
 struct MediaShrinker: MediaShrinking {
     static let longSide = 2048
 
@@ -82,6 +92,8 @@ struct MediaShrinker: MediaShrinking {
 
     private static func photo(_ url: URL, named name: String, into folder: URL) throws -> URL {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else { throw MediaShrinkError.unreadable(name) }
+        guard CGImageSourceGetCount(source) == 1 else { throw MediaShrinkError.severalImages(name) }
+        if try hasTransparentParts(source, named: name) { throw MediaShrinkError.transparent(name) }
         let isHEIC = CGImageSourceGetType(source).flatMap { UTType($0 as String) }.map { $0.conforms(to: .heic) || $0.conforms(to: .heif) } ?? false
         let stem = (name as NSString).deletingPathExtension
         let old = (name as NSString).pathExtension
@@ -98,6 +110,25 @@ struct MediaShrinker: MediaShrinking {
         ] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw MediaShrinkError.unreadable(name) }
         return copy
+    }
+
+    /// Whether any pixel lets something through. Many pictures, such as screenshots, have an alpha
+    /// channel and are opaque.
+    private static func hasTransparentParts(_ source: CGImageSource, named name: String) throws -> Bool {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        guard properties?[kCGImagePropertyHasAlpha] as? Bool == true else { return false }
+        guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue)
+        else { throw MediaShrinkError.unreadable(name) }
+        context.setBlendMode(.copy)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let data = context.data else { throw MediaShrinkError.unreadable(name) }
+        for row in 0..<image.height {
+            let pixels = UnsafeRawBufferPointer(start: data + row * context.bytesPerRow, count: image.width)
+            if pixels.contains(where: { $0 < 255 }) { return true }
+        }
+        return false
     }
 
     private static func video(_ url: URL, named name: String, into folder: URL) async throws -> URL {
@@ -163,7 +194,7 @@ final class SpaceMediaModel: Identifiable {
         let size = StorageText.size(files.reduce(0) { $0 + $1.size })
         let what = files.count == 1 ? "1 file (\(size))" : "\(files.count) files (\(size))"
         let effect = switch keep {
-        case .smaller: "A smaller copy takes the place of \(what)."
+        case .smaller: "A smaller copy takes the place of \(what). Pictures that are animated, have several pages or have transparent parts keep their original."
         case .text: "Only the text stays of \(what): what was read in photos, and transcripts. You will not be able to see or play them here."
         }
         return "\(effect) Your own files outside Knode are not touched. You can put them back for 30 days; then they leave this space for good."
@@ -244,14 +275,14 @@ extension ServiceSpaceStore: SpaceMediaStore {
 
     func keep(_ keep: MediaKeep, of file: MediaFile, copy: URL?, in space: Space.ID) async throws -> Int64 {
         let path = try path(space)
-        var params: [String: JSONValue] = ["space": .string(path), "node": .string(file.node), "name": .string(file.name), "keep": .string(keep.rawValue), "by": author]
+        var params: [String: JSONValue] = ["space": .string(path), "node": .string(file.node), "name": .string(file.name), "hash": .string(file.hash), "keep": .string(keep.rawValue), "by": author]
         if let copy { params["copy"] = .string(copy.path(percentEncoded: false)) }
         return try await call("storage.keep", params, as: Int64.self)
     }
 
     func restoreMedia(_ file: DiscardedMedia, in space: Space.ID) async throws {
         let path = try path(space)
-        _ = try await call("storage.restore", ["space": .string(path), "node": .string(file.node), "name": .string(file.name), "by": author], as: Bool.self)
+        _ = try await call("storage.restore", ["space": .string(path), "node": .string(file.node), "name": .string(file.name), "hash": .string(file.hash), "by": author], as: Bool.self)
     }
 
     func discardedMedia(in space: Space.ID) async throws -> [DiscardedMedia] {
@@ -271,7 +302,7 @@ extension CoreSpaceStore: SpaceMediaStore {
     func mediaFiles(in space: Space.ID) async throws -> [MediaFile] {
         let core = try self.core(space)
         return try await run { try core.storageFiles(source: nil) }.map {
-            MediaFile(node: $0.node, title: $0.title, name: $0.name, size: Int64(clamping: $0.size), mediaType: $0.mediaType,
+            MediaFile(node: $0.node, title: $0.title, name: $0.name, hash: $0.hash, size: Int64(clamping: $0.size), mediaType: $0.mediaType,
                       addedBy: $0.addedBy, hasText: $0.hasText, isSmaller: $0.isSmaller)
         }
     }
@@ -280,7 +311,7 @@ extension CoreSpaceStore: SpaceMediaStore {
         let core = try self.core(space)
         let author = author
         let freed = try await run {
-            try core.storageKeep(node: file.node, name: file.name, keep: keep == .text ? .text : .smaller,
+            try core.storageKeep(node: file.node, name: file.name, hash: file.hash, keep: keep == .text ? .text : .smaller,
                                  copy: copy?.path(percentEncoded: false), by: author)
         }
         return Int64(clamping: freed)
@@ -289,13 +320,13 @@ extension CoreSpaceStore: SpaceMediaStore {
     func restoreMedia(_ file: DiscardedMedia, in space: Space.ID) async throws {
         let core = try self.core(space)
         let author = author
-        try await run { try core.storageRestore(node: file.node, name: file.name, by: author) }
+        try await run { try core.storageRestore(node: file.node, name: file.name, hash: file.hash, by: author) }
     }
 
     func discardedMedia(in space: Space.ID) async throws -> [DiscardedMedia] {
         let core = try self.core(space)
         return try await run { try core.storageDiscarded() }.map {
-            DiscardedMedia(node: $0.node, title: $0.title, name: $0.name, size: Int64(clamping: $0.size), until: $0.until)
+            DiscardedMedia(node: $0.node, title: $0.title, name: $0.name, hash: $0.hash, size: Int64(clamping: $0.size), until: $0.until)
         }
     }
 

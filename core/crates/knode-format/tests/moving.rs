@@ -4,8 +4,9 @@
 use std::fs;
 
 use knode_format::{
-    ActorKind, ChangeOp, Error, FolderSpec, ImportedNode, NewNode, NodeId, NodeUpdate, Properties,
-    Provenance, Space, actions, folder_kinds, kinds, link_kinds, property_keys,
+    ActorKind, ChangeOp, Error, FileRename, FolderSpec, ImportedNode, NewNode, Node, NodeId,
+    NodeUpdate, Properties, Provenance, Space, actions, folder_kinds, kinds, link_kinds,
+    property_keys,
 };
 use tempfile::TempDir;
 
@@ -720,4 +721,56 @@ fn a_conversation_taken_out_stays_out_when_the_project_comes_back() {
             .is_empty()
     );
     assert_eq!(s.personal.sessions_taken_out().unwrap(), ["s1"]);
+}
+
+#[test]
+fn what_was_discarded_can_be_put_back_after_a_move_and_after_undoing_it() {
+    let dir = TempDir::new().unwrap();
+    let mut work = Space::create(dir.path().join("Work.knode"), "Work").unwrap();
+    let mut home = Space::create(dir.path().join("Home.knode"), "Home").unwrap();
+    let site = project(&mut work, "Site");
+    let plan = note(&mut work, "Plan", "x");
+    work.link(&plan, &site, "part-of", &ada()).unwrap();
+    let leave = |_: &Node, _: &Properties, _: &str, _: &str| FileRename::default();
+    let discard = |space: &mut Space, name: &str, bytes: &[u8], copy: Option<&[u8]>| {
+        let hash = space.attach(&plan, name, bytes, &ada()).unwrap().hash;
+        let mut copy = copy;
+        let copy = copy.as_mut().map(|c| (name, c as &mut dyn std::io::Read));
+        space
+            .discard(&plan, name, &hash, copy, leave, &ada())
+            .unwrap();
+    };
+    discard(&mut work, "a.png", b"first original", None);
+    discard(&mut work, "b.png", b"second original", Some(b"small"));
+
+    let moved = work.move_project(&site, &mut home, &ada()).unwrap();
+    assert_eq!(home.discarded().unwrap().len(), 2);
+    assert!(
+        work.discarded().unwrap().is_empty(),
+        "listed where it is now"
+    );
+
+    // The space it left frees its own; the other still has them, also once the move is undone.
+    work.free_discarded(&ada()).unwrap();
+    work.undo_move(moved.from_change, &mut home, &ada())
+        .unwrap();
+    assert!(home.discarded().unwrap().is_empty());
+    assert_eq!(home.blob_bytes().unwrap(), 0);
+    assert_eq!(work.discarded().unwrap().len(), 2);
+
+    // And moved again, both go back in their note there.
+    work.move_project(&site, &mut home, &ada()).unwrap();
+    for name in ["a.png", "b.png"] {
+        home.put_back(&plan, name, None, leave, &ada()).unwrap();
+    }
+    let files = home.attachments(&plan).unwrap();
+    let mut read: Vec<_> = files
+        .iter()
+        .map(|a| home.read_blob(&a.hash).unwrap().unwrap())
+        .collect();
+    read.sort();
+    assert_eq!(
+        read,
+        [b"first original".to_vec(), b"second original".to_vec()]
+    );
 }

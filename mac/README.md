@@ -231,7 +231,8 @@ that failed, **Retry** (`recordings.retry`). The failures come from the spaces
 `[[Title#HH:MM:SS]]` opens the note at a moment; the player copies that link.
 
 **Pause.** The menu bar pauses transcribing between and during recordings. A recording stopped half
-way starts again from its beginning. **Transcribe Again In** does one again in another language.
+way starts again from its beginning. **Transcribe Again In** does one again in another language, which is
+kept in memory only: after quitting midway, the language is listened for.
 
 **Words.** Settings > Recordings keeps the names and terms of the person, up to 100, on this Mac.
 Apple's `SpeechTranscriber` ignores contextual strings (measured on macOS 27.0), while
@@ -381,7 +382,9 @@ Photos library holds back (10 GB unless changed, or Never). Every size is comput
 **Choose…** says what to keep of a file, or of everything a source has brought so far: the original,
 a smaller copy (made by the app: `SpaceMedia`) or only the text. The original goes to a holding
 state for 30 days, under **Can be put back**, where it can be restored or freed at once; until then it
-still takes space. Files outside the space are never touched. The core keeps and restores
+still takes space. No copy is made of pictures that are animated, have several pages or have
+transparent parts. A choice covers the files there now, not those a source adds later: that needs a
+setting per source, which does not exist yet. Files outside the space are never touched. The core keeps and restores
 (`storage.keep`, `storage.restore`, `storage.discarded`, `storage.free`).
 
 ## Menu bar and the knode command

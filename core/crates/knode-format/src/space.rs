@@ -631,14 +631,6 @@ impl Space {
         )
     }
 
-    /// The nodes that have the property `key`, whatever its value, in the order they were created.
-    pub fn find_by_property_key(&self, key: &str) -> Result<Vec<NodeSummary>> {
-        self.query_summaries(
-            "JOIN properties p ON p.node_id = n.id WHERE p.key = ?1 ORDER BY n.seq",
-            [key],
-        )
-    }
-
     /// The nodes changed most recently, newest first.
     pub fn recent(&self, limit: usize) -> Result<Vec<NodeSummary>> {
         self.query_summaries(

@@ -24,8 +24,8 @@ use crate::space::{
 use crate::types::{ActorKind, ChangeOp};
 use crate::views::purge_node_views;
 use crate::{
-    Change, ChangeId, Error, Folder, NodeId, NodeSummary, Provenance, Result, Space, Timestamp,
-    actions, folder_kinds, kinds, link_kinds, property_keys,
+    Change, ChangeId, Discarded, Error, Folder, NodeId, NodeSummary, Provenance, Result, Space,
+    Timestamp, actions, folder_kinds, kinds, link_kinds, property_keys,
 };
 
 /// A space, by id and name, as a move records it.
@@ -643,6 +643,7 @@ fn copy_into(
     for (_, _, hash) in &plan.attachments {
         copy_blob(source.path(), target.path(), hash)?;
     }
+    let discarded = copy_discarded_blobs(source, target, &plan.nodes)?;
     for id in &plan.nodes {
         let from = source.loro_dir(id);
         if from.is_dir() {
@@ -931,17 +932,7 @@ fn copy_into(
 
     // Attachments, whose files were copied first.
     for (node, name, hash) in &plan.attachments {
-        let (size, media_type, blob_at, blob_by): (i64, String, i64, i64) = src.query_row(
-            "SELECT size, media_type, created_at, created_by FROM blobs WHERE hash = ?1",
-            [hash],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
-        let blob_by = provs.get(&tx, blob_by)?;
-        tx.execute(
-            "INSERT OR IGNORE INTO blobs (hash, size, media_type, created_at, created_by)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![hash, size, media_type, blob_at, blob_by],
-        )?;
+        copy_blob_row(src, &tx, &mut provs, hash)?;
         let (created_at, created_by): (i64, i64) = src.query_row(
             "SELECT created_at, created_by FROM attachments WHERE node_id = ?1 AND name = ?2",
             params![node.to_string(), name],
@@ -953,6 +944,14 @@ fn copy_into(
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![node.to_string(), name, hash, created_at, created_by],
         )?;
+    }
+
+    // What was discarded from them can be put back there, for the days it has left.
+    for (node, list) in &discarded {
+        for hash in list.iter().flat_map(blobs_of) {
+            copy_blob_row(src, &tx, &mut provs, hash)?;
+        }
+        crate::discard::put(&tx, node, list)?;
     }
 
     // Loro documents: the version each body holds, and who their peers are.
@@ -1028,6 +1027,55 @@ fn copy_into(
     }
     tx.commit()?;
     Ok(change)
+}
+
+/// Copies the row of a blob whose file was copied.
+fn copy_blob_row(
+    from: &Connection,
+    tx: &Transaction<'_>,
+    provs: &mut ProvMap<'_>,
+    hash: &str,
+) -> Result<()> {
+    let (size, media_type, at, by): (i64, String, i64, i64) = from.query_row(
+        "SELECT size, media_type, created_at, created_by FROM blobs WHERE hash = ?1",
+        [hash],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    let by = provs.get(tx, by)?;
+    tx.execute(
+        "INSERT OR IGNORE INTO blobs (hash, size, media_type, created_at, created_by)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![hash, size, media_type, at, by],
+    )?;
+    Ok(())
+}
+
+fn blobs_of(file: &Discarded) -> impl Iterator<Item = &String> {
+    [Some(&file.hash), file.copy.as_ref()].into_iter().flatten()
+}
+
+/// Copies the files discarded from these nodes that can still be put back, and returns the lists.
+fn copy_discarded_blobs(
+    from: &Space,
+    to: &Space,
+    nodes: &[NodeId],
+) -> Result<Vec<(NodeId, Vec<Discarded>)>> {
+    let mut found = Vec::new();
+    for id in nodes {
+        let mut list = from.discarded_of(id)?;
+        list.retain(|f| blob_file(from.path(), &f.hash).is_file());
+        for file in &mut list {
+            // The copy is only taken along while it is there; the original is what matters.
+            file.copy.take_if(|c| !blob_file(from.path(), c).is_file());
+            for hash in blobs_of(file) {
+                copy_blob(from.path(), to.path(), hash)?;
+            }
+        }
+        if !list.is_empty() {
+            found.push((*id, list));
+        }
+    }
+    Ok(found)
 }
 
 /// Copies a blob's file into another package, unless it is there.
@@ -1234,8 +1282,10 @@ fn undo_move_between(
         .filter_map(|id| target.folder(id).transpose())
         .collect::<Result<_>>()?;
 
-    // Back in the space the project left, from the versions its move deleted.
+    // Back in the space the project left, from the versions its move deleted. What it can still
+    // put back may have been freed here since, so it comes back from there.
     let now = Timestamp::now();
+    let discarded = copy_discarded_blobs(target, source, &nodes)?;
     let from_undo = {
         let mut provs = ProvMap::new(&target.conn);
         let tx = source.conn.transaction()?;
@@ -1289,6 +1339,12 @@ fn undo_move_between(
                     resolve_waiting_paths(&tx, id, &value, prov, now)?;
                 }
             }
+        }
+        for (id, list) in &discarded {
+            for hash in list.iter().flat_map(blobs_of) {
+                copy_blob_row(&target.conn, &tx, &mut provs, hash)?;
+            }
+            crate::discard::put(&tx, id, list)?;
         }
         for folder in &folders {
             let taken: bool = tx.query_row(
