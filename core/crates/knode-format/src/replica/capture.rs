@@ -10,6 +10,7 @@ use std::time::Instant;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+use super::left::start_of;
 use super::state::{LINK_SEPARATOR, Shown, file_of, has_life, in_state, in_tables, ulid_of, valid};
 use super::wire::{Held, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
@@ -224,8 +225,10 @@ impl Replica<'_> {
                     clock,
                     device: update.index(&self.device),
                 };
-                self.merge(&op, &update.devices, bodies)?;
+                // What this device had, its own person erases.
+                self.forget_left(&group.subject)?;
                 self.leave_base(Entity::Node, &group.subject)?;
+                self.merge(&op, &update.devices, bodies)?;
                 group.ops.push(op);
             }
             let versions: Vec<Version> = {
@@ -673,6 +676,7 @@ impl Replica<'_> {
         }
         update.groups.retain(|g| !g.ops.is_empty());
         self.materialise(&met, None, bodies)?;
+        self.write_all_kept()?;
         self.restore_links()?;
         store::mark_seen(&self.tx)?;
         let left = "SELECT EXISTS (SELECT 1 FROM sync_base)";
@@ -693,6 +697,7 @@ impl Replica<'_> {
         let purged = matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)?;
         if purged && entity == Entity::Node {
             self.say_purged(update, id)?;
+            self.keep_left(id)?;
         }
         let life = has_life(entity);
         let mut met = purged
@@ -703,6 +708,17 @@ impl Replica<'_> {
         let name = self.name.clone();
         let shown = in_tables(&self.tx, entity, id, &name)?.filter(|s| s.alive && !purged);
         let Some(shown) = shown else {
+            if entity == Entity::Node
+                && !purged
+                && state.alive
+                && self.take_gone(id)?.is_some_and(|at| at >= state.newest())
+            {
+                let gone = Shown::default();
+                let ops = self.difference(update, entity, id, &gone, &state, None, bodies)?;
+                let author = self.author_of(entity, id, &gone)?;
+                let group = group_of(update, id, &author);
+                update.groups[group].ops.extend(ops);
+            }
             return Ok(met);
         };
         if life && !state.alive && !state.fields.is_empty() && shown.newest() <= state.newest() {
@@ -765,14 +781,17 @@ impl Replica<'_> {
                 });
             }
         }
+        // The document with the text of the note, and that text.
+        let mut text = None;
         if let Some(body) = self.body_of(entity, id)? {
             let same = match self.doc(id)? {
-                Some((_, _, doc)) => bodies.text(&doc)? == body,
-                None => false,
+                Some((clock, device, doc)) if bodies.text(&doc)? == body => Some((clock, device)),
+                _ => None,
             };
-            if !same {
-                // The same text of the same note is the same document on every device.
-                let seed = format!("{id}\n{body}");
+            let seed = start_of(id, &body);
+            let has_it = same.is_some();
+            text = Some((same.unwrap_or_else(|| (0, ulid_of(0, &seed))), body.clone()));
+            if !has_it {
                 ops.push(Op::Body {
                     node: id.to_owned(),
                     clock: 0,
@@ -800,6 +819,9 @@ impl Replica<'_> {
             );
         }
         let ops = self.merged(update, ops, bodies)?;
+        if let Some(((clock, device), body)) = text {
+            self.own_left(id, &body, (clock, &device), bodies)?;
+        }
         if !ops.is_empty() {
             let author = self.author_of(entity, id, &shown)?;
             let group = group_of(update, id, &author);

@@ -16,6 +16,7 @@
 //! [`Bodies`].
 
 mod capture;
+mod left;
 mod materialise;
 mod state;
 mod store;
@@ -76,6 +77,10 @@ mod keys {
     pub const KEPT: &str = "kept:";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
+    /// Before the id of a note: what this device had written in it when sync stopped.
+    pub const LEFT: &str = "left:";
+    /// Before the id of a note this device deleted, when sync starts again at once: when it did.
+    pub const GONE: &str = "gone:";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -266,6 +271,7 @@ impl Space {
         }
         store::set(&tx, keys::DEVICE, Some(device))?;
         store::set(&tx, keys::FOUNDER, founder.then_some("1"))?;
+        left::note_deleted(&tx)?;
         tx.execute_batch(include_str!("../sql/sync-triggers.sql"))?;
         tx.execute_batch(
             "INSERT INTO sync_base (entity, id) VALUES ('space', '');
@@ -279,13 +285,20 @@ impl Space {
                  SELECT DISTINCT 'link', source_id FROM links WHERE kind <> 'mentions';
              INSERT INTO sync_base (entity, id) SELECT 'view', id FROM views;",
         )?;
+        // What this device deleted right before sync started again has its turn too.
+        tx.execute(
+            "INSERT OR IGNORE INTO sync_base (entity, id)
+             SELECT 'node', substr(key, length(?1) + 1) FROM sync_state
+             WHERE substr(key, 1, length(?1)) = ?1",
+            [keys::GONE],
+        )?;
         store::mark_seen(&tx)?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Forgets everything about sync but the nodes that were erased for good. The content of the
-    /// space stays as it is.
+    /// Forgets everything about sync but the nodes that were erased for good and what this device
+    /// had written in each note. The content of the space stays as it is.
     pub fn disable_sync(&mut self) -> Result<()> {
         let tx = self
             .conn
@@ -300,9 +313,15 @@ impl Space {
         for name in triggers {
             tx.execute_batch(&format!("DROP TRIGGER \"{name}\""))?;
         }
+        let again = crate::others::get(&tx, crate::others::AGAIN)?.is_some();
+        left::note_all(&tx, again)?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE substr(key, 1, length(?1)) <> ?1
+                 AND (NOT ?3 OR substr(key, 1, length(?2)) <> ?2)",
+            rusqlite::params![keys::LEFT, keys::GONE, again],
+        )?;
         tx.execute_batch(
-            "DELETE FROM sync_state;
-             DELETE FROM sync_dirty;
+            "DELETE FROM sync_dirty;
              DELETE FROM sync_base;
              DELETE FROM sync_fields WHERE NOT (entity = 'node' AND field = 'purged');
              DELETE FROM sync_members;

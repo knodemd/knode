@@ -397,3 +397,312 @@ fn a_mirror_that_starts_again_gets_the_files_that_were_away() {
     assert!(file.is_file());
     assert_eq!(mac.sync().blobs_sent, 0);
 }
+
+fn texts(d: &Device) -> Vec<(String, String)> {
+    d.space
+        .recent(100)
+        .unwrap()
+        .into_iter()
+        .map(|n| {
+            let n = d.space.get_node(&n.id).unwrap().unwrap();
+            (n.title, n.body)
+        })
+        .collect()
+}
+
+/// Baseline: no fork. The unseen edit stays as a new note.
+#[test]
+fn purge_meets_unsent_edit_without_a_fork() {
+    purge(false);
+}
+/// The same with take_theirs in between.
+#[test]
+fn purge_meets_unsent_edit_after_take_theirs() {
+    purge(true);
+}
+fn purge(fork: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    if fork {
+        mac.change_key();
+        phone.change_key();
+    }
+    let ada = Provenance::person("Ada");
+    mac.space.delete_node(&plan, &ada).unwrap();
+    mac.space.purge(&plan, &ada).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    phone.write(&plan, "One. Two. A WEEK OF WORK");
+    mac.sync();
+    phone.sync();
+    if fork {
+        replace(&mac, &phone);
+    }
+    mirror(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert!(
+        texts(&phone)
+            .iter()
+            .any(|(_, b)| b.contains("A WEEK OF WORK")),
+        "the text is gone"
+    );
+}
+
+/// Files the phone attached before it gave way.
+#[test]
+fn files_of_who_gives_way_arrive() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    mac.change_key();
+    phone.change_key();
+    let hash = phone
+        .space
+        .attach(
+            &plan,
+            "map.txt",
+            &b"North is up"[..],
+            &Provenance::person("Ada"),
+        )
+        .unwrap()
+        .hash;
+    mac.sync();
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    let c = mac.carrier();
+    assert!(mac.engine.fetch_blob(&mut mac.space, &c, &hash).unwrap());
+}
+
+/// Trash and restore, tags, move: what the phone did last on things both had, with the fork.
+#[test]
+fn deletes_of_who_gives_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let secret = phone.note("Secret", "to erase");
+    settle(&mut mac, &mut phone);
+    mac.change_key();
+    phone.change_key();
+    let ada = Provenance::person("Ada");
+    phone.space.delete_node(&plan, &ada).unwrap();
+    phone.space.delete_node(&secret, &ada).unwrap();
+    phone.space.purge(&secret, &ada).unwrap();
+    mac.sync();
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert!(
+        !texts(&mac).iter().any(|(t, _)| t == "Secret"),
+        "purged came back"
+    );
+    assert!(
+        !texts(&mac).iter().any(|(t, _)| t == "Plan"),
+        "deleted came back"
+    );
+}
+
+/// The same loss with no fork: stop syncing, write, add again, while the other erases.
+#[test]
+fn purge_meets_an_edit_made_while_sync_was_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let ada = Provenance::person("Ada");
+    phone.space.disable_sync().unwrap();
+    phone.write(&plan, "One. Two. A WEEK OF WORK");
+    mac.space.delete_node(&plan, &ada).unwrap();
+    mac.space.purge(&plan, &ada).unwrap();
+    mac.sync();
+    mirror(&mac, &phone);
+    let c = phone.carrier();
+    phone.engine.set_up(&mut phone.space, &c).unwrap();
+    settle(&mut mac, &mut phone);
+    assert!(
+        texts(&phone)
+            .iter()
+            .any(|(_, b)| b.contains("A WEEK OF WORK")),
+        "the text is gone"
+    );
+}
+
+/// Deleted, not erased, by the winner while the other wrote.
+#[test]
+fn delete_meets_unsent_edit_after_take_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    mac.change_key();
+    phone.change_key();
+    let ada = Provenance::person("Ada");
+    phone.write(&plan, "One. Two. A WEEK OF WORK");
+    std::thread::sleep(Duration::from_millis(5));
+    mac.space.delete_node(&plan, &ada).unwrap();
+    mac.sync();
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    let in_history = phone
+        .space
+        .history(&plan)
+        .unwrap()
+        .iter()
+        .any(|h| h.body.contains("A WEEK"));
+    assert!(in_history || texts(&phone).iter().any(|(_, b)| b.contains("A WEEK")));
+}
+
+/// The other branch has a stranger waiting in it: it is not taken.
+#[test]
+fn a_branch_with_someone_else_is_not_taken() {
+    use knode_sync::log::{Entry, Log};
+    let dir = tempfile::tempdir().unwrap();
+    let (mac, mut phone, _) = two(dir.path());
+    phone.change_key();
+    let id = phone.space.manifest().id.clone();
+    let mut log = Log::read(&id, mac.carrier().log(&id, 0).unwrap()).unwrap();
+    let eve = Person::generate();
+    let entry = log
+        .add(
+            &eve,
+            &Entry::Join {
+                sign_key: eve.sign_key(),
+                box_key: eve.box_key(),
+                root: log.root(),
+                invite: [1; 32],
+                proof: [2; 32],
+            },
+        )
+        .unwrap();
+    fs::write(phone.here().join(format!("log/{:020}", 2)), entry).unwrap();
+    assert_eq!(phone.space.node_count().unwrap(), 1);
+}
+
+fn erase(device: &mut Device, id: &NodeId) {
+    let ada = Provenance::person("Ada");
+    device.space.delete_node(id, &ada).unwrap();
+    device.space.purge(id, &ada).unwrap();
+}
+
+fn stop(device: &mut Device) {
+    device.space.disable_sync().unwrap();
+}
+
+fn start(device: &mut Device) {
+    let carrier = device.carrier();
+    device.engine.set_up(&mut device.space, &carrier).unwrap();
+}
+
+/// How many notes have this in their text.
+fn with(device: &Device, text: &str) -> usize {
+    let all = texts(device);
+    all.iter().filter(|(_, body)| body.contains(text)).count()
+}
+
+#[test]
+fn what_nobody_touched_since_stays_erased() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    // Written here, and seen there before it was erased.
+    phone.write(&plan, "One. Two. Three.");
+    settle(&mut mac, &mut phone);
+    stop(&mut phone);
+    // Twice, with nothing taken in between.
+    start(&mut phone);
+    stop(&mut phone);
+    erase(&mut mac, &plan);
+    mac.sync();
+    mirror(&mac, &phone);
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+    assert_eq!(phone.space.history(&plan).unwrap().len(), 0);
+}
+
+#[test]
+fn a_note_that_changed_elsewhere_and_was_erased_stays_erased_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    mac.write(&plan, "One. Two. Three.");
+    mac.sync();
+    erase(&mut mac, &plan);
+    mac.sync();
+    mirror(&mac, &phone);
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+}
+
+/// The purge arrives long after sync started again, from someone who was away all the time.
+#[test]
+fn a_late_purge_meets_what_was_written_before_sync_started_again() {
+    for off in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut mac, mut phone, plan) = two(dir.path());
+        if !off {
+            phone.write(&plan, "One. Two. A WEEK OF WORK");
+            phone.sync();
+        }
+        stop(&mut phone);
+        if off {
+            phone.write(&plan, "One. Two. A WEEK OF WORK");
+        }
+        start(&mut phone);
+        phone.sync();
+        erase(&mut mac, &plan);
+        mac.sync();
+        mirror(&mac, &phone);
+        settle(&mut mac, &mut phone);
+        assert_eq!(
+            with(&phone, "A WEEK OF WORK"),
+            1,
+            "written while off: {off}"
+        );
+        assert_eq!(with(&mac, "A WEEK OF WORK"), 0);
+    }
+}
+
+#[test]
+fn a_purge_meets_an_edit_in_a_note_deleted_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    phone.write(&plan, "One. Two. A WEEK OF WORK");
+    let ada = Provenance::person("Ada");
+    phone.space.delete_node(&plan, &ada).unwrap();
+    erase(&mut mac, &plan);
+    mac.sync();
+    mirror(&mac, &phone);
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!(with(&phone, "A WEEK OF WORK"), 1);
+}
+
+#[test]
+fn what_this_device_erases_itself_is_erased() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    phone.write(&plan, "One. Two. Three.");
+    start(&mut phone);
+    phone.sync();
+    mirror(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    erase(&mut phone, &plan);
+    phone.sync();
+    mirror(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+}
+
+#[test]
+fn a_note_deleted_by_who_gives_way_comes_back_if_it_changed_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    mac.change_key();
+    phone.change_key();
+    let ada = Provenance::person("Ada");
+    phone.space.delete_node(&plan, &ada).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    mac.write(&plan, "One. Two. Three.");
+    mac.sync();
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "Three"), with(&phone, "Three")), (1, 1));
+}

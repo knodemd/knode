@@ -608,7 +608,10 @@ impl Replica<'_> {
                 if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? && !purge {
                     return Ok(None);
                 }
-                if purge && let Some(held) = value.as_deref().and_then(Held::parse) {
+                if purge
+                    && !self.is_purged(id)?
+                    && let Some(held) = value.as_deref().and_then(Held::parse)
+                {
                     self.keep_unseen(id, &held.v, bodies)?;
                 }
                 let changed = self
@@ -736,6 +739,10 @@ impl Replica<'_> {
         let Some(seen) = purged["seen"].as_array() else {
             return Ok(());
         };
+        let versions: Vec<&str> = seen.iter().filter_map(Value::as_str).collect();
+        if self.meet_purge(id, &versions, bodies)? {
+            return Ok(());
+        }
         let own: Vec<(Vec<u8>, String)> = {
             let mut stmt = self.tx.prepare_cached(
                 "SELECT doc, own FROM sync_docs WHERE node_id = ?1 AND own IS NOT NULL
@@ -745,8 +752,7 @@ impl Replica<'_> {
             rows.collect::<rusqlite::Result<_>>()?
         };
         for (doc, last) in own {
-            let mut seen = seen.iter().filter_map(Value::as_str);
-            if seen.any(|seen| bodies.has_seen(seen, &last)) {
+            if versions.iter().any(|seen| bodies.has_seen(seen, &last)) {
                 continue;
             }
             let state = in_state(&self.tx, Entity::Node, id)?;

@@ -68,12 +68,17 @@ impl Replica<'_> {
                 self.set_applied(&device.clone(), *seq)?;
             }
         }
-        for kept in std::mem::take(&mut self.kept) {
-            self.write_kept(kept)?;
-        }
+        self.write_all_kept()?;
         store::mark_seen(&self.tx)?;
         self.tx.execute_batch("RELEASE apply")?;
         Ok(true)
+    }
+
+    pub(super) fn write_all_kept(&mut self) -> Result<()> {
+        for kept in std::mem::take(&mut self.kept) {
+            self.write_kept(kept)?;
+        }
+        Ok(())
     }
 
     /// Makes a note of what a purge had not seen. It is in the tables and not in the state, so it

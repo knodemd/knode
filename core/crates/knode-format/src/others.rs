@@ -30,7 +30,7 @@ pub enum FolderCapture {
     Since(Timestamp),
 }
 
-fn get(conn: &Connection, key: &str) -> Result<Option<String>> {
+pub(crate) fn get(conn: &Connection, key: &str) -> Result<Option<String>> {
     let sql = "SELECT value FROM settings WHERE key = ?1";
     let found = conn.prepare_cached(sql)?.query_row([key], |r| r.get(0));
     Ok(found.optional()?)
@@ -83,7 +83,7 @@ pub(crate) fn folder_capture(conn: &Connection, id: &str) -> Result<Option<Folde
 }
 
 /// Present from before sync stops in a space to start again at once, until it has.
-const AGAIN: &str = "sync.again";
+pub(crate) const AGAIN: &str = "sync.again";
 
 impl Space {
     /// Whether sync stopped in the middle of starting again.
