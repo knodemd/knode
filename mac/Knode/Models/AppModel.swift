@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 import Observation
 
 /// A sheet over the main window.
@@ -351,9 +352,8 @@ final class AppModel {
             errorMessage = SpaceStoreError.invalid("a space needs a name").localizedDescription
             return
         }
-        // A file name cannot hold `/` or `:`; the space keeps the name as typed.
-        let fileName = name.replacing("/", with: "-").replacing(":", with: "-")
-        let url = folder.appending(path: "\(fileName).knode", directoryHint: .isDirectory)
+        // The space keeps the name as typed, also what a file name cannot hold.
+        let url = folder.appending(path: KnodeCore.packageName(name: name), directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {

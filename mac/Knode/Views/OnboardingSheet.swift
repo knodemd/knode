@@ -1,4 +1,5 @@
 import AppKit
+import KnodeCore
 import SwiftUI
 
 /// The tutorial edits a core-generated proposal; all import/archive validation stays in Rust.
@@ -89,7 +90,7 @@ struct OnboardingSheet: View {
     }
     private var destination: URL {
         (destinationFolder ?? model.settings.spacesFolder)
-            .appending(path: name.replacing("/", with: "-").replacing(":", with: "-") + ".knode")
+            .appending(path: KnodeCore.packageName(name: name))
     }
     private var included: Int { plan.documents.filter(\.include).count }
     private var matchingDocuments: [Int] {
