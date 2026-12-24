@@ -346,7 +346,7 @@ struct InviteView: View {
                 Picker("The link works for", selection: $days) {
                     ForEach([1, 7, 30], id: \.self) { Text("\($0) days").tag($0) }
                 }
-            }
+            } footer: { Text("They will see everything in the space, also what was written before. With other software they could also recover notes erased for good.") }
             if problem != nil { Section { ProblemRow(problem: problem) } }
         }
         .bottomButton {

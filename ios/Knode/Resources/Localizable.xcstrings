@@ -6076,6 +6076,16 @@
         }
       },
       "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
+    },
+    "They will see everything in the space, also what was written before. With other software they could also recover notes erased for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verá todo lo que hay en el espacio, también lo escrito antes. Con otro programa también podría recuperar notas borradas para siempre."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

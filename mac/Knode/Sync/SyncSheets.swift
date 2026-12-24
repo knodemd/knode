@@ -398,7 +398,7 @@ struct InviteSheet: View {
                 }
             } else {
                 KSheetHeader(title: String(localized: "Invite someone"),
-                             message: String(localized: "They will see everything in the space, also what was written before."))
+                             message: String(localized: "They will see everything in the space, also what was written before. With other software they could also recover notes erased for good."))
                 SyncField(String(localized: "What they may do"), detail: role.detail) {
                     KSegmented(selection: $role, options: team.mine.gives.map { KOption($0, $0.title) })
                 }
