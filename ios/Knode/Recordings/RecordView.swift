@@ -79,6 +79,7 @@ private struct RecordingSetup: View {
             } footer: {
                 if kind == .meeting { Text("For people in the same room. Ask everyone before you start.") }
             }
+            if !model.recorder.stuck.isEmpty { StuckRecordings(recorder: model.recorder) }
             Section {
                 TextField(defaultTitle, text: $title)
                 Picker("Space", selection: $space) {
@@ -138,6 +139,34 @@ private struct RecordingSetup: View {
     }
 }
 
+/// The recordings that could not go into a space, with their sound to share or delete.
+private struct StuckRecordings: View {
+    var recorder: RecordingModel
+    @State private var deleting: RecordingModel.Stuck?
+
+    var body: some View {
+        Section {
+            ForEach(recorder.stuck) { recording in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(recording.title).font(KFont.text(.body, .medium))
+                    Text(recording.reason).kMeta()
+                    HStack(spacing: 20) {
+                        ShareLink(item: recording.file) { Text("Share") }
+                        Button("Try Again") { Task { await recorder.recoverInterrupted() } }
+                        Button("Delete", role: .destructive) { deleting = recording }.foregroundStyle(Color.kDanger)
+                    }
+                    .font(KFont.text(.subheadline, .semibold))
+                    .buttonStyle(.borderless)
+                }
+                .padding(.vertical, 4)
+            }
+        } header: { Text("Not saved into a space") }
+        .confirmationDialog("Delete this recording?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible, presenting: deleting) { recording in
+            Button("Delete", role: .destructive) { recorder.delete(recording) }
+        } message: { _ in Text("Its sound is not kept anywhere else.") }
+    }
+}
+
 private struct LiveRecording: View {
     var recorder: RecordingModel
     @Environment(AppModel.self) private var model
@@ -150,7 +179,7 @@ private struct LiveRecording: View {
                 Circle().fill(Color.kDanger).frame(width: 10, height: 10).opacity(recorder.phase == .recording ? 1 : 0.3)
                 Text(status)
             }
-            .kLabel(14)
+            .font(KFont.text(.body, .medium))
             Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond))
                 .font(KFont.display(56))
                 .monospacedDigit()
@@ -201,7 +230,7 @@ private struct LiveRecording: View {
 
     private func round(_ glyph: KGlyph, _ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(glyph: glyph).frame(width: 56, height: 56).background(Color.kPanel, in: .circle).overlay { Circle().stroke(Color.kLine) }
+            Glyph(glyph).frame(width: 60, height: 60).background(Color.kPanel, in: .circle).overlay { Circle().stroke(Color.kLine) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -229,7 +258,7 @@ private struct LevelMeter: View {
                 let lit = max(1, Int((Float(rows) * level).rounded()))
                 for row in 0..<rows where abs(row - rows / 2) <= lit / 2 {
                     let rect = CGRect(x: CGFloat(column) * step, y: size.height / 2 + CGFloat(row - rows / 2) * step - cell / 2, width: cell, height: cell)
-                    context.fill(Path(rect), with: .color(level > 0.02 ? .kIndigo : .kLine))
+                    context.fill(Path(rect), with: .color(level > 0.02 ? .kBrand : .kLine))
                 }
             }
         }
@@ -249,28 +278,27 @@ struct RecordingBar: View {
         if recorder.isRecording {
             Button { model.sheet = .record } label: {
                 HStack(spacing: 10) {
-                    Circle().fill(.white).frame(width: 8, height: 8).opacity(recorder.phase == .recording ? 1 : 0.4)
+                    Circle().fill(Color.kOnRecording).frame(width: 8, height: 8).opacity(recorder.phase == .recording ? 1 : 0.4)
                     Text(recorder.phase == .paused ? "Recording paused" : "Recording")
                     Spacer()
                     Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond)).monospacedDigit()
                 }
-                .kLabel(14)
-                .foregroundStyle(.white)
+                .font(KFont.text(.subheadline, .semibold))
+                .foregroundStyle(Color.kOnRecording)
                 .padding(.horizontal, 20)
                 .frame(minHeight: 44)
-                .background(Color(light: 0xB42318, dark: 0xB42318))
+                .background(Color.kRecording)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the recording")
         } else if let job = recorder.transcribing {
             HStack(spacing: 10) {
-                ProgressView(value: job.progress).tint(Color.kIndigo).frame(width: 80)
+                ProgressView(value: job.progress).tint(Color.kBrand).frame(width: 80)
                 Text("Writing down what was said")
                 Spacer()
             }
-            .kLabel(13)
-            .foregroundStyle(Color.kMuted)
+            .kMeta(.subheadline)
             .padding(.horizontal, 20)
             .frame(minHeight: 32)
             .accessibilityElement(children: .combine)

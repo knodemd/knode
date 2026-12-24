@@ -22,7 +22,7 @@ struct SidebarView: View {
                     NavigationLink(value: ListSection.project(id: item.project.id, title: item.project.node.title)) {
                         Label {
                             Text(item.project.node.title).lineLimit(1)
-                        } icon: { Image(glyph: .folder, points: 17.5) }
+                        } icon: { Glyph(.folder, points: 17.5) }
                             .badge(Int(item.project.notes))
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
@@ -35,7 +35,7 @@ struct SidebarView: View {
                 Section {
                     ForEach(tags) { tag in
                         NavigationLink(value: ListSection.tag(tag.tag)) {
-                            Label { Text(tag.tag).lineLimit(1) } icon: { Image(glyph: .tag, points: 17.5) }
+                            Label { Text(tag.tag).lineLimit(1) } icon: { Glyph(.tag, points: 17.5) }
                                 .badge(Int(tag.nodes))
                         }
                         .marked(model.section == .tag(tag.tag))
@@ -46,9 +46,9 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(Color.kBackground)
-        .navigationTitle(model.space.name)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { SpaceMenu() }
+            ToolbarItem(placement: .topBarLeading) { SpaceMenu() }
         }
         .safeAreaInset(edge: .bottom) { SyncFootnote().padding(.bottom, 8) }
         .task(id: model.revision) { await load() }
@@ -131,7 +131,14 @@ struct SpaceMenu: View {
             Divider()
             Button { model.sheet = .settings } label: { KLabel("Settings", glyph: .settings) }
         } label: {
-            SpaceIconView(icon: model.space.icon)
+            // Its name, so it says where you are and that there may be others.
+            HStack(spacing: 6) {
+                if let icon = model.space.icon { Text(icon).accessibilityHidden(true) }
+                Text(model.space.name).font(KFont.text(.body, .semibold)).lineLimit(1).truncationMode(.tail).frame(maxWidth: 180)
+                Image(glyph: .down, points: 12).foregroundStyle(Color.kMuted)
+            }
+            .fixedSize()
+            .padding(.horizontal, 4)
         }
         .accessibilityLabel("Space: \(model.space.name)")
         .accessibilityHint("Switches space and opens the settings")
@@ -146,11 +153,10 @@ struct SyncFootnote: View {
     var body: some View {
         let status = model.sync.status(of: model.space.id)
         HStack(spacing: 8) {
-            Image(glyph: status.glyph, points: 14).accessibilityHidden(true)
+            Glyph(status.glyph, points: 14).accessibilityHidden(true)
             Text(status.title)
         }
-        .kLabel(12)
-        .foregroundStyle(Color.kMuted)
+        .kMeta()
         .accessibilityElement(children: .combine)
     }
 }

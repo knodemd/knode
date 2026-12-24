@@ -38,6 +38,8 @@ targetTemplates:
   Common:
     sources:
       - path: Shared
+      - path: Theme
+        includes: [Theme.swift]
       - path: ../mac/Knode/DesignSystem/KIcon.swift
         group: FromMac
       - path: ../mac/Knode/Media/PhotoReader.swift
@@ -86,10 +88,12 @@ targets:
         group: FromMac
       - path: ../mac/Knode/Recordings/FoundationModelsSummarizer.swift
         group: FromMac
+      - path: Theme/Theme.xcassets
+      # The icon of the app, from the brand. The only place that names it.
       - path: "../brand/07 App Icon/macOS/AppIcon.icon"
         type: file
         buildPhase: resources
-        group: Resources
+        group: Theme
     dependencies:
       - target: KnodeShare
     info:

@@ -28,7 +28,7 @@ struct SettingsView: View {
                                 SpaceIconView(icon: space.icon)
                                 Text(space.name)
                                 Spacer()
-                                if space.id == model.space.id { Text("Open now").kLabel(12).foregroundStyle(Color.kMuted) }
+                                if space.id == model.space.id { Text("Open now").kMeta() }
                             }
                         }
                     }
@@ -64,7 +64,7 @@ struct SyncView: View {
         KForm {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Image(glyph: status.glyph, points: 35).foregroundStyle(Color.kIndigo).accessibilityHidden(true)
+                    Glyph(status.glyph, points: 35).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                     Text(status.title).font(KFont.text(.title3, .semibold))
                     Text(explanation(status)).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted)
                 }
@@ -108,8 +108,8 @@ struct SpaceSettingsView: View {
             if let size { Section { LabeledContent("Size on this device", value: size.formatted(.byteCount(style: .file))) } }
             if model.spaces.count > 1 {
                 Section {
-                    Button("Delete Space…", role: .destructive) { removing = true }
-                } footer: { Text("Deletes every note and file in it from this device.") }
+                    Button("Delete Space…", role: .destructive) { removing = true }.disabled(isRecordingHere)
+                } footer: { Text(isRecordingHere ? "A recording is going into this space. Stop it first." : "Deletes every note and file in it from this device.") }
             }
         }
         .navigationTitle(space.name)
@@ -132,6 +132,8 @@ struct SpaceSettingsView: View {
             }
         } message: { Text("This can't be undone.") }
     }
+
+    private var isRecordingHere: Bool { model.recorder.isBusy(with: space.id) }
 
     private func rename() {
         let name = name
@@ -216,7 +218,7 @@ struct WelcomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                KIcon(.knode, points: 56, color: .kIndigo).accessibilityHidden(true)
+                Glyph(.knode, points: 56).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                 Text("One memory for you and your AI").font(KFont.text(.largeTitle, .semibold)).tracking(-0.6)
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 22) {
@@ -251,7 +253,7 @@ struct WelcomeView: View {
 
     private func point(_ glyph: KGlyph, _ title: LocalizedStringKey, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(glyph: glyph, points: 24.5).foregroundStyle(Color.kIndigo).frame(width: 28).accessibilityHidden(true)
+            Glyph(glyph, points: 24.5).foregroundStyle(Color.kBrand).frame(width: 28).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(KFont.text(.body, .semibold))
                 Text(text).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted)

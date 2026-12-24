@@ -24,6 +24,10 @@ struct Saver: Sendable {
         var nodes: [Node.ID] = []
         /// Why each item left out was left out, for people.
         var refused: [String] = []
+        /// The items left out, to try again.
+        var failed: [IncomingItem] = []
+        /// What the person wrote is in the space.
+        var savedComment = false
     }
 
     enum Media { case photo, recording, other }
@@ -64,35 +68,39 @@ struct Saver: Sendable {
         if !texts.isEmpty || !links.isEmpty || !files.isEmpty || (media.isEmpty && !comment.isEmpty) {
             do {
                 let id = try await saveNote(title: title, comment: comment, texts: texts, links: links, files: files, project: project, refused: &report.refused)
-                report.nodes.append(id)
+                report.nodes.append(id.node)
+                report.failed += id.failed.map(IncomingItem.file)
                 comment = ""
             } catch {
                 report.refused.append(error.localizedDescription)
+                report.failed += texts.map(IncomingItem.text) + links.map { IncomingItem.link($0.url, title: $0.title) } + files.map(IncomingItem.file)
             }
         }
-        for (index, (url, kind)) in media.enumerated() {
+        for (url, kind) in media {
             do {
                 let own = media.count == 1 && report.nodes.isEmpty ? title : ""
                 let id = switch kind {
                 case .photo: try await savePhoto(url, title: own, project: project)
                 default: try await saveRecording(url, title: own, project: project)
                 }
-                if index == 0, !comment.isEmpty {
-                    let body = try await store.node(id).body
-                    try await store.update(id, body: comment + "\n\n" + body)
-                }
                 report.nodes.append(id)
+                // On the first one that is saved. If it cannot be written there, the next takes it.
+                if !comment.isEmpty, let body = try? await store.node(id).body,
+                   (try? await store.update(id, body: comment + "\n\n" + body)) != nil { comment = "" }
             } catch {
                 report.refused.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                report.failed.append(.file(url))
             }
         }
+        report.savedComment = comment.isEmpty
         return report
     }
 
     private func saveNote(
         title: String, comment: String, texts: [String], links: [(url: URL, title: String?)], files: [URL],
         project: Node.ID?, refused: inout [String]
-    ) async throws -> Node.ID {
+    ) async throws -> (node: Node.ID, failed: [URL]) {
+        var failed: [URL] = []
         var parts = comment.isEmpty ? [] : [comment]
         parts += texts
         parts += links.map { link in
@@ -109,11 +117,15 @@ struct Saver: Sendable {
                 parts.append("![[\(attached.name)]]")
             } catch {
                 refused.append("\(file.lastPathComponent): \(error.localizedDescription)")
+                failed.append(file)
             }
         }
-        if !files.isEmpty { try await store.update(node.id, body: parts.joined(separator: "\n\n")) }
-        if let project { try await store.addToProject(node.id, project: project) }
-        return node.id
+        // The note is there: what fails from here on is said, and never saves it a second time.
+        do {
+            if !files.isEmpty { try await store.update(node.id, body: parts.joined(separator: "\n\n")) }
+            if let project { try await store.addToProject(node.id, project: project) }
+        } catch { refused.append(error.localizedDescription) }
+        return (node.id, failed)
     }
 
     func savePhoto(_ url: URL, title: String = "", project: Node.ID? = nil) async throws -> Node.ID {
@@ -135,7 +147,7 @@ struct Saver: Sendable {
         defer { if original != nil { try? FileManager.default.removeItem(at: audio) } }
         if try Self.size(of: url) > Self.maxFileSize {
             // Too large to keep whole: its sound is kept, and what is said in it.
-            audio = try await AudioFiles.exportM4A(url)
+            audio = try await AudioFiles.compact(url, under: Self.maxFileSize)
             original = url.lastPathComponent
             try Self.checkSize(of: audio)
         }
@@ -183,13 +195,69 @@ struct Saver: Sendable {
 }
 
 enum AudioFiles {
-    /// The sound of an audio or video file as an `.m4a`, in a temporary file the caller removes.
-    static func exportM4A(_ url: URL) async throws -> URL {
-        let output = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
-        guard let session = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPresetAppleM4A) else {
-            throw StoreError.other(url.lastPathComponent)
+    /// The sound of a file as an `.m4a` smaller than `limit`, in a temporary file the caller removes.
+    /// AAC, which is what this app records, is kept as it is; the rest, and what is still too
+    /// large, is written again at the best rate that fits.
+    static func compact(_ url: URL, under limit: Int) async throws -> URL {
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A] {
+            guard let file = try? await export(url, preset: preset) else { continue }
+            if (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap({ $0 }) ?? .max <= limit { return file }
+            try? FileManager.default.removeItem(at: file)
         }
-        try await session.export(to: output, as: .m4a)
+        let seconds = try await AVURLAsset(url: url).load(.duration).seconds
+        // Speech stays clear from 12 kbit/s up; the container takes some room of its own.
+        let rate = max(12_000, min(48_000, Int(Double(limit - 65_536) * 8 * 0.9 / max(seconds, 1))))
+        return try await speech(url, bitRate: rate)
+    }
+
+    /// Mono AAC at 16 kHz, a buffer at a time.
+    static func speech(_ url: URL, bitRate: Int) async throws -> URL {
+        let output = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
+        do {
+            try await Task.detached {
+                let asset = AVURLAsset(url: url)
+                guard let track = try await asset.loadTracks(withMediaType: .audio).first else { throw StoreError.other(url.lastPathComponent) }
+                let reader = try AVAssetReader(asset: asset)
+                let source = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
+                ])
+                reader.add(source)
+                guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true) else { throw StoreError.other(url.lastPathComponent) }
+                let file = try AVAudioFile(forWriting: output, settings: [
+                    AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: bitRate,
+                ], commonFormat: .pcmFormatInt16, interleaved: true)
+                defer { file.close() }
+                guard reader.startReading() else { throw reader.error ?? StoreError.other(url.lastPathComponent) }
+                while let sample = source.copyNextSampleBuffer() {
+                    let frames = AVAudioFrameCount(CMSampleBufferGetNumSamples(sample))
+                    guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { continue }
+                    buffer.frameLength = frames
+                    guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList) == noErr else { continue }
+                    try file.write(from: buffer)
+                }
+                if reader.status == .failed { throw reader.error ?? StoreError.other(url.lastPathComponent) }
+            }.value
+        } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
         return output
     }
+
+    /// The sound of an audio or video file as an `.m4a`, in a temporary file the caller removes.
+    static func exportM4A(_ url: URL) async throws -> URL { try await export(url, preset: AVAssetExportPresetAppleM4A) }
+
+    private static func export(_ url: URL, preset: String) async throws -> URL {
+        let output = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).m4a")
+        guard let session = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: preset) else {
+            throw StoreError.other(url.lastPathComponent)
+        }
+        do { try await session.export(to: output, as: .m4a) } catch {
+            try? FileManager.default.removeItem(at: output)
+            throw error
+        }
+        return output
+    }
+
 }

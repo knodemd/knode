@@ -49,6 +49,23 @@ final class MainPathTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
     }
 
+    /// Reading and writing are one tap apart, and links still open their note.
+    @MainActor func testATapOnTheTextStartsWritingThere() {
+        let app = launch("-knode-welcomed", "-knode-demo", "-knode-open", "Note G")
+        let link = app.links["Bernoulli"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Bernoulli numbers"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.textViews["body"].exists)
+        app.navigationBars.buttons["Back"].firstMatch.tap()
+
+        app.staticTexts["The table"].firstMatch.tap()
+        let body = app.textViews["body"]
+        XCTAssertTrue(body.waitForExistence(timeout: 5))
+        app.typeText(" of steps")
+        XCTAssertTrue((body.value as? String)?.contains("## The table of steps\n") == true)
+    }
+
     @MainActor func testTheFirstLaunchWelcomes() {
         let app = launch()
         XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 10))

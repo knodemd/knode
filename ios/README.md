@@ -32,14 +32,17 @@ xcodebuild -project Knode.xcodeproj -scheme Knode \
 
 `KnodeTests` runs the stores over the real core, in folders of its own. `KnodeUITests` follows the
 main path: write a note, find it, change it, delete it, take that back; and shares a photo
-from Photos with the app closed. Debug builds take launch
+from Photos with the app closed. `FailureTests` is about what goes wrong on a phone: suspended apps,
+saves that fail, calls, spaces deleted meanwhile. Two of them record, so allow the microphone first:
+`xcrun simctl privacy <device> grant microphone md.knode.Knode`. Debug builds take launch
 arguments for a library of their own and example notes: see `Knode/App/DebugLibrary.swift`.
 
 ## How it is made
 
 | Folder | What is in it |
 |---|---|
-| `Shared/` | What the app and the share extension have in common: `SpaceStore` over the core, `SpaceLibrary` (the spaces in the app group), `Saver` (what comes from outside), the design system |
+| `Theme/` | How it looks: `Theme.swift` has every colour and typeface, `Theme.xcassets` the two colours iOS reads before any code runs. A rebrand is here and in the lines of `project.yml` that name the icon and the fonts |
+| `Shared/` | What the app and the share extension have in common: `SpaceStore` over the core, `SpaceLibrary` (the spaces in the app group), `Saver` (what comes from outside), the components |
 | `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Sync/` the seam for sync |
 | `KnodeShare/` | The share extension. It writes into the space itself, with the app closed |
 | `scripts/build-xcframework.sh` | Builds the core for devices and the simulator, without its `desktop` feature |
@@ -50,11 +53,19 @@ arguments for a library of their own and example notes: see `Knode/App/DebugLibr
 - **A few files come from the Mac app** as they are (`FromMac` in the project): the Markdown reader,
   the icons, the photo reader and the transcriber. Change them there, for both.
 - **Spaces** live in the app group `group.md.knode`, so the share sheet can write to them. iOS ends
-  an app that is suspended while it holds a lock on such a file, so the app lets go of its spaces
-  when it leaves the screen (`SpaceStore.release()`).
+  an app that is suspended while it holds a lock on such a file, and an open connection is one. So
+  every store goes through the `SpaceGate` of its library: when the app leaves the screen the gate
+  closes the spaces, and calls wait until it opens again. The share extension does the same.
+- **What a person writes** goes to a file (`UnsavedNotes`) before each save, and leaves it when the
+  space has it: a save that fails is said, kept and tried again, after a new start too. A save says
+  what text it started from, and the core merges it with what was written to the note meanwhile
+  (`update_node_from`), such as the link to a transcript.
 - **Sync** plugs in at `SyncProvider` (`Knode/Sync/SyncStatus.swift`). Today it is `LocalOnlySync`.
 - **Recordings** start only when the person says so, after an explanation about consent, with a red
   bar over every screen. The sound file can be read up to its last second, so a crash loses nothing.
+  Whether it records is read from the file growing, not from the clock of the recorder. One that
+  cannot go into a space is listed under Record, to share, try again or delete.
   What this device cannot transcribe stays pending for the Mac.
 - **Text** is in `Resources/Localizable.xcstrings`. After adding some, build and run
   `scripts/strings.sh`: it adds the new keys and lists what has no Spanish yet.
+- **Privacy** for the App Store is in `Shared/PrivacyInfo.xcprivacy`, copied into both targets.

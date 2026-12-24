@@ -13,6 +13,8 @@ struct NoteEditor: View {
     @State private var photographing = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var suggestions: [SearchHit] = []
+    @State private var pictures: [String: UIImage] = [:]
+    @ScaledMetric private var key = 44
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,7 +35,10 @@ struct NoteEditor: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
-            MarkdownTextView(text: $note.body, controller: editor) { files in attach(files) }
+            MarkdownTextView(
+                text: note.body, pictures: pictures, controller: editor,
+                onType: { note.type($0, over: $1) }, onComposing: { note.isComposing = $0 }, onFiles: attach
+            )
                 .overlay(alignment: .topLeading) {
                     if note.body.isEmpty {
                         Text("Write in Markdown…").foregroundStyle(Color.kMuted).padding(.top, 8).padding(.leading, 20).allowsHitTesting(false)
@@ -63,8 +68,9 @@ struct NoteEditor: View {
         }
         .task {
             // A new note starts at its title; one that has it, at its text.
-            if note.title.isEmpty { titleFocused = true } else { editor.focus() }
+            if let place = note.editFrom { note.editFrom = nil; editor.focus(at: place) } else if note.title.isEmpty { titleFocused = true } else { editor.focus() }
         }
+        .task(id: note.attachments) { await loadPictures() }
         .task(id: editor.linkQuery) {
             guard let query = editor.linkQuery, !query.isEmpty else { suggestions = []; return }
             let found = (try? await note.store.search(query, limit: 8)) ?? []
@@ -73,17 +79,28 @@ struct NoteEditor: View {
     }
 
     @ViewBuilder private var bar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        // As wide as its buttons, in the middle; it scrolls only where they do not fit.
+        ViewThatFits(in: .horizontal) {
+            keys
+            ScrollView(.horizontal, showsIndicators: false) { keys }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .glassEffect(.regular, in: .capsule)
+        .clipShape(.capsule)
+        .buttonStyle(.plain)
+    }
+
+    private var keys: some View {
             HStack(spacing: 2) {
                 if editor.linkQuery != nil {
                     ForEach(suggestions, id: \.node.id) { hit in
                         Button { editor.completeLink(hit.node.title) } label: {
-                            Label { Text(hit.node.title).font(KFont.text(.subheadline, .medium)).lineLimit(1) } icon: { Image(glyph: .link, points: 14) }
-                                .padding(.horizontal, 14).frame(height: 44)
+                            Label { Text(hit.node.title).font(KFont.text(.subheadline, .medium)).lineLimit(1) } icon: { Glyph(.link, points: 14) }
+                                .padding(.horizontal, 14).frame(height: key)
                         }
                     }
                     if suggestions.isEmpty {
-                        Text("Type the title of a note to link it").font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).padding(.horizontal, 14).frame(height: 44)
+                        Text("Type the title of a note to link it").font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).padding(.horizontal, 14).frame(height: key)
                     }
                 } else {
                     button("Heading", .heading) { editor.line("## ") }
@@ -97,7 +114,7 @@ struct NoteEditor: View {
                             Button { photographing = true } label: { KLabel("Take Photo", glyph: .focus) }
                         }
                         Button { importing = true } label: { KLabel("File", glyph: .file) }
-                    } label: { Image(glyph: .attach).frame(width: 48, height: 44).contentShape(.rect) }
+                    } label: { Glyph(.attach).frame(width: key + 4, height: key).contentShape(.rect) }
                         .accessibilityLabel("Attach")
                     if editor.isFocused || titleFocused {
                         button("Hide keyboard", .down) { titleFocused = false; editor.endEditing() }
@@ -105,17 +122,20 @@ struct NoteEditor: View {
                 }
             }
             .padding(.horizontal, 6)
+    }
+
+    private func loadPictures() async {
+        var found: [String: UIImage] = [:]
+        for attachment in note.attachments where attachment.mediaType.hasPrefix("image/") {
+            if let picture = pictures[attachment.name] { found[attachment.name] = picture; continue }
+            guard let file = try? await note.store.file(of: attachment) else { continue }
+            found[attachment.name] = await Task.detached { Thumbnail.of(file, pixels: 1_400, scale: 2) }.value
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .fixedSize(horizontal: false, vertical: true)
-        .glassEffect(.regular, in: .capsule)
-        .clipShape(.capsule)
-        .frame(maxWidth: 460)
-        .buttonStyle(.plain)
+        if !Task.isCancelled, found != pictures { pictures = found }
     }
 
     private func button(_ title: LocalizedStringKey, _ glyph: KGlyph, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(glyph: glyph).frame(width: 48, height: 44).contentShape(.rect) }
+        Button(action: action) { Glyph(glyph).frame(width: key + 4, height: key).contentShape(.rect) }
             .accessibilityLabel(title)
     }
 

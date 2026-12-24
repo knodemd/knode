@@ -25,7 +25,7 @@ struct KnodeApp: App {
             }
             .knodeStyle()
             .task { await launch.start() }
-            .onOpenURL { url in Task { await launch.model?.open(url) } }
+            .onOpenURL { launch.open($0) }
         }
         .onChange(of: phase) { _, phase in
             guard let model = launch.model else { return }
@@ -45,10 +45,25 @@ struct KnodeApp: App {
 final class Launch {
     var model: AppModel?
     var error: String?
+    /// The link that started the app, opened once the library is.
+    @ObservationIgnored private var link: URL?
+
+    func open(_ url: URL) {
+        guard let model else { link = url; return }
+        Task { await model.open(url) }
+    }
+
+    /// Copies made for the app that nothing uses any more, of files deleted since among them.
+    private static func removeCopies() {
+        for name in ["Picked", "Attachments"] {
+            try? FileManager.default.removeItem(at: .temporaryDirectory.appending(path: name, directoryHint: .isDirectory))
+        }
+    }
 
     func start() async {
         guard model == nil else { return }
         error = nil
+        Self.removeCopies()
         do {
             #if DEBUG
             let library = try DebugLibrary.make() ?? SpaceLibrary.shared()
@@ -60,7 +75,8 @@ final class Launch {
             await DebugLibrary.arrange(model)
             #endif
             self.model = model
-            await model.becomeActive()
+            if let link { self.link = nil; await model.open(link) }
+            if UIApplication.shared.applicationState == .background { model.enterBackground() } else { await model.becomeActive() }
         } catch {
             self.error = error.localizedDescription
         }
@@ -71,9 +87,9 @@ final class Launch {
 enum Appearance {
     @MainActor static func apply() {
         let bar = UINavigationBar.appearance()
-        bar.largeTitleTextAttributes = [.font: KFont.ui("KnodeBlock-Regular", 30, .largeTitle), .foregroundColor: UIColor(Color.kText)]
-        bar.titleTextAttributes = [.font: KFont.ui("Geist-SemiBold", 17, .headline), .foregroundColor: UIColor(Color.kText)]
-        UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = KFont.ui("Geist-Regular", 17, .body)
+        bar.largeTitleTextAttributes = [.font: KFont.ui(Theme.Typeface.display, 30, .largeTitle), .foregroundColor: UIColor(Color.kText)]
+        bar.titleTextAttributes = [.font: KFont.ui(Theme.Typeface.text(.semibold), 17, .headline), .foregroundColor: UIColor(Color.kText)]
+        UITextField.appearance(whenContainedInInstancesOf: [UISearchBar.self]).font = KFont.ui(Theme.Typeface.text(.regular), 17, .body)
     }
 }
 

@@ -62,11 +62,11 @@ enum DemoNotes {
     private static func image() -> URL? {
         let size = CGSize(width: 1200, height: 640)
         let image = UIGraphicsImageRenderer(size: size).image { context in
-            UIColor(hex: 0x818CF8).setFill()
+            UIColor(Theme.brand).setFill()
             context.fill(CGRect(origin: .zero, size: size))
             for row in 0..<8 {
                 for column in 0..<15 where (row * 7 + column * 3) % 5 < 2 {
-                    UIColor(hex: 0x0B0B14).setFill()
+                    UIColor(Theme.onBrand).setFill()
                     context.fill(CGRect(x: column * 80, y: row * 80, width: 80, height: 80))
                 }
             }

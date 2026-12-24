@@ -6,29 +6,36 @@ import Synchronization
 /// through the Rust core from here.
 ///
 /// The core is synchronous, so its calls run in turn on a queue of their own, never on the main
-/// thread. The space is opened by the first call that needs it and let go by `release()`: iOS ends
-/// an app that is suspended while it holds a lock on a file of its app group, so the app releases
-/// its spaces when it leaves the screen, and the next call opens them again.
+/// thread. The space is opened by the first call that needs it and let go by `release()`. While the
+/// app is suspended its `SpaceGate` keeps every space closed.
 final class SpaceStore: Sendable {
     /// The most rows a list reads.
     static let listLimit: UInt32 = 5_000
     static let searchLimit: UInt32 = 100
 
     let url: URL
-    let author: Provenance
+    /// Who the app writes as, in the provenance of every change.
+    var author: Provenance { Provenance(kind: .person, actor: person.withLock { $0 }, session: nil, source: nil) }
+    private let person: Mutex<String>
+    private let gate: SpaceGate
     private let core = Mutex<KnodeSpace?>(nil)
     private let queue = DispatchQueue(label: "md.knode.core", qos: .userInitiated)
 
-    /// - Parameter person: who the app writes as, in the provenance of every change.
-    init(url: URL, person: String) {
+    init(url: URL, person: String, gate: SpaceGate = SpaceGate()) {
         self.url = url
-        author = Provenance(kind: .person, actor: person, session: nil, source: nil)
+        self.person = Mutex(person)
+        self.gate = gate
+        gate.register(self)
     }
+
+    /// The person changed their name: the same store writes under the new one, so a note that is
+    /// open never keeps a second connection to the space.
+    func setPerson(_ name: String) { person.withLock { $0 = name } }
 
     /// Runs a call into the core off the main thread, with its errors as `StoreError`.
     func run<T: Sendable>(_ work: @escaping @Sendable (KnodeSpace) throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
-            queue.async { [self] in
+            gate.pass(on: queue) { [self] in
                 do {
                     let space = try core.withLock { core in
                         if let core { return core }
@@ -113,10 +120,23 @@ final class SpaceStore: Sendable {
         title.replacing("[", with: "(").replacing("]", with: ")").replacing("|", with: "-")
     }
 
+    /// Writes a body over `base`, the one its writer started from. What was written to the note
+    /// meanwhile, such as the link to a transcript, stays: the core merges the two.
+    func update(_ id: Node.ID, title: String?, body: String, over base: String) async throws -> Node {
+        let author = author
+        let title = title.flatMap(Self.title)
+        return try await run { try $0.updateNodeFrom(id: id, base: base, title: title, body: body, by: author) }
+    }
+
+    /// A title to write, or nil for an empty one: the note keeps the one it has.
+    private static func title(_ title: String) -> String? {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : linkable(title)
+    }
+
     @discardableResult
     func update(_ id: Node.ID, title: String? = nil, body: String? = nil) async throws -> Node {
         let author = author
-        let title = title.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : Self.linkable($0) }
+        let title = title.flatMap(Self.title)
         return try await run { try $0.updateNode(id: id, title: title, body: body, by: author) }
     }
 

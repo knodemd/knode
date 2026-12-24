@@ -39,6 +39,16 @@ final class RecordingModel: NSObject {
     private(set) var transcribing: (id: Node.ID, progress: Double)?
     /// Whether another app, such as a call, stopped it.
     private(set) var wasInterrupted = false
+    /// Recordings that are safe on this device but could not go into a space.
+    private(set) var stuck: [Stuck] = []
+
+    struct Stuck: Identifiable, Equatable {
+        var file: URL
+        var title: String
+        var startedAt: Date
+        var reason: String
+        var id: URL { file }
+    }
 
     static let bars = 40
 
@@ -46,20 +56,33 @@ final class RecordingModel: NSObject {
     @ObservationIgnored weak var app: AppModel?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let transcriber: any Transcriber
+    /// None in the tests, which must not ask for permissions.
+    @ObservationIgnored private let notices: RecordingNotices?
     @ObservationIgnored private var recorder: AVAudioRecorder?
+    /// The size of the file when it last grew, and when that was.
+    @ObservationIgnored private var growth: (bytes: Int, at: ContinuousClock.Instant) = (0, .now)
     @ObservationIgnored private var slip: Slip?
+    /// The space of the recording that is going on or being saved.
+    private var target: String?
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var processing: Task<Void, Never>?
+    @ObservationIgnored private var recovering = false
 
     init(settings: SharedSettings, folder: URL? = nil, transcriber: any Transcriber = SpeechAnalyzerTranscriber()) {
         self.settings = settings
         self.folder = folder ?? URL.applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
         self.transcriber = transcriber
+        notices = folder == nil ? RecordingNotices() : nil
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(servicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     }
 
     var isRecording: Bool { phase == .recording || phase == .paused }
+
+    /// Whether a recording is going into the space with this id: it cannot be deleted now.
+    func isBusy(with space: String) -> Bool { phase != .idle && target == space }
 
     // MARK: Recording
 
@@ -67,9 +90,7 @@ final class RecordingModel: NSObject {
     func start(_ kind: Kind, title: String, in space: SpaceRef, project: Node.ID?) async throws {
         guard phase == .idle, settings.recordingConsent else { return }
         guard await AVAudioApplication.requestRecordPermission() else { throw RecordingError.noPermission }
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
-        try session.setActive(true)
+        try Self.takeMicrophone()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let name = UUID().uuidString
@@ -81,8 +102,15 @@ final class RecordingModel: NSObject {
             AVEncoderBitRateKey: 64_000,
         ])
         recorder.isMeteringEnabled = true
-        guard recorder.record() else { throw RecordingError.cannotRecord }
+        recorder.delegate = self
+        guard recorder.record() else {
+            remove(recorder.url)
+            throw RecordingError.cannotRecord
+        }
         self.recorder = recorder
+        target = space.id
+        growth = (0, .now)
+        notices?.ask()
         self.slip = slip
         self.kind = kind
         spaceName = space.name
@@ -105,6 +133,49 @@ final class RecordingModel: NSObject {
         let level = max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50))
         levels.removeFirst()
         levels.append(level)
+        watch(recorder)
+    }
+
+    private static func takeMicrophone() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
+        try session.setActive(true)
+    }
+
+    /// The clock of a recorder goes on when nothing reaches its file: only the file tells whether
+    /// it records. Once it stops growing the microphone is taken back, and if that does not help
+    /// the recording is saved as it is and the person told.
+    private func watch(_ recorder: AVAudioRecorder) {
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: recorder.url.path(percentEncoded: false))[.size] as? Int) ?? 0
+        if bytes > growth.bytes { growth = (bytes, .now); return }
+        let still = growth.at.duration(to: .now)
+        // A call stops the recorder a moment before it is announced.
+        if still > .seconds(12) || (still > .seconds(3) && !recorder.isRecording) { fail() } else if still > .seconds(4) { reclaim() }
+    }
+
+    /// Something in the app or out of it changed the audio session under the recorder.
+    private func reclaim() {
+        guard phase == .recording, let recorder, AVAudioSession.sharedInstance().category != .playAndRecord else { return }
+        // The recorder takes the new session only from a new start; the file goes on.
+        recorder.pause()
+        try? Self.takeMicrophone()
+        if !recorder.record() { fail() }
+    }
+
+    /// It cannot go on: what there is, is saved, and the person told.
+    private func fail() {
+        guard isRecording else { return }
+        app?.error = String(localized: "The recording stopped, because the microphone or the storage failed. What was recorded until then is saved.")
+        notices?.paused()
+        Task { await stop() }
+    }
+
+    @objc nonisolated private func routeChanged(_ notification: Notification) {
+        Task { @MainActor in reclaim() }
+    }
+
+    @objc nonisolated private func servicesReset(_ notification: Notification) {
+        Task { @MainActor in fail() }
     }
 
     func pause() {
@@ -115,8 +186,13 @@ final class RecordingModel: NSObject {
 
     func resume() {
         guard phase == .paused else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if recorder?.record() == true { phase = .recording; wasInterrupted = false }
+        try? Self.takeMicrophone()
+        if recorder?.record() == true {
+            growth.at = .now
+            phase = .recording
+            wasInterrupted = false
+            notices?.resumed()
+        }
     }
 
     /// A call or Siri takes the microphone: what is recorded stays, and it goes on afterwards when
@@ -128,7 +204,12 @@ final class RecordingModel: NSObject {
         Task { @MainActor in
             switch type {
             case .began:
-                if phase == .recording { pause(); wasInterrupted = true }
+                if phase == .recording {
+                    pause()
+                    wasInterrupted = true
+                    // In front, the screen says it. Going on by itself takes the notice away.
+                    if UIApplication.shared.applicationState != .active { notices?.paused() }
+                }
             case .ended:
                 if wasInterrupted, options.contains(.shouldResume) { resume() }
             @unknown default: break
@@ -151,8 +232,8 @@ final class RecordingModel: NSObject {
             Task { await processPending() }
             return id
         } catch {
-            // The sound stays in the folder: the next launch tries again.
-            app?.show(error)
+            // The sound stays in the folder, and is tried again when the app is opened.
+            keepStuck(file, slip, error)
             return nil
         }
     }
@@ -168,6 +249,7 @@ final class RecordingModel: NSObject {
 
     private func close(_ recorder: AVAudioRecorder) {
         meter?.cancel()
+        recorder.delegate = nil
         recorder.stop()
         self.recorder = nil
         slip = nil
@@ -176,6 +258,7 @@ final class RecordingModel: NSObject {
     }
 
     private func remove(_ file: URL) {
+        stuck.removeAll { $0.file == file }
         try? FileManager.default.removeItem(at: file)
         try? FileManager.default.removeItem(at: file.deletingPathExtension().appendingPathExtension("json"))
     }
@@ -183,11 +266,11 @@ final class RecordingModel: NSObject {
     /// Writes a recording into its space as a node with its sound, still to be turned into text.
     func store(_ file: URL, slip: Slip) async throws -> Node.ID {
         guard let app else { throw StoreError.noContainer }
-        let isOpen = slip.space == app.space.id
-        guard isOpen || app.spaces.contains(where: { $0.id == slip.space }) else { throw StoreError.notFound }
+        // Its space may have been deleted since: then it goes to the one that is open.
         let space = app.spaces.first { $0.id == slip.space } ?? app.space
+        let isOpen = space.id == app.space.id
         let store = isOpen ? app.store : app.library.store(for: space)
-        let sound = (try? await AudioFiles.exportM4A(file)) ?? file
+        let sound = (try? await AudioFiles.compact(file, under: Saver.maxFileSize)) ?? file
         defer { if sound != file { try? FileManager.default.removeItem(at: sound) } }
         // A name of its own in the note.
         let named = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/\(slip.kind == .meeting ? "meeting" : "voice-note").\(sound.pathExtension)")
@@ -199,7 +282,7 @@ final class RecordingModel: NSObject {
             kind: slip.kind == .meeting ? .meeting : .voiceMemo, title: slip.title,
             startedAt: slip.startedAt.unixMilliseconds,
             endedAt: slip.startedAt.addingTimeInterval(seconds.isFinite ? max(seconds, 0) : 0).unixMilliseconds,
-            project: slip.project, audio: [AudioInput(path: named.path(percentEncoded: false), track: .mixed)],
+            project: space.id == slip.space ? slip.project : nil, audio: [AudioInput(path: named.path(percentEncoded: false), track: .mixed)],
             // The same recording saved twice, after a crash, stays one.
             key: "knode-ios:\(file.deletingPathExtension().lastPathComponent)", app: nil,
             summaries: slip.kind == .meeting, original: nil
@@ -213,17 +296,32 @@ final class RecordingModel: NSObject {
 
     /// Saves what a crash or a flat battery left behind.
     func recoverInterrupted() async {
-        guard phase == .idle else { return }
+        guard phase == .idle, !recovering else { return }
+        recovering = true
+        defer { recovering = false }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "aac" {
             let note = file.deletingPathExtension().appendingPathExtension("json")
             guard let data = try? Data(contentsOf: note), let slip = try? JSONDecoder().decode(Slip.self, from: data) else { continue }
-            if (try? await store(file, slip: slip)) != nil {
+            do {
+                _ = try await store(file, slip: slip)
                 app?.changed()
                 app?.toast = Toast(message: "Saved the recording that was cut short")
-            }
+            } catch { keepStuck(file, slip, error) }
         }
     }
+
+    /// Says once that a recording is not in a space yet, and lists it until it is.
+    private func keepStuck(_ file: URL, _ slip: Slip, _ error: any Error) {
+        let isNew = !stuck.contains { $0.file == file }
+        stuck.removeAll { $0.file == file }
+        stuck.append(Stuck(file: file, title: slip.title, startedAt: slip.startedAt, reason: error.localizedDescription))
+        if isNew {
+            app?.error = String(localized: "“\(slip.title)” could not be saved into the space. The sound is safe on this device: open Record to share it, try again or delete it.") + "\n\n" + error.localizedDescription
+        }
+    }
+
+    func delete(_ recording: Stuck) { remove(recording.file) }
 
     // MARK: Text on this device
 
@@ -270,7 +368,7 @@ final class RecordingModel: NSObject {
             app.changed()
         } catch is CancellationError {
         } catch {
-            let message = error.localizedDescription
+            let message = String(localized: "This device couldn't read the photo.")
             _ = try? await store.run { try $0.failPhoto(id: photo.id, error: message, by: Self.vision) }
         }
     }
@@ -300,7 +398,7 @@ final class RecordingModel: NSObject {
         } catch TranscriptionError.unavailable, TranscriptionError.assetsUnavailable, TranscriptionError.unsupportedLocale {
             // This device cannot now: another one may.
         } catch {
-            let message = error.localizedDescription
+            let message = String(localized: "This device couldn't turn the recording into text.")
             _ = try? await store.run {
                 try $0.failRecording(id: recording.id, stage: .transcript, state: .failed, error: message, by: Self.speech)
             }
@@ -320,6 +418,17 @@ final class RecordingModel: NSObject {
         )
         _ = try? await store.run { try $0.setRecordingSummary(id: id, summary: summary, by: Self.minutes) }
         app.changed()
+    }
+}
+
+extension RecordingModel: AVAudioRecorderDelegate {
+    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: (any Error)?) {
+        Task { @MainActor in fail() }
+    }
+
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully: Bool) {
+        // Only one the app did not ask for: stopping takes the delegate off first.
+        Task { @MainActor in fail() }
     }
 }
 

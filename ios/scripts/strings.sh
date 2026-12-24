@@ -15,7 +15,7 @@ for target in Knode KnodeShare; do
     while IFS= read -r file; do
         set -- "$@" --stringsdata "$file"
     done <<EOF
-$(find "$derived/Build/Intermediates.noindex/Knode.build" -path "*/$target.build/*" -name '*.stringsdata')
+$(find "$derived/Build/Intermediates.noindex/Knode.build" -path "*/$target.build/Objects-*" -name '*.stringsdata')
 EOF
     [ "$#" -gt 0 ] || { echo "error: build the app first" >&2; exit 1; }
     xcrun xcstringstool sync "$catalog" "$@"

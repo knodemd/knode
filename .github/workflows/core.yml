@@ -35,5 +35,8 @@ jobs:
       - run: cargo clippy -p knode-service -p knode-cli --no-default-features --all-targets -- -D warnings
       - run: cargo test -p knode-service --no-default-features --test search
       - run: cargo test -p knode-cli --no-default-features --test search --test cli
+      # knode-ffi as the iPhone and iPad app has it, without the desktop feature.
+      - run: cargo clippy -p knode-ffi --no-default-features --all-targets -- -D warnings
+      - run: cargo test -p knode-ffi --no-default-features
       - name: Mac build input lists are up to date
         run: ../mac/scripts/update-inputs.sh --check

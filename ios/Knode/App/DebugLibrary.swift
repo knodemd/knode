@@ -10,6 +10,7 @@ import KnodeCore
 /// - `-knode-welcomed`: no welcome sheet.
 /// - `-knode-open <title>`: opens that note.
 /// - `-knode-edit`: and starts writing in it.
+/// - `-knode-place <text>`: with the cursor before that text.
 /// - `-knode-sheet <settings|record|newSpace>`: opens that sheet.
 enum DebugLibrary {
     static func value(_ name: String) -> String? {
@@ -34,7 +35,13 @@ enum DebugLibrary {
         if let title = value("-knode-open") { await model.follow(title: title) }
         if ProcessInfo.processInfo.arguments.contains("-knode-edit") {
             // Once the note is on screen, which is after this returns.
-            Task { try? await Task.sleep(for: .seconds(1)); model.toggleEditing?() }
+            Task { 
+                try? await Task.sleep(for: .seconds(1))
+                if let place = value("-knode-place"), let note = model.openNote {
+                    note.editFrom = (note.body as NSString).range(of: place).location
+                }
+                model.toggleEditing?()
+            }
         }
         if let query = value("-knode-search") { model.query = query; model.isSearching = true }
         if let sheet = value("-knode-sheet").flatMap(AppModel.Sheet.init) { model.sheet = sheet }

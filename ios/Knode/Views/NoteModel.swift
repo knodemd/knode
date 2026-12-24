@@ -8,6 +8,9 @@ import SwiftUI
 final class NoteModel {
     let store: SpaceStore
     private let app: AppModel
+    private let space: String
+    /// This visit to the note, under which its text is kept until the space has it.
+    @ObservationIgnored private(set) var key = UUID()
     /// Where a new note goes: a project or a tag that was open when it was started.
     private let section: ListSection
 
@@ -19,8 +22,15 @@ final class NoteModel {
     var title: String { didSet { if title != oldValue { edited() } } }
     var body: String { didSet { if body != oldValue { edited() } } }
     var isEditing: Bool
+    /// Where the editor puts the cursor when it opens, after a tap on the text.
+    @ObservationIgnored var editFrom: Int?
 
-    /// What was last read from or written to the space.
+    /// The title made from the first line, while the person has not given it another: it follows
+    /// the text, so a pause in the middle of a word never leaves half of it.
+    @ObservationIgnored private var madeTitle: String?
+    /// Text is being composed (Japanese, dictation), and nothing may be written over it.
+    @ObservationIgnored var isComposing = false
+    /// What was last read from or written to the space: what the next save is merged over.
     @ObservationIgnored private var savedTitle = ""
     @ObservationIgnored private var savedBody = ""
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -29,18 +39,22 @@ final class NoteModel {
 
     /// How long after the last letter a note is saved.
     static let pause = Duration.seconds(1.2)
+    /// How long after a save that failed it is tried again.
+    static let retry = Duration.seconds(8)
 
     init(route: NoteRoute, app: AppModel) {
         self.app = app
         store = app.store
+        space = app.space.id
         switch route {
         case .note(let id):
             noteID = id
             section = .recent
             title = ""
             isEditing = false
-        case .draft(_, let title, let section):
+        case .draft(let id, let title, let section):
             noteID = nil
+            key = id
             self.section = section
             self.title = title
             isEditing = true
@@ -52,7 +66,7 @@ final class NoteModel {
 
     /// Reads the note again, unless there is something of the person's still to save.
     func load() async {
-        guard let id = node?.id ?? noteID else { return }
+        guard let id = node?.id ?? noteID ?? app.unsaved.made[key] else { return }
         do {
             let fresh = try await store.node(id)
             let attachments = try await store.attachments(of: id)
@@ -61,26 +75,49 @@ final class NoteModel {
             self.links = links
             isMissing = false
             // Without an `await` in between, nothing typed meanwhile is lost.
-            if node == nil || !isDirty {
+            if node == nil, !isDirty, let kept = app.unsaved.note(changing: id, in: space) {
+                // A save failed on an earlier visit: the text goes on from there.
+                key = kept.id
                 node = fresh
-                savedTitle = fresh.title
-                savedBody = fresh.body
-                title = fresh.title
-                body = fresh.body
+                savedTitle = kept.baseTitle
+                savedBody = kept.baseBody
+                title = kept.title
+                body = kept.body
+                edited()
+            } else if !isDirty, !isComposing {
+                node = fresh
+                show(fresh)
             }
         } catch StoreError.notFound {
-            pending?.cancel()
-            savedTitle = title
-            savedBody = body
-            isMissing = true
+            // Deleted while it was being written: what was typed becomes a note again.
+            if isDirty { await save() } else { isMissing = true }
         } catch { app.show(error) }
+    }
+
+    /// The note as the space has it, with nothing left to save.
+    private func show(_ node: Node) {
+        savedTitle = node.title
+        savedBody = node.body
+        title = node.title
+        body = node.body
+    }
+
+    /// Takes the text of the editor, typed over `shown`. When the text was merged with a change of
+    /// someone else and the editor did not show that yet, the next save merges it again.
+    func type(_ text: String, over shown: String) {
+        if body != shown { savedBody = shown }
+        body = text
     }
 
     private func edited() {
         guard isDirty else { return }
+        saveLater(Self.pause)
+    }
+
+    private func saveLater(_ delay: Duration) {
         pending?.cancel()
         pending = Task { [weak self] in
-            try? await Task.sleep(for: Self.pause)
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             await self?.save()
         }
@@ -99,48 +136,66 @@ final class NoteModel {
         await task.value
     }
 
-    private func write() async {
-        guard isDirty, !isMissing else { return }
-        let title = title
-        let body = body
-        let blank = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        do {
-            if let node {
-                let saved = try await store.update(
-                    node.id, title: blank || title == savedTitle ? nil : title, body: body == savedBody ? nil : body
-                )
-                self.node = saved
-                savedTitle = blank ? title : saved.title
-                // The core trims the title: what is on screen follows only if nothing was typed since.
-                if !blank, self.title == title, saved.title != title { self.title = saved.title }
-            } else {
-                guard !blank || !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                try await create(title: blank ? Saver.title(from: body) : title, body: body)
-                savedTitle = title
-            }
-            savedBody = body
-            app.changed()
-            links = (try? await store.links(of: node?.id ?? "")) ?? links
-        } catch StoreError.notFound {
-            isMissing = true
-        } catch { app.show(error) }
+    /// Whether the title is made from the text and not by the person.
+    private var makesTitle: Bool {
+        node == nil && noteID == nil ? Self.isBlank(title) || title == madeTitle : madeTitle != nil && title == madeTitle
     }
 
-    private func create(title: String, body: String) async throws {
-        var made = try await store.create(title: title.isEmpty ? Saver.untitled : title, body: body)
-        switch section {
-        case .project(let id, _): try await store.addToProject(made.id, project: id)
-        case .tag(let tag): made = try await store.setTags([tag], of: made.id)
-        default: break
+    private static func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// What there is to write, or nil when there is nothing.
+    private var unsaved: UnsavedNote? {
+        guard isDirty else { return nil }
+        let id = node?.id ?? noteID
+        if id == nil, Self.isBlank(title), Self.isBlank(body) { return nil }
+        let made = makesTitle ? Saver.title(from: body) : ""
+        return UnsavedNote(
+            id: key, space: space, node: id, title: !made.isEmpty ? made : Self.isBlank(title) ? savedTitle : title, body: body,
+            baseTitle: savedTitle, baseBody: savedBody, section: section
+        )
+    }
+
+    /// Puts what is not saved yet in a file, at once.
+    func keep() { if let unsaved { app.unsaved.keep(unsaved) } }
+
+    private func write() async {
+        guard let sent = unsaved else { return }
+        let title = title
+        let makesTitle = makesTitle
+        app.unsaved.keep(sent)
+        do {
+            let (saved, isNew) = try await store.write(sent, known: app.unsaved.made[key], again: app.unsaved.failed.contains(key))
+            if isNew, sent.node != nil { app.toast = Toast(message: "The note had been deleted. Your text is in a new one.") }
+            app.unsaved.saved(key, as: saved.id)
+            node = saved
+            isMissing = false
+            madeTitle = makesTitle ? saved.title : nil
+            if !makesTitle, Self.isBlank(title) {
+                savedTitle = title
+            } else {
+                savedTitle = saved.title
+                // The core trims the title: what is on screen follows only if nothing was typed since.
+                if self.title == title { self.title = saved.title }
+            }
+            if body == sent.body, !isComposing {
+                savedBody = saved.body
+                body = saved.body
+            } else {
+                savedBody = sent.body
+            }
+            app.changed()
+            links = (try? await store.links(of: saved.id)) ?? links
+        } catch {
+            app.couldNotSave(sent, error)
+            saveLater(Self.retry)
         }
-        node = made
     }
 
     /// Ends a visit to the note: whatever is not saved yet is.
     func finish() async {
         await save()
         // A note whose title was emptied keeps the one it had.
-        if let node, title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { title = node.title; savedTitle = node.title }
+        if let node, Self.isBlank(title), !isDirty { title = node.title; savedTitle = node.title }
     }
 
     // MARK: Changes other than typing
@@ -168,10 +223,7 @@ final class NoteModel {
         do {
             let restored = try await store.restore(id, to: version.seq)
             node = restored
-            savedTitle = restored.title
-            savedBody = restored.body
-            title = restored.title
-            body = restored.body
+            show(restored)
             app.changed()
             await load()
             app.toast = Toast(message: "This version is back")
@@ -214,6 +266,8 @@ enum TaskList {
             guard !fenced, let marker = line.first, "-*+".contains(marker) else { continue }
             let rest = line.dropFirst()
             guard let box = [" [ ] ", " [x] ", " [X] "].first(where: rest.hasPrefix) else { continue }
+            // One still empty is no task for the reader, which trims lines and shows it as text.
+            guard !rest.dropFirst(box.count).allSatisfy(\.isWhitespace) else { continue }
             if found == index {
                 let mark = lines[position].index(line.startIndex, offsetBy: 3)
                 lines[position].replaceSubrange(mark...mark, with: box == " [ ] " ? "x" : " ")

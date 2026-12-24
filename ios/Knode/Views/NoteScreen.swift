@@ -33,15 +33,17 @@ struct NoteScreen: View {
             })
             .task(id: model.revision) { await note.load() }
             .onAppear {
+                model.openNote = note
                 model.saveOpenNote = { [note] in await note.finish() }
                 model.toggleEditing = { [note] in toggle(note) }
             }
             .onDisappear {
-                model.toggleEditing = nil
+                // The next note may have taken them already.
+                if model.openNote === note { model.openNote = nil; model.toggleEditing = nil }
                 Task { await note.finish() }
             }
-            .sheet(isPresented: $showsTags) { TagsView(note: note).knodeStyle() }
-            .sheet(isPresented: $showsHistory) { HistoryView(note: note).environment(model).knodeStyle() }
+            .sheet(isPresented: $showsTags) { TagsView(note: note).errorAlert(model).knodeStyle() }
+            .sheet(isPresented: $showsHistory) { HistoryView(note: note).environment(model).errorAlert(model).knodeStyle() }
     }
 
     @ViewBuilder private var content: some View {
@@ -118,6 +120,9 @@ struct NoteReader: View {
                     .accessibilityAddTraits(.isHeader)
                 if let node = note.node { details(node).padding(.top, 12) }
                 MarkdownView(markdown: note.body, note: note).padding(.top, 24)
+                if note.body.isEmpty, note.looseAttachments.isEmpty {
+                    Button("Write something…") { note.isEditing = true }.buttonStyle(.plain).foregroundStyle(Color.kMuted)
+                }
                 if !note.looseAttachments.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Attachments").kLabel().foregroundStyle(Color.kMuted)
@@ -137,19 +142,21 @@ struct NoteReader: View {
         .accessibilityIdentifier("reader")
     }
 
-    private func changed(_ node: Node) -> LocalizedStringKey {
-        let ago = Date(unixMilliseconds: node.updatedAt).ago
-        return node.updatedBy.isUnnamed ? "\(ago) by you" : "\(ago) by \(node.updatedBy.actor)"
+    private func changed(_ node: Node) -> String {
+        // In the middle of the sentence in some languages, so its first letter is set at the end.
+        let when = Date(unixMilliseconds: node.updatedAt).ago
+        let ago = when.prefix(1).lowercased() + when.dropFirst()
+        let text = node.updatedBy.isUnnamed ? String(localized: "\(ago) by you") : String(localized: "\(ago) by \(node.updatedBy.actor)")
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     private func details(_ node: Node) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(glyph: .kind(node.kind), points: 14).accessibilityHidden(true)
+                if node.kind != NodeKind.note { Glyph(.kind(node.kind), points: 14, beside: .subheadline).accessibilityHidden(true) }
                 Text(changed(node))
             }
-            .kLabel(13)
-            .foregroundStyle(Color.kMuted)
+            .kMeta(.subheadline)
             if !node.tags.isEmpty {
                 FlowLayout(spacing: 8) {
                     ForEach(node.tags, id: \.self) { tag in
@@ -194,11 +201,11 @@ private struct LinkRow: View {
     var body: some View {
         Button { model.path.append(.note(link.node)) } label: {
             HStack(spacing: 12) {
-                Image(glyph: .connect, points: 17.5).foregroundStyle(Color.kIndigo).accessibilityHidden(true)
+                Glyph(.connect, points: 17.5).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                 Text(link.title).font(KFont.text(.callout, .medium)).multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                if link.kind != "mentions" { Text(link.label).kLabel(12).foregroundStyle(Color.kMuted) }
-                Image(glyph: .forward, points: 12).foregroundStyle(Color.kMuted).accessibilityHidden(true)
+                if link.kind != "mentions" { Text(link.label).kMeta() }
+                Glyph(.forward, points: 12).foregroundStyle(Color.kMuted).accessibilityHidden(true)
             }
             .frame(minHeight: 48)
             .contentShape(.rect)
@@ -259,7 +266,7 @@ struct TagsView: View {
                         Button("Add", action: add).disabled(clean(typed).isEmpty)
                     }
                     ForEach(tags, id: \.self) { tag in
-                        Label { Text(tag) } icon: { Image(glyph: .tag, points: 17.5) }
+                        Label { Text(tag) } icon: { Glyph(.tag, points: 17.5) }
                     }
                     .onDelete { tags.remove(atOffsets: $0) }
                 }
@@ -268,7 +275,7 @@ struct TagsView: View {
                     Section("In this space") {
                         ForEach(more) { tag in
                             Button { tags.append(tag.tag); typed = "" } label: {
-                                Label { Text(tag.tag) } icon: { Image(glyph: .add, points: 14) }
+                                Label { Text(tag.tag) } icon: { Glyph(.add, points: 14) }
                             }
                         }
                     }
@@ -325,7 +332,7 @@ struct HistoryView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verb(version)).font(KFont.text(.body, .medium))
                         Text(Date(unixMilliseconds: version.changedAt), format: .dateTime.day().month().hour().minute())
-                            .kLabel(12).foregroundStyle(Color.kMuted)
+                            .kMeta()
                     }
                     .padding(.vertical, 2)
                 }

@@ -37,15 +37,21 @@ final class SharedItems {
 
     var count: Int { items.reduce(0) { $0 + ($1.attachments?.count ?? 0) } }
 
-    /// Reads everything, one after another: an extension has little memory.
-    func load() async -> [IncomingItem] {
+    /// Reads everything, one after another: an extension has little memory. Says how many of them
+    /// could not be read.
+    func load() async -> (items: [IncomingItem], unread: Int) {
+        // Copies of a time the extension was ended in the middle.
+        let old = (try? FileManager.default.contentsOfDirectory(at: folder.deletingLastPathComponent(), includingPropertiesForKeys: [.creationDateKey])) ?? []
+        for copy in old where ((try? copy.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast).timeIntervalSinceNow < -3_600 {
+            try? FileManager.default.removeItem(at: copy)
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var out: [IncomingItem] = []
         for provider in items.flatMap({ $0.attachments ?? [] }) {
             if let item = await read(provider) { out.append(item) }
         }
         if out.isEmpty, let title { out.append(.text(title)) }
-        return out
+        return (out, max(0, count - out.count))
     }
 
     func removeCopies() { try? FileManager.default.removeItem(at: folder) }

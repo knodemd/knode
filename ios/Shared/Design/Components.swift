@@ -2,57 +2,31 @@ import KnodeBrand
 import SwiftUI
 import UIKit
 
-/// The colours of Knode, the same as the Mac app and knode.md, following light and dark by
-/// themselves: ink, paper and indigo, and nothing else but one muted red.
-extension Color {
-    static let kBackground = Color(light: 0xF3F2EE, dark: 0x0B0B14)
-    static let kPanel = Color(light: 0xFFFFFF, dark: 0x16162A)
-    static let kLine = Color(light: 0xDAD8E2, dark: 0x24243B)
-    static let kText = Color(light: 0x0B0B14, dark: 0xF3F2EE)
-    static let kMuted = Color(light: 0x5E5D73, dark: 0xA3A2BA)
-    /// Controls: ink on paper, indigo on ink. Indigo is never small text on paper.
-    static let kAccent = Color(light: 0x0B0B14, dark: 0x818CF8)
-    static let kOnAccent = Color(light: 0xF3F2EE, dark: 0x0B0B14)
-    static let kIndigo = Color(light: 0x818CF8, dark: 0x818CF8)
-    static let kHighlight = Color.kIndigo.opacity(0.16)
-    static let kDanger = Color(light: 0xB42318, dark: 0xF87171)
-
-    init(light: UInt32, dark: UInt32) {
-        self.init(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .dark ? dark : light) })
-    }
-}
-
-extension UIColor {
-    convenience init(hex: UInt32) {
-        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-    }
-}
-
 /// The typefaces of Knode, every size growing with Dynamic Type.
-/// - Geist: all text. - Geist Mono: code. - Knode Line: small labels. - Knode Block: display.
+/// Which they are is in `Theme`.
 enum KFont {
     enum Weight: String { case regular = "Regular", medium = "Medium", semibold = "SemiBold", bold = "Bold" }
 
     static func text(_ style: Font.TextStyle, _ weight: Weight = .regular) -> Font {
-        .custom("Geist-\(weight.rawValue)", size: size(style), relativeTo: style)
+        .custom(Theme.Typeface.text(weight), size: size(style), relativeTo: style)
     }
 
     static func mono(_ style: Font.TextStyle) -> Font {
-        .custom("GeistMono-Regular", size: size(style) - 1, relativeTo: style)
+        .custom(Theme.Typeface.code, size: size(style) - 1, relativeTo: style)
     }
 
     static func label(_ size: CGFloat = 13) -> Font {
-        _ = KnodeFonts.register()
-        return .custom(KnodeFonts.lineName, size: size, relativeTo: .caption)
+        Theme.Typeface.register()
+        return .custom(Theme.Typeface.label, size: size, relativeTo: .caption)
     }
 
     static func display(_ size: CGFloat) -> Font {
-        _ = KnodeFonts.register()
-        return .custom(KnodeFonts.blockName, size: size, relativeTo: .largeTitle)
+        Theme.Typeface.register()
+        return .custom(Theme.Typeface.display, size: size, relativeTo: .largeTitle)
     }
 
     static func ui(_ name: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
-        _ = KnodeFonts.register()
+        Theme.Typeface.register()
         let base = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
         return UIFontMetrics(forTextStyle: style).scaledFont(for: base)
     }
@@ -75,9 +49,14 @@ enum KFont {
 }
 
 extension View {
-    /// Knode's pixel lettering for a small label: uppercase and slightly tracked out.
+    /// The lettering of the headers of sections: uppercase and slightly tracked out.
     func kLabel(_ size: CGFloat = 13) -> some View {
         font(KFont.label(size)).textCase(.uppercase).tracking(size * 0.02)
+    }
+
+    /// When, by whom, how large: small, in the typeface of the text.
+    func kMeta(_ style: Font.TextStyle = .footnote) -> some View {
+        font(KFont.text(style)).foregroundStyle(Color.kMuted)
     }
 
     /// The base of every screen and sheet: Geist, Knode's text colour and tint.
@@ -113,6 +92,19 @@ private enum KGlyphImages {
     }
 }
 
+/// A Knode icon beside text, growing with it as the person sets the size of the text.
+struct Glyph: View {
+    var glyph: KGlyph
+    @ScaledMetric private var points: CGFloat
+
+    init(_ glyph: KGlyph, points: CGFloat = 21, beside style: Font.TextStyle = .body) {
+        self.glyph = glyph
+        _points = ScaledMetric(wrappedValue: points, relativeTo: style)
+    }
+
+    var body: some View { Image(glyph: glyph, points: points.rounded()) }
+}
+
 /// A form in Knode's colours.
 struct KForm<Content: View>: View {
     @ViewBuilder var content: Content
@@ -128,27 +120,32 @@ struct KForm<Content: View>: View {
 struct KLabel: View {
     var title: LocalizedStringKey
     var glyph: KGlyph
-    var points: CGFloat = 21
+    @ScaledMetric private var points: CGFloat
 
     init(_ title: LocalizedStringKey, glyph: KGlyph, points: CGFloat = 21) {
         self.title = title
         self.glyph = glyph
-        self.points = points
+        _points = ScaledMetric(wrappedValue: points)
     }
 
     var body: some View {
-        Label { Text(title) } icon: { Image(glyph: glyph, points: points) }
+        Label { Text(title) } icon: { Image(glyph: glyph, points: points.rounded()) }
     }
 }
 
 /// The icon of a space: its emoji, or the Knode mark.
 struct SpaceIconView: View {
     var icon: String?
-    var points: CGFloat = 21
+    @ScaledMetric private var points: CGFloat
+
+    init(icon: String?, points: CGFloat = 21) {
+        self.icon = icon
+        _points = ScaledMetric(wrappedValue: points)
+    }
 
     var body: some View {
         Group {
-            if let icon { Text(icon).font(.system(size: points * 0.9)) } else { Image(glyph: .knode, points: points) }
+            if let icon { Text(icon).font(.system(size: points * 0.9)) } else { Image(glyph: .knode, points: points.rounded()) }
         }
         .frame(width: points * 1.2, height: points * 1.2)
         .accessibilityHidden(true)

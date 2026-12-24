@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The notes of a section, or the results of a search in the whole space.
 struct NoteListView: View {
-    /// Off while the sidebar, which has the same menu, is next to it.
+    /// Off while the sidebar, which has the same menu, is beside it.
     var showsSpaces = true
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var width
@@ -11,6 +11,8 @@ struct NoteListView: View {
     @State private var deleted: [DeletedNote] = []
     @State private var hits: [SearchHit] = []
     @State private var loaded = false
+    /// The space has more notes here than a list reads.
+    @State private var isFull = false
     /// How many recent notes show; the end of the list asks for more.
     @State private var limit: UInt32 = 200
     @FocusState private var searching: Bool
@@ -33,13 +35,12 @@ struct NoteListView: View {
         @Bindable var model = model
         list
             .navigationTitle(title)
-            .navigationSubtitle(model.space.name)
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $model.query, isPresented: $model.isSearching, prompt: Text("Search"))
             .toolbar { toolbar }
             .task(id: LoadKey(section: model.section, revision: model.revision, space: model.space.id, limit: limit)) { await load() }
             .task(id: SearchKey(query: query, revision: model.revision)) { await search() }
-            .onChange(of: model.section) { limit = 200; loaded = false; rows = []; deleted = [] }
+            .onChange(of: model.section) { isFull = false; limit = 200; loaded = false; rows = []; deleted = [] }
     }
 
     @ViewBuilder private var list: some View {
@@ -78,12 +79,19 @@ struct NoteListView: View {
     }
 
     @ViewBuilder private var more: some View {
-        if model.section == .recent || model.section == .all, rows.count == Int(limit) {
+        if model.section == .recent || model.section == .all, rows.count == Int(limit), limit < SpaceStore.listLimit {
             ProgressView()
                 .frame(maxWidth: .infinity)
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
-                .onAppear { limit += 300 }
+                .onAppear { limit = min(limit + 300, SpaceStore.listLimit) }
+        } else if isFull {
+            Text("These are the newest \(Int(SpaceStore.listLimit)). Search finds the others.")
+                .kMeta()
+                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
         }
     }
 
@@ -103,8 +111,8 @@ struct NoteListView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if showsSpaces { ToolbarItem(placement: width == .compact ? .topBarTrailing : .topBarLeading) { SpaceMenu() } }
         if width == .compact {
-            if showsSpaces { ToolbarItem(placement: .topBarTrailing) { SpaceMenu() } }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.fixed, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) { record }
@@ -141,14 +149,19 @@ struct NoteListView: View {
 
     private func load() async {
         do {
+            var found: [NoteRow] = []
+            var gone: [DeletedNote] = []
             switch model.section ?? .recent {
-            case .recent: rows = try await model.store.recent(limit: limit)
-            case .all:
-                rows = try await model.store.recent(limit: limit)
-            case .project(let id, _): rows = try await model.store.notes(ofProject: id)
-            case .tag(let tag): rows = try await model.store.notes(tagged: tag)
-            case .deleted: deleted = try await model.store.deleted()
+            case .recent, .all: found = try await model.store.recent(limit: limit)
+            case .project(let id, _): found = try await model.store.notes(ofProject: id)
+            case .tag(let tag): found = try await model.store.notes(tagged: tag)
+            case .deleted: gone = try await model.store.deleted()
             }
+            // A slow read of the space or the section left behind is not shown in this one.
+            guard !Task.isCancelled else { return }
+            rows = found
+            deleted = gone
+            isFull = found.count == Int(SpaceStore.listLimit)
             loaded = true
         } catch { model.show(error) }
     }
@@ -191,7 +204,7 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            KIcon(glyph, points: 42, color: .kIndigo).accessibilityHidden(true)
+            Glyph(glyph, points: 42).foregroundStyle(Color.kBrand).accessibilityHidden(true)
             Text(title).font(KFont.text(.title3, .semibold))
             Text(message).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).multilineTextAlignment(.center)
         }
@@ -200,41 +213,63 @@ struct EmptyState: View {
     }
 }
 
-/// A note in a list: its title, the start of its text and who changed it when.
+/// A note in a list: its title and when it changed, then the start of its text, after the name of the
+/// agent that wrote it, if one did.
 struct NoteRowView: View {
     var row: NoteRow
     /// The words looked for, to mark them.
     var query = ""
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         NavigationLink(value: NoteRoute.note(row.node.id)) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.node.title).font(KFont.text(.body, .semibold)).lineLimit(2)
-                if !excerpt.characters.isEmpty {
-                    Text(excerpt).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).lineLimit(2)
-                }
-                HStack(spacing: 6) {
-                    Image(glyph: .kind(row.node.kind), points: 12).accessibilityHidden(true)
-                    Text(Date(unixMilliseconds: row.node.updatedAt).ago)
-                    if row.node.updatedBy.kind == .agent {
-                        Text(verbatim: "·")
-                        Text(verbatim: row.node.updatedBy.actor).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                if size.isAccessibilitySize {
+                    title
+                    time
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        title
+                        Spacer(minLength: 0)
+                        time
                     }
                 }
-                .kLabel(12)
-                .foregroundStyle(Color.kMuted)
-                .padding(.top, 2)
+                if !excerpt.characters.isEmpty {
+                    Text(excerpt).font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).lineLimit(size.isAccessibilitySize ? 4 : 2)
+                }
             }
-            .padding(.vertical, 4)
         }
         .navigationLinkIndicatorVisibility(.hidden)
+        .listRowInsets(.vertical, 9)
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .listRowBackground(model.route == .note(row.node.id) ? Color.kHighlight : .clear)
         .listRowSeparatorTint(Color.kLine)
         .accessibilityElement(children: .combine)
     }
 
-    private var excerpt: AttributedString { Excerpt.attributed(row.excerpt, query: query) }
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            // A plain note needs no icon to say so.
+            if row.node.kind != NodeKind.note {
+                Glyph(.kind(row.node.kind), points: 14).foregroundStyle(Color.kMuted).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }.accessibilityHidden(true)
+            }
+            Text(row.node.title).font(KFont.text(.body, .semibold)).lineLimit(size.isAccessibilitySize ? nil : 1)
+        }
+    }
+
+    private var time: some View {
+        Text(Date(unixMilliseconds: row.node.updatedAt).ago).kMeta().lineLimit(1).fixedSize()
+    }
+
+    private var excerpt: AttributedString {
+        let text = Excerpt.attributed(row.excerpt, query: query)
+        guard row.node.updatedBy.kind == .agent else { return text }
+        var by = AttributedString(row.node.updatedBy.actor)
+        by.font = KFont.text(.subheadline, .medium)
+        by.foregroundColor = .kText
+        return text.characters.isEmpty ? by : by + AttributedString("  ") + text
+    }
 }
 
 enum Excerpt {
@@ -252,7 +287,7 @@ enum Excerpt {
             if !index.isMultiple(of: 2) {
                 piece.font = KFont.text(.subheadline, .semibold)
                 piece.foregroundColor = .kText
-                piece.backgroundColor = Color.kIndigo.opacity(0.28)
+                piece.backgroundColor = Color.kBrand.opacity(0.28)
             }
             out += piece
         }
@@ -269,7 +304,7 @@ private struct DeletedRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
                 Text(Date(unixMilliseconds: note.deletedAt).ago)
-                    .kLabel(12).foregroundStyle(Color.kMuted)
+                    .kMeta()
             }
             Spacer()
             Button("Bring Back") { Task { await model.bringBack(note) } }

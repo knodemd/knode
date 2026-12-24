@@ -54,11 +54,11 @@ struct AttachmentView: View {
         } else {
             Button { preview = file } label: {
                 HStack(spacing: 14) {
-                    Image(glyph: .file, points: 24.5).foregroundStyle(Color.kIndigo).accessibilityHidden(true)
+                    Glyph(.file, points: 24.5).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(attachment.name).font(KFont.text(.callout, .medium)).lineLimit(2)
                         Text(isMissing ? String(localized: "Not on this device") : Int64(clamping: attachment.size).formatted(.byteCount(style: .file)))
-                            .kLabel(12).foregroundStyle(Color.kMuted)
+                            .kMeta()
                     }
                     Spacer(minLength: 0)
                 }
@@ -89,6 +89,11 @@ struct AudioPlayerView: View {
     @State private var isPlaying = false
     @State private var position = 0.0
     @State private var duration = 0.0
+    @Environment(AppModel.self) private var model
+    @ScaledMetric private var side = 44
+
+    /// Playing takes the audio of the device from the microphone, so not while it records.
+    private var isRecording: Bool { model.recorder.phase != .idle }
 
     init(url: URL, name: String) {
         self.url = url
@@ -99,16 +104,18 @@ struct AudioPlayerView: View {
     var body: some View {
         HStack(spacing: 14) {
             Button { toggle() } label: {
-                Image(glyph: isPlaying ? .pause : .play, points: 17.5)
+                Glyph(isPlaying ? .pause : .play, points: 17.5)
                     .foregroundStyle(Color.kOnAccent)
-                    .frame(width: 44, height: 44)
-                    .background(Color.kAccent, in: .circle)
+                    .frame(width: side, height: side)
+                    .background(Color.kAccent.opacity(isRecording ? 0.4 : 1), in: .circle)
             }
             .buttonStyle(.plain)
+            .disabled(isRecording)
+            .accessibilityHint(Text("You can play it when the recording ends."), isEnabled: isRecording)
             .accessibilityLabel(isPlaying ? "Pause" : "Play")
             VStack(spacing: 4) {
                 Slider(value: Binding { position } set: { position = $0; seek($0) }, in: 0...max(duration, 0.1))
-                    .tint(Color.kIndigo)
+                    .tint(Color.kBrand)
                     .accessibilityLabel(name)
                     .accessibilityValue(Text(Duration.seconds(position), format: .time(pattern: .minuteSecond)))
                 HStack {
@@ -116,8 +123,8 @@ struct AudioPlayerView: View {
                     Spacer()
                     Text(Duration.seconds(duration), format: .time(pattern: .minuteSecond))
                 }
-                .kLabel(12)
-                .foregroundStyle(Color.kMuted)
+                .kMeta()
+                .monospacedDigit()
                 .accessibilityHidden(true)
             }
         }
@@ -134,6 +141,7 @@ struct AudioPlayerView: View {
                 try? await Task.sleep(for: .milliseconds(100))
             }
         }
+        .onChange(of: isRecording) { if isRecording { player.pause(); isPlaying = false } }
         .onDisappear { player.pause(); isPlaying = false }
     }
 

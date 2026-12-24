@@ -19,6 +19,11 @@ struct SpaceRef: Identifiable, Hashable, Sendable {
 struct SpaceLibrary: Sendable {
     let folder: URL
     let settings: SharedSettings
+    /// Every store of this library goes through it.
+    let gate = SpaceGate()
+
+    /// Where text that could not be saved waits, beside the spaces.
+    var unsaved: URL { folder.deletingLastPathComponent().appending(path: "Unsaved", directoryHint: .isDirectory) }
 
     /// The library in the app group container.
     static func shared() throws -> SpaceLibrary {
@@ -60,19 +65,19 @@ struct SpaceLibrary: Sendable {
     }
 
     func store(for space: SpaceRef) -> SpaceStore {
-        SpaceStore(url: space.url, person: settings.person)
+        SpaceStore(url: space.url, person: settings.person, gate: gate)
     }
 
     func create(named name: String) async throws -> SpaceRef {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let url = freeURL(for: name)
-        let info = try await Task.detached {
+        let info = try await gate.withFiles {
             do {
                 return try KnodeSpace.create(path: url.path(percentEncoded: false), name: name).info()
             } catch let error as KnodeError {
                 throw StoreError(error)
             }
-        }.value
+        }
         return SpaceRef(id: info.id, name: info.name, url: url, icon: nil)
     }
 

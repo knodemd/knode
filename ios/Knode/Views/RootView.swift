@@ -23,7 +23,7 @@ private struct ColumnsView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 340)
         } content: {
-            NoteListView(showsSpaces: !isWide)
+            NoteListView(showsSpaces: visibility != .all)
                 .navigationSplitViewColumnWidth(min: 300, ideal: 350, max: 440)
         } detail: {
             NavigationStack(path: $model.path) {
@@ -52,7 +52,12 @@ private struct ColumnsView: View {
         }
         .background(Color.kBackground)
         .overlay(alignment: .bottom) { ToastView() }
-        .safeAreaInset(edge: .top, spacing: 0) { RecordingBar() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                RecordingBar()
+                UnsavedBar()
+            }
+        }
         .onChange(of: model.route) { _, route in
             if route != nil { compact = .detail } else if compact == .detail { compact = .content }
         }
@@ -73,11 +78,52 @@ private struct ColumnsView: View {
                 }
             }
             .environment(model)
+            .errorAlert(model)
             .knodeStyle()
         }
-        .alert("Something went wrong", isPresented: Binding { model.error != nil } set: { if !$0 { model.error = nil } }) {
-            Button("OK") {}
-        } message: { Text(model.error ?? "") }
+        .errorAlert(model)
+    }
+}
+
+extension View {
+    /// Shows the errors of the app over this screen. Every sheet has it too: an alert of the screen
+    /// under a sheet does not show.
+    func errorAlert(_ model: AppModel) -> some View { modifier(ErrorAlert(model: model)) }
+}
+
+private struct ErrorAlert: ViewModifier {
+    let model: AppModel
+    @State private var id = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { model.screens.append(id) }
+            .onDisappear { model.screens.removeAll { $0 == id } }
+            .alert("Something went wrong", isPresented: Binding { model.error != nil && model.screens.last == id } set: { if !$0 { model.error = nil } }) {
+                Button("OK") {}
+            } message: { Text(model.error ?? "") }
+    }
+}
+
+/// Text that is not in its space yet, for as long as it is not.
+private struct UnsavedBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let waiting = model.unsaved.failed.count
+        if waiting > 0 {
+            HStack(spacing: 10) {
+                Glyph(.warning, points: 16, beside: .subheadline).foregroundStyle(Color.kDanger).accessibilityHidden(true)
+                Text("\(waiting) notes not saved yet. Your text is kept here.").font(KFont.text(.subheadline, .medium))
+                Spacer(minLength: 0)
+                Button("Try Again") { Task { await model.openNote?.save(); await model.retryUnsaved() } }.font(KFont.text(.subheadline, .semibold))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Color.kPanel)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("unsaved")
+        }
     }
 }
 
@@ -86,7 +132,7 @@ private struct NothingOpen: View {
 
     var body: some View {
         VStack(spacing: 14) {
-            KIcon(.knode, points: 42, color: .kIndigo)
+            Glyph(.knode, points: 42).foregroundStyle(Color.kBrand)
             Text("Pick a note, or start one").foregroundStyle(Color.kMuted)
             Button { model.newNote() } label: { KLabel("New Note", glyph: .edit) }.buttonStyle(.glass)
         }

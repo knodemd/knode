@@ -37,6 +37,7 @@ final class AppModel {
     let library: SpaceLibrary
     let sync: any SyncProvider
     let recorder: RecordingModel
+    let unsaved: UnsavedNotes
 
     private(set) var spaces: [SpaceRef] = []
     private(set) var space: SpaceRef
@@ -51,6 +52,8 @@ final class AppModel {
     var sheet: Sheet?
     var toast: Toast?
     var error: String?
+    /// The screens that can show an error, the one on top last.
+    @ObservationIgnored var screens: [UUID] = []
     /// Moves on every change to the space, so what lists it reads it again.
     private(set) var revision = 0
 
@@ -58,7 +61,11 @@ final class AppModel {
     @ObservationIgnored var saveOpenNote: (@MainActor () async -> Void)?
     /// Turns editing of the open note on or off, set by its screen.
     var toggleEditing: (@MainActor () -> Void)?
+    /// The note on screen.
+    @ObservationIgnored weak var openNote: NoteModel?
     @ObservationIgnored private var seenOutsideChanges: Int
+    @ObservationIgnored private var isInBackground = false
+    @ObservationIgnored private var retrying: Task<Void, Never>?
 
     init(library: SpaceLibrary, space: SpaceRef, sync: any SyncProvider = LocalOnlySync()) {
         self.library = library
@@ -66,6 +73,7 @@ final class AppModel {
         self.space = space
         store = library.store(for: space)
         recorder = RecordingModel(settings: library.settings)
+        unsaved = UnsavedNotes(folder: library.unsaved)
         seenOutsideChanges = library.settings.outsideChanges
         spaces = library.spaces()
         library.settings.currentSpace = space.id
@@ -95,9 +103,7 @@ final class AppModel {
     func setPerson(_ name: String) {
         guard name.trimmingCharacters(in: .whitespacesAndNewlines) != (library.settings.hasPerson ? library.settings.person : "") else { return }
         library.settings.person = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let previous = store
-        store = library.store(for: space)
-        Task { await previous.release() }
+        store.setPerson(library.settings.person)
     }
 
     // MARK: Spaces
@@ -151,9 +157,12 @@ final class AppModel {
 
     /// Removes a space from this device. The last one stays: the app always has one open.
     func remove(_ space: SpaceRef) async {
-        guard spaces.count > 1 else { return }
+        guard spaces.count > 1, !recorder.isBusy(with: space.id) else { return }
         if space.id == self.space.id, let other = spaces.first(where: { $0.id != space.id }) { await open(other) }
-        do { try library.remove(space) } catch { show(error) }
+        do {
+            try library.remove(space)
+            unsaved.drop(space: space.id)
+        } catch { show(error) }
         reloadSpaces()
     }
 
@@ -202,8 +211,12 @@ final class AppModel {
     func delete(_ id: Node.ID, title: String) async {
         do {
             let store = store
+            let isOpen = openNote?.node?.id == id
+            if isOpen { await saveOpenNote?() }
             let change = try await store.delete(id)
-            if route == .note(id) { route = nil } else { path.removeAll { $0 == .note(id) } }
+            path.removeAll { $0 == .note(id) }
+            // One just written is still under the route of its draft.
+            if route == .note(id) || (isOpen && path.isEmpty) { route = nil } else if isOpen, case .draft = path.last { path.removeLast() }
             changed()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             var takeBack: (@MainActor () async -> Void)?
@@ -229,6 +242,44 @@ final class AppModel {
         } catch { show(error) }
     }
 
+    // MARK: Text that is not saved yet
+
+    /// Says that a save failed, once for each note: its text is kept and tried again.
+    func couldNotSave(_ note: UnsavedNote, _ error: any Error) {
+        let isNew = !unsaved.failed.contains(note.id)
+        unsaved.fail(note.id)
+        if isNew {
+            self.error = String(localized: "“\(note.title)” is not in the space yet. Your text is kept on this device and Knode keeps trying.") + "\n\n" + error.localizedDescription
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+        keepRetrying()
+    }
+
+    /// Writes the notes whose save failed, except the one that is open, which does it by itself.
+    func retryUnsaved() async {
+        for note in unsaved.notes.values where unsaved.failed.contains(note.id) && note.id != openNote?.key {
+            guard let home = spaces.first(where: { $0.id == note.space }) else { continue }
+            let isOpen = home.id == space.id
+            let store = isOpen ? store : library.store(for: home)
+            if let (node, _) = try? await store.write(note, known: unsaved.made[note.id], again: true), unsaved.notes[note.id] == note {
+                unsaved.saved(note.id, as: node.id)
+                toast = Toast(message: "“\(node.title)” is saved now")
+                changed()
+            }
+            if !isOpen { await store.release() }
+        }
+        if !unsaved.failed.isEmpty { keepRetrying() }
+    }
+
+    private func keepRetrying() {
+        guard retrying == nil else { return }
+        retrying = Task { [weak self] in
+            try? await Task.sleep(for: NoteModel.retry)
+            self?.retrying = nil
+            await self?.retryUnsaved()
+        }
+    }
+
     func show(_ error: any Error) {
         if error is CancellationError { return }
         self.error = error.localizedDescription
@@ -237,9 +288,11 @@ final class AppModel {
 
     // MARK: Life of the app
 
-    /// The app left the screen: what is written is saved and the files of the space are let go, so
-    /// iOS can suspend the app.
+    /// The app left the screen: what is written is saved, and every space is closed and stays closed
+    /// until the app is back, so iOS can suspend it.
     func enterBackground() {
+        isInBackground = true
+        openNote?.keep()
         let application = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor in
@@ -247,23 +300,39 @@ final class AppModel {
             application.endBackgroundTask(task)
             task = .invalid
         }
-        task = application.beginBackgroundTask { MainActor.assumeIsolated { end() } }
+        task = application.beginBackgroundTask { [weak self] in
+            // Out of time: the spaces close all the same. What was not saved is in its file.
+            Task { @MainActor in
+                await self?.closeSpaces()
+                end()
+            }
+        }
         Task {
             await saveOpenNote?()
             await recorder.pauseProcessing()
-            await store.release()
+            await closeSpaces()
             end()
         }
     }
 
+    private func closeSpaces() async {
+        guard isInBackground else { return }
+        await library.gate.close()
+        // The app came back meanwhile.
+        if !isInBackground { library.gate.open() }
+    }
+
     /// The app is in front again: what the share sheet saved meanwhile shows.
     func becomeActive() async {
+        isInBackground = false
+        library.gate.open()
         let outside = library.settings.outsideChanges
         if outside != seenOutsideChanges {
             seenOutsideChanges = outside
             reloadSpaces()
             revision += 1
         }
+        await retryUnsaved()
         await sync.syncNow(space.id)
         await recorder.recoverInterrupted()
         await recorder.processPending()
