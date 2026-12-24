@@ -17449,12 +17449,12 @@
         }
       }
     },
-    "Its text, its earlier versions and its files go from this Mac now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone." : {
+    "Its text, its earlier versions and its files go from this Mac now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este Mac. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. No se puede deshacer."
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este Mac. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. En el servidor o en la carpeta compartida queda una copia cifrada: quien esté en este espacio, también alguien a quien invites después, podría recuperarla con otro programa. No se puede deshacer."
           }
         }
       }

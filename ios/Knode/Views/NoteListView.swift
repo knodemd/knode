@@ -414,7 +414,7 @@ private struct ErasingNote: ViewModifier {
         } message: {
             // The copy of a note erased on another device is only here.
             if syncs, note.until == nil {
-                Text("Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone.")
+                Text("Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone.")
             } else {
                 Text("Its text, its earlier versions and its files go from this device now. This can't be undone.")
             }

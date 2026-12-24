@@ -116,7 +116,7 @@ struct RecentlyDeletedList: View {
     /// What erasing a note does, here and on the other devices.
     static func consequences(of note: RecentlyDeletedNote, syncs: Bool) -> String {
         syncs && note.until == nil
-            ? String(localized: "Its text, its earlier versions and its files go from this Mac now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone.")
+            ? String(localized: "Its text, its earlier versions and its files go from this Mac now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone.")
             : String(localized: "Its text, its earlier versions and its files go from this Mac now. This can't be undone.")
     }
 }
