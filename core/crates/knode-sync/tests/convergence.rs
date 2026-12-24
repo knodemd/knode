@@ -559,12 +559,13 @@ fn run(seed: u64, count: usize, steps: usize) {
 
 #[test]
 fn devices_converge_whatever_happens() {
-    let seeds = match std::env::var("KNODE_SYNC_SEEDS") {
+    let seeds: Vec<u64> = match std::env::var("KNODE_SYNC_SEEDS") {
         Ok(range) => {
             let (from, to) = range.split_once("..").expect("from..to");
-            from.parse().unwrap()..to.parse().unwrap()
+            (from.parse().unwrap()..to.parse().unwrap()).collect()
         }
-        Err(_) => 1..25,
+        // 710: a copy restored on one device while another keeps its own.
+        Err(_) => (1..25).chain([710]).collect(),
     };
     for seed in seeds {
         run(seed, 2 + (seed % 3) as usize, 60);
