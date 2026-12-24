@@ -58,6 +58,7 @@ pub mod photos;
 pub mod protocol;
 pub mod readwise;
 pub mod recordings;
+mod references;
 mod remote;
 pub mod search;
 mod server;
@@ -92,6 +93,7 @@ pub use protocol::{
     Activity, Change, ChangeKind, ConnectedClient, DeletedNote, DocEdited, DocSplice, DocText,
     Event, MAX_ACTIVITY_NODES, MarkdownFolder, RpcError, SpaceInfo, Status,
 };
+pub use references::SpaceReference;
 pub use remote::{RemoteAccess, RemoteHost};
 pub use search::{IndexOptions, IndexStatus, ModelState, ModelStatus, SearchResults, SpaceIndex};
 pub use server::{Config, ServiceHandle, run, run_with, start, start_with};

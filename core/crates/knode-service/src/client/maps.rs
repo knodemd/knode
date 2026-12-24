@@ -62,6 +62,18 @@ impl Client {
         self.request(methods::LINKS_OF, self.node_params(space.as_ref(), id)?)
     }
 
+    /// The references in a node's text to nodes of other spaces, those the caller can follow.
+    pub fn references(
+        &self,
+        space: impl AsRef<Path>,
+        id: &NodeId,
+    ) -> Result<Vec<crate::SpaceReference>> {
+        self.request(
+            methods::LINKS_REFERENCES,
+            self.node_params(space.as_ref(), id)?,
+        )
+    }
+
     /// The backlinks of a node, of every kind, each with its inverse label.
     pub fn labeled_backlinks(&self, space: impl AsRef<Path>, id: &NodeId) -> Result<Vec<NodeLink>> {
         self.request(

@@ -346,6 +346,11 @@ impl Space {
                 "{kind} is a built-in link kind and cannot be changed"
             )));
         }
+        if kind == link_kinds::REFERS_TO {
+            return Err(Error::Invalid(format!(
+                "{kind} is the kind of references to other spaces, written in the text of a node"
+            )));
+        }
         let label = check_label("label", &spec.label, true, 64)?;
         let inverse_label = match spec.direction {
             LinkDirection::Symmetric => String::new(),

@@ -17,6 +17,14 @@
 
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
+mod references;
+
+pub use references::{
+    NO_WORDS, REFERENCE_SCHEME, Reference, TypedReference, all_references, body_references,
+    hide_references, keep_references, reference_target, reference_to, store_references,
+    typed_references,
+};
+
 /// The Markdown options of the `.knode` dialect: CommonMark plus GFM tables, strikethrough,
 /// task lists, footnotes and `[[links]]`.
 pub fn options() -> Options {
@@ -137,11 +145,17 @@ fn read(markdown: &str, mut blocks: Option<&mut Vec<Block>>) -> Extracted {
                 }
             }
             Event::Text(text) | Event::Code(text) => {
+                // The words of a reference without any are its ids: they are not to be shown.
+                if wiki.is_some() && reference_target(&text).is_some() {
+                    block.push_str(NO_WORDS);
+                    continue;
+                }
                 if let Some(link) = wiki.as_mut() {
                     let label = link.label.get_or_insert_with(String::new);
                     label.push_str(&text);
                 }
-                block.push_str(&text);
+                // One written inside code is no link, but its ids are not for search either.
+                block.push_str(&hide_references(&text, |_| true));
             }
             Event::SoftBreak | Event::HardBreak => block.push(' '),
             Event::InlineMath(math) | Event::DisplayMath(math) => block.push_str(&math),

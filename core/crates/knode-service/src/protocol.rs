@@ -53,6 +53,8 @@ pub mod methods {
     pub const LINKS_BACK: &str = "links.back";
     /// The `[[links]]` of a node that name no node yet.
     pub const LINKS_UNRESOLVED: &str = "links.unresolved";
+    /// The references in a node's text to other spaces that the caller can follow.
+    pub const LINKS_REFERENCES: &str = "links.references";
     /// Search by words, by meaning or both.
     pub const SEARCH: &str = "search";
     /// How far the open spaces are indexed for search by meaning. People only.

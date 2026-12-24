@@ -2768,6 +2768,7 @@ dependencies = [
  "knode-embed",
  "knode-format",
  "knode-ingest",
+ "knode-md",
  "knode-sync",
  "knode-vault",
  "libc",

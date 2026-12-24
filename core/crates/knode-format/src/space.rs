@@ -554,6 +554,62 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether `[[destination]]` in the body of `from` means something of this space: an
+    /// attachment of that node, or a node by id, title or path.
+    pub fn names_here(&self, from: Option<&NodeId>, destination: &str) -> Result<bool> {
+        if let Some(from) = from
+            && attachments::attachment_names(&self.conn, from)?.contains(destination)
+        {
+            return Ok(true);
+        }
+        let title = destination.split('#').next().unwrap_or(destination);
+        Ok(resolve(&self.conn, from, destination)?.is_some()
+            || resolve(&self.conn, from, title)?.is_some()
+            || resolve_path(&self.conn, from, title)?.is_some())
+    }
+
+    /// The nodes of this space that `typed` names, with the title as it was typed: those of a
+    /// title that follows the name of the space and a colon. An id counts when the author wrote
+    /// a text for it, since the text a reference shows is the author's.
+    pub fn named_by(&self, typed: &knode_md::TypedReference) -> Result<Vec<(NodeId, String)>> {
+        let name = knode_md::title_key(&self.manifest().name);
+        let mut found = Vec::new();
+        for (space, title) in typed.readings() {
+            if knode_md::title_key(space) != name {
+                continue;
+            }
+            if let Ok(id) = NodeId::parse(title) {
+                if typed.text.is_some() && self.get_node(&id)?.is_some() {
+                    found.push((id, title.to_owned()));
+                }
+                continue;
+            }
+            let mut named = self.find_by_title(title)?;
+            if named.is_empty()
+                && let Some((title, _)) = title.split_once('#')
+            {
+                named = self.find_by_title(title)?;
+            }
+            found.extend(named.into_iter().map(|n| (n.id, title.to_owned())));
+        }
+        Ok(found)
+    }
+
+    /// The nodes whose text has references to other spaces, with their bodies.
+    pub fn bodies_with_references(&self) -> Result<Vec<(NodeId, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, body FROM nodes WHERE instr(body, ?1) > 0 ORDER BY seq")?;
+        let rows = stmt.query_map([knode_md::REFERENCE_SCHEME], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, body) = row?;
+            Ok((NodeId::parse(&id)?, body))
+        })
+        .collect()
+    }
+
     /// The nodes with this title, compared without regard to case or extra spaces, oldest first.
     /// A `[[link]]` with this title points at the first one.
     pub fn find_by_title(&self, title: &str) -> Result<Vec<NodeSummary>> {
@@ -1318,7 +1374,7 @@ fn apply_body_links(
     // points at the file: no link and no unresolved link.
     let attached = attachments::attachment_names(tx, id)?;
     for link in links {
-        if attached.contains(link.destination.as_str()) {
+        if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
         match resolve_body_link(tx, id, link)? {
@@ -1365,6 +1421,12 @@ fn apply_body_links(
     Ok(())
 }
 
+/// Whether a link is a reference to a node of another space (section 7.6). It makes no row here,
+/// neither a link nor an unresolved one: the other space may not even be on this device.
+fn is_reference(link: &knode_md::WikiLink) -> bool {
+    knode_md::reference_target(&link.destination).is_some()
+}
+
 /// The node a link in the body of `id` points at, if any.
 fn resolve_body_link(
     conn: &Connection,
@@ -1391,7 +1453,7 @@ pub(crate) fn resolved_body_links(
     let attached = attachments::attachment_names(conn, id)?;
     let mut out = Vec::new();
     for link in &knode_md::extract(body).links {
-        if attached.contains(link.destination.as_str()) {
+        if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
         if let Some(to) = resolve_body_link(conn, id, link)? {

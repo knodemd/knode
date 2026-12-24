@@ -32,6 +32,8 @@ use crate::paths::{LOCK_FILE, SOCKET_FILE, knode_home};
 use crate::protocol::*;
 use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
+pub(crate) use sources::known_spaces;
+
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
 use crate::sync::{SyncOptions, SyncRuntime};
@@ -976,7 +978,7 @@ pub(crate) fn require_absolute(path: &Path) -> Result<(), RpcError> {
     }
 }
 
-fn require_absolute_dir(dir: &Path) -> Result<(), RpcError> {
+pub(crate) fn require_absolute_dir(dir: &Path) -> Result<(), RpcError> {
     if dir.is_absolute() {
         Ok(())
     } else {
@@ -1307,13 +1309,6 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             state.notify_since(&space, mark)?;
             to_value(change)
         }
-        methods::VAULT_EXPORT => {
-            let p: VaultExportParams = params(method, raw)?;
-            require_absolute_dir(&p.dir)?;
-            let space = state.space(&p.space)?;
-            let space = lock_ignoring_poison(&space);
-            to_value(knode_vault::export(&space, &p.dir)?)
-        }
         methods::VAULT_IMPORT => {
             let p: VaultImportParams = params(method, raw)?;
             require_absolute_dir(&p.dir)?;
@@ -1641,9 +1636,12 @@ async fn subscribe(
                                 continue;
                             }
                         }
+                        // Loro updates are for people only: they hold the text as it is stored,
+                        // with the ids of references an agent may not follow.
                         match &notice {
                             Notice::Node(change)
-                                if change.update.is_some() && !updates.load(Ordering::SeqCst) =>
+                                if change.update.is_some()
+                                    && (agent.is_some() || !updates.load(Ordering::SeqCst)) =>
                             {
                                 let change = Change {
                                     update: None,

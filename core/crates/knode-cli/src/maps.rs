@@ -61,16 +61,31 @@ fn title(backend: &dyn Backend, id: &NodeId) -> Result<String> {
         .unwrap_or_else(|| id.to_string()))
 }
 
-/// Prints the links of a node, going out then coming in, each as it reads from the node.
+/// How a reference to a node of another space reads.
+const REFERS_TO_LABEL: &str = "refers to";
+
+/// Prints the links of a node, going out then coming in, each as it reads from the node, then
+/// the nodes of other spaces its text refers to.
 pub fn links(backend: &dyn Backend, node: &str, json: bool) -> Result<()> {
     let id = resolve(backend, node)?;
     let links = backend.node_links(&id)?;
+    let references = backend.references(&id)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&links)?);
+        let mut all: Vec<serde_json::Value> = Vec::new();
+        for link in &links {
+            all.push(serde_json::to_value(link)?);
+        }
+        for reference in &references {
+            let mut value = serde_json::to_value(reference)?;
+            value["outgoing"] = true.into();
+            value["label"] = REFERS_TO_LABEL.into();
+            all.push(value);
+        }
+        println!("{}", serde_json::to_string_pretty(&all)?);
         return Ok(());
     }
     let name = title(backend, &id)?;
-    if links.is_empty() {
+    if links.is_empty() && references.is_empty() {
         println!("\"{name}\" has no links.");
         return Ok(());
     }
@@ -80,6 +95,12 @@ pub fn links(backend: &dyn Backend, node: &str, json: bool) -> Result<()> {
         println!(
             "  {arrow} {} \"{}\"  ({}, {})",
             link.label, link.title, link.link.kind, link.node
+        );
+    }
+    for r in &references {
+        println!(
+            "  -> {REFERS_TO_LABEL} \"{}\" in {}  ({}, {})",
+            r.title, r.space, r.kind, r.node
         );
     }
     Ok(())
