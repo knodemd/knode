@@ -101,6 +101,15 @@ impl Client {
         )
     }
 
+    /// Notes that the person was told of these notes of
+    /// [`SyncedSpace::kept_notes`](crate::sync::SyncedSpace::kept_notes): the status leaves them out.
+    pub fn sync_kept_seen(&self, space: impl AsRef<Path>, ids: &[NodeId]) -> Result<SyncStatus> {
+        self.sync_call(
+            methods::SYNC_KEPT_SEEN,
+            json!({ "space": space_path(space.as_ref())?, "ids": ids }),
+        )
+    }
+
     /// Stops one carrier on this device. Its spaces keep their content.
     pub fn sync_remove_carrier(&self, id: &str) -> Result<SyncStatus> {
         self.sync_call(methods::SYNC_REMOVE_CARRIER, json!({ "id": id }))

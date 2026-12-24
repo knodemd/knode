@@ -179,3 +179,35 @@ pub fn restore(d: &mut Device, id: &NodeId) {
         .restore(id, seq, &Provenance::person("Ada"))
         .unwrap();
 }
+
+/// The title and the last text of each note in Recently Deleted.
+pub fn trash(device: &Device) -> Vec<(String, String)> {
+    let gone = device.space.deleted_nodes(1000).unwrap();
+    gone.iter()
+        .map(|n| {
+            let last = device.space.history(&n.id).unwrap().pop().unwrap();
+            (last.title, last.body)
+        })
+        .collect()
+}
+
+/// How many notes in Recently Deleted have this in their text.
+pub fn trash_with(device: &Device, text: &str) -> usize {
+    let all = trash(device);
+    all.iter().filter(|(_, body)| body.contains(text)).count()
+}
+
+/// Puts the package of a device back as a copy of it has it, and opens the program again.
+pub fn put_back(device: &mut Device, backup: &Path, spare: &Path) {
+    let path = device.space.path().to_owned();
+    let phrase = device.person.phrase().to_string();
+    let spare = spare.join(format!("{}.knode", ulid::Ulid::generate()));
+    // The package cannot be changed while it is open.
+    let empty = Space::create(&spare, "x").unwrap();
+    drop(std::mem::replace(&mut device.space, empty));
+    fs::remove_dir_all(&path).unwrap();
+    copy(backup, &path);
+    device.space = Space::open(&path).unwrap();
+    device.engine = Engine::new(Person::from_phrase(&phrase).unwrap());
+    fs::remove_dir_all(spare).unwrap();
+}

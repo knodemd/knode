@@ -306,12 +306,9 @@ fn purge(fork: bool) {
     }
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    assert!(
-        texts(&phone)
-            .iter()
-            .any(|(_, b)| b.contains("A WEEK OF WORK")),
-        "the text is gone"
-    );
+    assert_eq!(with(&phone, "Two"), 0);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), trash(&mac).len()), (0, 0));
 }
 
 /// Files the phone attached before it gave way.
@@ -381,12 +378,9 @@ fn purge_meets_an_edit_made_while_sync_was_off() {
     let c = phone.carrier();
     phone.engine.set_up(&mut phone.space, &c).unwrap();
     settle(&mut mac, &mut phone);
-    assert!(
-        texts(&phone)
-            .iter()
-            .any(|(_, b)| b.contains("A WEEK OF WORK")),
-        "the text is gone"
-    );
+    assert_eq!(with(&phone, "Two"), 0);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), trash(&mac).len()), (0, 0));
 }
 
 /// Deleted, not erased, by the winner while the other wrote.
@@ -495,11 +489,12 @@ fn a_late_purge_meets_what_was_written_before_sync_started_again() {
         mirror(&mac, &phone);
         settle(&mut mac, &mut phone);
         assert_eq!(
-            with(&phone, "A WEEK OF WORK"),
+            trash_with(&phone, "A WEEK OF WORK"),
             1,
             "written while off: {off}"
         );
-        assert_eq!(with(&mac, "A WEEK OF WORK"), 0);
+        assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+        assert!(trash(&mac).is_empty());
     }
 }
 
@@ -516,7 +511,8 @@ fn a_purge_meets_an_edit_in_a_note_deleted_here() {
     mirror(&mac, &phone);
     start(&mut phone);
     settle(&mut mac, &mut phone);
-    assert_eq!(with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!(trash_with(&phone, "A WEEK OF WORK"), 1);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
 }
 
 #[test]
@@ -723,6 +719,9 @@ fn what_the_folder_lost_twice_in_a_row_is_said() {
     assert_eq!(report.lost, 0);
     assert!(report.sent > 0);
     fs::remove_dir_all(&updates).unwrap();
+    // The first time left a snapshot, which has it all.
+    assert_eq!(phone.sync().lost, 0);
+    fs::remove_dir_all(phone.here().join("snapshots")).unwrap();
     assert!(phone.sync().lost > 0);
 }
 

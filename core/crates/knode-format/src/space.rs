@@ -905,6 +905,11 @@ fn generator() -> String {
     format!("knode-format {}", env!("CARGO_PKG_VERSION"))
 }
 
+/// The id of something made without a [`Space`] at hand.
+pub(crate) fn new_id() -> NodeId {
+    NodeId::from_ulid(Ulid::generate())
+}
+
 pub(crate) fn next_ulid(ids: &mut Generator) -> Ulid {
     ids.generate().unwrap_or_else(|_| Ulid::generate())
 }

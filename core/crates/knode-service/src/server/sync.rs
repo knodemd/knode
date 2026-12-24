@@ -77,6 +77,12 @@ struct DeleteAccountParams {
 }
 
 #[derive(Deserialize)]
+struct KeptSeenParams {
+    space: PathBuf,
+    ids: Vec<NodeId>,
+}
+
+#[derive(Deserialize)]
 struct FetchParams {
     space: PathBuf,
     hash: String,
@@ -193,6 +199,11 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         methods::SYNC_FETCH => {
             let p: FetchParams = params(method, raw)?;
             to_value(sync.of(&p.space)?.fetch(&p.space, &p.hash)?)
+        }
+        methods::SYNC_KEPT_SEEN => {
+            let p: KeptSeenParams = params(method, raw)?;
+            sync.of(&p.space)?.kept_seen(&p.space, &p.ids)?;
+            to_value(sync.status())
         }
         methods::SYNC_REMOVE_CARRIER => {
             let p: IdParams = params(method, raw)?;

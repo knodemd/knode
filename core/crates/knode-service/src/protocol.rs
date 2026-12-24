@@ -333,6 +333,8 @@ pub mod methods {
     pub const SYNC_NOW: &str = "sync.now";
     /// Brings the file of an attachment that is not on this device yet.
     pub const SYNC_FETCH: &str = "sync.fetch";
+    /// Notes that the person was told of the copies in Recently Deleted of notes erased elsewhere.
+    pub const SYNC_KEPT_SEEN: &str = "sync.kept_seen";
     /// Stops one carrier on this device. Its spaces stay.
     pub const SYNC_REMOVE_CARRIER: &str = "sync.remove_carrier";
     /// Deletes a space from its server, for everyone. Its copies stay.

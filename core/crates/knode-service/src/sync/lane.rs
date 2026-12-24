@@ -527,6 +527,16 @@ impl Lane {
         Ok(there)
     }
 
+    /// Notes that the person was told of these copies of notes erased elsewhere.
+    pub(crate) fn kept_seen(&self, path: &Path, ids: &[NodeId]) -> Result<(), RpcError> {
+        let mut space = Space::open(path)?;
+        space.sync_kept_seen(ids)?;
+        self.progress(&space.manifest().id, |p| {
+            p.kept_notes.retain(|note| !ids.contains(&note.id));
+        });
+        Ok(())
+    }
+
     // ---- people ----
 
     /// Works on a space that syncs here, while no round runs.

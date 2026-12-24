@@ -42,6 +42,8 @@ use crate::transport::{
     TransportResult,
 };
 
+/// How long a snapshot of another device may take to arrive whole.
+const ARRIVING: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long update files stay after a snapshot covers them, so a device that was away for a few
 /// days still gets every version and not only the last one.
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -165,6 +167,20 @@ fn device_of(folder: &str) -> Option<&str> {
 fn mark_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether a file was written after a moment. Some disks only keep even seconds.
+fn is_newer(path: &Path, than: Option<SystemTime>) -> bool {
+    let than = than.and_then(|at| at.checked_sub(Duration::from_secs(2)));
+    let written = fs::metadata(path).and_then(|found| found.modified()).ok();
+    than.zip(written).is_none_or(|(than, at)| at >= than)
+}
+
+/// What follows the mark of a snapshot, when it is all as it was written.
+fn unmark(bytes: &[u8]) -> Option<&[u8]> {
+    let end = bytes.iter().position(|b| *b == b'\n')?;
+    let (mark, rest) = (&bytes[..end], &bytes[end + 1..]);
+    (mark_of(rest).as_bytes() == mark).then_some(rest)
 }
 
 /// What an update has, from the first of its files that has arrived whole.
@@ -321,7 +337,9 @@ impl FolderTransport {
             let path = folder.join(name);
             let read = || -> io::Result<Cursor> {
                 let mut lines = io::BufReader::new(fs::File::open(&path)?).split(b'\n');
-                lines.next().transpose()?;
+                for _ in ["mark", "account"] {
+                    lines.next().transpose()?;
+                }
                 let cursor = lines.next().transpose()?.unwrap_or_default();
                 Ok(parse_cursor(&String::from_utf8_lossy(&cursor)))
             };
@@ -332,6 +350,31 @@ impl FolderTransport {
             }
         }
         Ok(out)
+    }
+
+    /// Removes the snapshots that are not as they were written: what they say they cover is nowhere.
+    /// One of another device may still be arriving, for a day.
+    fn drop_damaged_snapshots(
+        &self,
+        space: &str,
+        device: &str,
+        checked: Option<SystemTime>,
+    ) -> TransportResult<()> {
+        let folder = self.space(space)?.join("snapshots");
+        for name in names(&folder)? {
+            let path = folder.join(&name);
+            if name != device && is_newer(&path, SystemTime::now().checked_sub(ARRIVING)) {
+                continue;
+            }
+            if checked.is_some() && !is_newer(&path, checked) {
+                continue;
+            }
+            let Some(bytes) = read(&path)? else { continue };
+            if unmark(&bytes).is_none() {
+                fs::remove_file(&path).map_err(unreachable)?;
+            }
+        }
+        Ok(())
     }
 
     /// Something that changes when a file arrives anywhere in the folder.
@@ -501,6 +544,7 @@ impl Transport for FolderTransport {
         if of_those == sent {
             return Ok(0);
         }
+        self.drop_damaged_snapshots(space, device, checked)?;
         let covers = self.snapshot_files(space)?;
         let covers = covers.iter().filter_map(|(_, covers)| covers.get(device));
         let covered = covers.max().copied().unwrap_or(0).min(sent);
@@ -665,8 +709,10 @@ impl Transport for FolderTransport {
         snapshot: &SealedSnapshot,
     ) -> TransportResult<()> {
         let file = self.space(space)?.join("snapshots").join(part(device)?);
-        let mut bytes = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
-        bytes.extend_from_slice(&snapshot.bytes);
+        let mut rest = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
+        rest.extend_from_slice(&snapshot.bytes);
+        let mut bytes = format!("{}\n", mark_of(&rest)).into_bytes();
+        bytes.extend_from_slice(&rest);
         write(&file, &bytes)?;
         if read(&file)?.as_ref() != Some(&bytes) {
             return Ok(());
@@ -716,7 +762,7 @@ impl Transport for FolderTransport {
             let Some(bytes) = read(&folder.join(name))? else {
                 continue;
             };
-            let mut parts = bytes.splitn(3, |b| *b == b'\n');
+            let mut parts = bytes.splitn(4, |b| *b == b'\n').skip(1);
             if let (Some(account), Some(cursor), Some(rest)) =
                 (parts.next(), parts.next(), parts.next())
             {
