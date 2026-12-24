@@ -883,6 +883,24 @@
         }
       }
     },
+    "error.team_note_too_long" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note is too long for a link. Split it, or share a project without it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nota es demasiado larga para un enlace. Divídela o comparte un proyecto sin ella."
+          }
+        }
+      }
+    },
     "error.team_owners_only" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",

@@ -110,17 +110,21 @@ final class FakeSync: SyncClient {
 
     func removeCarrier(_ id: String) throws -> SyncStatus {
         try note("remove_carrier", id)
+        let left = shared.filter { $0.carrier == id }.count
+        defer { shared.removeAll { $0.carrier == id } }
         current.carriers.removeAll { $0.id == id }
         current.spaces.removeAll { $0.carrier == id }
         if current.carriers.isEmpty, kept != nil { current.phraseKept = true }
-        return current
+        var answer = current
+        answer.linksLeft = left
+        return answer
     }
 
     func stop() throws -> SyncStatus {
         try note("stop")
         current = SyncStatus()
         kept = nil
-        return current
+        return SyncStatus(linksLeft: shared.count)
     }
 
     func deleteSpace(_ space: URL, name: String, anyway: Bool) throws -> SyncStatus {
@@ -273,6 +277,7 @@ final class FakeSync: SyncClient {
 
     func stopSharing(_ id: String, of carrier: String) throws -> [SharedNote] {
         try note("stop_sharing", id)
+        if let failure = failures["stop_sharing"] { throw failure }
         shared.removeAll { $0.id == id }
         return shared
     }

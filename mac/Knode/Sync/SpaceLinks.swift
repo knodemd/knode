@@ -22,9 +22,24 @@ struct SpaceLinksSection: View {
                 KHairline()
                 SharedNoteRow(sync: sync, note: link)
             }
+            if sync.links(of: space).contains(where: { $0.unchecked != nil }) { UncheckedLinksNote() }
             if !sync.links(of: space).isEmpty { ErasedEndsLinksNote() }
         }
         .task(id: space) { await sync.loadSharedNotes() }
+    }
+}
+
+/// Said beside the links when their server could not be asked.
+struct UncheckedLinksNote: View {
+    var body: some View {
+        KErrorText(String(localized: "The server did not answer. This is what this Mac knows: a link may have ended since."))
+    }
+}
+
+/// Before a server goes: the links that nothing on this Mac can end after.
+enum LinksThatStay {
+    static func warning(_ count: Int) -> String {
+        String(localized: "\(count) links anyone can open were made on this Mac. They go on working, and after this they can't be ended from here.")
     }
 }
 
@@ -111,6 +126,7 @@ struct ShareSpaceSheet: View {
                 if let contents {
                     SyncPoint(.note, Self.says(contents))
                     if contents.tooLarge { KErrorText(String(localized: "That is too much for a link. Share one project instead.")) }
+                    if let note = contents.tooLong { KErrorText(String(localized: "“\(note)” is too long for a link. Split it, or share a project without it.")) }
                 } else if sync.errorMessage != nil {
                     KButton(String(localized: "Try again"), size: .small) { choice.look += 1 }.disabled(sync.isBusy)
                 }
@@ -129,7 +145,7 @@ struct ShareSpaceSheet: View {
                         }
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(sync.isBusy || places.isEmpty || contents.map { $0.tooLarge || $0.notes == 0 } ?? true)
+                    .disabled(sync.isBusy || places.isEmpty || contents.map { $0.tooLarge || $0.tooLong != nil || $0.notes == 0 } ?? true)
                 }
             }
         }

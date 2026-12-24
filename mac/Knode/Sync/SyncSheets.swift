@@ -329,6 +329,7 @@ struct StopAllSheet: View {
     let close: () -> Void
     @State private var phrase: String?
     @State private var kept = false
+    @State private var endsLinks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
@@ -337,13 +338,17 @@ struct StopAllSheet: View {
                             : String(localized: "Without it, nobody can open what you left on a server or in a folder. Your notes stay on this Mac."))
             if let phrase { PhraseGrid(phrase: phrase) }
             KCheckbox(String(localized: "I have kept them in a safe place"), isOn: $kept)
+            if sync.linksWorking > 0 {
+                KExplanation(LinksThatStay.warning(sync.linksWorking))
+                KCheckbox(String(localized: "End the links first"), isOn: $endsLinks)
+            }
             if let error = sync.errorMessage { KErrorText(error) }
             SyncSheetActions(isBusy: sync.isBusy) {
                 if let phrase { CopyButton(text: phrase, isSecret: true, size: .regular) }
             } trailing: {
                 KButton(String(localized: "Cancel"), action: close)
                 KButton(sync.isSetUp ? String(localized: "Stop syncing") : String(localized: "Forget it"), kind: .destructive) {
-                    Task { if await sync.stopEverything() { close() } }
+                    Task { if await sync.stopEverything(endingLinks: endsLinks) { close() } }
                 }
                 .disabled(!kept || sync.isBusy)
             }

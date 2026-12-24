@@ -81,6 +81,8 @@ struct SyncStatus: Hashable, Sendable, Decodable {
     var spaces: [SyncedSpace] = []
     /// Whether nothing syncs and the recovery phrase is still on this Mac.
     var phraseKept: Bool?
+    /// After stopping: how many links made on this Mac go on working, and can't be ended from it.
+    var linksLeft: Int?
 }
 
 struct SyncCarrier: Hashable, Sendable, Decodable, Identifiable {
@@ -92,6 +94,8 @@ struct SyncCarrier: Hashable, Sendable, Decodable, Identifiable {
     var device: String = ""
     var error: String?
     var errorKind: String?
+    /// How many links made on this Mac work there.
+    var links: Int?
 
     var isServer: Bool { kind == "cloud" }
 }
@@ -260,6 +264,8 @@ struct SharedNote: Hashable, Sendable, Decodable, Identifiable {
     var over: String?
     var createdAt: Int64
     var expiresAt: Int64?
+    /// Why the server could not be asked: then this is what the Mac knows.
+    var unchecked: String?
 }
 
 /// What the link of a space shows, or would show: `share.preview`.
@@ -273,7 +279,9 @@ struct SpaceLinkContents: Hashable, Sendable, Decodable {
     var others: Int
     var leftOut: Int
     var tooLarge: Bool
-    /// Which ones they are: a link is made only of these.
+    /// The title of a note too long for a link. None is made then.
+    var tooLong: String?
+    /// What stands for all of it, with the text: a link is made only of this.
     var digest: String
 }
 
