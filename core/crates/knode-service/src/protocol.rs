@@ -282,6 +282,10 @@ pub mod methods {
     /// Changes the Photos library options of a space.
     pub const PHOTOS_LIBRARY_CONFIGURE: &str = "photos_library.configure";
 
+    /// What every `remote.*` method starts with: remote access, people only, answered by
+    /// [`RemoteAccess`](crate::RemoteAccess).
+    pub const REMOTE_PREFIX: &str = "remote.";
+
     // Storage: how much room a space takes and its limits, people only.
 
     /// What every `storage.*` method starts with.

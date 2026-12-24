@@ -279,15 +279,20 @@ impl<B: Backend> ServerHandler for KnodeServer<B> {
                 None,
             ));
         };
-        let content = vec![ContentBlock::text(output.text)];
-        let mut result = if output.is_error {
-            CallToolResult::error(content)
-        } else {
-            CallToolResult::success(content)
-        };
-        result.structured_content = output.structured;
-        Ok(result.into())
+        Ok(tool_result(output).into())
     }
+}
+
+/// What a tool returned, as the MCP SDK sends it.
+pub fn tool_result(output: tools::ToolOutput) -> CallToolResult {
+    let content = vec![ContentBlock::text(output.text)];
+    let mut result = if output.is_error {
+        CallToolResult::error(content)
+    } else {
+        CallToolResult::success(content)
+    };
+    result.structured_content = output.structured;
+    result
 }
 
 /// Serves `backend` over standard input and output until the client closes the connection.

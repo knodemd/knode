@@ -73,7 +73,7 @@ fn agent_name(arg: &str) -> String {
 
 /// A space given as a path, or as the name of a space in ~/Knode.
 /// Where the space `arg` names is, or was.
-fn named_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
+pub(crate) fn named_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
     let looks_like_path = arg.contains('/') || arg.ends_with(knode_format::EXTENSION);
     let path = if looks_like_path {
         crate::absolute(Path::new(arg))?
@@ -83,11 +83,11 @@ fn named_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn space_name(path: &Path) -> String {
+pub(crate) fn space_name(path: &Path) -> String {
     Manifest::read(path).map_or_else(|_| path.display().to_string(), |m| m.name)
 }
 
-fn describe(level: GrantLevel) -> &'static str {
+pub(crate) fn describe(level: GrantLevel) -> &'static str {
     match level {
         GrantLevel::None => "cannot see",
         GrantLevel::Read => "can read",

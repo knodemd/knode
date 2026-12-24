@@ -30,6 +30,7 @@ use crate::capture::{CaptureOptions, CaptureTask, Routes};
 use crate::lock::InstanceLock;
 use crate::paths::{LOCK_FILE, SOCKET_FILE, knode_home};
 use crate::protocol::*;
+use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
@@ -133,7 +134,13 @@ impl Config {
 /// service runs in the same Knode home. On the way out it removes the socket and releases the
 /// lock.
 pub fn run(config: Config) -> Result<()> {
-    let bound = Bound::bind(&config)?;
+    run_with(config, None)
+}
+
+/// [`run`], with remote access when it is given.
+pub fn run_with(config: Config, remote: Option<Arc<dyn RemoteAccess>>) -> Result<()> {
+    let mut bound = Bound::bind(&config)?;
+    bound.remote = remote;
     let runtime = runtime()?;
     eprintln!(
         "Knode Service {} listening on {}",
@@ -158,7 +165,13 @@ pub fn run(config: Config) -> Result<()> {
 /// tests and by apps that embed the service. The service stops when the handle is stopped or
 /// dropped.
 pub fn start(config: Config) -> Result<ServiceHandle> {
-    let bound = Bound::bind(&config)?;
+    start_with(config, None)
+}
+
+/// [`start`], with remote access when it is given.
+pub fn start_with(config: Config, remote: Option<Arc<dyn RemoteAccess>>) -> Result<ServiceHandle> {
+    let mut bound = Bound::bind(&config)?;
+    bound.remote = remote;
     let socket = bound.socket.clone();
     let runtime = runtime()?;
     let (stop, stopped) = oneshot::channel::<()>();
@@ -232,6 +245,7 @@ struct Bound {
     index: Option<IndexOptions>,
     sources: Option<SourcesOptions>,
     auth: Auth,
+    remote: Option<Arc<dyn RemoteAccess>>,
 }
 
 impl Bound {
@@ -264,6 +278,7 @@ impl Bound {
             index: config.index.clone(),
             sources: config.sources.clone(),
             auth,
+            remote: None,
         })
     }
 }
@@ -280,6 +295,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         index,
         sources,
         auth,
+        remote,
     } = bound;
     let listener = UnixListener::from_std(listener)?;
     let (connectors, contacts) = match &sources {
@@ -291,6 +307,11 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     };
     let registry = Arc::new(Registry::with_contacts(&home, connectors, contacts));
     let state = Arc::new(State::new(auth, registry));
+    if let Some(remote) = remote {
+        let host = Arc::new(Host::new(&home, &state));
+        let _ = state.remote.set(remote.clone());
+        tokio::task::spawn_blocking(move || remote.start(host)).await?;
+    }
     let index = index.and_then(|options| state.index.start(state.clone(), &home, options));
     let sources = match sources {
         Some(options) => Some(SourcesTask::start(state.clone(), home.clone(), options)?),
@@ -336,6 +357,9 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     }
     drop(listener);
     let _ = fs::remove_file(&socket);
+    if let Some(remote) = state.remote.get().cloned() {
+        tokio::task::spawn_blocking(move || remote.stop()).await?;
+    }
     connections.shutdown().await;
     // Indexing and capture hold spaces open: stop them before the spaces close.
     if let Some(index) = index {
@@ -425,6 +449,8 @@ pub(crate) struct State {
     pub(crate) index: Index,
     /// The connectors, and what they did on this machine. Locked after a space, never before.
     sources: Arc<Registry>,
+    /// Remote access, when the program that runs the service has it.
+    remote: std::sync::OnceLock<Arc<dyn RemoteAccess>>,
     /// Wakes the runtime of the sources up, while it runs.
     sources_wake: Mutex<Option<std::sync::mpsc::Sender<crate::sources::runtime::Wake>>>,
 }
@@ -433,6 +459,7 @@ impl State {
     fn new(auth: Auth, sources: Arc<Registry>) -> Self {
         State {
             sources,
+            remote: std::sync::OnceLock::new(),
             sources_wake: Mutex::new(None),
             auth,
             spaces: Mutex::new(HashMap::new()),
@@ -1277,6 +1304,10 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         m if m.starts_with(methods::PHOTOS_PREFIX) => photos::call(state, m, raw),
         m if m.starts_with(methods::PHOTOS_LIBRARY_PREFIX) => photos_library::call(state, m, raw),
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
+        m if m.starts_with(methods::REMOTE_PREFIX) && state.remote.get().is_some() => state
+            .remote
+            .get()
+            .map_or(Ok(Value::Null), |r| r.call(m, raw)),
         _ => maps::call(state, method, raw).unwrap_or_else(|| {
             Err(RpcError::new(
                 codes::METHOD_NOT_FOUND,

@@ -58,6 +58,7 @@ pub mod photos;
 pub mod protocol;
 pub mod readwise;
 pub mod recordings;
+mod remote;
 pub mod search;
 mod server;
 pub mod sources;
@@ -87,8 +88,9 @@ pub use protocol::{
     Activity, Change, ChangeKind, ConnectedClient, DeletedNote, DocEdited, DocSplice, DocText,
     Event, MAX_ACTIVITY_NODES, MarkdownFolder, RpcError, SpaceInfo, Status,
 };
+pub use remote::{RemoteAccess, RemoteHost};
 pub use search::{IndexOptions, IndexStatus, ModelState, ModelStatus, SearchResults, SpaceIndex};
-pub use server::{Config, ServiceHandle, run, start};
+pub use server::{Config, ServiceHandle, run, run_with, start, start_with};
 pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
 

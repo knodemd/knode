@@ -112,7 +112,8 @@ pub fn warn_direct(error: &knode_service::Error) {
 
 fn foreground() -> Result<()> {
     let config = knode_service::Config::from_env()?;
-    match knode_service::run(config) {
+    let remote = knode_remote::Remote::new(knode_remote::Options::from_env());
+    match knode_service::run_with(config, Some(std::sync::Arc::new(remote))) {
         Ok(()) => Ok(()),
         // Not an error: the service the person wants is running. launchd and systemd do not
         // start it again for this.

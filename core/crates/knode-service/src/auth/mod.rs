@@ -49,6 +49,14 @@ impl Auth {
             log: AccessLog::new(home),
         })
     }
+
+    /// Whether the key with this fingerprint is known on this machine and not revoked.
+    pub fn key_is_valid(&self, fingerprint: &str) -> bool {
+        matches!(
+            lock_ignoring_poison(&self.registry).lookup(fingerprint),
+            Lookup::Valid(_)
+        )
+    }
 }
 
 /// An agent connected with a key.

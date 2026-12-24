@@ -11,6 +11,7 @@ mod markdown;
 mod onboard;
 mod projects;
 mod readwise;
+mod remote;
 mod service;
 mod sign_in;
 mod sources;
@@ -310,6 +311,12 @@ enum Command {
         #[command(subcommand)]
         action: spaces::FoldersAction,
     },
+    /// Let agents that do not run on this computer, such as claude.ai, Claude on a phone and
+    /// ChatGPT, use the spaces you choose. Off until you set it up.
+    Remote {
+        #[command(subcommand)]
+        action: remote::Action,
+    },
     /// Run, start, stop or inspect Knode Service, or start it at login.
     Service {
         #[command(subcommand)]
@@ -533,6 +540,7 @@ fn run(cli: Cli) -> Result<()> {
             let space = existing_space(&paths, cli.space.as_deref())?;
             spaces::folders(&paths, &space, action)
         }
+        Command::Remote { action } => remote::run(&paths, action),
         Command::Service { action } => service::run(&paths, action),
         Command::Instructions(options) => instructions::run(options),
         Command::Onboard { action } => onboard::run(&paths, action),

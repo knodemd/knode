@@ -6,6 +6,7 @@ members = [
     "crates/knode-ingest",
     "crates/knode-service",
     "crates/knode-mcp",
+    "crates/knode-remote",
     "crates/knode-sync",
     "crates/knode-ffi",
     "crates/knode-cli",

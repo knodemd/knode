@@ -27,6 +27,7 @@ knode-config = { path = "../knode-config", version = "=0.0.0" }
 knode-format = { path = "../knode-format", version = "=0.0.0" }
 knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
 knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
+knode-remote = { path = "../knode-remote", version = "=0.0.0" }
 knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
 knode-vault = { path = "../knode-vault", version = "=0.0.0" }
 serde = { version = "=1.0.229", features = ["derive"] }
