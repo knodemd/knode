@@ -85,6 +85,8 @@ const GAVE_UP: &str = "gave_up";
 const SNAPSHOT_DUE: &str = "snapshot_due";
 /// The snapshot of the carrier that was looked at last.
 const SNAPSHOT_SEEN: &str = "snapshot_seen";
+/// See [`Purges`].
+const PURGES: &str = "purges";
 /// When a snapshot the carrier refused is tried again.
 const SNAPSHOT_RETRY: &str = "snapshot_retry";
 const SNAPSHOT_WAIT: i64 = 60 * 60;
@@ -1377,7 +1379,15 @@ impl Engine {
         // What was queued before does not count any more, also when this device was away while
         // the person was out, or could only read, and saw none of it.
         if !reads && (changes || known.1 != now.1) {
+            let mut untaken = Vec::new();
+            if role < Role::Admin {
+                // What was erased and not even noted yet too.
+                self.capture_all(space, trust)?;
+                untaken = self.untaken_purges(space, trust)?;
+            }
+            self.take_back_purges(space, trust, &untaken)?;
             self.send_everything(space)?;
+            self.read_again(space, trust, &untaken)?;
         }
         if changes {
             space.set_read_only(reads)?;
@@ -1390,6 +1400,50 @@ impl Engine {
             space.set_sync_value(ENDED, Some(&ended))?;
         }
         Ok(())
+    }
+
+    /// The notes this person erased for good and that nobody took from them, because by then they
+    /// were not an admin any more.
+    fn untaken_purges(&self, space: &Space, trust: &Trust) -> Result<Vec<String>> {
+        let me = self.person.account_id();
+        let taken = |(device, seq, n): &(String, u64, u64)| {
+            trust.log.counts(&me, device, *seq, *n) && trust.log.purges(&me, *n)
+        };
+        let said = purges(space.sync_value(PURGES)?).into_iter();
+        Ok(said
+            .filter(|(_, places)| !places.iter().any(taken))
+            .map(|(node, _)| node)
+            .collect())
+    }
+
+    /// Those notes come back here too, so every device has the same.
+    fn take_back_purges(&mut self, space: &mut Space, trust: &Trust, of: &[String]) -> Result<()> {
+        if of.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, with, bodies| {
+            with.queue_changes(replica, bodies)?;
+            for node in of {
+                replica.take_back_purge(node)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Reads all there is in the carrier again: what was here of those notes is gone.
+    fn read_again(&mut self, space: &mut Space, trust: &Trust, of: &[String]) -> Result<()> {
+        if of.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, _, _| {
+            let mut said = purges(replica.value(PURGES)?);
+            said.retain(|node, _| !of.contains(node));
+            replica.set_value(PURGES, Some(&json!(said).to_string()))?;
+            replica.forget_applied()?;
+            replica.set_value(CURSOR, None)?;
+            replica.set_value(SNAPSHOT_SEEN, None)?;
+            Ok(())
+        })
     }
 
     /// Whether an earlier round refused an update that was not asked for again since.
@@ -2028,6 +2082,15 @@ fn lost_branch(space: &Space) -> Result<BTreeSet<String>> {
         .unwrap_or_default())
 }
 
+/// The notes this person erased for good, with the device, the number and the place in the log of
+/// each update that said so.
+type Purges = BTreeMap<String, Vec<(String, u64, u64)>>;
+
+fn purges(kept: Option<String>) -> Purges {
+    kept.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
 fn owed(space: &Space) -> Result<Option<BTreeMap<String, u64>>> {
     let value = space.sync_value(SNAPSHOT_DUE)?;
     Ok(value.map(|v| serde_json::from_str(&v).unwrap_or_default()))
@@ -2159,9 +2222,9 @@ fn check(
     {
         return Err("its author was taken out, or could only read, before it was sent".into());
     }
-    match trust.log.role_at(&update.account, at.n) {
-        Some(Role::Owner | Role::Admin) => Ok(payload.to_vec()),
-        _ => Ok(without_purges(payload)),
+    match trust.log.purges(&update.account, at.n) {
+        true => Ok(payload.to_vec()),
+        false => Ok(without_purges(payload)),
     }
 }
 
@@ -2307,6 +2370,7 @@ impl Work<'_> {
             seq,
             epoch,
         };
+        self.note_purges(replica, update, seq)?;
         let plain = self.trust.at().before(&update.encode()?);
         // Without the key in use it waits here, locked for this person only: under an older key
         // whoever was taken out could read it.
@@ -2321,6 +2385,34 @@ impl Work<'_> {
             ct,
             signature,
         })?;
+        Ok(())
+    }
+
+    /// Keeps in which update, and where in the log, this person erased each note for good.
+    fn note_purges(&self, replica: &mut Replica<'_>, update: &Update, seq: u64) -> Result<()> {
+        let me = self.person.account_id();
+        let ours = |device: &u32| {
+            let name = update.devices.get(*device as usize);
+            name.and_then(|name| name.split_once('.'))
+                .is_some_and(|(account, _)| account == me)
+        };
+        let ops = update.groups.iter().flat_map(|g| &g.ops);
+        let found: Vec<&String> = ops
+            .filter(|op| is_purge(op))
+            .filter_map(|op| match op {
+                Op::Field { id, device, .. } if ours(device) => Some(id),
+                _ => None,
+            })
+            .collect();
+        if found.is_empty() {
+            return Ok(());
+        }
+        let mut all = purges(replica.value(PURGES)?);
+        let place = (id_of(replica.device()).to_owned(), seq, self.trust.at().n);
+        for node in found {
+            all.entry(node.clone()).or_default().push(place.clone());
+        }
+        replica.set_value(PURGES, Some(&json!(all).to_string()))?;
         Ok(())
     }
 

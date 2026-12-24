@@ -1118,3 +1118,74 @@ fn a_snapshot_with_part_of_a_text_stops_nobody() {
     settle(&mut [&mut mac]);
     assert_eq!(fresh.body(&note).as_deref(), Some("text"));
 }
+
+/// Who was an admin erases nothing for good by saying that it was before.
+#[test]
+fn an_old_place_in_the_log_erases_nothing() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let g = garden.grace.account();
+    let role = |mac: &mut Device, role| {
+        mac.team(|e, s, t| e.set_role(s, t, &g, role)).unwrap();
+    };
+    role(&mut mac, Role::Admin);
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let then = garden.log(&laptop).head();
+    role(&mut mac, Role::Editor);
+    let note = mac.write("Plan", "written after");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let id = note.to_string();
+    let purge = field(Entity::Node, &id, "purged", held(true.into()), soon());
+    for at in [None, Some(then)] {
+        let name = device_of(&mut laptop);
+        garden.forge(&mut laptop, at, &name, change(&name, vec![purge.clone()]));
+        let _ = laptop.try_sync();
+        for device in [&mut mac, &mut phone] {
+            let _ = device.try_sync();
+            assert!(device.body(&note).is_some(), "{}", device.name);
+        }
+    }
+}
+
+/// An admin erases a note without a connection and is made an editor before it is sent: nobody
+/// takes it, and the note is back on their device too. What they erased before stays erased, also
+/// on a device that comes later.
+#[test]
+fn a_note_erased_too_late_is_back_on_every_device() {
+    let Some((garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let g = garden.grace.account();
+    mac.team(|e, s, t| e.set_role(s, t, &g, Role::Admin))
+        .unwrap();
+    let early = mac.write("Early", "erased in time");
+    let late = mac.write("Late", "erased too late");
+    let hers = laptop.write("Hers", "erased too late, and hers");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let who = laptop.who.clone();
+    laptop.space().purge(&early, &who).unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    laptop.space().purge(&late, &who).unwrap();
+    laptop.space().purge(&hers, &who).unwrap();
+    let unsent = laptop.write("Unsent", "written without a connection");
+    mac.team(|e, s, t| e.set_role(s, t, &g, Role::Editor))
+        .unwrap();
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let mut fresh = garden
+        .ada
+        .device(garden.dir.path(), &garden.server.url(), "Ada", "ada-new");
+    fresh.bring(garden.dir.path(), &garden.id);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut fresh]);
+    for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut fresh] {
+        let name = device.name;
+        assert_eq!(device.body(&early), None, "{name}");
+        assert_eq!(
+            device.body(&late).as_deref(),
+            Some("erased too late"),
+            "{name}"
+        );
+        assert!(device.body(&hers).is_some(), "{name}");
+        assert!(device.body(&unsent).is_some(), "{name}");
+    }
+}

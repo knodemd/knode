@@ -811,6 +811,24 @@ impl Log {
         self.role_at(account, n) >= Some(role) && later.all(|(_, _, then)| *then >= Some(role))
     }
 
+    /// Whether someone could erase for good when the log had `n` entries, and an update that says it
+    /// is from then may be: whatever took that from them later also ended what they could write, so
+    /// [`counts`](Self::counts) tells which updates came before. An entry that did not, as no
+    /// device of Knode makes, takes it from all of them.
+    pub fn purges(&self, account: &str, n: u64) -> bool {
+        if self.role_at(account, n) < Some(Role::Admin) {
+            return false;
+        }
+        let lost = self
+            .roles
+            .iter()
+            .find(|(at, who, role)| *at > n && who == account && *role < Some(Role::Admin));
+        lost.is_none_or(|(at, ..)| {
+            let mut ends = self.ended.iter();
+            ends.any(|(end, who, _)| end == at && who == account)
+        })
+    }
+
     /// Everyone who ever accepted an invitation, in order.
     pub(crate) fn joins(&self) -> &[Join] {
         &self.joins

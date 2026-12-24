@@ -72,7 +72,11 @@ over, so nobody has to work out what its author had seen.
 4. Restoring a copy makes a node, with the id of the copy, that syncs like any new one. The node that
    was erased never comes back.
 5. If the person of the device wrote any version of the node, they are told once.
-6. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
+6. Who may purge is read where the update was in the log (3.3). An admin becomes an editor in two entries,
+   the first of which makes them a reader and says how far each of their devices got. So every device
+   takes the same purges, also one that comes years later. What an admin erased and could not send before that
+   nobody takes: their device takes the purge back and reads the carrier again, and the note is there too.
+7. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
    one of two branches of the log won, or when sync starts again.
 
 A device writes the purge down in the same step that erases the node, also while sync stops only to start
@@ -213,6 +217,8 @@ signs everything before the signature.
 - An update or a snapshot is taken if, where its author was in the log, they could write and its
   epoch was the one in use. A position past the end of the log means entries are being kept back:
   the update waits, and the device says so.
+- An owner or an admin becomes an editor in one step of two entries: a reader, with `last`, and then an
+  editor. A device that finds an entry that does it alone takes no purge they say is from before.
 - Taking someone out adds `remove` and `epoch` in one step. If someone left by themselves, the next
   device of an owner or an admin adds the `epoch`.
 - A `remove` of someone who waits, with only a `join`, tells them no. They had no key and wrote nothing, so
