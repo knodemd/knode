@@ -1,0 +1,240 @@
+# Generates Knode.xcodeproj with XcodeGen: run `xcodegen` in this folder after changing it.
+name: Knode
+options:
+  bundleIdPrefix: md.knode
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  developmentLanguage: en
+  knownRegions: [en, es, Base]
+configFiles:
+  Debug: Config/Knode.xcconfig
+  Release: Config/Knode.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    # The team is in Config/Local.xcconfig, which is not committed.
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # The Rust core, built by scripts/build-xcframework.sh. Xcode reads the library and the
+    # KnodeCoreFFI module map straight from the XCFramework, as the Mac project does.
+    "KNODE_CORE_SLICE[sdk=iphoneos*]": "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64"
+    "KNODE_CORE_SLICE[sdk=iphonesimulator*]": "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator"
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+    SWIFT_INCLUDE_PATHS: "$(inherited) $(KNODE_CORE_SLICE)/Headers"
+packages:
+  KnodeBrand:
+    path: "../brand/12 Code/swift/KnodeBrand"
+targetTemplates:
+  # What the app and the share extension have in common: the store over the core, the design system
+  # and the files taken as they are from the Mac app.
+  Common:
+    sources:
+      - path: Shared
+      - path: Theme
+        includes: [Theme.swift]
+      - path: ../mac/Knode/DesignSystem/KIcon.swift
+        group: FromMac
+      - path: ../mac/Knode/Media/PhotoReader.swift
+        group: FromMac
+      - path: "../brand/04 Typography/Geist/ttf/Geist-Regular.ttf"
+        group: Fonts
+        buildPhase: resources
+      - path: "../brand/04 Typography/Geist/ttf/Geist-Medium.ttf"
+        group: Fonts
+        buildPhase: resources
+      - path: "../brand/04 Typography/Geist/ttf/Geist-SemiBold.ttf"
+        group: Fonts
+        buildPhase: resources
+      - path: "../brand/04 Typography/Geist/ttf/Geist-Bold.ttf"
+        group: Fonts
+        buildPhase: resources
+      - path: "../brand/04 Typography/Geist Mono/ttf/GeistMono-Regular.ttf"
+        group: Fonts
+        buildPhase: resources
+    dependencies:
+      - package: KnodeBrand
+      - target: KnodeCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        OTHER_LDFLAGS: "$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a"
+targets:
+  Knode:
+    type: application
+    platform: iOS
+    templates: [Common]
+    sources:
+      - path: Knode
+        excludes:
+          - Info.plist
+          - Knode.entitlements
+      - path: ../mac/Knode/Markdown/MarkdownBlock.swift
+        group: FromMac
+      - path: ../mac/Knode/Editor/MarkdownSyntax.swift
+        group: FromMac
+      - path: ../mac/Knode/Recordings/MeetingTypes.swift
+        group: FromMac
+      - path: ../mac/Knode/Recordings/Transcriber.swift
+        group: FromMac
+      - path: ../mac/Knode/Recordings/Vocabulary.swift
+        group: FromMac
+      - path: ../mac/Knode/Recordings/Summarizer.swift
+        group: FromMac
+      - path: ../mac/Knode/Recordings/FoundationModelsSummarizer.swift
+        group: FromMac
+      - path: Theme/Theme.xcassets
+      # The icon of the app, from the brand. The only place that names it.
+      - path: "../brand/07 App Icon/macOS/AppIcon.icon"
+        type: file
+        buildPhase: resources
+        group: Theme
+    dependencies:
+      - target: KnodeShare
+    info:
+      path: Knode/Info.plist
+      properties:
+        CFBundleDisplayName: Knode
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, es]
+        KnodeAppGroup: $(KNODE_APP_GROUP)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: Launch
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # A recording goes on with the screen locked or another app in front.
+        UIBackgroundModes: [audio]
+        UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
+        CFBundleURLTypes:
+          - CFBundleURLName: md.knode
+            CFBundleURLSchemes: [knode]
+        NSMicrophoneUsageDescription: Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere.
+        NSSpeechRecognitionUsageDescription: Knode turns your recordings into text on this device. The audio is never sent anywhere.
+        NSCameraUsageDescription: Knode takes a photo only when you choose to add one to a note. It stays in your space.
+    entitlements:
+      path: Knode/Knode.entitlements
+      properties:
+        com.apple.security.application-groups: [$(KNODE_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_NAME: Knode
+        PRODUCT_BUNDLE_IDENTIFIER: $(KNODE_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Knode in the share sheet of every app: it writes into the space itself, with the app closed.
+  KnodeShare:
+    type: app-extension
+    platform: iOS
+    templates: [Common]
+    sources:
+      - path: KnodeShare
+        excludes:
+          - Info.plist
+          - KnodeShare.entitlements
+    info:
+      path: KnodeShare/Info.plist
+      properties:
+        CFBundleDisplayName: Knode
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, es]
+        KnodeAppGroup: $(KNODE_APP_GROUP)
+        UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationDictionaryVersion: 2
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 10
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 50
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 50
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 50
+    entitlements:
+      path: KnodeShare/KnodeShare.entitlements
+      properties:
+        com.apple.security.application-groups: [$(KNODE_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_NAME: KnodeShare
+        PRODUCT_BUNDLE_IDENTIFIER: $(KNODE_BUNDLE_ID).Share
+        APPLICATION_EXTENSION_API_ONLY: YES
+  # The Swift bindings of the Rust core. Before it builds, scripts/build-xcframework.sh builds the
+  # core and generates KnodeCore.swift; both live in the ignored build/ folder.
+  KnodeCore:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: build/KnodeCore/KnodeCore.swift
+        optional: true
+        group: KnodeCore
+    settings:
+      base:
+        PRODUCT_NAME: KnodeCore
+        # The script runs cargo, which reads and writes outside the declared files.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
+    preBuildScripts:
+      - name: Build Knode Core
+        # cargo knows what changed, and answers in a second when nothing did.
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64/libknode_ffi.a"
+          - "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64/Headers/KnodeCoreFFI/KnodeCoreFFI.h"
+          - "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator/libknode_ffi.a"
+          - "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator/Headers/KnodeCoreFFI/KnodeCoreFFI.h"
+          - "$(SRCROOT)/build/KnodeCore/KnodeCore.swift"
+        script: |
+          "$SRCROOT/scripts/build-xcframework.sh" "$SRCROOT/build/KnodeCore"
+  KnodeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - KnodeTests
+    dependencies:
+      - target: Knode
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: md.knode.KnodeTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Knode.app/Knode"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+  KnodeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - KnodeUITests
+    dependencies:
+      - target: Knode
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: md.knode.KnodeUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Knode
+schemes:
+  Knode:
+    build:
+      targets:
+        Knode: all
+        KnodeTests: [test]
+        KnodeUITests: [test]
+    test:
+      targets:
+        - KnodeTests
+        - KnodeUITests
+      gatherCoverageData: false

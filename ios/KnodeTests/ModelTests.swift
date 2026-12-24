@@ -1,0 +1,180 @@
+import AVFoundation
+import Foundation
+import KnodeCore
+import Testing
+@testable import Knode
+
+@MainActor
+struct ModelTests {
+    private func app(_ test: borrowing TestLibrary) async throws -> AppModel {
+        test.library.settings.welcomed = true
+        return try await AppModel.start(library: test.library)
+    }
+
+    @Test func aNewInstallHasAnEmptySpaceAndAWelcome() async throws {
+        let test = try TestLibrary()
+        let app = try await AppModel.start(library: test.library)
+        #expect(app.sheet == .welcome)
+        #expect(app.spaces.count == 1)
+        #expect(try await app.store.recent().isEmpty)
+        #expect(app.sync.status(of: app.space.id) == .localOnly)
+        await app.welcome(person: " Grace ")
+        #expect(app.sheet == nil)
+        #expect(app.store.author.actor == "Grace")
+    }
+
+    @Test func aDraftIsWrittenOnlyWhenItSaysSomething() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let note = NoteModel(route: .draft(UUID(), title: "", section: .recent), app: app)
+        await note.finish()
+        #expect(try await app.store.recent().isEmpty)
+        note.body = "First thought\nand more"
+        await note.save()
+        #expect(note.node?.title == "First thought")
+        note.title = "Thoughts"
+        await note.finish()
+        let rows = try await app.store.recent()
+        #expect(rows.map(\.node.title) == ["Thoughts"])
+        #expect(!note.isDirty)
+    }
+
+    @Test func aDraftInAProjectOrATagStaysThere() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let project = try await app.store.createProject(named: "Engine")
+        let first = NoteModel(route: .draft(UUID(), title: "In it", section: .project(id: project.id, title: "Engine")), app: app)
+        await first.save()
+        #expect(try await app.store.notes(ofProject: project.id).map(\.node.title) == ["In it"])
+        let second = NoteModel(route: .draft(UUID(), title: "Tagged", section: .tag("trip")), app: app)
+        await second.save()
+        #expect(second.node?.tags == ["trip"])
+    }
+
+    @Test func savesByItselfAfterAPause() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        note.body = "typed"
+        try await Task.sleep(for: NoteModel.pause + .seconds(1))
+        #expect(try await app.store.node(made.id).body == "typed")
+    }
+
+    @Test func whatIsTypedIsNotLostToAReload() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "old")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        note.body = "mine"
+        await note.load()
+        #expect(note.body == "mine")
+    }
+
+    @Test func deletingOffersToTakeItBack() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "")
+        app.route = .note(made.id)
+        await app.delete(made.id, title: "Plan")
+        #expect(app.route == nil)
+        #expect(try await app.store.recent().isEmpty)
+        let undo = try #require(app.toast?.undo)
+        await undo()
+        #expect(try await app.store.recent().map(\.id) == [made.id])
+    }
+
+    @Test func followsALinkToANoteOrStartsIt() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "There", body: "")
+        await app.follow(title: "there")
+        #expect(app.route == .note(made.id))
+        await app.follow(title: "Not yet")
+        guard case .draft(_, "Not yet", _)? = app.path.last else { Issue.record("no draft was started"); return }
+    }
+
+    @Test func switchingSpacesChangesWhatIsRead() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        _ = try await app.store.create(title: "Mine", body: "")
+        let first = app.space
+        #expect(await app.createSpace(named: "Work", icon: "💼"))
+        #expect(app.space.name == "Work")
+        #expect(app.space.icon == "💼")
+        #expect(try await app.store.recent().isEmpty)
+        #expect(test.library.settings.currentSpace == app.space.id)
+        await app.open(first)
+        #expect(try await app.store.recent().count == 1)
+    }
+
+    @Test func aRecordingCutShortIsSavedAndTranscribed() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Cut-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let recorder = RecordingModel(settings: test.library.settings, folder: folder, transcriber: FakeTranscriber())
+        recorder.app = app
+        // What a crash leaves: the sound, whole up to there, and the slip beside it.
+        try tone(at: folder.appending(path: "one.aac"))
+        let slip = RecordingModel.Slip(kind: .voiceNote, space: app.space.id, project: nil, title: "Idea", startedAt: .now)
+        try JSONEncoder().encode(slip).write(to: folder.appending(path: "one.json"))
+        await recorder.recoverInterrupted()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path()).isEmpty)
+        let row = try #require(try await app.store.recent().first { $0.node.kind == NodeKind.voiceMemo })
+        #expect(row.node.title == "Idea")
+        #expect(try await app.store.attachments(of: row.id).first?.name.hasSuffix(".m4a") == true)
+        await recorder.processPending()
+        #expect(try await app.store.search("weaves algebraic").isEmpty == false)
+        #expect(try await app.store.run { try $0.pendingRecordings() }.isEmpty)
+    }
+
+    private func tone(at url: URL) throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44_100))
+        buffer.frameLength = 44_100
+        for frame in 0..<44_100 { buffer.floatChannelData?[0][frame] = sin(Float(frame) * 0.06) * 0.4 }
+        let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1])
+        try file.write(from: buffer)
+        file.close()
+    }
+}
+
+private struct FakeTranscriber: Transcriber {
+    func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
+        Transcript(locale: "en-GB", segments: [TranscriptSegment(startMs: 0, endMs: 900, speaker: nil, text: "It weaves algebraic patterns.")])
+    }
+}
+
+struct MarkdownTests {
+    @Test func ticksTheRightTask() {
+        let text = "- [ ] one\n```\n- [ ] code\n```\n  * [x] two"
+        #expect(TaskList.toggle(0, in: text) == "- [x] one\n```\n- [ ] code\n```\n  * [x] two")
+        #expect(TaskList.toggle(1, in: text) == "- [ ] one\n```\n- [ ] code\n```\n  * [ ] two")
+        #expect(TaskList.toggle(2, in: text) == nil)
+    }
+
+    @Test(arguments: [("- tea", "- "), ("  - [x] done", "  - [ ] "), ("3. third", "4. "), ("> said", "> "), ("- ", ""), ("- [ ] ", "")])
+    func returnContinuesALine(line: String, next: String) {
+        #expect(MarkdownLines.continuation(of: line) == next)
+    }
+
+    @Test func returnLeavesOrdinaryLinesAlone() {
+        #expect(MarkdownLines.continuation(of: "text") == nil)
+        #expect(MarkdownLines.continuation(of: "## Title") == nil)
+    }
+
+    @Test func findsTheLinkBeingTyped() {
+        let text = "a [[Note G]] and [[Ber" as NSString
+        #expect(MarkdownLines.openLink(in: text, at: text.length).map(text.substring(with:)) == "Ber")
+        #expect(MarkdownLines.openLink(in: text, at: 12) == nil)
+    }
+
+    @Test func excerptsReadWithoutTheirBrackets() {
+        #expect(String(Excerpt.attributed("See [[Note G|the note]] and [x](https://example.com)", query: "").characters) == "See the note and x")
+        #expect(String(Excerpt.attributed("the **loom** weaves", query: "loom").characters) == "the loom weaves")
+    }
+}

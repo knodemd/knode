@@ -1,0 +1,6 @@
+// Copy this file to Local.xcconfig and fill it in. Only a build for a real device needs it.
+DEVELOPMENT_TEAM = YOURTEAMID
+
+// A personal team cannot use Knode's own identifiers: uncomment these and choose your own.
+// KNODE_BUNDLE_ID = com.example.Knode
+// KNODE_APP_GROUP = group.com.example.knode

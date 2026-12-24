@@ -651,3 +651,51 @@ fn a_space_waiting_for_setup_says_so() {
     });
     assert!(!client.open_space(f.space()).unwrap().waits_for_setup);
 }
+
+#[test]
+fn folders_change_while_new_conversations_are_captured() {
+    // Capture and a client that changes the folders both need the routes and the space: neither
+    // may wait for one holding the other.
+    let f = Fixture::new();
+    f.session(PROJECT, "first");
+    f.write_config("");
+    let (done, finished) = std::sync::mpsc::channel();
+    let (client, space) = (f.client(), f.space());
+    let changes = thread::spawn(move || {
+        for turn in 0..600 {
+            let folder = knode_service::FolderInput {
+                id: None,
+                kind: "project".into(),
+                path: PROJECT.into(),
+                capture: turn % 2 == 0,
+                rules: json!({}),
+            };
+            client.set_folder(&space, &folder, &me()).unwrap();
+        }
+        let _ = done.send(());
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut ended = false;
+    for turn in 0.. {
+        let id = format!("s{turn}");
+        append(
+            &f.session(PROJECT, &id),
+            &record(PROJECT, &id, "user", turn % 60, "Hello"),
+        );
+        match finished.recv_timeout(Duration::from_millis(20)) {
+            Ok(()) => {
+                ended = true;
+                break;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if Instant::now() > deadline => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    if !ended {
+        // Stopping a service that is stuck would wait for ever.
+        std::mem::forget(f);
+        panic!("the client and capture wait for each other");
+    }
+    changes.join().unwrap();
+}

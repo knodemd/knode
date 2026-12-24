@@ -373,6 +373,7 @@ impl Client {
             id: *id,
             update,
             version: None,
+            base: None,
             by: by.clone(),
         };
         self.request(methods::NODE_UPDATE, params)
@@ -396,6 +397,7 @@ impl Client {
             id: *id,
             update,
             version: version.map(str::to_string),
+            base: None,
             by: by.clone(),
         };
         let value = self.call(methods::NODE_UPDATE, serde_json::to_value(params)?)?;

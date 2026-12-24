@@ -238,6 +238,9 @@ pub trait Destinations {
     /// The spaces a conversation read from the session file `file` goes to, by key (such as
     /// the space id). Empty when it is not stored anywhere: then nothing of it is written, and
     /// its text is not kept in the state file either.
+    ///
+    /// Asked again inside [`Destinations::with_space`], right before writing, so it must not
+    /// need the space.
     fn route(&self, conversation: &Conversation, file: &Path) -> Vec<String>;
 
     /// Runs `write` with the space of this key, one of those [`Destinations::route`] gave.
@@ -600,9 +603,13 @@ impl Capture {
                     known,
                     self.redact,
                 )?;
-                if let Written::Changed(captured) = written {
-                    report.redacted += redacted;
-                    report.changes.push(captured);
+                match written {
+                    Written::Changed(captured) => {
+                        report.redacted += redacted;
+                        report.changes.push(captured);
+                    }
+                    Written::Rerouted => return Ok(()),
+                    Written::Unchanged(_) | Written::Deleted => {}
                 }
             }
         }
@@ -650,6 +657,7 @@ impl Capture {
                         report.unchanged += 1;
                     }
                     Written::Deleted => report.deleted += 1,
+                    Written::Rerouted => return Ok(()),
                 }
             }
         }
@@ -685,6 +693,10 @@ enum Written {
     Changed(Captured),
     Unchanged(NodeId),
     Deleted,
+    /// It does not go to this space any more: a person changed the folders after it was routed.
+    /// Nothing was written. The file's state stays as it was, so the next sync, which that
+    /// change asks for, reads the same again and routes it anew.
+    Rerouted,
 }
 
 /// Writes a conversation into the space of `key`, its obvious secrets replaced first when
@@ -699,6 +711,7 @@ fn write_to(
 ) -> Result<(Written, usize), CaptureError> {
     let mut redacted = 0;
     let cleaned;
+    let routed = conversation;
     let conversation = if redact {
         let mut copy = conversation.clone();
         redacted = crate::redact::redact_conversation(&mut copy);
@@ -709,6 +722,12 @@ fn write_to(
     };
     let mut written = None;
     destinations.with_space(key, &mut |space| {
+        // With the space locked nobody can change its own folders until this is written. The
+        // folders of another space, which may take the conversation over, still can.
+        if !destinations.route(routed, path).iter().any(|k| k == key) {
+            written = Some(Written::Rerouted);
+            return Ok(());
+        }
         written = Some(write_conversation(space, key, conversation, path, known)?);
         Ok(())
     })?;

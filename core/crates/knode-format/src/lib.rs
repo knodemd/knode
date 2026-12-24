@@ -60,6 +60,7 @@ mod history;
 mod links;
 mod loro;
 mod manifest;
+mod merge;
 mod moving;
 mod projects;
 pub mod replica;
@@ -92,9 +93,9 @@ pub use schema::SCHEMA_VERSION;
 pub use space::Space;
 pub use storage::{DiskUsage, StoredBlob, StoredFile};
 pub use types::{
-    ActorKind, Agent, AgentKey, Change, ChangeDetail, ChangeId, ChangeOp, Folder, FolderSpec,
-    GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode, Node, NodeId,
-    NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
+    ActorKind, Agent, AgentKey, Change, ChangeDetail, ChangeId, ChangeOp, DeletedNode, Folder,
+    FolderSpec, GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode, Node,
+    NodeId, NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
 };
 pub use views::{
     GraphViewSpec, GroupSpec, Position, PositionSpec, View, ViewDisplay, ViewGroup, Viewport,

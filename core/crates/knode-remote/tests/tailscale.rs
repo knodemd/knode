@@ -44,6 +44,12 @@ impl Fixture {
         }
     }
 
+    /// The port is let go. Not at once: a program another test starts at that moment holds a copy
+    /// of it until it runs.
+    fn until_closed(&self) {
+        self.until("closed", |f| !f.listening());
+    }
+
     /// Stops the service and puts everything back as a crash leaves it: public, and nobody
     /// listening.
     fn crash(&mut self) {
@@ -98,10 +104,10 @@ fn setup_publishes_one_port_and_off_takes_it_away() {
     assert_eq!(f.calls()[1..], [off.clone(), publish.clone()]);
 
     f.call("remote.turn_off", json!({})).unwrap();
-    assert!(!f.listening());
+    f.until_closed();
     assert_eq!(f.calls()[3..], [off]);
     f.restart();
-    assert!(!f.listening());
+    f.until_closed();
     // On again, as it was.
     let status = f.call("remote.turn_on", json!({})).unwrap();
     assert_eq!(status["address"], RESOURCE);
@@ -137,7 +143,7 @@ fn what_others_published_is_left_alone() {
     f.file("serve.json", theirs);
     f.call("remote.turn_off", json!({})).unwrap();
     assert_eq!(f.calls().len(), 1);
-    assert!(!f.listening());
+    f.until_closed();
 }
 
 #[test]
@@ -163,7 +169,7 @@ fn it_says_what_is_missing() {
     );
     let status = f.call("remote.status", json!({})).unwrap();
     assert_eq!(status["enabled"], false);
-    assert!(!f.listening());
+    f.until_closed();
     std::fs::remove_file(f.dir.path().join("tailscale")).unwrap();
     assert_eq!(readiness(), "not_installed");
 }
@@ -207,7 +213,7 @@ fn after_a_crash_the_next_start_takes_away_what_nobody_answers() {
     f.file("home/remote.json", &off);
     f.restart();
     f.until("taken away", |f| !f.published());
-    assert!(!f.listening());
+    f.until_closed();
 }
 
 #[test]
@@ -292,7 +298,7 @@ fn another_port_keeps_the_address() {
     assert!(f.listening());
     drop(next);
     f.call("remote.turn_on", on).unwrap();
-    assert!(!f.listening());
+    f.until_closed();
     let served = f.read("serve.json").unwrap();
     assert!(served.contains(&format!("127.0.0.1:{port}")), "{served}");
 }

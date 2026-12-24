@@ -1,0 +1,280 @@
+import KnodeCore
+import Observation
+import SwiftUI
+
+/// The note on screen: what is read, what is being written, and saving it by itself.
+@MainActor
+@Observable
+final class NoteModel {
+    let store: SpaceStore
+    private let app: AppModel
+    private let space: String
+    /// This visit to the note, under which its text is kept until the space has it.
+    @ObservationIgnored private(set) var key = UUID()
+    /// Where a new note goes: a project or a tag that was open when it was started.
+    private let section: ListSection
+
+    private(set) var node: Node?
+    private(set) var attachments: [Attachment] = []
+    private(set) var links: [NodeLink] = []
+    /// The note is not in the space, or not any more.
+    private(set) var isMissing = false
+    var title: String { didSet { if title != oldValue { edited() } } }
+    var body: String { didSet { if body != oldValue { edited() } } }
+    var isEditing: Bool
+    /// Where the editor puts the cursor when it opens, after a tap on the text.
+    @ObservationIgnored var editFrom: Int?
+
+    /// The title made from the first line, while the person has not given it another: it follows
+    /// the text, so a pause in the middle of a word never leaves half of it.
+    @ObservationIgnored private var madeTitle: String?
+    /// Text is being composed (Japanese, dictation), and nothing may be written over it.
+    @ObservationIgnored var isComposing = false
+    /// What was last read from or written to the space: what the next save is merged over.
+    @ObservationIgnored private var savedTitle = ""
+    @ObservationIgnored private var savedBody = ""
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private let noteID: Node.ID?
+
+    /// How long after the last letter a note is saved.
+    static let pause = Duration.seconds(1.2)
+    /// How long after a save that failed it is tried again.
+    static let retry = Duration.seconds(8)
+
+    init(route: NoteRoute, app: AppModel) {
+        self.app = app
+        store = app.store
+        space = app.space.id
+        switch route {
+        case .note(let id):
+            noteID = id
+            section = .recent
+            title = ""
+            isEditing = false
+        case .draft(let id, let title, let section):
+            noteID = nil
+            key = id
+            self.section = section
+            self.title = title
+            isEditing = true
+        }
+        body = ""
+    }
+
+    var isDirty: Bool { title != savedTitle || body != savedBody }
+
+    /// Reads the note again, unless there is something of the person's still to save.
+    func load() async {
+        guard let id = node?.id ?? noteID ?? app.unsaved.made[key] else { return }
+        do {
+            let fresh = try await store.node(id)
+            let attachments = try await store.attachments(of: id)
+            let links = try await store.links(of: id)
+            self.attachments = attachments
+            self.links = links
+            isMissing = false
+            // Without an `await` in between, nothing typed meanwhile is lost.
+            if node == nil, !isDirty, let kept = app.unsaved.note(changing: id, in: space) {
+                // A save failed on an earlier visit: the text goes on from there.
+                key = kept.id
+                node = fresh
+                savedTitle = kept.baseTitle
+                savedBody = kept.baseBody
+                title = kept.title
+                body = kept.body
+                edited()
+            } else if !isDirty, !isComposing {
+                node = fresh
+                show(fresh)
+            }
+        } catch StoreError.notFound {
+            // Deleted while it was being written: what was typed becomes a note again.
+            if isDirty { await save() } else { isMissing = true }
+        } catch { app.show(error) }
+    }
+
+    /// The note as the space has it, with nothing left to save.
+    private func show(_ node: Node) {
+        savedTitle = node.title
+        savedBody = node.body
+        title = node.title
+        body = node.body
+    }
+
+    /// Takes the text of the editor, typed over `shown`. When the text was merged with a change of
+    /// someone else and the editor did not show that yet, the next save merges it again.
+    func type(_ text: String, over shown: String) {
+        if body != shown { savedBody = shown }
+        body = text
+    }
+
+    private func edited() {
+        guard isDirty else { return }
+        saveLater(Self.pause)
+    }
+
+    private func saveLater(_ delay: Duration) {
+        pending?.cancel()
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.save()
+        }
+    }
+
+    /// Writes what changed, after any save still running. A new note is created by its first save;
+    /// one left empty is never written.
+    func save() async {
+        pending?.cancel()
+        let previous = saving
+        let task = Task {
+            await previous?.value
+            await write()
+        }
+        saving = task
+        await task.value
+    }
+
+    /// Whether the title is made from the text and not by the person.
+    private var makesTitle: Bool {
+        node == nil && noteID == nil ? Self.isBlank(title) || title == madeTitle : madeTitle != nil && title == madeTitle
+    }
+
+    private static func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// What there is to write, or nil when there is nothing.
+    private var unsaved: UnsavedNote? {
+        guard isDirty else { return nil }
+        let id = node?.id ?? noteID
+        if id == nil, Self.isBlank(title), Self.isBlank(body) { return nil }
+        let made = makesTitle ? Saver.title(from: body) : ""
+        return UnsavedNote(
+            id: key, space: space, node: id, title: !made.isEmpty ? made : Self.isBlank(title) ? savedTitle : title, body: body,
+            baseTitle: savedTitle, baseBody: savedBody, section: section
+        )
+    }
+
+    /// Puts what is not saved yet in a file, at once.
+    func keep() { if let unsaved { app.unsaved.keep(unsaved) } }
+
+    private func write() async {
+        guard let sent = unsaved else { return }
+        let title = title
+        let makesTitle = makesTitle
+        app.unsaved.keep(sent)
+        do {
+            let (saved, isNew) = try await store.write(sent, known: app.unsaved.made[key], again: app.unsaved.failed.contains(key))
+            if isNew, sent.node != nil { app.toast = Toast(message: "The note had been deleted. Your text is in a new one.") }
+            app.unsaved.saved(key, as: saved.id)
+            node = saved
+            isMissing = false
+            madeTitle = makesTitle ? saved.title : nil
+            if !makesTitle, Self.isBlank(title) {
+                savedTitle = title
+            } else {
+                savedTitle = saved.title
+                // The core trims the title: what is on screen follows only if nothing was typed since.
+                if self.title == title { self.title = saved.title }
+            }
+            if body == sent.body, !isComposing {
+                savedBody = saved.body
+                body = saved.body
+            } else {
+                savedBody = sent.body
+            }
+            app.changed()
+            links = (try? await store.links(of: saved.id)) ?? links
+        } catch {
+            app.couldNotSave(sent, error)
+            saveLater(Self.retry)
+        }
+    }
+
+    /// Ends a visit to the note: whatever is not saved yet is.
+    func finish() async {
+        await save()
+        // A note whose title was emptied keeps the one it had.
+        if let node, Self.isBlank(title), !isDirty { title = node.title; savedTitle = node.title }
+    }
+
+    // MARK: Changes other than typing
+
+    func setTags(_ tags: [String]) async {
+        await save()
+        guard let id = node?.id else { return }
+        do {
+            node = try await store.setTags(tags, of: id)
+            app.changed()
+        } catch { app.show(error) }
+    }
+
+    /// Ticks or clears the task at `index`, counted from the top of the note.
+    func toggleTask(_ index: Int) async {
+        guard let changed = TaskList.toggle(index, in: body) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        body = changed
+        await save()
+    }
+
+    func restore(_ version: NoteVersion) async {
+        await save()
+        guard let id = node?.id else { return }
+        do {
+            let restored = try await store.restore(id, to: version.seq)
+            node = restored
+            show(restored)
+            app.changed()
+            await load()
+            app.toast = Toast(message: "This version is back")
+        } catch { app.show(error) }
+    }
+
+    /// Attaches files and returns how the text shows them, `![[name]]` each on a line.
+    func attach(_ files: [URL]) async -> String {
+        if node == nil, title.isEmpty, body.isEmpty, let first = files.first { title = first.deletingPathExtension().lastPathComponent }
+        await save()
+        guard let id = node?.id else { return "" }
+        var lines: [String] = []
+        for file in files {
+            do {
+                let attached = try await store.attach(file, to: id)
+                lines.append("![[\(attached.name)]]")
+            } catch { app.show(error) }
+        }
+        attachments = (try? await store.attachments(of: id)) ?? attachments
+        return lines.joined(separator: "\n")
+    }
+
+    /// The attachments the text does not already show.
+    var looseAttachments: [Attachment] {
+        attachments.filter { !body.contains("![[\($0.name)") }
+    }
+}
+
+/// The checkboxes of a Markdown text.
+enum TaskList {
+    /// The text with its `index`th task ticked or cleared, or nil when it has no such task. Lines in
+    /// fenced code are not tasks.
+    static func toggle(_ index: Int, in markdown: String) -> String? {
+        var lines = markdown.components(separatedBy: "\n")
+        var found = 0
+        var fenced = false
+        for position in lines.indices {
+            let line = lines[position].drop { $0 == " " || $0 == "\t" }
+            if line.hasPrefix("```") { fenced.toggle(); continue }
+            guard !fenced, let marker = line.first, "-*+".contains(marker) else { continue }
+            let rest = line.dropFirst()
+            guard let box = [" [ ] ", " [x] ", " [X] "].first(where: rest.hasPrefix) else { continue }
+            // One still empty is no task for the reader, which trims lines and shows it as text.
+            guard !rest.dropFirst(box.count).allSatisfy(\.isWhitespace) else { continue }
+            if found == index {
+                let mark = lines[position].index(line.startIndex, offsetBy: 3)
+                lines[position].replaceSubrange(mark...mark, with: box == " [ ] " ? "x" : " ")
+                return lines.joined(separator: "\n")
+            }
+            found += 1
+        }
+        return nil
+    }
+}

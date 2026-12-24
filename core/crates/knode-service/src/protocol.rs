@@ -867,6 +867,10 @@ pub(crate) struct NodeUpdateParams {
     /// others wrote since, instead of replacing it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// Without a `version`: the body the new one was written over. What others wrote since is
+    /// kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
     pub by: Provenance,
 }
 

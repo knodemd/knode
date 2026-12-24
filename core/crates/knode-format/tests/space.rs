@@ -1086,3 +1086,44 @@ fn a_link_to_a_shared_title_prefers_the_project() {
         assert_eq!(links[0].to, project, "{kinds:?}");
     }
 }
+
+#[test]
+fn lists_tags_and_the_nodes_with_one() {
+    let (_dir, mut space) = new_space();
+    let a = space
+        .create_node(NewNode::note("A", "").with_tags(["Trip", "ideas"]), &me())
+        .unwrap();
+    let b = space
+        .create_node(NewNode::note("B", "").with_tags(["trip"]), &me())
+        .unwrap();
+    space.create_node(NewNode::note("C", ""), &me()).unwrap();
+    assert_eq!(
+        space.tags().unwrap(),
+        [("ideas".to_string(), 1), ("trip".to_string(), 2)]
+    );
+    let ids: Vec<_> = space.tagged("#Trip", 10).unwrap();
+    assert_eq!(ids.iter().map(|n| n.id).collect::<Vec<_>>(), [b.id, a.id]);
+    assert_eq!(space.tagged("trip", 1).unwrap().len(), 1);
+    assert!(space.tagged("nothing", 10).unwrap().is_empty());
+}
+
+#[test]
+fn lists_what_was_deleted_until_it_is_back_or_purged() {
+    let (_dir, mut space) = new_space();
+    let a = space.create_node(NewNode::note("A", ""), &me()).unwrap();
+    let b = space.create_node(NewNode::note("B", ""), &me()).unwrap();
+    assert!(space.deleted_nodes(10).unwrap().is_empty());
+    space.delete_node(&a.id, &me()).unwrap();
+    space.delete_node(&b.id, &me()).unwrap();
+    let deleted = space.deleted_nodes(10).unwrap();
+    assert_eq!(
+        deleted.iter().map(|d| d.title.as_str()).collect::<Vec<_>>(),
+        ["B", "A"]
+    );
+    space.undo(deleted[1].change, &me(), false).unwrap();
+    assert_eq!(space.get_node(&a.id).unwrap().unwrap().title, "A");
+    let left = space.deleted_nodes(10).unwrap();
+    assert_eq!(left.iter().map(|d| d.id).collect::<Vec<_>>(), [b.id]);
+    space.purge(&b.id, &me()).unwrap();
+    assert!(space.deleted_nodes(10).unwrap().is_empty());
+}

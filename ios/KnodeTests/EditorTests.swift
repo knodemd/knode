@@ -1,0 +1,92 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import Knode
+
+@MainActor
+struct EditorTests {
+    /// What is seen at each character.
+    private func look(_ view: UITextView) -> [String] {
+        (0..<view.textStorage.length).map { index in
+            let all = view.textStorage.attributes(at: index, effectiveRange: nil)
+            return [NSAttributedString.Key.font, .foregroundColor, .paragraphStyle, .strikethroughStyle, .underlineStyle, .init("knodeLineStart")]
+                .map { all[$0].map { ($0 as? UIColor).map { "\($0.resolvedColor(with: .current).cgColor.components ?? [])" } ?? "\($0)" } ?? "-" }.joined(separator: " ")
+        }
+    }
+
+    /// Colouring only what changed must look the same as colouring everything.
+    @Test(arguments: [
+        ("a", "**bold**"), ("a", "```\n"), ("```", ""), ("# T", "\n- [ ] x"), ("code", "\n```\n"), ("| a", "|---|\n"),
+    ]) func coloursAnEditAsTheWhole(place: String, typed: String) throws {
+        let source = "# Title\na line\n```\ncode\n```\n| a | b |\n- [x] done\nend"
+        let view = PastingTextView()
+        view.text = source
+        MarkdownColours.apply(to: view)
+        let range = (source as NSString).range(of: place)
+        let new = (source as NSString).replacingCharacters(in: range, with: typed)
+        view.textStorage.replaceCharacters(in: range, with: typed)
+        MarkdownColours.update(view, edited: NSRange(location: range.location, length: (typed as NSString).length))
+        let whole = PastingTextView()
+        whole.text = new
+        MarkdownColours.apply(to: whole)
+        #expect(view.text == new)
+        let (edited, all) = (look(view), look(whole))
+        let first = zip(edited, all).enumerated().first { $1.0 != $1.1 }
+        #expect(first == nil, "\(String(describing: first))")
+    }
+
+    @Test func aKeyInALongNoteIsQuick() {
+        let view = PastingTextView()
+        view.text = String(repeating: "Some **words** about [[Ada]] and the engine.\n", count: 4_000)
+        MarkdownColours.apply(to: view)
+        let time = ContinuousClock().measure {
+            for key in 0..<20 { MarkdownColours.update(view, edited: NSRange(location: 90_000 + key, length: 1)) }
+        }
+        // It was 118 ms for one, on the machine of the review.
+        #expect(time < .milliseconds(400))
+        print("Twenty keys in 180 KB:", time)
+    }
+
+    @Test func aTapFindsItsPlaceInTheSource() {
+        let source = "# Title\n\nfirst line\nand second\n\n- one\n- two **bold**\n\n| A | B |\n|---|---|\n| 1 | 2 |\n"
+        let blocks = MarkdownBlock.parse(source)
+        let ends = BlockPlaces.find(blocks, in: source).map { String((source as NSString).substring(to: $0).split(separator: "\n").last ?? "") }
+        #expect(ends == ["# Title", "first line", "- one", "- two **bold**", "| A | B |"])
+    }
+
+    @Test func typingOverATextThatWasJustMergedKeepsIt() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library)
+        let made = try await app.store.create(title: "Idea", body: "sound")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        try await app.store.update(made.id, body: "sound\n\n[[Transcript]]")
+        note.type("sound\nmine", over: "sound")
+        await note.save()
+        #expect(note.body == "sound\nmine\n\n[[Transcript]]")
+        // The editor had not shown the merge yet when the next letter came.
+        note.type("sound\nmine!", over: "sound\nmine")
+        await note.save()
+        #expect(try await app.store.node(made.id).body == "sound\nmine!\n\n[[Transcript]]")
+    }
+}
+
+struct ThemeTests {
+    /// iOS reads these two before any code runs, so they are written twice.
+    @MainActor @Test(arguments: [("Launch", Theme.background), ("AccentColor", Theme.accent)])
+    func theAssetsHaveTheColoursOfTheTheme(name: String, ink: Theme.Ink) throws {
+        let asset = try #require(UIColor(named: name))
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let (a, b) = (parts(asset, traits), parts(UIColor(ink), traits))
+            #expect(zip(a, b).allSatisfy { abs($0 - $1) < 0.003 })
+        }
+    }
+
+    private func parts(_ colour: UIColor, _ traits: UITraitCollection) -> [CGFloat] {
+        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        colour.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return [red, green, blue, alpha]
+    }
+}
