@@ -19,7 +19,7 @@ use ureq::{Agent, Body, SendBody};
 use crate::keys::{Person, plain_text};
 use crate::transport::{
     Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
-    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult,
+    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult, Usage,
 };
 
 const CONNECT: Duration = Duration::from_secs(15);
@@ -1117,6 +1117,21 @@ impl Teams for HttpTransport {
         let path = format!("/v1/spaces/{space}/keys/{epoch}");
         self.ask(Method::DELETE, &path, Value::Null)?;
         Ok(())
+    }
+
+    fn usage(&self, space: &str) -> TransportResult<Option<Usage>> {
+        let answer = match self.get(&format!("/v1/spaces/{space}/usage")) {
+            Err(TransportError::NotFound) => return Ok(None),
+            answer => answer?,
+        };
+        let size = |key: &str| answer[key].as_u64().ok_or_else(|| odd("a size"));
+        Ok(Some(Usage {
+            space: size("storage_bytes")?,
+            yours: size("your_bytes")?,
+            counts_for_you: answer["yours_to_count"] == true,
+            used: size("used_bytes")?,
+            limit: answer["limit_bytes"].as_u64(),
+        }))
     }
 
     fn share(&self, ct: &[u8], expires_at: Option<i64>) -> TransportResult<String> {

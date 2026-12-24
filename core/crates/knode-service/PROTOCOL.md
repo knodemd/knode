@@ -1027,14 +1027,21 @@ grant counts as `read`.
 | `team.pass_ownership` | `space`, `account` | The team. The person stays as an admin. |
 | `team.authors` | `space`, `changes` | `[{ "change", "account", "name", "you" }]`: whose signature brought each change. One made here and never sent is not in it. |
 | `share.create` | `space`, `id`, `expires_in`? (seconds), `carrier`? | `{ "id", "link" }`: a link that shows the title and the text of one note, as it is now, to whoever has it. The key is after the `#`, which a browser does not send. It is not kept. |
-| `share.list` | `carrier`? | `[{ "id", "carrier", "title"?, "space"?, "node"?, "created_at", "expires_at"? }]`. Only the device that made a link knows its title. |
-| `share.revoke` | `id`, `carrier`? | The links left. |
+| `share.preview` | `space`, `project`?, `everything`? | `{ "name", "notes", "left_out", "too_large" }`: what `share.create_space` would show now. It asks no server. |
+| `share.create_space` | `space`, `project`?, `everything`?, `expires_in`?, `carrier`? | `{ "id", "link", "contents" }`: a link that lists the notes of the space, or of a project with the projects inside it, and shows the title and the text of each **as they are now**. What changes later does not show. Without `everything` it only has notes, decisions, ideas, sources and projects; `left_out` counts the rest: conversations, messages, events, people, photos, recordings and kinds Knode does not know. Canvases never go. Up to 5000 notes and 8 MiB. |
+| `share.list` | `carrier`? | `[{ "id", "carrier", "shows"?, "title"?, "space"?, "node"?, "deleted"?, "created_at", "expires_at"? }]`. `shows` is `note`, `space` or `project`, and `title` the name of what it shows. Only the device that made a link knows that. `deleted`: the note or the project is not in the space any more, and the link still shows it. |
+| `share.revoke` | `id`, `carrier`? | The links left. The server deletes its copy. Whoever had opened the link may have kept the text. |
+
+No link carries files, history, properties, dates or who wrote what, nor anything of another space: a
+reference to one is only the words of the author. The text is as written, so it may name notes that are not
+shared. The server has the size of a link, when it was made and ends, whose it is and which addresses open
+it, and cannot tell a note from a space.
 
 Their errors have in `data.kind`: `team_no_teams` (the carrier is a folder), `team_bad_link`,
 `team_wrong_space` (the server shows
 another space than the link says), `team_already_member`, `team_not_member`, `team_not_waiting`,
 `team_not_allowed`, `team_owners_only`, `team_bad_role`, `team_last_owner`, `team_already_owner`,
-`team_too_large`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
+`team_too_large`, `team_nothing_to_share`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
 
 ## Storage
 
@@ -1044,7 +1051,8 @@ blobs are counted once. All `storage.*` methods are for people only.
 | Method | Params | Result |
 | --- | --- | --- |
 | `storage.summary` | `space`, `top`? (20, at most 200) | `{ "total", "kinds": { "notes", "photos", "videos", "audio", "other", "deleted" }, "nodes", "files", "photos", "recordings", "sources": [{ "actor", "kind", "size", "files" }], "largest": [{ "node", "title", "kind", "name", "size", "media_type", "added_by" }], "limits", "over" }`. `total` is the whole package on disk; `notes` the database (text, history, index) and `sync/`; `photos`, `videos`, `audio` and `other` the attached files by media type; `deleted` the files only deleted nodes use (a purge frees them). `sources` says who attached how much, largest first; `largest` lists the largest files of nodes that are not deleted. `over` is whether `total` is past the soft limit. |
-| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. |
+| `storage.check` | `space`, `size` | `{ "total", "after", "warn_at", "warn", "cloud"?, "past_cloud" }`: what the space would take after adding `size` bytes, and whether to ask the person first (`after` is past the soft limit). Cheap, as it runs before every add: `total` here is the blobs (summed from their rows) and the database files, without walking the package. `cloud` is what `storage.cloud` says, as the server last said it (it is asked every 10 minutes): this method waits for no server. `past_cloud` is whether the bytes would not fit there. |
+| `storage.cloud` | `space` | `null` when the space goes through no server, or the server is from before it could say. Else `{ "server", "space", "yours", "counts_for_you", "used", "limit"?, "almost_full" }`: `space` is what it takes there, encrypted; `yours`, what this person sent. `used` is what counts against `limit`: all the spaces and links of the account if the space counts for it, `yours` if someone else made the space. No `limit`: whoever runs the server set none. `almost_full` from nine tenths. It asks the server now, and fails as the `sync.*` methods do. |
 | `storage.configure` | `space`, `warn_at`?, `by` | The limits after the change. |
 | `storage.files` | `space`, `source`? | `[{ "node", "title", "name", "hash", "size", "media_type", "added_by", "has_text", "is_smaller" }]`: the photos, videos and audio of the space's photos and recordings, largest first; with `source`, only those it added. `has_text`: it was read or transcribed. |
 | `storage.keep` | `space`, `node`, `name`, `hash`?, `keep` (`smaller` or `text`), `copy`?, `by` | The bytes that will be freed. Keeps `copy` (a smaller file the caller made) in place of the file, or only the text read in it. Fails with `invalid`, changing nothing, when its text was not read yet, the copy is not smaller or the file is not the one with `hash` any more. The file stays in the space for 30 days, listed by `storage.discarded`; no import, agent or property of the node changes that. |
@@ -1057,6 +1065,19 @@ than that keeps only the audio taken from it, with the original left where it wa
 limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` never warns): past
 it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
 room is `attachment.remove`, which can be undone.
+
+### Media between devices
+
+- The device that has a file sends it as it is, encrypted, once. A smaller copy is only what a person chose
+  with `storage.keep`; nothing is made smaller to send it.
+- The other devices get the name, the type and the size of every file with the notes, and its bytes when
+  someone opens it (`sync.fetch`). `missing_files` of `sync.status` counts those that are not here. A device
+  that lacks a file cannot make it smaller.
+- What a person keeps of a file, a smaller copy or only the text, is so on every device.
+- Every file counts for the account of whoever made the space, by its encrypted size. An original that was
+  replaced or removed still counts on the server: keeping a smaller copy makes room on the devices, not there.
+- A file the server does not take, because it is too large or there is no room, stays on its device and is
+  tried again. The notes and the other files go on.
 
 ## Remote access
 

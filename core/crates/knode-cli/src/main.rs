@@ -561,7 +561,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::Sync { action } => sync::run(&paths, action),
         Command::Team { action } => team::run(&paths, action),
         Command::Share { action } => {
-            team::share(|| existing_space(&paths, cli.space.as_deref()), action)
+            let space = cli.space.as_deref();
+            team::share(|| existing_space(&paths, space), space.is_some(), action)
         }
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),

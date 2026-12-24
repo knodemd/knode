@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::{State, lock_ignoring_poison, params, to_value};
 use crate::protocol::{ChangeKind, RpcError, codes, methods};
 use crate::spaces::SpaceEventKind;
+use crate::team::StorageCheck;
 
 /// The most largest files `storage.summary` lists.
 const MAX_TOP: usize = 200;
@@ -38,6 +39,11 @@ struct ConfigureParams {
     #[serde(default)]
     warn_at: Option<u64>,
     by: Provenance,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpaceParams {
+    space: PathBuf,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,9 +100,21 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         }
         methods::STORAGE_CHECK => {
             let p: CheckParams = params(method, raw)?;
-            let space = state.space(&p.space)?;
-            let space = lock_ignoring_poison(&space);
-            to_value(storage::check(&space, p.size)?)
+            let (check, id) = {
+                let space = state.space(&p.space)?;
+                let space = lock_ignoring_poison(&space);
+                (storage::check(&space, p.size)?, space.manifest().id.clone())
+            };
+            let sync = state.sync();
+            let cloud = sync.and_then(|sync| sync.known_storage(&p.space, &id));
+            to_value(StorageCheck::new(check, p.size, cloud))
+        }
+        methods::STORAGE_CLOUD => {
+            let p: SpaceParams = params(method, raw)?;
+            to_value(match state.sync() {
+                Some(sync) => sync.cloud_storage(&p.space)?,
+                None => None,
+            })
         }
         methods::STORAGE_CONFIGURE => {
             let p: ConfigureParams = params(method, raw)?;

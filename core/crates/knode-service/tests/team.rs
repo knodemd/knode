@@ -15,7 +15,8 @@ use knode_format::{GrantLevel, NewNode, NodeUpdate, Provenance};
 use knode_service::keys::{MemoryKeyStore, fingerprint, generate_key};
 use knode_service::protocol::codes;
 use knode_service::{
-    Carrier, Client, Config, Error, RpcError, ServiceHandle, SyncOptions, SyncState, Team, start,
+    Carrier, Client, Config, Error, LinkShows, RpcError, ServiceHandle, StorageCheck, SyncOptions,
+    SyncState, Team, start,
 };
 
 struct Device {
@@ -371,4 +372,136 @@ fn a_folder_has_no_teams_and_a_server_must_be_safe() {
     assert_eq!(kind(invite), "team_no_teams");
     assert_eq!(kind(mac.client.sync_devices(None)), "team_no_teams");
     assert_eq!(kind(mac.client.shared_notes(None)), "team_no_teams");
+}
+
+#[test]
+fn links_to_a_space_and_its_projects() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let server = Server::start(&program, &dir.join("server"));
+    let carrier = Carrier::Cloud { url: server.url() };
+    let mac = Device::new(dir, "mac");
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let plums = mac.write("Plums").unwrap();
+    let make = |title: &str, kind: &str| {
+        let node = NewNode::note(title, "Text").with_kind(kind);
+        let made = mac.client.create_node(mac.space(), node, &person());
+        made.unwrap()
+    };
+    let orchard = make("Orchard", "project");
+    make("Chat with Grace", "chat");
+    let part_of = knode_format::link_kinds::PART_OF;
+    mac.client
+        .link(mac.space(), &plums.id, &orchard.id, part_of, &person())
+        .unwrap();
+    // Seeing what it would show needs no server.
+    let shows = mac.client.preview_space_link(mac.space(), None, false);
+    let shows = shows.unwrap();
+    assert_eq!(
+        (shows.name.as_str(), shows.notes, shows.left_out),
+        ("Garden", 2, 1)
+    );
+    // Nor does it sync: the link is a copy.
+    mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+
+    let whole = mac.client.share_space(mac.space(), None, true, None, None);
+    let whole = whole.unwrap();
+    assert_eq!(whole.contents.notes, 3);
+    let some = Some(&orchard.id);
+    let part = mac
+        .client
+        .share_space(mac.space(), some, false, Some(3600), None)
+        .unwrap();
+    assert_eq!(
+        (part.contents.name.as_str(), part.contents.notes),
+        ("Orchard", 2)
+    );
+    let one = mac.client.share_note(mac.space(), &plums.id, None, None);
+    let one = one.unwrap();
+
+    let links = mac.client.shared_notes(None).unwrap();
+    let of = |id: &str| links.iter().find(|l| l.id == id).unwrap();
+    assert_eq!(of(&whole.made.id).shows, Some(LinkShows::Space));
+    assert_eq!(of(&whole.made.id).node, None);
+    assert_eq!(of(&part.made.id).shows, Some(LinkShows::Project));
+    assert_eq!(of(&part.made.id).title.as_deref(), Some("Orchard"));
+    assert_eq!(of(&one.id).shows, Some(LinkShows::Note));
+    for link in &links {
+        assert_eq!(link.space.as_deref(), Some(mac.space().as_path()));
+        assert!(!link.deleted);
+    }
+    let kept = fs::read_to_string(mac.home.join("sync.json")).unwrap();
+    for link in [&whole.made.link, &part.made.link] {
+        assert!(!kept.contains(link.split_once('#').unwrap().1));
+    }
+
+    // Deleting a note does not end its link, and the list says so.
+    mac.client
+        .delete_node(mac.space(), &plums.id, &person())
+        .unwrap();
+    let links = mac.client.shared_notes(None).unwrap();
+    let gone: Vec<_> = links.iter().filter(|l| l.deleted).collect();
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].id, one.id);
+    assert!(
+        mac.client
+            .share_note(mac.space(), &plums.id, None, None)
+            .is_err()
+    );
+
+    let left = mac.client.unshare_note(&whole.made.id, None).unwrap();
+    assert_eq!(left.len(), 2);
+}
+
+/// The limit of the server is said before anything is added, and a file that does not fit stays
+/// on the device while the notes go on.
+#[test]
+fn the_room_left_on_the_server() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let limits = [("KNODE_CLOUD_LIMIT_STORAGE_MB", "1")];
+    let server = Server::with(&program, &dir.join("server"), &limits);
+    let carrier = Carrier::Cloud { url: server.url() };
+    let mac = Device::new(dir, "mac");
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let plums = mac.write("Plums").unwrap();
+    assert_eq!(mac.client.cloud_storage(mac.space()).unwrap(), None);
+    mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
+    until("the first round", || mac.state() == SyncState::UpToDate);
+
+    let check = |size: u64| -> StorageCheck {
+        let params = serde_json::json!({ "space": mac.space(), "size": size });
+        let answer = mac.client.call("storage.check", params).unwrap();
+        serde_json::from_value(answer).unwrap()
+    };
+    until("what the server says", || check(1).cloud.is_some());
+    assert!(!check(1000).past_cloud);
+    let large = check(2_000_000);
+    assert!(large.past_cloud && !large.here.warn);
+
+    let attach = |name: &str, size: usize| {
+        let mut space = knode_format::Space::open(mac.space()).unwrap();
+        let bytes = vec![7u8; size];
+        space
+            .attach(&plums.id, name, &bytes[..], &person())
+            .unwrap();
+    };
+    attach("small.jpg", 980_000);
+    until("almost full", || {
+        let cloud = mac.client.cloud_storage(mac.space()).unwrap().unwrap();
+        assert_eq!(cloud.server, server.url());
+        cloud.almost_full && cloud.counts_for_you && cloud.limit == Some(1024 * 1024)
+    });
+    assert!(check(200_000).past_cloud, "it knows what it asked last");
+    attach("large.jpg", 200_000);
+    mac.write("Pears").unwrap();
+    until("the note, without the file", || {
+        let status = mac.client.sync_status().unwrap();
+        mac.state() == SyncState::UpToDate && status.spaces[0].to_send == 0
+    });
+    let used = mac.client.cloud_storage(mac.space()).unwrap().unwrap().used;
+    assert!(used <= 1024 * 1024, "{used}");
 }

@@ -50,6 +50,7 @@ mod files;
 mod folder;
 mod http;
 pub mod keys;
+pub mod links;
 pub mod log;
 pub mod teams;
 mod transport;
@@ -72,7 +73,7 @@ pub use http::{HttpTransport, SignedDevice};
 pub use loro;
 pub use transport::{
     Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
-    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult,
+    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult, Usage,
 };
 pub use version::Version;
 

@@ -296,6 +296,8 @@ pub mod methods {
     pub const STORAGE_SUMMARY: &str = "storage.summary";
     /// What a space would take after adding some bytes, and whether to ask first.
     pub const STORAGE_CHECK: &str = "storage.check";
+    /// How much a space takes on the server it syncs through, and the limit there.
+    pub const STORAGE_CLOUD: &str = "storage.cloud";
     /// Changes the limits of a space.
     pub const STORAGE_CONFIGURE: &str = "storage.configure";
     /// The photos, videos and audio of a space, or those a source added, and what can be done.
@@ -381,12 +383,16 @@ pub mod methods {
     /// Who made some changes, by the signature that brought them.
     pub const TEAM_AUTHORS: &str = "team.authors";
 
-    // Read-only links to one note, people only.
+    // Read-only links to a note or a space, people only.
 
     /// What every `share.*` method starts with.
     pub const SHARE_PREFIX: &str = "share.";
     /// Makes a link that shows one note as it is now.
     pub const SHARE_CREATE: &str = "share.create";
+    /// What the link of a space would show.
+    pub const SHARE_PREVIEW: &str = "share.preview";
+    /// Makes a link that shows the notes of a space, or of a project, as they are now.
+    pub const SHARE_CREATE_SPACE: &str = "share.create_space";
     /// The links that work.
     pub const SHARE_LIST: &str = "share.list";
     /// Ends a link.

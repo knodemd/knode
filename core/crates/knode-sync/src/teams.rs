@@ -1,4 +1,4 @@
-//! Spaces shared by several people: invitations, who may do what, and read-only links.
+//! Spaces shared by several people: invitations, and who may do what.
 //!
 //! Who is in a space is in its [`Log`], and every change is an entry signed by whoever may make
 //! it. The carrier hands invitations out and says what each person is called; nothing it says
@@ -11,13 +11,12 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use knode_format::{ChangeId, NodeId, Space};
+use knode_format::{ChangeId, Space};
 use serde_json::json;
 
 use crate::engine::{Engine, Report, Result, SyncError, Trust, now_seconds, sealed};
 use crate::keys::{
     InviteRecord, account_code, invite_code, invite_id, invite_proof, is_invite_proof, plain_text,
-    seal_link,
 };
 use crate::log::{Entry, Log};
 use crate::transport::{Invite, RemoteMember, Role, SpaceState, Teams, Transport, TransportError};
@@ -37,8 +36,6 @@ const TEND_AGAIN: i64 = 10 * 60;
 /// After a server comes back from a backup its log may still miss entries: nothing nobody asked
 /// for is added for this long, in seconds.
 const RESTORE_SETTLES: i64 = 24 * 60 * 60;
-/// The most text a link carries: what its page shows.
-const LINK_TEXT: usize = 1_000_000;
 
 /// Whether someone is in a space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,23 +132,6 @@ pub struct Invited {
     pub expires_at: i64,
 }
 
-/// A read-only link just made.
-#[derive(Clone, PartialEq, Eq)]
-pub struct NewLink {
-    /// Its id, to end it.
-    pub id: String,
-    /// The whole link, with the key of the text after the `#`.
-    pub link: String,
-}
-
-impl std::fmt::Debug for NewLink {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("NewLink")
-            .field("id", &self.id)
-            .finish_non_exhaustive()
-    }
-}
-
 pub(crate) fn refuse<T>(code: &'static str, message: impl Into<String>) -> Result<T> {
     let message = message.into();
     Err(SyncError::Team { code, message })
@@ -187,7 +167,7 @@ impl InviteLink {
     }
 }
 
-fn teams(transport: &dyn Transport) -> Result<&dyn Teams> {
+pub(crate) fn teams(transport: &dyn Transport) -> Result<&dyn Teams> {
     match transport.teams() {
         Some(teams) => Ok(teams),
         None => refuse(
@@ -931,29 +911,6 @@ impl Engine {
                 .collect())
         };
         self.amend(space, transport, false, plan).map(|_| ())
-    }
-
-    /// Makes a link that shows one note as it is now to whoever has it, with no account. The
-    /// server keeps the text encrypted; its key is only in the link. `expires_in` is in seconds.
-    pub fn share_note(
-        &self,
-        space: &Space,
-        transport: &dyn Transport,
-        note: &NodeId,
-        expires_in: Option<i64>,
-    ) -> Result<NewLink> {
-        let teams = teams(transport)?;
-        let node = space
-            .get_node(note)?
-            .ok_or(knode_format::Error::NotFound(*note))?;
-        if node.body.chars().count() > LINK_TEXT {
-            return refuse("too_large", "the note is too long for a link");
-        }
-        let content = json!({ "v": 1, "nodes": [{ "title": node.title, "body": node.body }] });
-        let (key, ct) = seal_link(content.to_string().as_bytes());
-        let id = teams.share(&ct, expires_in.map(|s| now_seconds() + s))?;
-        let link = format!("{}/s/{id}#{}", teams.address(), BASE64.encode(key));
-        Ok(NewLink { id, link })
     }
 }
 

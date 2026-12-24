@@ -1,15 +1,17 @@
 //! `knode team` and `knode share`: a space with other people, and links that show one note to
 //! whoever has them. Both need a server; Knode Service does the work.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Subcommand, ValueEnum};
 use knode_config::Paths;
-use knode_format::{ChangeId, Timestamp};
-use knode_service::{Client, InviteCapture, SYNC_FILE, Team, TeamPerson};
+use knode_format::{ChangeId, NodeId, Timestamp};
+use knode_service::{
+    Client, InviteCapture, LinkShows, NoteLink, SYNC_FILE, SpaceLinkContents, Team, TeamPerson,
+};
 
 use crate::{history, service, sign_in, spaces, sync};
 
@@ -164,16 +166,38 @@ pub enum ShareAction {
         #[arg(long, value_name = "CARRIER")]
         carrier: Option<String>,
     },
-    /// List the links that work.
+    /// Make a link that shows the notes of the space, or of one project, as they are now, to
+    /// whoever has it. Only titles and text: never files, nor their history.
+    Space {
+        /// Only this project, with the projects inside it: its id or its exact name.
+        #[arg(long, value_name = "PROJECT")]
+        project: Option<String>,
+        /// Also its conversations, messages, events, people, photos and recordings, as text.
+        #[arg(long)]
+        everything: bool,
+        /// How many days the link works. Until you end it if left out.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=3650))]
+        days: Option<u32>,
+        /// Make it without asking.
+        #[arg(long)]
+        yes: bool,
+        /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
+    },
+    /// List the links that work, by space. With --space, only those of that space.
     List {
         /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
         /// when this device has several.
         #[arg(long, value_name = "CARRIER")]
         carrier: Option<String>,
     },
-    /// End a link. Nobody can open it any more.
+    /// End a link. Nobody can open it any more, but whoever had opened it may have kept the text.
     Stop {
         /// The link, as `knode share list` shows it.
+        // Some start with a dash.
+        #[arg(allow_hyphen_values = true)]
         id: String,
         /// Which server, by its id or its address, as `knode sync status` shows them. Only needed
         /// when this device has several.
@@ -425,7 +449,92 @@ fn accept(client: &Client, name: Option<String>) -> Result<()> {
     Ok(())
 }
 
-pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Result<()> {
+fn project_of(client: &Client, space: &Path, name: &str) -> Result<NodeId> {
+    let backend = service::backend(space)?;
+    let id = history::resolve(backend.as_ref(), name)?;
+    match client.projects(space)?.iter().any(|p| p.node.id == id) {
+        true => Ok(id),
+        false => bail!("\"{name}\" is not a project; `knode projects` lists them"),
+    }
+}
+
+/// What the link of a space would show, before it is made.
+fn will_show(shows: &SpaceLinkContents) -> String {
+    let notes = match shows.notes {
+        1 => "1 note".to_owned(),
+        n => format!("{n} notes"),
+    };
+    let left = match shows.left_out {
+        0 => String::new(),
+        n => format!(
+            " {n} more stay out: conversations, messages, events, people, photos and recordings. \
+             --everything adds their text."
+        ),
+    };
+    format!(
+        "The link shows the title and the text of {notes} of \"{}\", without files.{left}",
+        shows.name
+    )
+}
+
+fn agrees(question: &str) -> Result<bool> {
+    if !std::io::stdin().is_terminal() {
+        bail!("nothing was shared: run it again with --yes to make the link");
+    }
+    eprint!("{question} [y/N] ");
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
+}
+
+/// The links by space, and those made on other devices last: only they know what theirs show.
+fn listed(links: &[NoteLink]) -> String {
+    use std::fmt::Write as _;
+    let mut spaces: BTreeMap<(bool, String), Vec<&NoteLink>> = BTreeMap::new();
+    for link in links {
+        let name = link.space.as_deref().map(|space| {
+            let known = knode_format::Manifest::read(space).map(|m| m.name);
+            known.unwrap_or_else(|_| space.display().to_string())
+        });
+        let key = (name.is_none(), name.unwrap_or_default());
+        spaces.entry(key).or_default().push(link);
+    }
+    let mut out = String::new();
+    for ((elsewhere, name), links) in spaces {
+        let name = if elsewhere {
+            "Made on another device"
+        } else {
+            &name
+        };
+        let _ = writeln!(out, "{name}");
+        for link in links {
+            let title = link.title.as_deref().unwrap_or("(only that device knows)");
+            let what = match link.shows {
+                Some(LinkShows::Space) => "all its notes".to_owned(),
+                Some(LinkShows::Project) => format!("project {title}"),
+                _ => title.to_owned(),
+            };
+            let until = match link.expires_at {
+                Some(at) => format!("until {}", date(at)),
+                None => "until you end it".into(),
+            };
+            let deleted = if link.deleted {
+                "  deleted here, and the link still shows it"
+            } else {
+                ""
+            };
+            let _ = writeln!(out, "  {}  {what}  {until}{deleted}", link.id);
+        }
+    }
+    out
+}
+
+/// `only` is whether the person named the space.
+pub fn share(
+    space: impl FnOnce() -> Result<PathBuf>,
+    only: bool,
+    action: ShareAction,
+) -> Result<()> {
     let client = service::connect()?;
     match action {
         ShareAction::Note {
@@ -446,25 +555,63 @@ pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Re
                 made.id
             );
         }
+        ShareAction::Space {
+            project,
+            everything,
+            days,
+            yes,
+            carrier,
+        } => {
+            let carrier = sync::carrier_id(&client, carrier)?;
+            let space = space()?;
+            let project = match &project {
+                Some(name) => Some(project_of(&client, &space, name)?),
+                None => None,
+            };
+            let project = project.as_ref();
+            let shows = client.preview_space_link(&space, project, everything)?;
+            println!("{}", will_show(&shows));
+            if shows.notes == 0 {
+                bail!("there is nothing to share");
+            }
+            if shows.too_large {
+                bail!("that is too much for a link: share one project with --project");
+            }
+            if !yes && !agrees("Make the link?")? {
+                return Ok(());
+            }
+            let seconds = days.map(|d| i64::from(d) * DAY);
+            let made =
+                client.share_space(&space, project, everything, seconds, carrier.as_deref())?;
+            println!("{}\n", made.made.link);
+            println!(
+                "Whoever has it reads those notes as they are now: what changes later does not \
+                 show. The link is not shown again. End it with `knode share stop {}`.",
+                made.made.id
+            );
+        }
         ShareAction::List { carrier } => {
             let carrier = sync::carrier_id(&client, carrier)?;
-            let links = client.shared_notes(carrier.as_deref())?;
+            let mut links = client.shared_notes(carrier.as_deref())?;
+            if only {
+                let space = space()?;
+                let real = std::fs::canonicalize(&space).unwrap_or(space);
+                links.retain(|link| {
+                    let of = link.space.as_ref();
+                    of.is_some_and(|s| std::fs::canonicalize(s).is_ok_and(|s| s == real))
+                });
+            }
             if links.is_empty() {
-                println!("No link shows a note.");
+                println!("No link works.");
             }
-            for link in links {
-                let title = link.title.as_deref().unwrap_or("(made on another device)");
-                let until = match link.expires_at {
-                    Some(at) => format!("until {}", date(at)),
-                    None => "until you end it".into(),
-                };
-                println!("{}  {title}  {until}", link.id);
-            }
+            print!("{}", listed(&links));
         }
         ShareAction::Stop { id, carrier } => {
             let carrier = sync::carrier_id(&client, carrier)?;
             client.unshare_note(&id, carrier.as_deref())?;
-            println!("Nobody can open that link any more.");
+            println!(
+                "Nobody can open that link any more. Whoever had opened it may have kept the text."
+            );
         }
     }
     Ok(())

@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use knode_format as format;
 use knode_sync::keys::Person;
+use knode_sync::links::{LinkScope, link_contents};
 use knode_sync::log::LogError;
 use knode_sync::teams::{self, InviteLink, Standing};
 use knode_sync::{
@@ -492,6 +493,37 @@ pub struct NewNoteLink {
     pub id: String,
     /// The whole link. It is not kept anywhere: it cannot be shown again.
     pub link: String,
+}
+
+/// What the link of a space shows, or would show.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SpaceLinkContents {
+    /// The name on its page.
+    pub name: String,
+    /// How many notes it shows.
+    pub notes: u64,
+    /// How many conversations, messages, events, people, photos and recordings stay out.
+    pub left_out: u64,
+    /// Whether it is too much for a link.
+    pub too_large: bool,
+}
+
+/// How much a space takes on its server, and the limit that stops this person first.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CloudStorage {
+    /// Everything in the space there, encrypted.
+    pub space: u64,
+    /// What this person sent of it.
+    pub yours: u64,
+    /// Whether the space counts for this person's account, as it does for whoever made it.
+    pub counts_for_you: bool,
+    /// What counts against the limit: all the spaces and links of the account if the space counts
+    /// for it, and `yours` if not.
+    pub used: u64,
+    /// The most `used` may be. `None` when the server has no limit.
+    pub limit: Option<u64>,
+    /// Whether nine tenths of the limit are used.
+    pub almost_full: bool,
 }
 
 /// A read-only link that works. The server does not know what it shows: an app that wants to say
@@ -996,6 +1028,61 @@ impl KnodeSync {
         })
     }
 
+    /// What a link to the space would show now. With `everything`, also its conversations,
+    /// messages, events, people, photos and recordings. It asks nobody.
+    pub fn preview_space_link(
+        &self,
+        space: &KnodeSpace,
+        everything: bool,
+    ) -> Result<SpaceLinkContents, KnodeError> {
+        let scope = LinkScope {
+            project: None,
+            everything,
+        };
+        let found = link_contents(&aside(space)?, &scope).map_err(sync_error)?;
+        Ok(SpaceLinkContents {
+            name: found.name,
+            notes: found.notes as u64,
+            left_out: found.left_out as u64,
+            too_large: found.too_large,
+        })
+    }
+
+    /// Makes a link that shows the notes of a space, as they are now, to whoever has it. The rest
+    /// is as in `share_note`.
+    pub fn share_space(
+        &self,
+        space: &KnodeSpace,
+        everything: bool,
+        expires_in: Option<i64>,
+    ) -> Result<NewNoteLink, KnodeError> {
+        let scope = LinkScope {
+            project: None,
+            everything,
+        };
+        let (made, _) = self.on(space, |engine, space, carrier| {
+            engine.share_space(space, carrier, &scope, expires_in)
+        })?;
+        Ok(NewNoteLink {
+            id: made.id,
+            link: made.link,
+        })
+    }
+
+    /// How much a space takes on the server. `None` when the server does not say.
+    pub fn cloud_storage(&self, space: &KnodeSpace) -> Result<Option<CloudStorage>, KnodeError> {
+        let id = aside(space)?.manifest().id.clone();
+        let usage = Teams::usage(self.server()?, &id).map_err(|e| sync_error(e.into()))?;
+        Ok(usage.map(|usage| CloudStorage {
+            space: usage.space,
+            yours: usage.yours,
+            counts_for_you: usage.counts_for_you,
+            used: usage.used,
+            limit: usage.limit,
+            almost_full: usage.is_almost_full(),
+        }))
+    }
+
     /// The links that work.
     pub fn shared_notes(&self) -> Result<Vec<NoteLink>, KnodeError> {
         let links = Teams::shared(self.server()?).map_err(|e| sync_error(e.into()))?;
@@ -1477,6 +1564,13 @@ mod tests {
         let link = ada.share_note(&garden, note.id, Some(60)).unwrap();
         assert_eq!(ada.shared_notes().unwrap()[0].id, link.id);
         ada.stop_sharing(link.id).unwrap();
+        let shows = ada.preview_space_link(&garden, false).unwrap();
+        assert!(shows.notes > 0 && !shows.too_large, "{shows:?}");
+        let link = ada.share_space(&garden, false, None).unwrap();
+        assert!(link.link.contains('#'));
+        ada.stop_sharing(link.id).unwrap();
+        let size = ada.cloud_storage(&garden).unwrap().unwrap();
+        assert!(size.space > 0 && size.counts_for_you && size.limit.is_none());
         assert!(ada.shared_notes().unwrap().is_empty());
         assert_eq!(ada.devices().unwrap().len(), 1);
 

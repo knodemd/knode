@@ -7,12 +7,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use knode_format::{ChangeId, NodeId};
+use knode_sync::links::{LinkScope, link_contents};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::{State, params, to_value};
 use crate::protocol::{RpcError, codes, methods};
 use crate::sync::{Carrier, SyncRuntime};
+use crate::team::{NewSpaceLink, SpaceLinkContents};
 
 #[derive(Deserialize)]
 struct SetUpParams {
@@ -126,6 +128,19 @@ struct AuthorsParams {
 struct ShareParams {
     space: PathBuf,
     id: NodeId,
+    #[serde(default)]
+    expires_in: Option<i64>,
+    #[serde(default)]
+    carrier: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ShareSpaceParams {
+    space: PathBuf,
+    #[serde(default)]
+    project: Option<NodeId>,
+    #[serde(default)]
+    everything: bool,
     #[serde(default)]
     expires_in: Option<i64>,
     #[serde(default)]
@@ -286,6 +301,20 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         methods::SHARE_CREATE => {
             let p: ShareParams = params(method, raw)?;
             to_value(sync.share(&p.space, p.id, p.expires_in, p.carrier.as_deref())?)
+        }
+        methods::SHARE_PREVIEW | methods::SHARE_CREATE_SPACE => {
+            let p: ShareSpaceParams = params(method, raw)?;
+            let scope = LinkScope {
+                project: p.project,
+                everything: p.everything,
+            };
+            if method == methods::SHARE_PREVIEW {
+                let space = knode_format::Space::open(&p.space)?;
+                return to_value(SpaceLinkContents::from(link_contents(&space, &scope)?));
+            }
+            let (made, contents) =
+                sync.share_space(&p.space, &scope, p.expires_in, p.carrier.as_deref())?;
+            to_value(NewSpaceLink { made, contents })
         }
         methods::SHARE_LIST => {
             let p: CarrierParams = params(method, raw)?;

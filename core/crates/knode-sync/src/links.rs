@@ -1,0 +1,315 @@
+//! Read-only links: a copy of a note, or of the notes of a space, that anyone with the link reads
+//! in a browser.
+//!
+//! A link is a copy of the moment it is made. The server keeps it encrypted, and its key is only
+//! in the link, after the `#`, which browsers do not send. Only titles and text go in: never
+//! files, history, properties or who wrote what. A reference to a node of another space is the
+//! author's words alone.
+
+use std::collections::HashSet;
+
+use knode_format::{NodeId, NodeSummary, Space, kinds};
+use knode_md::hide_references;
+use serde_json::{Value, json};
+
+use crate::engine::{Engine, Result, now_seconds};
+use crate::keys::seal_link;
+use crate::teams::{refuse, teams};
+use crate::transport::Transport;
+
+/// The most characters of a note its page shows.
+const NOTE_TEXT: usize = 1_000_000;
+/// The most bytes a server keeps for a link, less what encrypting adds.
+const LINK_BYTES: usize = 8 * 1024 * 1024 - 28;
+/// The most notes the page of a link lists.
+const LINK_NOTES: usize = 5000;
+
+/// What people and agents write. Everything else came from somewhere: conversations, messages,
+/// events, people, photos and recordings.
+const WRITTEN: &[&str] = &[
+    kinds::NOTE,
+    kinds::DECISION,
+    kinds::IDEA,
+    kinds::SOURCE,
+    kinds::PROJECT,
+];
+
+/// A read-only link just made.
+#[derive(Clone, PartialEq, Eq)]
+pub struct NewLink {
+    /// Its id, to end it.
+    pub id: String,
+    /// The whole link, with the key of the text after the `#`.
+    pub link: String,
+}
+
+impl std::fmt::Debug for NewLink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewLink")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the link of a space shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LinkScope {
+    /// Only this project, with the projects inside it. The whole space when `None`.
+    pub project: Option<NodeId>,
+    /// Also what nobody wrote as a note: conversations, messages, events, people, photos and
+    /// recordings.
+    pub everything: bool,
+}
+
+/// What the link of a space would show, to say it before it is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkContents {
+    /// The name on the page: that of the space or of the project.
+    pub name: String,
+    /// How many notes it shows.
+    pub notes: usize,
+    /// How many stay out because [`LinkScope::everything`] is off.
+    pub left_out: usize,
+    /// Whether it is too much for a link.
+    pub too_large: bool,
+}
+
+/// What the link of a space would show now.
+pub fn link_contents(space: &Space, scope: &LinkScope) -> Result<LinkContents> {
+    Ok(collect(space, scope)?.0)
+}
+
+impl Engine {
+    /// Makes a link that shows one note as it is now to whoever has it, with no account.
+    /// `expires_in` is in seconds.
+    pub fn share_note(
+        &self,
+        space: &Space,
+        transport: &dyn Transport,
+        note: &NodeId,
+        expires_in: Option<i64>,
+    ) -> Result<NewLink> {
+        let node = space
+            .get_node(note)?
+            .ok_or(knode_format::Error::NotFound(*note))?;
+        if node.body.chars().count() > NOTE_TEXT {
+            return refuse("too_large", "the note is too long for a link");
+        }
+        let content = json!({ "v": 1, "nodes": [shown(&node.title, &node.body)] });
+        keep(transport, &content, expires_in)
+    }
+
+    /// Makes a link that shows the notes of a space, or of one of its projects, as they are now
+    /// to whoever has it, with no account. `expires_in` is in seconds.
+    pub fn share_space(
+        &self,
+        space: &Space,
+        transport: &dyn Transport,
+        scope: &LinkScope,
+        expires_in: Option<i64>,
+    ) -> Result<(NewLink, LinkContents)> {
+        teams(transport)?;
+        let (contents, nodes) = collect(space, scope)?;
+        if contents.too_large {
+            return refuse(
+                "too_large",
+                "that is too much for a link: share one project, or fewer notes",
+            );
+        }
+        if nodes.is_empty() {
+            return refuse("nothing_to_share", "there is no note to show");
+        }
+        let content = json!({ "v": 1, "space": contents.name, "nodes": nodes });
+        Ok((keep(transport, &content, expires_in)?, contents))
+    }
+}
+
+fn keep(transport: &dyn Transport, content: &Value, expires_in: Option<i64>) -> Result<NewLink> {
+    let teams = teams(transport)?;
+    let (key, ct) = seal_link(content.to_string().as_bytes());
+    let id = teams.share(&ct, expires_in.map(|s| now_seconds().saturating_add(s)))?;
+    use base64::Engine as _;
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key);
+    let link = format!("{}/s/{id}#{key}", teams.address());
+    Ok(NewLink { id, link })
+}
+
+/// All that a link says of a node. The ids in a reference to another space stay out.
+fn shown(title: &str, body: &str) -> Value {
+    json!({ "title": title, "body": hide_references(body, |_| true) })
+}
+
+/// The project and the projects inside it.
+fn projects_in(space: &Space, project: NodeId) -> Result<Vec<NodeSummary>> {
+    let all = space.projects()?;
+    let mut inside = HashSet::from([project]);
+    loop {
+        let before = inside.len();
+        for p in &all {
+            if p.parent.is_some_and(|parent| inside.contains(&parent)) {
+                inside.insert(p.node.id);
+            }
+        }
+        if inside.len() == before {
+            break;
+        }
+    }
+    let found = all.into_iter().map(|p| p.node);
+    Ok(found.filter(|node| inside.contains(&node.id)).collect())
+}
+
+fn collect(space: &Space, scope: &LinkScope) -> Result<(LinkContents, Vec<Value>)> {
+    let (name, mut nodes) = match scope.project {
+        None => (space.manifest().name.clone(), space.recent(usize::MAX)?),
+        Some(project) => {
+            let mut nodes = projects_in(space, project)?;
+            let Some(top) = nodes.iter().find(|node| node.id == project) else {
+                return Err(knode_format::Error::NotFound(project).into());
+            };
+            let name = top.title.clone();
+            for inside in nodes.clone() {
+                nodes.extend(space.project_notes(&inside.id, usize::MAX)?);
+            }
+            let mut seen = HashSet::new();
+            nodes.retain(|node| seen.insert(node.id));
+            (name, nodes)
+        }
+    };
+    let all = nodes.len();
+    // A canvas is a drawing: its page would be empty.
+    nodes.retain(|node| {
+        WRITTEN.contains(&node.kind.as_str()) || scope.everything && node.kind != kinds::CANVAS
+    });
+    nodes.sort_by_cached_key(|node| (node.title.to_lowercase(), node.id));
+    let mut contents = LinkContents {
+        name,
+        notes: nodes.len(),
+        left_out: all - nodes.len(),
+        too_large: nodes.len() > LINK_NOTES,
+    };
+    let mut out = Vec::new();
+    // The braces and the name around the notes.
+    let mut size = 100 + json!(contents.name).to_string().len();
+    for node in nodes {
+        if contents.too_large {
+            return Ok((contents, Vec::new()));
+        }
+        let Some(node) = space.get_node(&node.id)? else {
+            continue;
+        };
+        let node = shown(&node.title, &node.body);
+        size += node.to_string().len() + 1;
+        contents.too_large = size > LINK_BYTES;
+        out.push(node);
+    }
+    Ok((contents, out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use knode_format::{NewNode, Provenance, link_kinds};
+
+    fn space(dir: &std::path::Path) -> (Space, Provenance) {
+        let space = Space::create(dir.join("Garden.knode"), "Garden").unwrap();
+        (space, Provenance::person("Ada"))
+    }
+
+    fn texts(nodes: &[Value]) -> Vec<&str> {
+        nodes.iter().map(|n| n["title"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_space_shows_what_people_wrote_unless_asked_for_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        for (title, kind) in [
+            ("Plums", "note"),
+            ("apples", "decision"),
+            ("Chat with Grace", "chat"),
+            ("Session", "conversation"),
+            ("IMG 1", "photo"),
+            ("Something new", "a-kind-of-tomorrow"),
+        ] {
+            let node = NewNode::note(title, "text").with_kind(kind);
+            space.create_node(node, &ada).unwrap();
+        }
+        let gone = space.create_node(NewNode::note("Gone", ""), &ada).unwrap();
+        space.delete_node(&gone.id, &ada).unwrap();
+
+        let (contents, nodes) = collect(&space, &LinkScope::default()).unwrap();
+        assert_eq!(texts(&nodes), ["apples", "Plums"]);
+        assert_eq!(contents.name, "Garden");
+        assert_eq!((contents.notes, contents.left_out), (2, 4));
+
+        let all = LinkScope {
+            everything: true,
+            ..LinkScope::default()
+        };
+        let (contents, nodes) = collect(&space, &all).unwrap();
+        assert_eq!((contents.notes, contents.left_out), (6, 0));
+        assert!(!texts(&nodes).contains(&"Gone"));
+    }
+
+    #[test]
+    fn a_project_brings_the_projects_inside_it_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        let mut make = |title: &str, kind: &str, of: Option<NodeId>| {
+            let node = NewNode::note(title, "").with_kind(kind);
+            let id = space.create_node(node, &ada).unwrap().id;
+            if let Some(of) = of {
+                space.link(&id, &of, link_kinds::PART_OF, &ada).unwrap();
+            }
+            id
+        };
+        let garden = make("Garden plan", "project", None);
+        let trees = make("Trees", "project", Some(garden));
+        make("Plums", "note", Some(trees));
+        make("Beds", "note", Some(garden));
+        make("Salaries", "note", None);
+        let other = make("Work", "project", None);
+        make("Raise", "note", Some(other));
+        let beds = make("Not a project", "note", None);
+
+        let of = |project| LinkScope {
+            project: Some(project),
+            everything: true,
+        };
+        let (contents, nodes) = collect(&space, &of(garden)).unwrap();
+        assert_eq!(contents.name, "Garden plan");
+        assert_eq!(texts(&nodes), ["Beds", "Garden plan", "Plums", "Trees"]);
+        assert!(collect(&space, &of(beds)).is_err());
+    }
+
+    #[test]
+    fn nothing_but_the_words_of_another_space_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        let body = "See [[knode:01JZWORK000000000000000000/01JZN0TE000000000000000000|the plan]] \
+                    and [[Plums]].";
+        let id = space
+            .create_node(NewNode::note("Beds", body), &ada)
+            .unwrap()
+            .id;
+        let secret = &b"the bytes of a file"[..];
+        space.attach(&id, "map.txt", secret, &ada).unwrap();
+        let (_, nodes) = collect(&space, &LinkScope::default()).unwrap();
+        // The whole of it: no ids, dates, authors, tags nor files.
+        let only = json!({ "title": "Beds", "body": "See the plan and [[Plums]]." });
+        assert_eq!(nodes, [only]);
+    }
+
+    #[test]
+    fn too_much_is_said_before_it_is_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        for n in 0..3 {
+            let body = "x".repeat(3_000_000);
+            let node = NewNode::note(format!("Long {n}"), body);
+            space.create_node(node, &ada).unwrap();
+        }
+        let contents = link_contents(&space, &LinkScope::default()).unwrap();
+        assert!(contents.too_large && contents.notes == 3);
+    }
+}

@@ -8,7 +8,7 @@ use knode_format::{Provenance, Space};
 use knode_ingest::storage;
 use knode_service::import::{self, ImportResult, ImportSource};
 use knode_service::protocol::methods;
-use knode_service::{ImportOutcome, ImportedNode};
+use knode_service::{ImportOutcome, ImportedNode, StorageCheck};
 use knode_vault::mail::MailOptions;
 use knode_vault::migration::{DELETED_REASON, FileStatus, MigrationReport};
 
@@ -199,21 +199,35 @@ pub fn run(space: &Path, request: Request<'_>, by: &Provenance) -> Result<()> {
 /// Stops an import that would take the space past the size a person set for it.
 fn check_size(space: &Path, source: &Path) -> Result<()> {
     let size = storage::size_of(source);
-    let check: storage::Check = match service::client() {
+    let check: StorageCheck = match service::client() {
         Some(client) => {
             let params = serde_json::json!({ "space": space, "size": size });
             serde_json::from_value(client.call(methods::STORAGE_CHECK, params)?)?
         }
-        None => storage::check(&Space::open(space)?, size)?,
+        None => StorageCheck {
+            here: storage::check(&Space::open(space)?, size)?,
+            cloud: None,
+            past_cloud: false,
+        },
     };
-    if check.warn {
+    if check.here.warn {
         bail!(
             "this could add up to {} and take the space to {}, past its limit of {}. Nothing was \
              imported. Run it again with --yes to import it anyway, or change the limit with \
              `knode spaces storage <space> --warn-at <GB>`",
             storage::human(size),
-            storage::human(check.after),
-            storage::human(check.warn_at)
+            storage::human(check.here.after),
+            storage::human(check.here.warn_at)
+        );
+    }
+    if let Some(cloud) = check.cloud.filter(|_| check.past_cloud) {
+        bail!(
+            "this could add up to {}, and {} has room for {} more. Nothing was imported. Run it \
+             again with --yes to import it anyway: what does not fit there stays on this device \
+             only",
+            storage::human(size),
+            cloud.server,
+            storage::human(cloud.limit.unwrap_or(0).saturating_sub(cloud.used))
         );
     }
     Ok(())

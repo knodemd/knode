@@ -1,13 +1,15 @@
 //! What the `team.*`, `share.*` and account methods answer: the people of a space that syncs
-//! through a server, invitations, links to one note and the devices of the person. The work is
+//! through a server, invitations, read-only links and the devices of the person. The work is
 //! [`knode_sync::teams`]'s and the calls are in [`crate::sync`].
 
 use std::fmt;
 use std::path::PathBuf;
 
 use knode_format::{ChangeId, NodeId};
-use knode_sync::Invite;
+use knode_ingest::storage::Check;
+use knode_sync::links::LinkContents;
 use knode_sync::teams::{Invited, invite_name};
+use knode_sync::{Invite, Usage};
 use serde::{Deserialize, Serialize};
 
 /// The people of a space: the answer of `team.people` and of what changes them.
@@ -199,6 +201,118 @@ impl fmt::Debug for NewNoteLink {
     }
 }
 
+/// The link of a space just made: the answer of `share.create_space`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewSpaceLink {
+    /// The link.
+    #[serde(flatten)]
+    pub made: NewNoteLink,
+    /// What it shows.
+    pub contents: SpaceLinkContents,
+}
+
+/// What a read-only link shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkShows {
+    /// One note.
+    Note,
+    /// The notes of a space.
+    Space,
+    /// The notes of a project, and of the projects inside it.
+    Project,
+}
+
+/// What the link of a space shows, or would show: the answer of `share.preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpaceLinkContents {
+    /// The name on its page: that of the space or of the project.
+    pub name: String,
+    /// How many notes it shows.
+    pub notes: usize,
+    /// How many conversations, messages, events, people, photos and recordings stay out.
+    pub left_out: usize,
+    /// Whether it is too much for a link.
+    pub too_large: bool,
+}
+
+impl From<LinkContents> for SpaceLinkContents {
+    fn from(found: LinkContents) -> SpaceLinkContents {
+        SpaceLinkContents {
+            name: found.name,
+            notes: found.notes,
+            left_out: found.left_out,
+            too_large: found.too_large,
+        }
+    }
+}
+
+/// How much a space takes on its server, and the limit that stops this person first: the answer
+/// of `storage.cloud`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CloudStorage {
+    /// The address of the server.
+    pub server: String,
+    /// Everything in the space there: encrypted, and with what older versions take.
+    pub space: u64,
+    /// What this person sent of it.
+    pub yours: u64,
+    /// Whether the space counts for this person's account, as it does for whoever made it.
+    pub counts_for_you: bool,
+    /// What counts against the limit: all the spaces and links of the account if the space counts
+    /// for it, and `yours` if not.
+    pub used: u64,
+    /// The most `used` may be. Absent when the server has no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
+    /// Whether nine tenths of the limit are used.
+    pub almost_full: bool,
+}
+
+impl CloudStorage {
+    /// Whether `adding` bytes would not fit.
+    pub fn is_past(&self, adding: u64) -> bool {
+        self.limit
+            .is_some_and(|limit| self.used.saturating_add(adding) > limit)
+    }
+
+    pub(crate) fn new(server: String, usage: &Usage) -> CloudStorage {
+        CloudStorage {
+            server,
+            space: usage.space,
+            yours: usage.yours,
+            counts_for_you: usage.counts_for_you,
+            used: usage.used,
+            limit: usage.limit,
+            almost_full: usage.is_almost_full(),
+        }
+    }
+}
+
+/// What a space would take after adding some bytes: the answer of `storage.check`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageCheck {
+    /// What it would take on this device.
+    #[serde(flatten)]
+    pub here: Check,
+    /// What the server of the space said last, while the service runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<CloudStorage>,
+    /// Whether the bytes would not fit there: they would stay on this device only.
+    #[serde(default)]
+    pub past_cloud: bool,
+}
+
+impl StorageCheck {
+    pub(crate) fn new(here: Check, adding: u64, cloud: Option<CloudStorage>) -> StorageCheck {
+        StorageCheck {
+            here,
+            past_cloud: cloud.as_ref().is_some_and(|cloud| cloud.is_past(adding)),
+            cloud,
+        }
+    }
+}
+
 /// A read-only link that works: an item of `share.list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteLink {
@@ -207,15 +321,23 @@ pub struct NoteLink {
     /// The id of the carrier whose server has it.
     #[serde(default)]
     pub carrier: String,
-    /// The title the note had, when the link was made on this device.
+    /// Whether it shows one note, a whole space or a project, when the link was made on this
+    /// device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<LinkShows>,
+    /// The title the note had, or the name of the space or of the project, when the link was made
+    /// on this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// The space of the note, when the link was made on this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<PathBuf>,
-    /// The note, when the link was made on this device.
+    /// The note or the project, when the link was made on this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeId>,
+    /// Whether that note or project is not in the space any more. Its link still shows it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
     /// When it was made, in seconds since 1970.
     pub created_at: i64,
     /// When it ends by itself, in seconds since 1970.

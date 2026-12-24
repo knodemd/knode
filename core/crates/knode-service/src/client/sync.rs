@@ -10,8 +10,8 @@ use crate::Result;
 use crate::protocol::methods;
 use crate::sync::{CarriedSpace, Carrier, SyncSetUp, SyncStatus};
 use crate::team::{
-    ChangeAuthor, InviteAccepted, InviteLook, NewNoteLink, NewTeamInvite, NoteLink, SyncDevice,
-    Team, TeamInvite,
+    ChangeAuthor, CloudStorage, InviteAccepted, InviteLook, NewNoteLink, NewSpaceLink,
+    NewTeamInvite, NoteLink, SpaceLinkContents, SyncDevice, Team, TeamInvite,
 };
 
 impl Client {
@@ -316,6 +316,55 @@ impl Client {
                 "expires_in": expires_in,
                 "carrier": carrier,
             }),
+        )
+    }
+
+    /// What the link of a space would show, or of one of its projects. With `everything`, also its
+    /// conversations, messages, events, people, photos and recordings.
+    pub fn preview_space_link(
+        &self,
+        space: impl AsRef<Path>,
+        project: Option<&NodeId>,
+        everything: bool,
+    ) -> Result<SpaceLinkContents> {
+        self.sync_call(
+            methods::SHARE_PREVIEW,
+            json!({
+                "space": space_path(space.as_ref())?,
+                "project": project,
+                "everything": everything,
+            }),
+        )
+    }
+
+    /// Makes a link that shows the same as [`preview_space_link`](Self::preview_space_link) says,
+    /// as it is now. The rest is as in [`share_note`](Self::share_note).
+    pub fn share_space(
+        &self,
+        space: impl AsRef<Path>,
+        project: Option<&NodeId>,
+        everything: bool,
+        expires_in: Option<i64>,
+        carrier: Option<&str>,
+    ) -> Result<NewSpaceLink> {
+        self.sync_call(
+            methods::SHARE_CREATE_SPACE,
+            json!({
+                "space": space_path(space.as_ref())?,
+                "project": project,
+                "everything": everything,
+                "expires_in": expires_in,
+                "carrier": carrier,
+            }),
+        )
+    }
+
+    /// How much a space takes on the server it syncs through, asked now. `None` when it is on no
+    /// server, or the server does not say.
+    pub fn cloud_storage(&self, space: impl AsRef<Path>) -> Result<Option<CloudStorage>> {
+        self.sync_call(
+            methods::STORAGE_CLOUD,
+            json!({ "space": space_path(space.as_ref())? }),
         )
     }
 

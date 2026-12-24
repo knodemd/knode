@@ -13,9 +13,11 @@ use std::time::{Duration, Instant};
 
 use knode_format::{ChangeId, MANIFEST_FILE, NodeId, Space, actions};
 use knode_sync::keys::{Person, plain_text};
+use knode_sync::links::LinkScope;
 use knode_sync::teams::{InviteLink, Invited, Standing, read_invite_name};
 use knode_sync::{
     Engine, FolderTransport, HttpTransport, Role, SyncError, Teams, Transport, TransportError,
+    Usage,
 };
 
 use super::{
@@ -28,8 +30,8 @@ use crate::server::{State, last_change, lock_ignoring_poison};
 use crate::sources::pause_all;
 use crate::spaces::{SpaceEventKind, captures_now};
 use crate::team::{
-    ChangeAuthor, InviteCapture, NewNoteLink, NewTeamInvite, NoteLink, SyncDevice, Team,
-    TeamInvite, TeamPerson,
+    ChangeAuthor, CloudStorage, InviteCapture, LinkShows, NewNoteLink, NewTeamInvite, NoteLink,
+    SpaceLinkContents, SyncDevice, Team, TeamInvite, TeamPerson,
 };
 
 /// The person with their carrier, ready to work.
@@ -126,6 +128,8 @@ pub(crate) struct Lane {
     /// The space that is being worked on with the carrier, by its id.
     at: Mutex<Vec<String>>,
     wake: Mutex<Sender<Wake>>,
+    /// How much each space takes on the server and when it was asked, by the id of the space.
+    usage: Mutex<HashMap<String, (Instant, Option<Usage>)>>,
     stopping: AtomicBool,
     thread: Mutex<Option<thread::JoinHandle<()>>>,
 }
@@ -162,6 +166,7 @@ impl Lane {
             interrupt: Arc::default(),
             at: Mutex::default(),
             wake: Mutex::new(wake),
+            usage: Mutex::default(),
             stopping: AtomicBool::new(false),
             thread: Mutex::default(),
         });
@@ -760,7 +765,7 @@ impl Lane {
             .collect())
     }
 
-    // ---- links to one note ----
+    // ---- read-only links ----
 
     pub(super) fn share(
         self: &Arc<Self>,
@@ -780,9 +785,10 @@ impl Lane {
             .share_note(&space, &*account.transport, &node, expires_in)?;
         let kept = KeptLink {
             id: made.id.clone(),
+            shows: LinkShows::Note,
             title,
             space: path.to_owned(),
-            node,
+            node: Some(node),
         };
         self.shared.change(&self.id, |held| held.links.push(kept))?;
         Ok(NewNoteLink {
@@ -791,19 +797,62 @@ impl Lane {
         })
     }
 
+    pub(super) fn share_space(
+        self: &Arc<Self>,
+        path: &Path,
+        scope: &LinkScope,
+        expires_in: Option<i64>,
+    ) -> Result<(NewNoteLink, SpaceLinkContents), RpcError> {
+        let account = self.account()?;
+        let space = Space::open(path)?;
+        let (made, contents) =
+            account
+                .engine()?
+                .share_space(&space, &*account.transport, scope, expires_in)?;
+        let kept = KeptLink {
+            id: made.id.clone(),
+            shows: match scope.project {
+                Some(_) => LinkShows::Project,
+                None => LinkShows::Space,
+            },
+            title: contents.name.clone(),
+            space: path.to_owned(),
+            node: scope.project,
+        };
+        self.shared.change(&self.id, |held| held.links.push(kept))?;
+        let made = NewNoteLink {
+            id: made.id,
+            link: made.link,
+        };
+        Ok((made, contents.into()))
+    }
+
     pub(crate) fn shared(self: &Arc<Self>) -> Result<Vec<NoteLink>, RpcError> {
         let account = self.account()?;
         let found = teams(&account)?.shared()?;
         let kept = self.shared.held(&self.id).map_or(Vec::new(), |h| h.links);
+        // Links outlive what they show, and the person should know.
+        let mut spaces: HashMap<PathBuf, Option<Space>> = HashMap::new();
+        let mut is_deleted = |kept: &KeptLink| {
+            let space = spaces.entry(kept.space.clone());
+            let space = space.or_insert_with(|| Space::open(&kept.space).ok());
+            let (Some(node), Some(space)) = (kept.node, space) else {
+                return false;
+            };
+            matches!(space.get_node(&node), Ok(None))
+        };
+        let of = |id: &str| kept.iter().find(|k| k.id == id);
         Ok(found
             .into_iter()
             .map(|link| {
-                let kept = kept.iter().find(|k| k.id == link.id);
+                let kept = of(&link.id);
                 NoteLink {
                     carrier: self.id.clone(),
+                    shows: kept.map(|k| k.shows),
+                    deleted: kept.is_some_and(&mut is_deleted),
                     title: kept.map(|k| k.title.clone()),
                     space: kept.map(|k| k.space.clone()),
-                    node: kept.map(|k| k.node),
+                    node: kept.and_then(|k| k.node),
                     id: link.id,
                     created_at: link.created_at,
                     expires_at: link.expires_at,
@@ -820,6 +869,50 @@ impl Lane {
     }
 
     // ---- the account on a server ----
+
+    /// How much a space takes on the server, asked now. `None` when the server does not say.
+    pub(crate) fn cloud_storage(
+        self: &Arc<Self>,
+        path: &Path,
+    ) -> Result<Option<CloudStorage>, RpcError> {
+        let Some(id) = manifest_id(path) else {
+            return Ok(None);
+        };
+        let account = self.account()?;
+        self.ask_usage(&account, &id)?;
+        Ok(self.known_storage(&id))
+    }
+
+    /// The same as the server last said it, asking nobody.
+    pub(crate) fn known_storage(&self, id: &str) -> Option<CloudStorage> {
+        let usage = lock_ignoring_poison(&self.usage).get(id)?.1?;
+        let Carrier::Cloud { url } = &self.carrier else {
+            return None;
+        };
+        Some(CloudStorage::new(url.clone(), &usage))
+    }
+
+    fn ask_usage(&self, account: &Account, id: &str) -> Result<(), RpcError> {
+        let Some(teams) = account.transport.teams() else {
+            return Ok(());
+        };
+        let found = teams.usage(id);
+        let mut kept = lock_ignoring_poison(&self.usage);
+        let before = kept.get(id).and_then(|(_, usage)| *usage);
+        // Also when it failed, so that a server that does not answer is not asked all the time.
+        let usage = found.as_ref().map_or(before, |usage| *usage);
+        kept.insert(id.to_owned(), (Instant::now(), usage));
+        found?;
+        Ok(())
+    }
+
+    /// Asks again how much a space takes, now and then.
+    fn keep_usage(&self, account: &Account, id: &str) {
+        let asked = lock_ignoring_poison(&self.usage).get(id).map(|k| k.0);
+        if asked.is_none_or(|at| at.elapsed() > USAGE_AGAIN) {
+            let _ = self.ask_usage(account, id);
+        }
+    }
 
     pub(crate) fn devices(self: &Arc<Self>) -> Result<Vec<SyncDevice>, RpcError> {
         let found = self.server()?.devices()?;
@@ -858,6 +951,9 @@ impl Lane {
         change(inner.progress.entry(id.to_owned()).or_default());
     }
 }
+
+/// How long what a server said of the size of a space is good for.
+const USAGE_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 fn read_role(role: &str) -> Result<Role, RpcError> {
     Role::parse(role).ok_or_else(|| {
@@ -972,6 +1068,7 @@ fn work(state: &State, lane: &Arc<Lane>, woken: &Receiver<Wake>) {
             one(
                 state, lane, &account, engine, &mut open, &entry, now, remote,
             );
+            lane.keep_usage(&account, &entry.id);
         }
     }
 }

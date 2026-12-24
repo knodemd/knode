@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use knode_format::{LinkKindSpec, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space};
+use knode_format::{
+    FileRename, LinkKindSpec, NewNode, Node, NodeId, NodeUpdate, Properties, Provenance, Space,
+};
 use knode_sync::keys::{Header, Person, SpaceKey};
 use knode_sync::log::{Entry, Log, LogError, Position};
 use knode_sync::{
@@ -378,6 +380,63 @@ fn files_come_when_they_are_asked_for() {
         b"North is up"
     );
     assert!(phone.space.missing_blobs().unwrap().is_empty());
+}
+
+/// What a person keeps of a photo is the same on every device, and choosing it brings no file.
+#[test]
+fn what_is_kept_of_media_goes_to_every_device() {
+    let world = World::new();
+    let carrier = world.carrier();
+    let mut mac = world.first("Ada");
+    let id = mac.note("Photos", "![[big.jpg]] ![[scan.jpg]]");
+    let mut attach = |name: &str, bytes: &[u8]| {
+        let made = mac.space.attach(&id, name, bytes, &mac.by).unwrap();
+        made.hash
+    };
+    let big = attach("big.jpg", &[1; 9000]);
+    let scan = attach("scan.jpg", &[2; 9000]);
+    assert_eq!(mac.sync(&carrier).blobs_sent, 2);
+    let mut phone = world.join("Ada");
+    phone.sync(&carrier);
+
+    // The rows come, with their sizes, and the bytes stay away until someone opens them.
+    let rows = phone.space.attachments(&id).unwrap();
+    assert!(rows.iter().all(|a| a.size == 9000));
+    assert_eq!(phone.space.missing_blobs().unwrap().len(), 2);
+    // A file that is not on a device cannot be made smaller there.
+    let none = |_: &Node, _: &Properties, _: &str, _: &str| FileRename::default();
+    let by = phone.by.clone();
+    let refused = phone.space.discard(&id, "big.jpg", &big, None, none, &by);
+    assert!(refused.is_err());
+
+    // A smaller copy of one, and only the text of the other.
+    let by = mac.by.clone();
+    let small = &mut &[3; 100][..];
+    mac.space
+        .discard(&id, "big.jpg", &big, Some(("big.jpg", small)), none, &by)
+        .unwrap();
+    mac.space
+        .discard(&id, "scan.jpg", &scan, None, none, &by)
+        .unwrap();
+    assert_eq!(mac.sync(&carrier).blobs_sent, 1);
+    phone.sync(&carrier);
+    let rows = phone.space.attachments(&id).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].size, 100);
+    assert_eq!(phone.space.missing_blobs().unwrap(), [rows[0].hash.clone()]);
+
+    // Put back within its days, the original is a file like any other for the rest.
+    mac.space
+        .put_back(&id, "scan.jpg", Some(&scan), none, &by)
+        .unwrap();
+    mac.sync(&carrier);
+    phone.sync(&carrier);
+    assert!(
+        phone
+            .engine
+            .fetch_blob(&mut phone.space, &carrier, &scan)
+            .unwrap()
+    );
 }
 
 fn seq_of(file: &Path) -> u64 {

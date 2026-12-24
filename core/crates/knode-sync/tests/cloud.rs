@@ -10,6 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space};
 use knode_sync::keys::{Person, SpaceKey};
+use knode_sync::links::LinkScope;
 use knode_sync::log::{Entry, Log, LogError};
 use knode_sync::teams::{InviteLink, Standing};
 use knode_sync::{
@@ -1016,6 +1017,96 @@ fn a_link_shows_one_note_until_it_is_revoked() {
     };
     let who = mac.who.clone();
     mac.space().update_node(&note, body, &who).unwrap();
+}
+
+fn shown(ct: &[u8], key: &str) -> Value {
+    use aes_gcm::aead::{Aead, KeyInit};
+    let cipher = aes_gcm::Aes256Gcm::new_from_slice(&BASE64.decode(key).unwrap()).unwrap();
+    let plain = cipher.decrypt(ct[..12].into(), &ct[12..]).unwrap();
+    serde_json::from_slice(&plain).unwrap()
+}
+
+/// What the server has of the link of a space, what the link shows, and what is left after.
+#[test]
+fn the_link_of_a_space_is_a_copy_the_server_cannot_read() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let (server, proxy) = Server::behind(&program, &dir.join("server"), &[]);
+    let ada = Somebody::new();
+    let mut mac = ada.device(dir, &proxy.url(), "Ada", "ada-mac");
+    register("Ada", &mac);
+    let id = mac.make(dir, "Garden of plums");
+    let scope = LinkScope::default();
+    let nothing = mac.team(|e, s, t| e.share_space(s, t, &scope, None));
+    assert_eq!(code(nothing), "nothing_to_share");
+    let note = mac.write("Watering", "At **noon**. See [[Purged]]");
+    let gone = mac.write("Purged", "a secret nobody should read");
+    let who = mac.who.clone();
+    mac.space().delete_node(&gone, &who).unwrap();
+    let (made, contents) = mac
+        .team(|e, s, t| e.share_space(s, t, &scope, None))
+        .unwrap();
+    assert_eq!((contents.notes, contents.left_out), (1, 0));
+    let (_, key) = made.link.split_once('#').unwrap();
+
+    // The key and the text are nowhere on the server.
+    let plain = |bytes: &[u8]| {
+        let has = |word: &str| bytes.windows(word.len()).any(|w| w == word.as_bytes());
+        [key, "Watering", "noon", "Garden of plums"]
+            .into_iter()
+            .find(|word| has(word))
+            .map(str::to_owned)
+    };
+    let mut folders = vec![server.data.clone()];
+    let mut read = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if let Ok(bytes) = std::fs::read(&path) {
+                assert_eq!(plain(&bytes), None, "in {}", path.display());
+                read += 1;
+            }
+        }
+    }
+    assert!(read > 1);
+
+    // What changes later does not show.
+    let path = format!("/v1/links/{}", made.id);
+    let body = NodeUpdate {
+        body: Some("Later".into()),
+        ..NodeUpdate::default()
+    };
+    mac.space().update_node(&note, body, &who).unwrap();
+    let ct = fetch(&proxy.url(), &path).unwrap();
+    let expected = json!({ "v": 1, "space": "Garden of plums", "nodes": [
+        { "title": "Watering", "body": "At **noon**. See [[Purged]]" }
+    ] });
+    assert_eq!(shown(&ct, key), expected);
+
+    // Nobody but its maker ends it, and then it is gone for everyone.
+    let eve = Somebody::new().device(dir, &proxy.url(), "Eve", "eve");
+    register("Eve", &eve);
+    assert!(eve.carrier.unshare(&made.id).is_err());
+    assert_eq!(eve.carrier.shared().unwrap(), []);
+    assert!(fetch(&proxy.url(), &path).is_some());
+    mac.carrier.unshare(&made.id).unwrap();
+    assert!(fetch(&proxy.url(), &path).is_none());
+
+    // Files count for the size of the space on the server, and links for the account.
+    let before = mac.carrier.usage(&id).unwrap().unwrap();
+    let bytes = vec![7; 300_000];
+    mac.space()
+        .attach(&note, "map.bin", &bytes[..], &who)
+        .unwrap();
+    mac.team(|e, s, t| e.sync(s, t)).unwrap();
+    let after = mac.carrier.usage(&id).unwrap().unwrap();
+    assert!(after.counts_for_you && after.limit.is_none() && !after.is_almost_full());
+    assert!(after.space >= before.space + 300_000, "{after:?}");
+    assert_eq!((after.space, after.space), (after.yours, after.used));
+    assert_eq!(eve.carrier.usage(&id).unwrap(), None);
 }
 
 /// What anyone gets, with no account.

@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use knode_format::{NodeId, Space};
 use knode_sync::keys::{Person, account_code};
+use knode_sync::links::LinkScope;
 use knode_sync::log::LogError;
 use knode_sync::teams::InviteLink;
 use knode_sync::{SyncError, Teams, TransportError};
@@ -26,7 +27,9 @@ use serde::{Deserialize, Serialize};
 use crate::keys::{KeyStore, write_private};
 use crate::protocol::{RpcError, codes};
 use crate::server::{State, lock_ignoring_poison};
-use crate::team::{InviteAccepted, InviteLook, NewNoteLink};
+use crate::team::{
+    CloudStorage, InviteAccepted, InviteLook, LinkShows, NewNoteLink, SpaceLinkContents,
+};
 
 use lane::{Account, Lane};
 
@@ -354,9 +357,16 @@ struct Held {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct KeptLink {
     id: String,
+    #[serde(default = "one_note")]
+    shows: LinkShows,
     title: String,
     space: PathBuf,
-    node: NodeId,
+    #[serde(default)]
+    node: Option<NodeId>,
+}
+
+fn one_note() -> LinkShows {
+    LinkShows::Note
 }
 
 #[derive(Default)]
@@ -1260,10 +1270,9 @@ impl SyncRuntime {
         })
     }
 
-    // ---- links to one note ----
+    // ---- read-only links ----
 
-    /// The note need not be in a space that syncs: the link holds a copy of its text. It goes to
-    /// the server of its space, or to the one there is.
+    /// The note need not be in a space that syncs: the link holds a copy of its text.
     pub(crate) fn share(
         &self,
         path: &Path,
@@ -1271,12 +1280,41 @@ impl SyncRuntime {
         expires_in: Option<i64>,
         carrier: Option<&str>,
     ) -> Result<NewNoteLink, RpcError> {
+        self.for_links(path, carrier)?.share(path, node, expires_in)
+    }
+
+    pub(crate) fn share_space(
+        &self,
+        path: &Path,
+        scope: &LinkScope,
+        expires_in: Option<i64>,
+        carrier: Option<&str>,
+    ) -> Result<(NewNoteLink, SpaceLinkContents), RpcError> {
+        self.for_links(path, carrier)?
+            .share_space(path, scope, expires_in)
+    }
+
+    /// Where a link goes: the server of its space, or the one there is.
+    fn for_links(&self, path: &Path, carrier: Option<&str>) -> Result<Arc<Lane>, RpcError> {
         let of_space = self.of(path).ok().filter(|l| l.is_server());
-        let lane = match (carrier, of_space) {
-            (None, Some(lane)) => lane,
-            _ => self.choose(carrier, true)?,
-        };
-        lane.share(path, node, expires_in)
+        match (carrier, of_space) {
+            (None, Some(lane)) => Ok(lane),
+            _ => self.choose(carrier, true),
+        }
+    }
+
+    /// How much a space takes on its server, asked now. `None` when it is on no server, or the
+    /// server does not say.
+    pub(crate) fn cloud_storage(&self, path: &Path) -> Result<Option<CloudStorage>, RpcError> {
+        match self.of(path) {
+            Ok(lane) if lane.is_server() => lane.cloud_storage(path),
+            _ => Ok(None),
+        }
+    }
+
+    /// The same as the server last said it, asking nobody.
+    pub(crate) fn known_storage(&self, path: &Path, id: &str) -> Option<CloudStorage> {
+        self.of(path).ok()?.known_storage(id)
     }
 
     /// The server of a link made here, or the one there is.

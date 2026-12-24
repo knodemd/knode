@@ -25,6 +25,13 @@ belongs to, newest first.
 - **A copy is never taken for the original**: a space put back from a backup, a package copied to
   another computer, or a folder that is still downloading neither brings old text back nor loses new
   one. `knode sync status` says up to date only when everything the other devices made is here.
+- **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the
+  Mac, or the sync of a space on the iPhone. It opens in a browser without an account and shows a copy of the
+  notes of that moment, never files. It says how many notes go before it is made, and conversations,
+  messages, events, people, photos and recordings stay out unless you include them. The key is only in the
+  link. `knode share list` and the Mac show the links of each space, and say when what one shows was deleted.
+- **How much room your spaces take on their server**, and how much is left, in `knode spaces storage`, Settings
+  > Spaces on the Mac and the sync of a space on the iPhone. Importing asks first when it would not fit there.
 - **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
   Changes arrive within seconds. If the server is put back from an old backup, your devices give it
   what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.

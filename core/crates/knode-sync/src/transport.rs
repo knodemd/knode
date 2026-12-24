@@ -234,6 +234,36 @@ pub struct SharedLink {
     pub expires_at: Option<i64>,
 }
 
+/// How much a space takes on a server, and the limit that stops this account first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Usage {
+    /// Everything in the space, as the server keeps it: encrypted, and with the older versions.
+    pub space: u64,
+    /// What this account sent of it.
+    pub yours: u64,
+    /// Whether the space counts for this account, as it does for whoever made it.
+    pub counts_for_you: bool,
+    /// What counts against `limit`: every space and link of this account if the space counts for
+    /// it, and `yours` if not.
+    pub used: u64,
+    /// The most `used` may be. `None` when whoever runs the server set no limit.
+    pub limit: Option<u64>,
+}
+
+impl Usage {
+    /// Whether `adding` bytes would not fit.
+    pub fn is_past(&self, adding: u64) -> bool {
+        self.limit
+            .is_some_and(|limit| self.used.saturating_add(adding) > limit)
+    }
+
+    /// Whether nine tenths of the limit are used.
+    pub fn is_almost_full(&self) -> bool {
+        self.limit
+            .is_some_and(|limit| self.used >= limit - limit / 10)
+    }
+}
+
 /// What a carrier for several people does besides carrying: invitations, names and links. Nothing
 /// it says lets anyone in: that takes an entry of the log signed by an owner or an admin.
 pub trait Teams: Send + Sync {
@@ -269,6 +299,8 @@ pub trait Teams: Send + Sync {
     fn delete_account(&self) -> TransportResult<()>;
     /// Drops a key of this account that is not the one of the log, so that it gets another.
     fn drop_key(&self, space: &str, epoch: u32) -> TransportResult<()>;
+    /// How much a space takes. `None` from a server that does not say it yet.
+    fn usage(&self, space: &str) -> TransportResult<Option<Usage>>;
     /// Keeps something for whoever has its link. Returns its id.
     fn share(&self, ct: &[u8], expires_at: Option<i64>) -> TransportResult<String>;
     /// The links of this account.
@@ -391,4 +423,25 @@ pub trait Transport: Send + Sync {
 
     /// Waits until something may have changed, at most this long. Returns whether it did.
     fn listen(&self, at_most: Duration) -> TransportResult<bool>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Usage;
+
+    #[test]
+    fn a_limit_warns_before_it_is_reached() {
+        let of = |used, limit| Usage {
+            space: used,
+            yours: used,
+            counts_for_you: true,
+            used,
+            limit,
+        };
+        assert!(!of(89, Some(100)).is_almost_full());
+        assert!(of(90, Some(100)).is_almost_full());
+        assert!(!of(90, Some(100)).is_past(10));
+        assert!(of(90, Some(100)).is_past(11));
+        assert!(!of(u64::MAX, None).is_past(1) && !of(u64::MAX, None).is_almost_full());
+    }
 }

@@ -2810,6 +2810,7 @@ dependencies = [
  "hkdf",
  "hmac 0.12.1",
  "knode-format",
+ "knode-md",
  "loro",
  "rusqlite",
  "serde",
