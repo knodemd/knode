@@ -722,7 +722,8 @@ fn write_to(
     };
     let mut written = None;
     destinations.with_space(key, &mut |space| {
-        // With the space locked nobody can change its folders until this is written.
+        // With the space locked nobody can change its own folders until this is written. The
+        // folders of another space, which may take the conversation over, still can.
         if !destinations.route(routed, path).iter().any(|k| k == key) {
             written = Some(Written::Rerouted);
             return Ok(());
