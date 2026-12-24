@@ -128,6 +128,7 @@ struct SyncPane: View {
                 KHairline()
                 SharedNoteRow(sync: sync, note: note)
             }
+            ErasedEndsLinksNote()
         }
     }
 

@@ -251,17 +251,20 @@ final class FakeSync: SyncClient {
     }
 
     func previewLink(to space: URL, project: Node.ID?, everything: Bool) throws -> SpaceLinkContents {
-        SpaceLinkContents(name: project ?? "Work", notes: 12, leftOut: everything ? 0 : 340, tooLarge: false)
+        SpaceLinkContents(name: project ?? "Work", notes: everything ? 352 : 12, documents: everything ? 7 : 0,
+                          documentTitles: everything ? ["Bank statement", "Walden"] : [], others: everything ? 333 : 0, leftOut: everything ? 0 : 340, tooLarge: false, digest: "d12")
     }
 
-    func share(_ space: URL, project: Node.ID?, everything: Bool, seconds: Int64?, through carrier: String) throws -> NewNoteLink {
-        try note("share_space", "\(project ?? "all") \(everything) \(seconds.map(String.init) ?? "always") \(carrier)")
+    func share(_ space: URL, project: Node.ID?, everything: Bool, digest: String, seconds: Int64?, through carrier: String) throws -> NewNoteLink {
+        try note("share_space", "\(project ?? "all") \(everything) \(digest) \(seconds.map(String.init) ?? "always") \(carrier)")
         shared.append(SharedNote(id: "s2", carrier: carrier, shows: project == nil ? "space" : "project", title: "Work", space: space.path, node: project,
                                  createdAt: 1_790_000_000, expiresAt: seconds.map { 1_790_000_000 + $0 }))
         return NewNoteLink(id: "s2", link: "https://knode.example.com/s/s2#a2V5")
     }
 
     func cloudStorage(of space: URL) throws -> CloudStorage? { storage }
+
+    func links(showing note: Node.ID, in space: URL) throws -> [SharedNote] { shared.filter { $0.node == note || $0.shows == "space" } }
 
     func sharedNotes(of carrier: String) throws -> [SharedNote] {
         if let failure = failures["shared"] { throw failure }

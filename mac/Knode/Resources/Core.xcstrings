@@ -3786,6 +3786,42 @@
           }
         }
       }
+    },
+    "error.team_contents_changed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What the link would show has changed. Look at it again before you make it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que mostraría el enlace ha cambiado. Míralo otra vez antes de crearlo."
+          }
+        }
+      }
+    },
+    "error.team_nothing_to_share" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no note to show."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ninguna nota que mostrar."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

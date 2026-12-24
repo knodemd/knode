@@ -475,13 +475,26 @@ final class SyncModel {
         return contents
     }
 
-    func share(_ space: URL, project: Node.ID?, everything: Bool, days: Int?, through carrier: String) async -> NewNoteLink? {
+    /// Makes a link that shows what the person saw in `contents`, and nothing else: it is refused if that changed.
+    func share(_ space: URL, project: Node.ID?, everything: Bool, contents: SpaceLinkContents, days: Int?, through carrier: String) async -> NewNoteLink? {
         var link: NewNoteLink?
         await perform {
-            link = try await self.client.share(space, project: project, everything: everything, seconds: days.map { Int64($0) * 86400 }, through: carrier)
+            link = try await self.client.share(space, project: project, everything: everything, digest: contents.digest, seconds: days.map { Int64($0) * 86400 }, through: carrier)
         }
         await loadSharedNotes()
         return link
+    }
+
+    /// The links this Mac made that show a note.
+    func links(showing note: Node.ID, in space: URL) async -> [SharedNote] { (try? await client.links(showing: note, in: space)) ?? [] }
+
+    func hasOthers(in space: URL) async -> Bool { (try? await client.people(in: space))?.people.contains { !$0.you } == true }
+
+    /// Ends several links. What cannot end now is said, and stays in the list.
+    func stopSharing(_ links: [SharedNote]) async -> Bool {
+        let done = await perform { for link in links { _ = try await self.client.stopSharing(link.id, of: link.carrier) } }
+        await loadSharedNotes()
+        return done
     }
 
     func cloudStorage(of space: URL) async -> CloudStorage? { try? await client.cloudStorage(of: space) }

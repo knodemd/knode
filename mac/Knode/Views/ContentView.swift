@@ -78,6 +78,10 @@ struct ContentView: View {
             get: { model.noteToDelete.map { deleteConfirmation($0, model: model) } },
             set: { if $0 == nil { model.noteToDelete = nil } }
         ))
+        .kConfirm(Binding(
+            get: { model.linksLeft.map { endLinksConfirmation($0, model: model) } },
+            set: { if $0 == nil { model.linksLeft = nil } }
+        ))
         .kSheet(isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }), width: 400) {
             VStack(alignment: .leading, spacing: KSpace.x5) {
                 KSheetHeader(title: String(localized: "Something went wrong"), message: model.errorMessage)
@@ -166,6 +170,31 @@ private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfi
         confirmIcon: .delete
     ) {
         Task { await model.deleteNote(note.id) }
+    }
+}
+
+/// Offers to end the links that still show a note that was just deleted.
+@MainActor
+private func endLinksConfirmation(_ left: LinksLeft, model: AppModel) -> KConfirmation {
+    let names = left.links.map { link in
+        switch link.shows {
+        case "space": String(localized: "All the notes of \(link.title ?? "")")
+        case "project": String(localized: "The project \(link.title ?? "")")
+        default: String(localized: "This note")
+        }
+    }
+    return KConfirmation(
+        title: String(localized: "\(left.links.count) links still show “\(left.note.title)”"),
+        message: String(localized: "It is deleted here, but whoever has the link can still read it: \(names.formatted()). Ending a link ends all it shows. Links made on other devices can't be known here."),
+        confirmTitle: String(localized: "End the links"),
+        cancelTitle: String(localized: "Keep them"),
+        isDestructive: true,
+        confirmIcon: .stop
+    ) {
+        Task {
+            guard let sync = model.sync else { return }
+            if await !sync.stopSharing(left.links) { model.errorMessage = sync.errorMessage }
+        }
     }
 }
 

@@ -96,6 +96,8 @@ final class AppModel {
     var parentToChange: ParentChoice?
     /// The note the person asked to delete, while they confirm.
     var noteToDelete: NoteDeletion?
+    /// A note just deleted that some links still show.
+    var linksLeft: LinksLeft?
     /// The note deleted last in the selected space, which `undoDeleteNote()` brings back.
     private(set) var lastDeletedNote: NoteDeletion?
     private(set) var selectedSpaceID: Space.ID?
@@ -899,6 +901,10 @@ final class AppModel {
             try await deleter.deleteNode(id, in: space)
             guard space == selectedSpaceID else { return }
             lastDeletedNote = deletion
+            if let sync, let url = selectedSpace?.url {
+                let links = await sync.links(showing: id, in: url)
+                if !links.isEmpty { linksLeft = LinksLeft(note: deletion, links: links) }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1331,6 +1337,13 @@ extension AppModel {
         guard let space = selectedSpaceID else { return "" }
         return (try? await store(for: space).node(id, in: space).body) ?? ""
     }
+}
+
+/// The links of this Mac that still show a note that was deleted.
+struct LinksLeft: Identifiable, Hashable {
+    var note: NoteDeletion
+    var links: [SharedNote]
+    var id: Node.ID { note.id }
 }
 
 /// A note to delete, or deleted last: its id and its title when it was deleted.

@@ -7,46 +7,6 @@
     "  %@  %@" : {
       "shouldTranslate" : false
     },
-    "%lld conversations, messages and other things stay out." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld conversation, message or other thing stays out."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld conversations, messages and other things stay out."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Se queda fuera %lld conversación, mensaje u otra cosa."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Se quedan fuera %lld conversaciones, mensajes y otras cosas."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "-%lld" : {
       "shouldTranslate" : false
     },
@@ -4686,16 +4646,6 @@
         }
       }
     },
-    "Conversations, messages and the rest too" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "También conversaciones, mensajes y lo demás"
-          }
-        }
-      }
-    },
     "Copied" : {
       "localizations" : {
         "es" : {
@@ -7227,16 +7177,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se conectó a %@ en otro dispositivo. Este Mac no tiene ese conector, así que aquí no funciona."
-          }
-        }
-      }
-    },
-    "It was deleted here, and the link still shows it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se borró aquí, y el enlace aún lo muestra."
           }
         }
       }
@@ -14038,16 +13978,6 @@
         }
       }
     },
-    "The text of conversations with agents, messages, events, people, photos and recordings." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El texto de las conversaciones con agentes, los mensajes, los eventos, las personas, las fotos y las grabaciones."
-          }
-        }
-      }
-    },
     "The transcript failed." : {
       "localizations" : {
         "es" : {
@@ -16420,6 +16350,296 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se sincroniza nada, y este Mac la guarda por si quieres volver."
+          }
+        }
+      }
+    },
+    "Anyone in a space, also who can only read, can make a link that shows all of it to anyone. Its owners don't see those links and can't stop them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cualquier persona de un espacio, aunque solo pueda leer, puede crear un enlace que lo muestra entero a quien sea. Sus propietarios no ven esos enlaces ni pueden detenerlos."
+          }
+        }
+      }
+    },
+    "What was imported or captured too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También lo importado o capturado"
+          }
+        }
+      }
+    },
+    "%lld more" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld más"
+          }
+        }
+      }
+    },
+    "Also of %lld imported documents: %@." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %1$lld imported document: %2$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %1$lld imported documents: %2$@."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %1$lld documento importado: %2$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %1$lld documentos importados: %2$@."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Also of %lld conversations, messages and other things." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %lld conversation, message or other thing."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %lld conversations, messages and other things."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %lld conversación, mensaje u otra cosa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %lld conversaciones, mensajes y otras cosas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld imported documents, conversations, messages and other things stay out." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld imported document, conversation, message or other thing stays out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld imported documents, conversations, messages and other things stay out."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda fuera %lld documento importado, conversación, mensaje u otra cosa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan fuera %lld documentos importados, conversaciones, mensajes y otras cosas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "It ended: a note it showed was erased for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminó: una nota que mostraba se borró para siempre."
+          }
+        }
+      }
+    },
+    "A note it shows was erased for good. The link ends when the server answers." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nota que muestra se borró para siempre. El enlace termina cuando responda el servidor."
+          }
+        }
+      }
+    },
+    "Something it shows is not here any more, and the link still shows it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo de lo que muestra ya no está aquí, y el enlace lo sigue mostrando."
+          }
+        }
+      }
+    },
+    "Try again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Probar otra vez"
+          }
+        }
+      }
+    },
+    "The text of documents, web pages and books you imported, conversations with agents, messages, events, people, photos and recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto de los documentos, páginas web y libros que importaste, de las conversaciones con agentes, mensajes, eventos, personas, fotos y grabaciones."
+          }
+        }
+      }
+    },
+    "When you erase a note for good, the links made on this Mac that show it end. Your other devices end theirs when they know, and links that other people made can't be known here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando borras una nota para siempre, terminan los enlaces creados en este Mac que la muestran. Tus otros dispositivos terminan los suyos cuando se enteran, y los enlaces que crearon otras personas no se pueden conocer aquí."
+          }
+        }
+      }
+    },
+    "%lld links still show “%@”" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld link still shows “%2$@”"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld links still show “%2$@”"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld enlace sigue mostrando «%2$@»"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld enlaces siguen mostrando «%2$@»"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "It is deleted here, but whoever has the link can still read it: %@. Ending a link ends all it shows. Links made on other devices can't be known here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí está eliminada, pero quien tenga el enlace todavía puede leerla: %@. Al terminar un enlace deja de verse todo lo que muestra. Los enlaces creados en otros dispositivos no se pueden conocer aquí."
+          }
+        }
+      }
+    },
+    "This note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta nota"
+          }
+        }
+      }
+    },
+    "End the links" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminar los enlaces"
+          }
+        }
+      }
+    },
+    "Keep them" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejarlos"
           }
         }
       }
