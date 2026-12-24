@@ -96,6 +96,37 @@ struct ModelTests {
         guard case .draft(_, "Not yet", _)? = app.path.last else { Issue.record("no draft was started"); return }
     }
 
+    @Test func followsAReferenceToAnotherSpace() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let first = app.space
+        #expect(await app.createSpace(named: "Mine", icon: nil))
+        let mine = app.space
+        let take = try await app.store.create(title: "Take", body: "")
+        await app.open(first)
+        let made = try await app.store.create(title: "Pricing", body: "See [[Mine:Take|my take]].")
+        let target = CrossReference.Target(space: mine.id, node: take.id)
+        #expect(made.body == "See [[knode:\(mine.id)/\(take.id)|my take]].")
+
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        #expect(note.followed.keys.map { $0 } == [target])
+        #expect(String(Inline.text(note.body, followed: [target]).characters) == "See my take\(CrossReference.sign).")
+        #expect(String(Inline.text(note.body).characters) == "See my take.")
+
+        await app.follow(target)
+        #expect(app.space.id == mine.id)
+        #expect(app.route == .note(take.id))
+
+        // Gone: only the words, and nothing to open.
+        _ = try await app.store.delete(take.id)
+        await app.open(first)
+        await note.load()
+        #expect(note.followed.isEmpty)
+        await app.follow(target)
+        #expect(app.space.id == first.id)
+    }
+
     @Test func switchingSpacesChangesWhatIsRead() async throws {
         let test = try TestLibrary()
         let app = try await app(test)

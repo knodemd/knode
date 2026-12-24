@@ -328,6 +328,11 @@ fn for_whole_text(state: &State, targets: &mut Targets<'_>, raw: &mut Value, key
         text = keep_references(&read, &text, |r| targets.hidden(r));
     }
     raw[key] = Value::String(targets.store(&space, Some(&id), &text, &now));
+    // What was just stored by id is so in the text the writer started from too, or the two would
+    // be merged as different changes.
+    if let Some(base) = text_of(raw, "base") {
+        raw["base"] = Value::String(targets.store(&space, Some(&id), &base, &now));
+    }
 }
 
 /// An agent's `doc.edit` in terms of the text as it is stored: splices count in the text the

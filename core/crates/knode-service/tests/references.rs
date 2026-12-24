@@ -462,6 +462,24 @@ fn an_editor_hears_that_what_it_typed_became_a_reference() {
 }
 
 #[test]
+fn an_editor_that_goes_on_typing_over_what_it_sent_repeats_nothing() {
+    let f = Fixture::new();
+    f.note("Personal", "Take", "");
+    let team = f.space("Team");
+    let sent = "See [[Personal:Take]].";
+    let id = f.note("Team", "Pricing", sent);
+    let stored = f.body(&id);
+    f.person
+        .call(
+            "node.update",
+            json!({ "space": team, "id": id, "by": ada(), "base": sent,
+                    "body": "See [[Personal:Take]]. And more." }),
+        )
+        .unwrap();
+    assert_eq!(f.body(&id), format!("{stored} And more."));
+}
+
+#[test]
 fn an_export_without_a_known_reader_has_only_the_words() {
     let f = Fixture::new();
     f.note("Personal", "Take", "");

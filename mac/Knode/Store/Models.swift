@@ -214,7 +214,7 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
 
     /// The first line of plain text in a Markdown body, without heading or list markers.
     static func excerpt(of body: String, limit: Int = 140) -> String {
-        for raw in body.split(separator: "\n", omittingEmptySubsequences: true) {
+        for raw in CrossReference.hidden(in: body).split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") { continue }
             while let first = line.first, "#>-*".contains(first) {

@@ -17,6 +17,10 @@ public protocol MapStore: Sendable {
     /// The links of a node, going out then coming in, with the label each reads with from it.
     func links(of node: Node.ID, in space: Space.ID) async throws -> [NodeLinkInfo]
 
+    /// The references in a node's text to nodes of other spaces, those of this device. Any other
+    /// shows as its words, with no link.
+    func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference]
+
     /// Links two nodes with a kind. Linking twice changes nothing.
     func link(from: Node.ID, to: Node.ID, kind: String, in space: Space.ID) async throws
 

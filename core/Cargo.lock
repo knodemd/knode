@@ -2661,6 +2661,7 @@ dependencies = [
  "knode-config",
  "knode-format",
  "knode-ingest",
+ "knode-md",
  "knode-service",
  "knode-sync",
  "serde_json",

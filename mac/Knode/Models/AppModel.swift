@@ -812,8 +812,27 @@ final class AppModel {
         }
     }
 
+    /// The references of a note to notes of other spaces that lead somewhere on this Mac.
+    func references(of node: Node.ID, in space: Space.ID) async -> [CrossReference] {
+        (try? await mapStore(for: space)?.references(of: node, in: space)) ?? []
+    }
+
+    /// Opens the note of another space a reference of the open note leads to. Looked up again: it
+    /// may be gone since the note was drawn, and then nothing opens.
+    func openReference(_ target: CrossReference.Target) async {
+        guard let from = editor?.nodeID, let space = editor?.spaceID,
+              let found = await references(of: from, in: space).first(where: { $0.target == target }) else { return }
+        await selectSpace(at: found.spaceURL)
+        guard selectedSpace?.id == found.target.space else { return }
+        await openNode(found.target.node)
+    }
+
     /// Opens the note a `[[Title]]` link points to, if there is one.
     func openLinkedNode(titled title: String) async {
+        if let target = CrossReference.target(of: title) {
+            await openReference(target)
+            return
+        }
         guard let space = selectedSpaceID else { return }
         // `[[Transcript#00:12:03]]` opens the transcript at that moment of the audio.
         let (title, moment) = Moment.split(title)

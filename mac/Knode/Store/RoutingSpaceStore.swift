@@ -267,6 +267,10 @@ extension RoutingSpaceStore: MapStore, AttachmentStore {
         try await map(space) { store in try await store.links(of: node, in: space) }
     }
 
+    public func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference] {
+        try await map(space) { store in try await store.references(of: node, in: space) }
+    }
+
     public func link(from: Node.ID, to: Node.ID, kind: String, in space: Space.ID) async throws {
         try await map(space, retry: false) { store in try await store.link(from: from, to: to, kind: kind, in: space) }
     }

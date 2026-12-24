@@ -29,6 +29,10 @@ struct NoteScreen: View {
             .toolbar { toolbar }
             .toolbarTitleDisplayMode(.inline)
             .environment(\.openURL, OpenURLAction { url in
+                if let target = CrossReference.target(of: url) {
+                    Task { await note.save(); await model.follow(target) }
+                    return .handled
+                }
                 guard let title = InlineMarkdown.linkedTitle(url) else { return .systemAction }
                 Task { await note.save(); await model.follow(title: title) }
                 return .handled
@@ -129,7 +133,9 @@ struct NoteReader: View {
                     .textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
                 if let node = note.node { details(node).padding(.top, 12) }
-                MarkdownView(markdown: note.body, note: note).padding(.top, 24)
+                MarkdownView(markdown: note.body, note: note)
+                    .environment(\.followedReferences, Set(note.followed.keys))
+                    .padding(.top, 24)
                 if note.body.isEmpty, note.looseAttachments.isEmpty, note.canWrite {
                     Button("Write something…") { note.isEditing = true }.buttonStyle(.plain).foregroundStyle(Color.kMuted)
                 }

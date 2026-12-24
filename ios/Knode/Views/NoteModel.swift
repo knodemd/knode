@@ -22,6 +22,8 @@ final class NoteModel {
     /// The note is not in the space, or not any more.
     private(set) var isMissing = false
     var title: String { didSet { if title != oldValue { edited() } } }
+    /// The references to notes of other spaces that lead somewhere, with where each space is.
+    private(set) var followed: [CrossReference.Target: URL] = [:]
     var body: String { didSet { if body != oldValue { edited() } } }
     var isEditing: Bool
     /// Where the editor puts the cursor when it opens, after a tap on the text.
@@ -73,6 +75,7 @@ final class NoteModel {
             let fresh = try await store.node(id)
             let attachments = try await store.attachments(of: id)
             let links = try await store.links(of: id)
+            followed = try await references(of: id)
             self.attachments = attachments
             self.links = links
             isMissing = false
@@ -95,6 +98,13 @@ final class NoteModel {
             // Deleted while it was being written: what was typed becomes a note again.
             if isDirty { await save() } else { isMissing = true }
         } catch { app.show(error) }
+    }
+
+    private func references(of id: Node.ID) async throws -> [CrossReference.Target: URL] {
+        let found = try await store.references(of: id)
+        return Dictionary(found.map {
+            (CrossReference.Target(space: $0.spaceId, node: $0.node), URL(filePath: $0.spacePath, directoryHint: .isDirectory))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     private func findAuthor(of id: Node.ID) async {
@@ -201,6 +211,7 @@ final class NoteModel {
             }
             app.changed()
             links = (try? await store.links(of: saved.id)) ?? links
+            followed = (try? await references(of: saved.id)) ?? followed
         } catch {
             app.couldNotSave(sent, error)
             // A space that can only be read now takes it no better in a moment.

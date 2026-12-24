@@ -315,6 +315,8 @@ extension PreviewSpaceStore: MapStore {
         return stored
     }
 
+    public func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference] { [] }
+
     public func links(of node: Node.ID, in space: Space.ID) async throws -> [NodeLinkInfo] {
         let entry = try entry(space)
         let kinds = try await linkKinds(in: space)
