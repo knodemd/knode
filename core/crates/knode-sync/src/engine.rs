@@ -24,7 +24,8 @@ use crate::copies::Copies;
 use crate::keys::{Header, KeyError, Person, SpaceKey, SpaceKeys, put};
 use crate::log::{Entry, Log, LogError, Position, commit};
 use crate::transport::{
-    EpochKeys, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
+    RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate, SpaceState, Transport,
+    TransportError,
 };
 
 /// How big an update may get, in bytes, before it is split.
@@ -49,6 +50,16 @@ const KEYS: &str = "keys";
 const LOG: &str = "log";
 const SNAPSHOT_AT: &str = "snapshot_at";
 const RECHECK: &str = "recheck";
+/// When the carrier came back from a backup last, as far as this device knows.
+const RESTORED: &str = "restored";
+/// When this device last sent again what the carrier had lost, in seconds since 1970.
+const MENDED: &str = "mended";
+/// Present until a snapshot is made, whatever the number of updates.
+const SNAPSHOT_DUE: &str = "snapshot_due";
+/// The snapshot of the carrier that was looked at last.
+const SNAPSHOT_SEEN: &str = "snapshot_seen";
+/// A carrier that says every moment that it lost everything is not believed more often.
+const MEND_AGAIN: i64 = 60 * 60;
 /// The mark that tells this copy of the package from others (see [`Copies`]).
 const MARK: &str = "mark";
 
@@ -67,6 +78,21 @@ pub enum SyncError {
     /// The log that says who is in the space cannot be believed, or leaves this person out.
     #[error(transparent)]
     Log(#[from] LogError),
+    /// The carrier has no such space for this person: it is gone, or they were taken out. The
+    /// carrier does not say which.
+    #[error(
+        "this space is not on the server any more, or you were taken out of it: what you have stays \
+         on this device"
+    )]
+    Gone,
+    /// Something about who is in the space cannot be done.
+    #[error("{message}")]
+    Team {
+        /// A short code.
+        code: &'static str,
+        /// Why, for a person.
+        message: String,
+    },
     /// Sync is not set up for the space, or is set up in another way.
     #[error("{0}")]
     Setup(String),
@@ -78,11 +104,22 @@ pub enum SyncError {
 impl SyncError {
     /// Whether trying again later may be enough.
     pub fn is_temporary(&self) -> bool {
-        matches!(self, SyncError::Transport(TransportError::Unreachable(_)))
+        use TransportError::{Unreachable, Wait};
+        matches!(self, SyncError::Transport(Unreachable(_) | Wait { .. }))
+    }
+
+    /// How long the carrier asks to be left alone.
+    pub fn wait(&self) -> Option<Duration> {
+        match self {
+            SyncError::Transport(TransportError::Wait { seconds, .. }) => {
+                Some(Duration::from_secs(*seconds))
+            }
+            _ => None,
+        }
     }
 }
 
-type Result<T> = std::result::Result<T, SyncError>;
+pub(crate) type Result<T> = std::result::Result<T, SyncError>;
 
 /// An update that was not applied, and why.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +154,10 @@ pub struct Report {
     pub changed: bool,
     /// The carrier had lost the end of the log of the space, and this device gave it back.
     pub log_restored: bool,
+    /// Updates that are only here because the person may only read the space now.
+    pub kept_here: u64,
+    /// Whether who is in the space, or what they may do, changed.
+    pub team_changed: bool,
 }
 
 /// A space of the carrier, as its log and its keys show it.
@@ -131,9 +172,9 @@ pub struct Carried {
 }
 
 /// Who is in a space and with which keys: the only answer to who may write.
-struct Trust {
-    log: Log,
-    keys: SpaceKeys,
+pub(crate) struct Trust {
+    pub(crate) log: Log,
+    pub(crate) keys: SpaceKeys,
 }
 
 impl Trust {
@@ -142,7 +183,7 @@ impl Trust {
     }
 
     /// The key new content is encrypted with.
-    fn key(&self) -> Result<(u32, &SpaceKey)> {
+    pub(crate) fn key(&self) -> Result<(u32, &SpaceKey)> {
         let epoch = self.log.epoch();
         let key = self.keys.get(epoch).ok_or(KeyError::Locked)?;
         Ok((epoch, key))
@@ -187,7 +228,7 @@ impl<T: Into<String>> From<T> for Refused {
 
 /// Syncs the spaces of one person on one device.
 pub struct Engine {
-    person: Person,
+    pub(crate) person: Person,
     bodies: LoroBodies,
     copies: Copies,
     stop: Arc<AtomicBool>,
@@ -281,7 +322,7 @@ impl Engine {
         })
     }
 
-    fn role(&self, log: &Log) -> Result<Role> {
+    pub(crate) fn role(&self, log: &Log) -> Result<Role> {
         let me = log.member(&self.person.account_id());
         Ok(me.ok_or(LogError::NotIn)?.role)
     }
@@ -290,9 +331,31 @@ impl Engine {
     fn first_trust(&self, remote: &RemoteSpace, transport: &dyn Transport) -> Result<Trust> {
         let log = Log::read(&remote.id, transport.log(&remote.id, 0)?)?;
         log.trusted_by(&self.person)?;
-        let wrapped = remote.keys.iter().map(|(e, k)| (*e, k.as_slice()));
-        let keys = Trust::open_keys(&log, &self.person, wrapped)?;
+        let keys = self.keys_of(&log, remote, transport)?;
         Ok(Trust { log, keys })
+    }
+
+    /// Opens the keys the carrier has for this person. One that is not the key of the log is
+    /// dropped there, so that an owner or an admin sends the good one.
+    fn keys_of(
+        &self,
+        log: &Log,
+        remote: &RemoteSpace,
+        transport: &dyn Transport,
+    ) -> Result<SpaceKeys> {
+        let wrapped = remote.keys.iter().map(|(e, k)| (*e, k.as_slice()));
+        let opened = Trust::open_keys(log, &self.person, wrapped);
+        if opened.is_err()
+            && let Some(teams) = transport.teams()
+        {
+            for (epoch, key) in &remote.keys {
+                let good = self.person.unwrap(key);
+                if !good.is_ok_and(|key| log.check_key(*epoch, &key).is_ok()) {
+                    let _ = teams.drop_key(&remote.id, *epoch);
+                }
+            }
+        }
+        opened
     }
 
     /// Sets sync up for a space. When the carrier already has it, the content of both is merged;
@@ -337,7 +400,7 @@ impl Engine {
     }
 
     /// What this device knows of the log and the keys, checked again.
-    fn trust(&self, space: &Space) -> Result<Trust> {
+    pub(crate) fn trust(&self, space: &Space) -> Result<Trust> {
         let none = || SyncError::Setup("sync is not set up for this space".into());
         let kept: Vec<String> = space
             .sync_value(LOG)?
@@ -362,7 +425,7 @@ impl Engine {
     /// Takes the new entries of the log of the carrier and the keys they name. A log that is not
     /// a longer copy of the one this device saw is not taken; one that only lost its end, as a
     /// server put back from a backup, gets it again.
-    fn refresh(
+    pub(crate) fn refresh(
         &self,
         space: &mut Space,
         transport: &dyn Transport,
@@ -372,7 +435,14 @@ impl Engine {
         let id = space.manifest().id.clone();
         let head = trust.at();
         // From the last one known: the chain in it stands for everything before.
-        let page = transport.log(&id, head.n - 1)?;
+        let page = match transport.log(&id, head.n - 1) {
+            Err(TransportError::NotFound) if transport.teams().is_some() => {
+                self.make_again(space, &trust, transport)?;
+                report.log_restored = true;
+                return Ok(trust);
+            }
+            page => page?,
+        };
         let Some((last, new)) = page.split_first() else {
             let theirs = transport.log(&id, 0)?;
             if theirs.is_empty() || !trust.log.entries().starts_with(&theirs) {
@@ -388,6 +458,7 @@ impl Engine {
         if new.is_empty() {
             return Ok(trust);
         }
+        report.team_changed = true;
         let mut log = trust.log;
         for entry in new {
             log.push(entry)?;
@@ -405,8 +476,7 @@ impl Engine {
                 .into_iter()
                 .find(|s| s.id == id)
                 .ok_or(TransportError::NotFound)?;
-            let wrapped = remote.keys.iter().map(|(e, k)| (*e, k.as_slice()));
-            let keys = Trust::open_keys(&log, &self.person, wrapped)?;
+            let keys = self.keys_of(&log, &remote, transport)?;
             keep_keys(space, &remote)?;
             keys
         };
@@ -414,6 +484,28 @@ impl Engine {
         Ok(Trust { log, keys })
     }
 
+    /// The carrier does not have the space. Whoever made it can bring it back, with its log, to a
+    /// server that lost everything; it refuses when the space is there and the person is out.
+    fn make_again(&self, space: &Space, trust: &Trust, transport: &dyn Transport) -> Result<()> {
+        let id = &space.manifest().id;
+        if !trust.log.made_by(&self.person) {
+            return Err(SyncError::Gone);
+        }
+        let key = trust.keys.get(1).ok_or(KeyError::Locked)?;
+        let wrapped = key.wrap(&self.person.box_key())?;
+        let name = trust.keys.seal_name(id, &space.manifest().name)?;
+        let first = &trust.log.entries()[0];
+        match transport.create_space(id, &name, &wrapped, first) {
+            Ok(()) => self.give_back(id, trust, 1, transport),
+            Err(TransportError::Refused { code, .. }) if code == "space_exists" => {
+                Err(SyncError::Gone)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Adds the entries a carrier lost, all of them signed by whoever made them, with the keys
+    /// this person may give.
     fn give_back(
         &self,
         id: &str,
@@ -421,16 +513,29 @@ impl Engine {
         have: usize,
         transport: &dyn Transport,
     ) -> Result<()> {
-        let (epoch, key) = trust.key()?;
+        let missing = &trust.log.entries()[have..];
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let me = self.person.account_id();
+        let manages = self.role(&trust.log)? >= Role::Admin;
         let mut keys = Vec::new();
-        if trust.log.epoch_at(have as u64) < epoch {
-            for (account, member) in trust.log.members() {
-                keys.push((account.clone(), key.wrap(&member.box_key)?));
+        for (account, member) in trust.log.members() {
+            if !manages && *account != me {
+                continue;
+            }
+            // Someone who was in already has the keys of before.
+            let was_in = trust.log.role_at(account, have as u64).is_some();
+            let from = if was_in {
+                trust.log.epoch_at(have as u64)
+            } else {
+                0
+            };
+            for epoch in from + 1..=trust.log.epoch() {
+                keys.push(sealed(trust, account, &member.box_key, epoch)?);
             }
         }
-        let keys = (!keys.is_empty()).then_some(EpochKeys { epoch, keys });
-        let missing = &trust.log.entries()[have..];
-        transport.append_log(id, have as u64, missing, keys.as_ref())?;
+        transport.append_log(id, have as u64, missing, &keys)?;
         Ok(())
     }
 
@@ -442,35 +547,63 @@ impl Engine {
         transport: &dyn Transport,
         changes: &[Entry],
     ) -> Result<()> {
+        self.amend(space, transport, |_| Ok(changes.to_vec()))?;
+        Ok(())
+    }
+
+    /// Adds to the log what `plan` makes of it, again from the start when someone else adds
+    /// something first. Whoever comes in gets every key; when someone is taken out, or has left
+    /// before, everyone who stays gets a new one.
+    pub(crate) fn amend(
+        &self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        plan: impl Fn(&Log) -> Result<Vec<Entry>>,
+    ) -> Result<Trust> {
         let id = space.manifest().id.clone();
+        let me = self.person.account_id();
         for _ in 0..5 {
             let trust = self.refresh(space, transport, &mut Report::default())?;
             let after = trust.at().n;
+            let changes = plan(&trust.log)?;
             let mut log = trust.log.clone();
             let mut entries = Vec::new();
-            for change in changes {
+            for change in &changes {
                 entries.push(log.add(&self.person, change)?);
             }
-            let removes = changes.iter().any(|c| matches!(c, Entry::Remove { .. }));
-            let mut sealed = Vec::new();
-            let epoch = log.epoch() + 1;
-            if removes && log.member(&self.person.account_id()).is_some() {
+            let mut keys = Vec::new();
+            for (account, member) in log.members() {
+                if trust.log.member(account).is_none() {
+                    for epoch in 1..=trust.log.epoch() {
+                        keys.push(sealed(&trust, account, &member.box_key, epoch)?);
+                    }
+                }
+            }
+            // A plan with nothing in it is about the key.
+            let stays = log.member(&me).is_some_and(|m| m.role >= Role::Admin);
+            if stays && log.needs_epoch() {
                 let key = SpaceKey::generate();
+                let epoch = log.epoch() + 1;
                 let commit = commit(&id, epoch, &key);
                 entries.push(log.add(&self.person, &Entry::Epoch { epoch, commit })?);
                 for (account, member) in log.members() {
-                    sealed.push((account.clone(), key.wrap(&member.box_key)?));
+                    keys.push(SealedKey {
+                        account: account.clone(),
+                        epoch,
+                        key: key.wrap(&member.box_key)?,
+                    });
                 }
             }
-            let keys = (!sealed.is_empty()).then_some(EpochKeys {
-                epoch,
-                keys: sealed,
-            });
-            match transport.append_log(&id, after, &entries, keys.as_ref()) {
-                Ok(()) => {
-                    self.refresh(space, transport, &mut Report::default())?;
-                    return Ok(());
+            if entries.is_empty() {
+                return Ok(trust);
+            }
+            match transport.append_log(&id, after, &entries, &keys) {
+                Ok(()) if log.member(&me).is_none() => {
+                    // Whoever left cannot ask for it any more.
+                    keep_log(space, &log)?;
+                    return Ok(Trust { log, ..trust });
                 }
+                Ok(()) => return self.refresh(space, transport, &mut Report::default()),
                 Err(TransportError::LogConflict) => {}
                 Err(e) => return Err(e.into()),
             }
@@ -591,6 +724,12 @@ impl Engine {
         let id = space.manifest().id.clone();
         let mut report = Report::default();
         let mut trust = self.refresh(space, transport, &mut report)?;
+        let state = self.mend(space, transport)?;
+        self.keep_role(space, &trust)?;
+        if let Some(changed) = self.tend(space, transport, &trust, state.as_ref())? {
+            trust = changed;
+            report.team_changed = true;
+        }
         self.capture_all(space, &trust)?;
         // What waits may have what it needed since.
         self.drain(space, &trust, &mut report)?;
@@ -616,6 +755,7 @@ impl Engine {
                 if !refreshed && verdict.as_ref().is_err_and(|e| e.ahead) {
                     refreshed = true;
                     trust = self.refresh(space, transport, &mut report)?;
+                    self.keep_role(space, &trust)?;
                     verdict = check(&id, update, &trust);
                 }
                 match verdict {
@@ -642,6 +782,14 @@ impl Engine {
                 break;
             }
         }
+        // What an update waits for may be left only in a snapshot, after the server lost it.
+        if let Some(snapshot) = state.and_then(|s| s.snapshot)
+            && space.sync_waiting()?.1 > 0
+            && space.sync_value(SNAPSHOT_SEEN)?.as_ref() != Some(&snapshot)
+        {
+            self.apply_snapshots(space, transport, &trust, &mut report)?;
+            space.set_sync_value(SNAPSHOT_SEEN, Some(&snapshot))?;
+        }
         // A snapshot is read again whenever something is missing.
         if report.refused.iter().any(|r| !r.device.is_empty()) {
             space.set_sync_value(RECHECK, Some("1"))?;
@@ -657,6 +805,52 @@ impl Engine {
         report.missing = missing(space, &heads)? + unseen;
         self.snapshot_if_due(space, transport, &id, &trust, &report)?;
         Ok(report)
+    }
+
+    /// Compares what a carrier that keeps track of it has with what was sent. One that came back
+    /// from a backup gets everything again: the updates it lost are not kept, but their content
+    /// is.
+    fn mend(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Option<SpaceState>> {
+        let id = space.manifest().id.clone();
+        let device = space.sync_device()?.unwrap_or_default();
+        let Some(state) = transport.state(&id, id_of(&device))? else {
+            return Ok(None);
+        };
+        let now = state
+            .restored_at
+            .map_or("never".into(), |at| at.to_string());
+        let known = space.sync_value(RESTORED)?;
+        let restored = known.is_some() && known.as_ref() != Some(&now);
+        let sent = space.sync_sent()?;
+        let mended = space
+            .sync_value(MENDED)?
+            .and_then(|v| v.parse::<i64>().ok());
+        let today = now_seconds();
+        let may = mended.is_none_or(|at| (today - at).abs() > MEND_AGAIN);
+        if (restored || state.last_seq < sent) && may {
+            if state.last_seq < sent {
+                self.send_everything(space)?;
+            }
+            space.forget_sent_blobs()?;
+            space.set_sync_value(SNAPSHOT_DUE, Some("1"))?;
+            space.set_sync_value(MENDED, Some(&today.to_string()))?;
+        }
+        space.set_sync_value(RESTORED, Some(&now))?;
+        Ok(Some(state))
+    }
+
+    /// Makes the space on this device refuse changes while the person may only read it. Someone
+    /// who can write again sends all they have, with what they had not sent.
+    fn keep_role(&mut self, space: &mut Space, trust: &Trust) -> Result<()> {
+        let reads = self.role(&trust.log)? == Role::Reader;
+        if space.is_read_only()? == reads {
+            return Ok(());
+        }
+        if !reads {
+            self.send_everything(space)?;
+        }
+        space.set_read_only(reads)?;
+        Ok(())
     }
 
     /// Whether an earlier round refused an update that was not asked for again since.
@@ -807,7 +1001,10 @@ impl Engine {
                 with.queue_changes(replica, bodies)?;
                 let until = Some(Instant::now() + TURN);
                 let (update, more) = replica.capture_base(until, bodies)?;
-                with.queue_all(replica, update)?;
+                // What a reader had before stays on this device.
+                if !with.reads() {
+                    with.queue_all(replica, update)?;
+                }
                 Ok(more)
             })?;
             if !more {
@@ -824,6 +1021,10 @@ impl Engine {
         trust: &Trust,
         report: &mut Report,
     ) -> Result<()> {
+        if self.role(&trust.log)? == Role::Reader {
+            report.kept_here = space.sync_waiting()?.0;
+            return Ok(());
+        }
         loop {
             let device = space.sync_device()?.unwrap_or_default();
             let mut size = 0;
@@ -839,13 +1040,6 @@ impl Engine {
             let Some(last) = batch.last().map(|u| u.seq) else {
                 return Ok(());
             };
-            if self.role(&trust.log)? == Role::Reader {
-                return Err(TransportError::refused(
-                    "read_only",
-                    "you can only read this space: what you change here stays on this device",
-                )
-                .into());
-            }
             let updates: Vec<SealedUpdate> = batch
                 .into_iter()
                 .map(|u| SealedUpdate {
@@ -877,6 +1071,9 @@ impl Engine {
         trust: &Trust,
         report: &mut Report,
     ) -> Result<()> {
+        if self.role(&trust.log)? == Role::Reader {
+            return Ok(());
+        }
         for hash in space.blobs_to_send()? {
             self.go_on()?;
             let name = blob_name(&trust.keys, &hash)?;
@@ -999,7 +1196,7 @@ impl Engine {
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
         let now: u64 = space.sync_applied()?.iter().map(|(_, seq)| seq).sum();
-        if now < last + SNAPSHOT_AFTER {
+        if now < last + SNAPSHOT_AFTER && space.sync_value(SNAPSHOT_DUE)?.is_none() {
             return Ok(());
         }
         let cursor = space.sync_value(CURSOR)?.unwrap_or_default();
@@ -1086,12 +1283,33 @@ impl Engine {
             Ok(()) => {}
             // Another device was faster, or the server was put back from a backup: next time.
             Err(TransportError::Refused { code, .. })
-                if ["older_snapshot", "wrong_cursor"].contains(&code.as_str()) => {}
+                if ["older_snapshot", "wrong_cursor", "wrong_epoch"].contains(&code.as_str()) => {}
             Err(e) => return Err(e.into()),
         }
         space.set_sync_value(SNAPSHOT_AT, Some(&applied.to_string()))?;
+        space.set_sync_value(SNAPSHOT_DUE, None)?;
         Ok(true)
     }
+}
+
+pub(crate) fn now_seconds() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |d| d.as_secs() as i64)
+}
+
+/// The key of an epoch, for someone in the space.
+pub(crate) fn sealed(
+    trust: &Trust,
+    account: &str,
+    box_key: &[u8; 32],
+    epoch: u32,
+) -> Result<SealedKey> {
+    let key = trust.keys.get(epoch).ok_or(KeyError::Locked)?;
+    Ok(SealedKey {
+        account: account.to_owned(),
+        epoch,
+        key: key.wrap(box_key)?,
+    })
 }
 
 /// Whether everything the carrier gave is applied.
@@ -1242,6 +1460,12 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
+    /// Whether the person may only read the space.
+    fn reads(&self) -> bool {
+        let me = self.trust.log.member(&self.person.account_id());
+        me.is_some_and(|m| m.role == Role::Reader)
+    }
+
     /// The name of the note about the package.
     fn copy_of(&self, replica: &Replica<'_>) -> String {
         format!("{}-{}", self.id, id_of(replica.device()))

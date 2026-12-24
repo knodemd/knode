@@ -27,6 +27,9 @@ const NAME_LABEL: &[u8] = b"knode-name-v1";
 const ACCOUNT_LABEL: &[u8] = b"knode-account-v1";
 const SESSION_LABEL: &[u8] = b"knode-session-v1";
 
+const INVITE_LABEL: &[u8] = b"knode-invite-v1";
+const PROOF_LABEL: &[u8] = b"knode-invite-proof-v1";
+
 const NONCE: usize = 24;
 
 /// Why something could not be opened.
@@ -364,6 +367,53 @@ impl SpaceKey {
     }
 }
 
+fn mac(key: &[u8], message: &[u8]) -> [u8; 32] {
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any length is a valid key");
+    mac.update(message);
+    mac.finalize().into_bytes().into()
+}
+
+/// How an invitation is named: the server does not keep its code.
+pub fn invite_id(code: &str) -> [u8; 32] {
+    Sha256::digest(code).into()
+}
+
+/// The secret in the link of an invitation. An owner or admin makes it again from the space key
+/// of the current epoch; the server never can.
+pub fn invite_secret(key: &SpaceKey, space: &str, invite: &[u8; 32], role: u8) -> [u8; 32] {
+    let mut out = INVITE_LABEL.to_vec();
+    put(&mut out, space.as_bytes());
+    out.extend_from_slice(invite);
+    out.push(role);
+    mac(key.bytes(), &out)
+}
+
+/// Shows that an account and its box key come from someone who had the whole link.
+pub fn invite_proof(secret: &[u8; 32], account: &str, box_key: &[u8; 32]) -> [u8; 32] {
+    let mut out = PROOF_LABEL.to_vec();
+    put(&mut out, account.as_bytes());
+    out.extend_from_slice(box_key);
+    mac(secret, &out)
+}
+
+/// Whether a proof is the one of [`invite_proof`], in the same time whatever it holds.
+pub fn is_invite_proof(secret: &[u8; 32], account: &str, box_key: &[u8; 32], proof: &[u8]) -> bool {
+    let right = invite_proof(secret, account, box_key);
+    proof.len() == right.len() && proof.iter().zip(right).fold(0, |d, (a, b)| d | (a ^ b)) == 0
+}
+
+/// Locks the content of a read-only link with a new key, as the page that shows it opens it:
+/// AES-256-GCM, its nonce first. Returns the key too, which only goes after the `#`.
+pub fn seal_link(content: &[u8]) -> ([u8; 32], Vec<u8>) {
+    use aes_gcm::aead::generic_array::GenericArray;
+    let (key, nonce) = (random::<32>(), random::<12>());
+    let cipher = aes_gcm::Aes256Gcm::new(GenericArray::from_slice(&key));
+    let body = cipher
+        .encrypt(GenericArray::from_slice(&nonce), content)
+        .expect("the text fits in memory");
+    (key, [&nonce[..], &body].concat())
+}
+
 fn hex(bytes: &[u8]) -> String {
     use fmt::Write as _;
     bytes.iter().fold(String::new(), |mut out, b| {
@@ -507,6 +557,31 @@ mod tests {
     }
 
     /// The vectors Knode Cloud publishes, copied from its repository.
+    #[test]
+    fn invitations_are_proved_as_the_server_says() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/space-log-v1.json")).unwrap();
+        let (invite, grace) = (&all["invite"], &all["people"]["grace"]);
+        let array = |v: &serde_json::Value| -> [u8; 32] {
+            let hex = v.as_str().unwrap();
+            std::array::from_fn(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
+        };
+        let key = SpaceKey::from_bytes(array(&invite["space_key"]));
+        let space = all["space_id"].as_str().unwrap();
+        let id: [u8; 32] = Sha256::digest(invite["code"].as_str().unwrap()).into();
+        assert_eq!(id, array(&invite["invite_id"]));
+        let secret = invite_secret(&key, space, &id, 2);
+        assert_eq!(secret, array(&invite["secret"]));
+        let account = invite["account_id"].as_str().unwrap();
+        let box_key = array(&grace["box_key"]);
+        let mut proof = invite_proof(&secret, account, &box_key);
+        assert_eq!(proof, array(&invite["proof"]));
+        assert!(is_invite_proof(&secret, account, &box_key, &proof));
+        assert!(!is_invite_proof(&secret, account, &[9; 32], &proof));
+        proof[0] ^= 1;
+        assert!(!is_invite_proof(&secret, account, &box_key, &proof));
+    }
+
     #[test]
     fn matches_the_server() {
         let all: serde_json::Value =

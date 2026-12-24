@@ -10,6 +10,8 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+# Read-only links: the browser opens them with WebCrypto, which has no XChaCha20.
+aes-gcm = "=0.10.3"
 base64 = "=0.23.1"
 # The recovery phrase: BIP39 words, English only.
 bip39 = { version = "=2.2.2", default-features = false, features = ["alloc"] }

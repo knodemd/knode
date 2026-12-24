@@ -17,6 +17,20 @@ pub enum TransportError {
     /// It has no such space, or this account has no part in it.
     #[error("the space is not there")]
     NotFound,
+    /// It asks to wait: too many requests, or too much at once.
+    #[error("{message}")]
+    Wait {
+        /// How long, in seconds.
+        seconds: u64,
+        /// Why, for a person.
+        message: String,
+    },
+    /// Someone signed this device out, for good.
+    #[error(
+        "this device was signed out of the server: stop sync here and join again with the recovery \
+         phrase"
+    )]
+    SignedOut,
     /// This account must join the server first.
     #[error("the server does not know this account")]
     UnknownAccount,
@@ -128,6 +142,20 @@ pub struct RemoteSpace {
     pub name_ct: Vec<u8>,
     /// Its keys sealed to this account, by epoch.
     pub keys: Vec<(u32, Vec<u8>)>,
+    /// Whether the person accepted an invitation and nobody has let them in yet.
+    pub waiting: bool,
+}
+
+/// What a carrier that keeps track of it says about a space. For speed: nothing is believed
+/// because of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SpaceState {
+    /// The last number it has of the device that asks.
+    pub last_seq: u64,
+    /// When it came back from a backup last, in seconds since 1970.
+    pub restored_at: Option<i64>,
+    /// Something that changes with its snapshot.
+    pub snapshot: Option<String>,
 }
 
 /// Everything in a space up to a point, sealed.
@@ -141,13 +169,105 @@ pub struct SealedSnapshot {
     pub bytes: Vec<u8>,
 }
 
-/// The key of a new epoch, sealed to everyone who is in the space.
+/// The key of an epoch of a space, sealed to someone who is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EpochKeys {
+pub struct SealedKey {
+    /// Their account.
+    pub account: String,
     /// The epoch.
     pub epoch: u32,
-    /// The sealed key of each account.
-    pub keys: Vec<(String, Vec<u8>)>,
+    /// The sealed key.
+    pub key: Vec<u8>,
+}
+
+/// An invitation nobody has used yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invite {
+    /// What names it: the SHA-256 of its code.
+    pub id: [u8; 32],
+    /// What the guest will be.
+    pub role: Role,
+    /// The account that made it.
+    pub created_by: String,
+    /// When it ends, in seconds since 1970.
+    pub expires_at: i64,
+}
+
+/// What a carrier says about an invitation to whoever has its code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitation {
+    /// The space.
+    pub space: String,
+    /// What the guest will be.
+    pub role: Role,
+    /// Who invites: their account.
+    pub account: String,
+    /// Who invites: the name they chose.
+    pub name: String,
+    /// When it ends, in seconds since 1970.
+    pub expires_at: i64,
+}
+
+/// What a carrier knows of someone in a space, or who waits, that is not in the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteMember {
+    /// Their account.
+    pub account: String,
+    /// The name they chose. Empty when their account is gone.
+    pub name: String,
+    /// The role of the invitation they used, while they wait.
+    pub role: Option<Role>,
+    /// The epochs whose key it has for them.
+    pub epochs: Vec<u32>,
+    /// The invitation they used, while they wait.
+    pub invite: Option<[u8; 32]>,
+    /// What shows that they had the whole link of the invitation.
+    pub proof: Option<Vec<u8>>,
+}
+
+/// A read-only link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedLink {
+    /// Its id, which is in its address.
+    pub id: String,
+    /// When it was made, in seconds since 1970.
+    pub created_at: i64,
+    /// When it ends.
+    pub expires_at: Option<i64>,
+}
+
+/// What a carrier for several people does besides carrying: invitations, names and links. Nothing
+/// it says lets anyone in: that takes an entry of the log signed by an owner or an admin.
+pub trait Teams: Send + Sync {
+    /// Its address, that links start with.
+    fn address(&self) -> &str;
+    /// Makes an invitation. Returns its code too.
+    fn invite(
+        &self,
+        space: &str,
+        role: Role,
+        expires_in: Option<u64>,
+    ) -> TransportResult<(String, Invite)>;
+    /// The open invitations of a space.
+    fn invites(&self, space: &str) -> TransportResult<Vec<Invite>>;
+    /// Cancels one.
+    fn cancel_invite(&self, space: &str, id: &[u8; 32]) -> TransportResult<()>;
+    /// What an invitation is for.
+    fn invitation(&self, code: &str) -> TransportResult<Invitation>;
+    /// The log of the space of an invitation, for its guest.
+    fn invitation_log(&self, code: &str) -> TransportResult<Vec<Vec<u8>>>;
+    /// Uses an invitation: adds the guest's entry to the log.
+    fn accept(&self, code: &str, entry: &[u8], proof: Option<&[u8; 32]>) -> TransportResult<()>;
+    /// Everyone who is or was in a space, or waits.
+    fn members(&self, space: &str) -> TransportResult<Vec<RemoteMember>>;
+    /// Drops a key of this account that is not the one of the log, so that it gets another.
+    fn drop_key(&self, space: &str, epoch: u32) -> TransportResult<()>;
+    /// Keeps something for whoever has its link. Returns its id.
+    fn share(&self, ct: &[u8], expires_at: Option<i64>) -> TransportResult<String>;
+    /// The links of this account.
+    fn shared(&self) -> TransportResult<Vec<SharedLink>>;
+    /// Ends a link.
+    fn unshare(&self, id: &str) -> TransportResult<()>;
 }
 
 /// Something that carries encrypted updates and files: a folder, a server, iCloud. It never
@@ -173,16 +293,27 @@ pub trait Transport: Send + Sync {
     fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>>;
 
     /// Adds entries to a log that has `after` of them, or none when it has more or fewer:
-    /// [`TransportError::LogConflict`]. `keys` are the key of a new epoch sealed to each
-    /// account, when the entries have one. A carrier may give several keys of one epoch: the log
-    /// says which is good.
+    /// [`TransportError::LogConflict`]. `keys` are those the entries call for: of a new epoch for
+    /// each account, or of every epoch for someone who comes in. With no entries it only keeps the
+    /// keys. A carrier may give several keys of one epoch: the log says which is good.
     fn append_log(
         &self,
         space: &str,
         after: u64,
         entries: &[Vec<u8>],
-        keys: Option<&EpochKeys>,
+        keys: &[SealedKey],
     ) -> TransportResult<()>;
+
+    /// What it says about a space to one of the person's devices, or `None` when it keeps no
+    /// track of that.
+    fn state(&self, _space: &str, _device: &str) -> TransportResult<Option<SpaceState>> {
+        Ok(None)
+    }
+
+    /// What it does for several people, or `None` when it is for the devices of one.
+    fn teams(&self) -> Option<&dyn Teams> {
+        None
+    }
 
     /// Takes updates of one device, in order. One that is already there with the same bytes is
     /// accepted.

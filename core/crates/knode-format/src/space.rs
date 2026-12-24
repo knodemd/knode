@@ -171,6 +171,14 @@ impl Space {
         if name.is_empty() {
             return Err(Error::Invalid("a space needs a name".into()));
         }
+        // A name that is on the disk already is one that sync brought.
+        if self.is_read_only()? && Manifest::read(&self.path)?.name != name {
+            return Err(Error::ReadOnly);
+        }
+        self.write_name(name)
+    }
+
+    pub(crate) fn write_name(&mut self, name: &str) -> Result<()> {
         let mut manifest = self.manifest.clone();
         manifest.name = name.to_string();
         manifest.generator = Some(generator());

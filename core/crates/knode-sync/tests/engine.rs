@@ -8,7 +8,7 @@ use knode_format::{LinkKindSpec, NewNode, NodeId, NodeUpdate, Properties, Proven
 use knode_sync::keys::{Header, Person, SpaceKey};
 use knode_sync::log::{Entry, Log, LogError, Position};
 use knode_sync::{
-    Engine, EpochKeys, FolderTransport, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate,
+    Engine, FolderTransport, Page, RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate,
     SyncError, Transport, TransportResult,
 };
 use sha2::{Digest, Sha256};
@@ -490,7 +490,7 @@ impl Transport for Team {
         space: &str,
         after: u64,
         entries: &[Vec<u8>],
-        keys: Option<&EpochKeys>,
+        keys: &[SealedKey],
     ) -> TransportResult<()> {
         self.folder.append_log(space, after, entries, keys)
     }

@@ -15,6 +15,12 @@
 //! `lp` is a big-endian u32 length and the bytes; numbers are big-endian. `previous` is the
 //! SHA-256 of the whole entry before, zeros for the first. The role is 1 reader, 2 editor,
 //! 3 admin, 4 owner. The signature is the actor's, over everything before it.
+//!
+//! The server (knodemd/cloud) has code of its own for the same rules, the crate `space-log`, so
+//! that a mistake in one is not in both. What keeps them the same is one file,
+//! `vectors/space-log-v1.json` there and `tests/space-log-v1.json` here, that the tests of both
+//! check whole: bytes, bad entries, and every role trying everything with every other. It is
+//! made there. A change to a rule changes that file, and is not done until both have it.
 
 use std::collections::BTreeMap;
 
@@ -45,8 +51,11 @@ pub enum LogError {
     /// The person is not in the space.
     #[error("you are not in this space any more")]
     NotIn,
+    /// The person accepted an invitation, and that gives nothing yet.
+    #[error("nobody has let you into this space yet: an owner or an admin has to")]
+    Waiting,
     /// A key is not the one the log commits to.
-    #[error("the key of the space is not the one its log names")]
+    #[error("a key of the space is missing or is not the one its log names")]
     Key,
 }
 
@@ -161,6 +170,8 @@ pub struct Log {
     roles: Vec<(u64, String, Option<Role>)>,
     /// The commits, by epoch, with the entry each one is in.
     epochs: Vec<(u64, [u8; 32])>,
+    /// Someone left and the key has not changed since.
+    needs_epoch: bool,
 }
 
 struct Reader<'a>(&'a [u8]);
@@ -325,6 +336,7 @@ impl Log {
             signers: BTreeMap::new(),
             roles: Vec::new(),
             epochs: Vec::new(),
+            needs_epoch: false,
         };
         for entry in entries {
             log.push(entry.as_ref())?;
@@ -349,7 +361,11 @@ impl Log {
         if !vouched {
             return Err(LogError::Root);
         }
-        self.member(&me).map(|_| ()).ok_or(LogError::NotIn)
+        match self.member(&me) {
+            Some(_) => Ok(()),
+            None if self.joined.contains_key(&me) => Err(LogError::Waiting),
+            None => Err(LogError::NotIn),
+        }
     }
 
     /// Checks the next entry and adds it. One that is not right changes nothing.
@@ -461,6 +477,7 @@ impl Log {
                 }
                 self.members.remove(&account);
                 self.roles.push((n, account, None));
+                self.needs_epoch = true;
             }
             Entry::Epoch { epoch, commit } => {
                 if !manages {
@@ -470,6 +487,7 @@ impl Log {
                     return rule("an epoch follows the one before");
                 }
                 self.epochs.push((n, commit));
+                self.needs_epoch = false;
             }
         }
         Ok(())
@@ -545,6 +563,36 @@ impl Log {
             .rev()
             .find(|(at, who, _)| *at <= n && who == account)
             .and_then(|(_, _, role)| *role)
+    }
+
+    /// Who accepted an invitation and waits to be let in: their account and box key.
+    pub fn waiting(&self) -> impl Iterator<Item = (&str, &[u8; 32])> {
+        self.joined
+            .iter()
+            .map(|(who, (_, key))| (who.as_str(), key))
+    }
+
+    /// What lets someone who waits in, or gives a member another role, with the keys the log has
+    /// for them.
+    pub fn with_role(&self, account: &str, role: Role) -> Option<Entry> {
+        let member = self.member(account).map(|m| (m.sign_key, m.box_key));
+        let (sign_key, box_key) = member.or_else(|| self.joined.get(account).copied())?;
+        Some(Entry::Member {
+            account: account.to_owned(),
+            role,
+            sign_key,
+            box_key,
+        })
+    }
+
+    /// Whether someone left and the key has not changed since.
+    pub fn needs_epoch(&self) -> bool {
+        self.needs_epoch
+    }
+
+    /// Whether this person made the space.
+    pub fn made_by(&self, person: &Person) -> bool {
+        self.role_at(&person.account_id(), 1) == Some(Role::Owner)
     }
 
     /// The epoch new content is encrypted with.
@@ -685,7 +733,7 @@ mod tests {
 
         log.add(&grace, &join).unwrap();
         assert_eq!(log.member(&grace.account_id()), None);
-        assert_eq!(log.trusted_by(&grace), Err(LogError::NotIn));
+        assert_eq!(log.trusted_by(&grace), Err(LogError::Waiting));
         let other = Entry::Member {
             account: grace.account_id(),
             role: Role::Editor,
@@ -741,6 +789,36 @@ mod tests {
                 let active = member["status"] == "active";
                 assert_eq!(role, active.then(|| member["role"].as_str().unwrap()));
             }
+        }
+    }
+
+    /// Every role tries everything with every other: this code and that of the server, which was
+    /// written apart, agree on each. The file is the one of `vectors/` in knodemd/cloud.
+    #[test]
+    fn the_rules_are_those_of_the_server() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/space-log-v1.json")).unwrap();
+        let bytes = |v: &serde_json::Value| -> Vec<u8> {
+            let hex = v.as_str().unwrap();
+            let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+            (0..hex.len()).step_by(2).map(byte).collect()
+        };
+        let list = |v: &serde_json::Value| -> Vec<Vec<u8>> {
+            v.as_array().unwrap().iter().map(bytes).collect()
+        };
+        let space = all["space_id"].as_str().unwrap();
+        let log = Log::read(space, list(&all["roles"]["log"])).unwrap();
+        let tries = all["roles"]["tries"].as_array().unwrap();
+        assert_eq!(tries.len(), 8 * (8 * 5 + 1));
+        for step in tries {
+            let good = log.clone().push(&bytes(&step["entry"])).is_ok();
+            assert_eq!(good, step["error"].is_null(), "{}", step["what"]);
+        }
+        let entries = all["log"].as_array().unwrap();
+        let log = Log::read(space, entries[..5].iter().map(|e| bytes(&e["entry"]))).unwrap();
+        for step in all["refused_after_entry_5"].as_array().unwrap() {
+            let done = log.clone().push(&bytes(&step["entry"]));
+            assert!(done.is_err(), "{}", step["what"]);
         }
     }
 

@@ -23,12 +23,13 @@ mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{Transaction, TransactionBehavior};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
 pub use wire::{Entity, Group, Op, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
+use crate::error::READ_ONLY;
 use crate::{Error, Manifest, NodeId, Result, Space, Timestamp, setting_keys};
 
 /// How texts merge. Implemented with Loro by `knode-sync`.
@@ -58,6 +59,10 @@ mod keys {
     pub const FOUNDER: &str = "founder";
     /// A name that came from another device and is not in the manifest yet.
     pub const RENAME: &str = "rename";
+    /// Present while the person may only read the space.
+    pub const READ_ONLY: &str = "read_only";
+    /// Present inside the transactions of sync, which bring what others wrote.
+    pub const APPLYING: &str = "applying";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -95,7 +100,83 @@ struct Stale {
     paths: BTreeSet<String>,
 }
 
+/// The tables with what travels, and which of their rows: what a reader cannot change.
+const CONTENT: &[(&str, &str)] = &[
+    ("nodes", "1"),
+    ("properties", "1"),
+    ("tags", "1"),
+    ("attachments", "1"),
+    ("folders", "1"),
+    ("link_kinds", "1"),
+    ("links", "ROW.kind <> 'mentions'"),
+    ("views", "1"),
+    ("view_groups", "1"),
+    ("positions", "1"),
+    ("settings", "ROW.key IN (SHARED)"),
+];
+
 impl Space {
+    /// Whether the person may only read the space (see [`set_read_only`](Self::set_read_only)).
+    pub fn is_read_only(&self) -> Result<bool> {
+        Ok(store::get(&self.conn, keys::READ_ONLY)?.is_some())
+    }
+
+    /// Makes the content of a space that syncs refuse every change but those sync brings, with
+    /// [`Error::ReadOnly`], or takes that back. The database itself refuses them, whatever
+    /// program writes: a change of a reader would reach nobody else. What does not travel, such
+    /// as which agents may read the space, can still change.
+    pub fn set_read_only(&mut self, on: bool) -> Result<()> {
+        if self.is_read_only()? == on {
+            return Ok(());
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if store::get(&tx, keys::DEVICE)?.is_none() {
+            return Err(Error::Invalid("sync is not set up for this space".into()));
+        }
+        let shared: Vec<String> = SHARED_SETTINGS.iter().map(|k| format!("'{k}'")).collect();
+        let shared = shared.join(", ");
+        for (table, rows) in CONTENT {
+            for (event, row) in [("INSERT", "new"), ("UPDATE", "old"), ("DELETE", "old")] {
+                let name = format!("sync_read_only_{table}_{event}");
+                tx.execute_batch(&format!("DROP TRIGGER IF EXISTS {name}"))?;
+                if on {
+                    let rows = rows.replace("ROW", row).replace("SHARED", &shared);
+                    tx.execute_batch(&format!(
+                        "CREATE TRIGGER {name} BEFORE {event} ON {table} WHEN {rows}
+                             AND NOT EXISTS (SELECT 1 FROM sync_state WHERE key = '{}')
+                         BEGIN SELECT RAISE(ABORT, '{READ_ONLY}'); END",
+                        keys::APPLYING
+                    ))?;
+                }
+            }
+        }
+        store::set(&tx, keys::READ_ONLY, on.then_some("1"))?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The device that made some changes, as `<account>.<device>`, for those that came from
+    /// others or were sent. The signature of the update that brought a change vouches for the
+    /// account, not for the name of the person in the change.
+    pub fn sync_authors(
+        &self,
+        changes: &[crate::ChangeId],
+    ) -> Result<Vec<(crate::ChangeId, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT uid FROM sync_changes WHERE change_id = ?1")?;
+        let mut out = Vec::new();
+        for change in changes {
+            let uid: Option<String> = stmt.query_row([change], |row| row.get(0)).optional()?;
+            if let Some((device, _)) = uid.as_deref().and_then(|uid| uid.rsplit_once(':')) {
+                out.push((*change, device.to_owned()));
+            }
+        }
+        Ok(out)
+    }
+
     /// The id of this device in the space, or `None` when sync is not set up for it.
     pub fn sync_device(&self) -> Result<Option<String>> {
         store::get(&self.conn, keys::DEVICE)
@@ -231,7 +312,7 @@ impl Space {
     }
 
     fn take_name(&mut self, name: &str) -> Result<()> {
-        self.rename(name)?;
+        self.write_name(name)?;
         store::set(&self.conn, keys::RENAME, None)
     }
 
@@ -254,6 +335,8 @@ impl<'a> Replica<'a> {
             .ok_or_else(|| Error::Invalid("sync is not set up for this space".into()))?;
         let clock = store::number(&tx, keys::CLOCK)?;
         let base = tx.query_row("SELECT EXISTS (SELECT 1 FROM sync_base)", [], |r| r.get(0))?;
+        // Nobody else sees it: it is gone when the transaction ends.
+        store::set(&tx, keys::APPLYING, Some("1"))?;
         let mut replica = Replica {
             tx,
             name,
@@ -289,6 +372,7 @@ impl<'a> Replica<'a> {
             store::set(&self.tx, keys::RENAME, self.renamed.as_deref())?;
         }
         store::set(&self.tx, keys::CLOCK, Some(&self.clock.to_string()))?;
+        store::set(&self.tx, keys::APPLYING, None)?;
         self.tx.commit()?;
         Ok(Done {
             renamed: self.renamed,

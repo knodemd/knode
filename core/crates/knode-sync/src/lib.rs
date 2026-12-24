@@ -51,6 +51,7 @@ mod folder;
 mod http;
 pub mod keys;
 pub mod log;
+pub mod teams;
 mod transport;
 mod version;
 
@@ -66,12 +67,12 @@ pub use engine::{Carried, Engine, Refusal, Report, SyncError};
 pub use error::{Error, Result};
 pub use files::{EXTENSION, SNAPSHOT_FILE, UPDATES_DIR};
 pub use folder::FolderTransport;
-pub use http::HttpTransport;
+pub use http::{HttpTransport, SignedDevice};
 /// The Loro crate this one uses, for editors that keep their own copy of a document.
 pub use loro;
 pub use transport::{
-    EpochKeys, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate, Transport, TransportError,
-    TransportResult,
+    Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
+    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult,
 };
 pub use version::Version;
 
@@ -344,6 +345,8 @@ impl Docs {
         edit: BodyEdit,
         by: &Provenance,
     ) -> Result<Written> {
+        // Before the file of the edit is written: the document would stay ahead of the body.
+        writable(space)?;
         self.guard(space, node, |docs, space| {
             docs.prepare(space, node)?;
             let current = docs.loaded(space, node).version();
@@ -395,6 +398,7 @@ impl Docs {
         node: &NodeId,
         bytes: &[u8],
     ) -> Result<Written> {
+        writable(space)?;
         self.guard(space, node, |docs, space| {
             docs.prepare(space, node)?;
             let loaded = docs.loaded(space, node);
@@ -755,6 +759,13 @@ fn busy() -> Error {
         io::ErrorKind::ResourceBusy,
         "other programs kept writing the node; try again",
     ))
+}
+
+fn writable(space: &Space) -> Result<()> {
+    match space.is_read_only()? {
+        true => Err(knode_format::Error::ReadOnly.into()),
+        false => Ok(()),
+    }
 }
 
 fn key(space: &Space, node: &NodeId) -> (String, NodeId) {

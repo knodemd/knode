@@ -103,6 +103,16 @@ impl Space {
         set(&self.conn, &format!("engine.{key}"), value)
     }
 
+    /// The last number of this device a carrier took.
+    pub fn sync_sent(&self) -> Result<u64> {
+        let Some(device) = self.sync_device()? else {
+            return Ok(0);
+        };
+        let applied = applied(&self.conn)?.into_iter();
+        let here = applied.filter(|(d, _)| *d == device).map(|(_, seq)| seq);
+        Ok(here.sum::<u64>().saturating_sub(self.sync_waiting()?.0))
+    }
+
     /// The sealed updates no carrier has taken yet, oldest first.
     pub fn sync_outbox(&self, limit: usize) -> Result<Vec<Outgoing>> {
         outbox(&self.conn, limit)
@@ -155,6 +165,13 @@ impl Space {
             "INSERT OR IGNORE INTO sync_blobs (hash) VALUES (?1)",
             [hash],
         )?;
+        Ok(())
+    }
+
+    /// Forgets which blobs the carrier has, to look at each again: one put back from a backup may
+    /// have lost some.
+    pub fn forget_sent_blobs(&mut self) -> Result<()> {
+        self.conn.execute("DELETE FROM sync_blobs", [])?;
         Ok(())
     }
 

@@ -1,25 +1,43 @@
-//! A Knode Cloud server as carrier. The server never gets anything it can read.
+//! A Knode Cloud server as carrier, as `PROTOCOL.md` of knodemd/cloud says. The server never gets
+//! anything it can read, and nothing it answers is believed: members, roles and keys come from the
+//! log that the engine checks, and updates and snapshots from their signatures.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::io::{BufRead, BufReader, Read};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use knode_format::NodeId;
 use serde_json::{Value, json};
 use ureq::http::{Method, Request, Response, StatusCode};
 use ureq::{Agent, Body, SendBody};
 
 use crate::keys::Person;
 use crate::transport::{
-    EpochKeys, Page, RemoteSpace, SealedSnapshot, SealedUpdate, Transport, TransportError,
-    TransportResult,
+    Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
+    SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult,
 };
 
-const TIMEOUT: Duration = Duration::from_secs(120);
+const CONNECT: Duration = Duration::from_secs(15);
+/// How long an answer may take to start, and a small one to arrive.
+const TIMEOUT: Duration = Duration::from_secs(60);
+/// The slowest a file may go, in bytes a second: the server gives up below 4 KiB.
+const SLOWEST: u64 = 8 * 1024;
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 const MAX_FILE: u64 = 2 * 1024 * 1024 * 1024;
+/// How many times a download goes on from where it stopped without a single byte more.
+const RESUMES: u32 = 4;
+/// A sign-in lasts 30 days. One this old is changed for a new one.
+const RENEW_AFTER: Duration = Duration::from_secs(10 * 24 * 60 * 60);
+/// The server says something every 25 seconds. A line quiet for longer is dead.
+const QUIET: Duration = Duration::from_secs(70);
+/// More entries than any log of the server has.
+const MAX_LOG: usize = 200_000;
+/// How much a log may ask for in one request.
+const LOG_PAGE: usize = 1000;
 
 /// Sync through a Knode Cloud server.
 pub struct HttpTransport {
@@ -29,13 +47,48 @@ pub struct HttpTransport {
     device: String,
     device_name: String,
     agent: Agent,
-    tokens: Mutex<HashMap<String, String>>,
+    tokens: Mutex<HashMap<String, Token>>,
+    events: Mutex<Option<Events>>,
+}
+
+#[derive(Clone)]
+struct Token {
+    text: String,
+    since: SystemTime,
+}
+
+/// The line on which the server says that something changed.
+struct Events {
+    lines: Receiver<bool>,
+    heard: Instant,
+}
+
+/// A device that signed in to the account, as the server lists them. Each space syncs under an id
+/// of its own on every device, so a device has several.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedDevice {
+    /// The id of the device.
+    pub id: String,
+    /// The name it gave.
+    pub name: String,
+    /// When it signed in first, in seconds since 1970.
+    pub created_at: i64,
+    /// When it asked for something last.
+    pub last_seen_at: i64,
+    /// Whether it is this one.
+    pub current: bool,
+    /// The ids its spaces sync under.
+    pub others: Vec<String>,
 }
 
 enum Sent<'a> {
     Nothing,
     Json(Value),
     Bytes(&'a [u8], Vec<(&'static str, String)>),
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn unreachable(e: impl std::fmt::Display) -> TransportError {
@@ -62,6 +115,79 @@ fn text(value: &Value, what: &str) -> TransportResult<String> {
 
 fn number(value: &Value, what: &str) -> TransportResult<u64> {
     value.as_u64().ok_or_else(|| odd(what))
+}
+
+fn epoch(value: &Value) -> TransportResult<u32> {
+    u32::try_from(number(value, "an epoch")?).map_err(|_| odd("an epoch"))
+}
+
+fn time(value: &Value, what: &str) -> TransportResult<i64> {
+    value.as_i64().ok_or_else(|| odd(what))
+}
+
+fn hash(value: &Value, what: &str) -> TransportResult<[u8; 32]> {
+    bytes(value, what)?.try_into().map_err(|_| odd(what))
+}
+
+fn role(value: &Value) -> TransportResult<Role> {
+    value
+        .as_str()
+        .and_then(Role::parse)
+        .ok_or_else(|| odd("a role"))
+}
+
+fn list<'a>(value: &'a Value, what: &str) -> TransportResult<&'a Vec<Value>> {
+    value.as_array().ok_or_else(|| odd(what))
+}
+
+/// The id of a space: it goes in addresses and names files, so it is nothing else.
+fn space_id(value: &Value) -> TransportResult<String> {
+    let id = text(value, "the id of a space")?;
+    NodeId::parse(&id).map_err(|_| odd("the id of a space"))?;
+    Ok(id)
+}
+
+/// Whether a code can be a part of an address.
+fn code_is_safe(code: &str) -> bool {
+    let ok = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
+    (1..=128).contains(&code.len()) && code.bytes().all(ok)
+}
+
+fn no_invitation() -> TransportError {
+    TransportError::refused(
+        "no_invitation",
+        "the invitation does not exist, was used or has ended: ask for another",
+    )
+}
+
+/// What the server answered instead of a success.
+fn failure(status: StatusCode, retry_after: Option<u64>, said: &Value) -> TransportError {
+    let code = said["error"]["code"].as_str().unwrap_or_default();
+    let message = said["error"]["message"]
+        .as_str()
+        .map_or_else(|| format!("the server answered {status}"), str::to_owned);
+    match (status, code) {
+        (_, "seq_conflict") => TransportError::Conflict,
+        (_, "log_conflict") => TransportError::LogConflict,
+        (_, "device_revoked") => TransportError::SignedOut,
+        (_, "sign_in_failed") => TransportError::UnknownAccount,
+        (StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE, _) => {
+            TransportError::Wait {
+                seconds: retry_after.unwrap_or(30).clamp(1, 3600),
+                message: "the server asks to wait a moment".into(),
+            }
+        }
+        // The disk of the server is full: waiting a little does not help, and a person must know.
+        (StatusCode::INSUFFICIENT_STORAGE, _) => TransportError::refused("disk_full", message),
+        (StatusCode::NOT_FOUND, "" | "not_found") => TransportError::NotFound,
+        (StatusCode::REQUEST_TIMEOUT, _) => TransportError::Unreachable(message),
+        _ if status.is_server_error() => TransportError::Unreachable(message),
+        _ if status.is_redirection() => TransportError::refused(
+            "redirected",
+            "the server sends to another address: check the one you wrote",
+        ),
+        _ => TransportError::refused(code, message),
+    }
 }
 
 /// The address of a server as its scheme, host and port, and the host as it is signed.
@@ -94,6 +220,19 @@ fn address(url: &str) -> TransportResult<(String, String)> {
     Ok((format!("{scheme}://{signed}"), signed))
 }
 
+fn agent(send: Duration, receive: Duration) -> Agent {
+    Agent::config_builder()
+        .timeout_connect(Some(CONNECT))
+        .timeout_send_body(Some(send))
+        .timeout_recv_response(Some(TIMEOUT))
+        .timeout_recv_body(Some(receive))
+        .http_status_as_error(false)
+        // A redirect could take the token to another server.
+        .max_redirects(0)
+        .build()
+        .into()
+}
+
 impl HttpTransport {
     /// Sync through the server at `url`, as this person on this device.
     pub fn new(
@@ -103,25 +242,20 @@ impl HttpTransport {
         device_name: &str,
     ) -> TransportResult<HttpTransport> {
         let (url, host) = address(url)?;
-        let agent = Agent::config_builder()
-            .timeout_global(Some(TIMEOUT))
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .http_status_as_error(false)
-            // A redirect could take the token to another server.
-            .max_redirects(0)
-            .build();
         Ok(HttpTransport {
             url,
             host,
             person,
             device: device.to_owned(),
             device_name: device_name.to_owned(),
-            agent: agent.into(),
+            agent: agent(TIMEOUT * 5, TIMEOUT * 5),
             tokens: Mutex::default(),
+            events: Mutex::default(),
         })
     }
 
     /// Opens the account of the person on the server. One that is there already stays as it is.
+    /// `invite` is a code from whoever runs the server, or of an invitation to a space.
     pub fn register(&self, name: &str, invite: Option<&str>) -> TransportResult<()> {
         let mut body = json!({
             "sign_key": BASE64.encode(self.person.sign_key()),
@@ -132,13 +266,96 @@ impl HttpTransport {
         if let Some(invite) = invite {
             body["invite"] = invite.into();
         }
-        self.send(Method::POST, "/v1/accounts", &Sent::Json(body), None)?;
+        self.send(Method::POST, "/v1/accounts", &Sent::Json(body), None)
+            .map_err(|e| match e {
+                TransportError::Refused { code, .. } if code == "bad_signature" => {
+                    TransportError::refused(
+                        "wrong_host",
+                        "the server goes by another address than the one you wrote: ask whoever \
+                         runs it",
+                    )
+                }
+                other => other,
+            })?;
         Ok(())
     }
 
     /// What the server says about itself: its name, its version and who may open an account.
     pub fn server(&self) -> TransportResult<Value> {
         self.json(Method::GET, "/v1/server", &Sent::Nothing, None)
+    }
+
+    /// The host the person signs, as in the address.
+    pub fn host(&self) -> &str {
+        &self.host
+    }
+
+    /// The name the others see the person with.
+    pub fn my_name(&self) -> TransportResult<String> {
+        text(&self.get("/v1/me")?["name"], "a name")
+    }
+
+    /// Changes the name the others see the person with.
+    pub fn rename_me(&self, name: &str) -> TransportResult<()> {
+        self.ask(Method::PATCH, "/v1/me", json!({ "name": name }))?;
+        Ok(())
+    }
+
+    /// The devices that signed in to the account.
+    pub fn devices(&self) -> TransportResult<Vec<SignedDevice>> {
+        let answer = self.get("/v1/devices")?;
+        let (mut devices, mut spaces) = (Vec::new(), Vec::new());
+        for device in list(&answer, "the devices")? {
+            let id = text(&device["device_id"], "a device")?;
+            let name = text(&device["name"], "a name")?;
+            let device = SignedDevice {
+                current: id == self.device,
+                id,
+                created_at: time(&device["created_at"], "a time")?,
+                last_seen_at: time(&device["last_seen_at"], "a time")?,
+                name,
+                others: Vec::new(),
+            };
+            match device.name.rsplit_once(" #") {
+                Some((_, owner)) if NodeId::parse(owner).is_ok() => {
+                    spaces.push((owner.to_owned(), device));
+                }
+                _ => devices.push(device),
+            }
+        }
+        for (owner, space) in spaces {
+            let found = devices.iter_mut().find(|d| d.id == owner);
+            match found {
+                Some(device) => {
+                    device.last_seen_at = device.last_seen_at.max(space.last_seen_at);
+                    device.others.push(space.id);
+                }
+                // Its device is gone from the list: it can still be signed out.
+                None => devices.push(space),
+            }
+        }
+        Ok(devices)
+    }
+
+    /// Signs a device out, at once and for good, with the ids its spaces sync under. It does not
+    /// keep out someone who has the recovery phrase: they come in as another device.
+    pub fn sign_out(&self, device: &str) -> TransportResult<()> {
+        let found = self.devices()?.into_iter().find(|d| d.id == device);
+        let found = found.ok_or(TransportError::NotFound)?;
+        // Its own id first: it is the one that signs the rest in.
+        for id in std::iter::once(&found.id).chain(&found.others) {
+            self.ask(Method::DELETE, &format!("/v1/devices/{id}"), Value::Null)?;
+        }
+        Ok(())
+    }
+
+    /// The name a device goes by. That of a space says which device it is on.
+    fn name_of(&self, device: &str) -> String {
+        if device == self.device {
+            return self.device_name.clone();
+        }
+        let short: String = self.device_name.chars().take(60).collect();
+        format!("{short} #{}", self.device)
     }
 
     fn request(
@@ -179,19 +396,14 @@ impl HttpTransport {
         answer.map_err(unreachable)
     }
 
-    /// Sends a request and turns an answer that is not a success into an error.
-    fn send(
-        &self,
-        method: Method,
-        path: &str,
-        body: &Sent<'_>,
-        token: Option<&str>,
-    ) -> TransportResult<Response<Body>> {
-        let mut answer = self.request(&self.agent, method, path, body, token)?;
+    /// Turns an answer that is not a success into an error.
+    fn good(mut answer: Response<Body>) -> TransportResult<Response<Body>> {
         let status = answer.status();
         if status.is_success() {
             return Ok(answer);
         }
+        let wait = answer.headers().get("retry-after");
+        let wait = wait.and_then(|v| v.to_str().ok()?.trim().parse().ok());
         let said: Value = answer
             .body_mut()
             .with_config()
@@ -200,20 +412,17 @@ impl HttpTransport {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let code = said["error"]["code"].as_str().unwrap_or_default();
-        let message = said["error"]["message"]
-            .as_str()
-            .map_or_else(|| format!("the server answered {status}"), str::to_owned);
-        Err(match (status, code) {
-            (_, "seq_conflict") => TransportError::Conflict,
-            (_, "seq_gap") => TransportError::refused(code, message),
-            (StatusCode::NOT_FOUND, _) => TransportError::NotFound,
-            (StatusCode::TOO_MANY_REQUESTS | StatusCode::REQUEST_TIMEOUT, _) => {
-                TransportError::Unreachable(message)
-            }
-            _ if status.is_server_error() => TransportError::Unreachable(message),
-            _ => TransportError::refused(code, message),
-        })
+        Err(failure(status, wait, &said))
+    }
+
+    fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: &Sent<'_>,
+        token: Option<&str>,
+    ) -> TransportResult<Response<Body>> {
+        Self::good(self.request(&self.agent, method, path, body, token)?)
     }
 
     fn json(
@@ -224,23 +433,15 @@ impl HttpTransport {
         token: Option<&str>,
     ) -> TransportResult<Value> {
         let mut answer = self.send(method, path, body, token)?;
+        if answer.status() == StatusCode::NO_CONTENT {
+            return Ok(Value::Null);
+        }
         let read = answer.body_mut().with_config().limit(MAX_ANSWER);
         serde_json::from_slice(&read.read_to_vec().map_err(unreachable)?)
             .map_err(|_| odd("valid JSON"))
     }
 
-    /// A token for a device, signing in when there is none.
-    fn token(&self, device: &str, again: bool) -> TransportResult<String> {
-        let mut tokens = self
-            .tokens
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if again {
-            tokens.remove(device);
-        }
-        if let Some(token) = tokens.get(device) {
-            return Ok(token.clone());
-        }
+    fn sign_in(&self, device: &str) -> TransportResult<Token> {
         let account = self.person.account_id();
         let challenge = self.json(
             Method::POST,
@@ -250,28 +451,58 @@ impl HttpTransport {
         )?;
         let nonce = bytes(&challenge["nonce"], "a nonce")?;
         let signature = self.person.sign_session(&nonce, device, &self.host);
-        let answer = self
-            .json(
-                Method::POST,
-                "/v1/sessions",
-                &Sent::Json(json!({
-                    "account_id": account,
-                    "device_id": device,
-                    "device_name": self.device_name,
-                    "nonce": BASE64.encode(&nonce),
-                    "signature": BASE64.encode(signature),
-                })),
-                None,
-            )
-            .map_err(|e| match e {
-                TransportError::Refused { code, .. } if code == "sign_in_failed" => {
-                    TransportError::UnknownAccount
-                }
-                other => other,
-            })?;
-        let token = text(&answer["token"], "a token")?;
+        let answer = self.json(
+            Method::POST,
+            "/v1/sessions",
+            &Sent::Json(json!({
+                "account_id": account,
+                "device_id": device,
+                "device_name": self.name_of(device),
+                "nonce": BASE64.encode(&nonce),
+                "signature": BASE64.encode(signature),
+            })),
+            None,
+        )?;
+        Ok(Token {
+            text: text(&answer["token"], "a token")?,
+            since: SystemTime::now(),
+        })
+    }
+
+    /// A token for a device, signing in when there is none. `over` is one that does not work.
+    fn token(&self, device: &str, over: Option<&str>) -> TransportResult<String> {
+        let mut tokens = lock(&self.tokens);
+        if tokens
+            .get(device)
+            .is_some_and(|t| Some(t.text.as_str()) == over)
+        {
+            tokens.remove(device);
+        }
+        if let Some(token) = tokens.get(device).cloned() {
+            if token.since.elapsed().unwrap_or_default() < RENEW_AFTER {
+                return Ok(token.text);
+            }
+            let path = "/v1/sessions/renew";
+            let renewed = self
+                .json(Method::POST, path, &Sent::Nothing, Some(&token.text))
+                .and_then(|answer| text(&answer["token"], "a token"));
+            if let Ok(text) = renewed {
+                let since = SystemTime::now();
+                tokens.insert(
+                    device.to_owned(),
+                    Token {
+                        text: text.clone(),
+                        since,
+                    },
+                );
+                return Ok(text);
+            }
+            // The old one may still be good; else whoever uses it signs in again.
+            return Ok(token.text);
+        }
+        let token = self.sign_in(device)?;
         tokens.insert(device.to_owned(), token.clone());
-        Ok(token)
+        Ok(token.text)
     }
 
     /// Runs something signed in as a device, signing in again once if the token is over.
@@ -280,36 +511,173 @@ impl HttpTransport {
         device: &str,
         work: impl Fn(&str) -> TransportResult<T>,
     ) -> TransportResult<T> {
-        match work(&self.token(device, false)?) {
+        let token = self.token(device, None)?;
+        match work(&token) {
             Err(TransportError::Refused { code, .. }) if code == "unauthorized" => {
-                work(&self.token(device, true)?)
+                work(&self.token(device, Some(&token))?)
             }
             done => done,
         }
     }
 
     fn get(&self, path: &str) -> TransportResult<Value> {
-        self.signed_in(&self.device, |token| {
-            self.json(Method::GET, path, &Sent::Nothing, Some(token))
+        self.ask(Method::GET, path, Value::Null)
+    }
+
+    fn ask(&self, method: Method, path: &str, body: Value) -> TransportResult<Value> {
+        self.ask_as(&self.device, method, path, body)
+    }
+
+    fn ask_as(
+        &self,
+        device: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> TransportResult<Value> {
+        let body = match body {
+            Value::Null => Sent::Nothing,
+            body => Sent::Json(body),
+        };
+        self.signed_in(device, |token| {
+            self.json(method.clone(), path, &body, Some(token))
         })
     }
 
-    fn file(&self, path: &str) -> TransportResult<Option<Response<Body>>> {
-        let answer = self.signed_in(&self.device, |token| {
-            self.send(Method::GET, path, &Sent::Nothing, Some(token))
-        });
-        match answer {
-            Ok(answer) if answer.status() == StatusCode::NO_CONTENT => Ok(None),
-            Ok(answer) => Ok(Some(answer)),
-            Err(TransportError::NotFound) => Ok(None),
-            Err(e) => Err(e),
+    /// The first answer for a file, and all of it: a download that stops goes on from there.
+    fn file(&self, path: &str) -> TransportResult<Option<(Response<Body>, Vec<u8>)>> {
+        let from = |at: usize| {
+            self.signed_in(&self.device, |token| {
+                let range = match at {
+                    0 => Vec::new(),
+                    at => vec![("Range", format!("bytes={at}-"))],
+                };
+                let mut request = Request::get(format!("{}{path}", self.url))
+                    .header("Authorization", format!("Bearer {token}"));
+                for (name, value) in range {
+                    request = request.header(name, value);
+                }
+                let answer = self.agent.run(request.body(()).map_err(unreachable)?);
+                Self::good(answer.map_err(unreachable)?)
+            })
+        };
+        let mut first = match from(0) {
+            Ok(answer) if answer.status() == StatusCode::NO_CONTENT => return Ok(None),
+            Ok(answer) => answer,
+            Err(TransportError::NotFound) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let total: Option<u64> = first
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok()?.parse().ok());
+        if total.is_some_and(|total| total > MAX_FILE) {
+            return Err(TransportError::refused(
+                "too_large",
+                "the file is too large",
+            ));
         }
+        let tag = |answer: &Response<Body>| answer.headers().get("knode-cursor").cloned();
+        let mut out = Vec::new();
+        let mut stuck = 0;
+        let mut done = fill(&mut first, &mut out);
+        while done.is_err() || total.is_some_and(|total| (out.len() as u64) < total) {
+            let before = out.len();
+            match from(before) {
+                Ok(mut more) => {
+                    // All of it again, or another file by now.
+                    if more.status() != StatusCode::PARTIAL_CONTENT || tag(&more) != tag(&first) {
+                        return Err(unreachable(
+                            "the download was cut and another took its place",
+                        ));
+                    }
+                    done = fill(&mut more, &mut out);
+                }
+                Err(e @ TransportError::Unreachable(_)) => done = Err(e),
+                Err(e) => return Err(e),
+            }
+            stuck = if out.len() > before { 0 } else { stuck + 1 };
+            if stuck >= RESUMES {
+                return Err(done
+                    .err()
+                    .unwrap_or_else(|| unreachable("the download stops")));
+            }
+        }
+        Ok(Some((first, out)))
+    }
+
+    /// Sends a file, however long it takes at a speed the server accepts.
+    fn put_file(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        headers: &[(&'static str, String)],
+    ) -> TransportResult<()> {
+        let slowest = TIMEOUT + Duration::from_secs(bytes.len() as u64 / SLOWEST);
+        let agent = agent(slowest, TIMEOUT);
+        self.signed_in(&self.device, |token| {
+            let body = Sent::Bytes(bytes, headers.to_vec());
+            Self::good(self.request(&agent, Method::PUT, path, &body, Some(token))?)
+        })?;
+        Ok(())
+    }
+
+    fn entries(&self, path: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {
+        let mut out: Vec<Vec<u8>> = Vec::new();
+        loop {
+            let from = after + out.len() as u64;
+            let answer = self.get(&format!("{path}?after={from}"))?;
+            let page = list(&answer["entries"], "the log")?;
+            for entry in page {
+                out.push(bytes(entry, "an entry")?);
+            }
+            let more = answer["more"].as_bool().unwrap_or(false);
+            if !more || page.is_empty() {
+                return Ok(out);
+            }
+            if out.len() > MAX_LOG {
+                return Err(odd("an end of the log"));
+            }
+        }
+    }
+
+    fn connect_events(&self) -> TransportResult<Events> {
+        // As long as a connection may last; the server ends it when the token does.
+        let agent = agent(TIMEOUT, Duration::from_secs(24 * 60 * 60));
+        let answer = self.signed_in(&self.device, |token| {
+            let events = "/v1/events";
+            Self::good(self.request(&agent, Method::GET, events, &Sent::Nothing, Some(token))?)
+        })?;
+        let (said, lines) = sync_channel(64);
+        let reader = answer.into_body().into_reader();
+        std::thread::Builder::new()
+            .name("knode-sync-events".into())
+            .spawn(move || {
+                for line in BufReader::new(reader.take(u64::MAX)).lines() {
+                    let Ok(line) = line else { return };
+                    // `ready` too: something may have changed while nobody listened.
+                    let news = line
+                        .strip_prefix("event:")
+                        .is_some_and(|e| ["update", "space", "ready"].contains(&e.trim()));
+                    // It ends when nobody listens any more.
+                    if (news || line.starts_with(':')) && said.send(news).is_err() {
+                        return;
+                    }
+                }
+            })
+            .map_err(unreachable)?;
+        Ok(Events {
+            lines,
+            heard: Instant::now(),
+        })
     }
 }
 
-fn read_file(answer: &mut Response<Body>) -> TransportResult<Vec<u8>> {
-    let read = answer.body_mut().with_config().limit(MAX_FILE);
-    read.read_to_vec().map_err(unreachable)
+/// Reads what is left of an answer into `out`, as far as it goes.
+fn fill(answer: &mut Response<Body>, out: &mut Vec<u8>) -> TransportResult<()> {
+    let left = MAX_FILE.saturating_sub(out.len() as u64);
+    let mut reader = answer.body_mut().as_reader().take(left);
+    reader.read_to_end(out).map(|_| ()).map_err(unreachable)
 }
 
 /// Percent-encodes what goes in a query.
@@ -325,12 +693,15 @@ fn query(text: &str) -> String {
     out
 }
 
-/// The calls for the log of a space are still to be written against the server's next protocol.
-fn no_log() -> TransportError {
-    TransportError::refused(
-        "no_log",
-        "this version of Knode cannot sync through a server yet: use a shared folder",
-    )
+fn sealed_keys(keys: &[SealedKey]) -> Value {
+    let mut out = serde_json::Map::new();
+    for key in keys {
+        let list = out.entry(key.account.clone()).or_insert_with(|| json!([]));
+        if let Some(list) = list.as_array_mut() {
+            list.push(json!({ "epoch": key.epoch, "key": BASE64.encode(&key.key) }));
+        }
+    }
+    Value::Object(out)
 }
 
 impl Transport for HttpTransport {
@@ -340,42 +711,83 @@ impl Transport for HttpTransport {
 
     fn spaces(&self) -> TransportResult<Vec<RemoteSpace>> {
         let answer = self.get("/v1/spaces")?;
-        let list = answer.as_array().ok_or_else(|| odd("the spaces"))?;
         let mut out = Vec::new();
-        for space in list {
+        for space in list(&answer, "the spaces")? {
             let mut keys = Vec::new();
             for key in space["wrapped_keys"].as_array().into_iter().flatten() {
-                let epoch = number(&key["epoch"], "an epoch")? as u32;
-                keys.push((epoch, bytes(&key["key"], "a key")?));
+                keys.push((epoch(&key["epoch"])?, bytes(&key["key"], "a key")?));
             }
-            // Someone who waits for the key of the space has nothing to open yet.
-            if !keys.is_empty() {
-                out.push(RemoteSpace {
-                    id: text(&space["space_id"], "an id")?,
-                    name_ct: bytes(&space["name_ct"], "a name")?,
-                    keys,
-                });
-            }
+            out.push(RemoteSpace {
+                id: space_id(&space["space_id"])?,
+                name_ct: bytes(&space["name_ct"], "a name")?,
+                keys,
+                waiting: space["status"] == "waiting",
+            });
         }
         Ok(out)
     }
 
-    fn create_space(&self, _: &str, _: &[u8], _: &[u8], _: &[u8]) -> TransportResult<()> {
-        Err(no_log())
+    fn create_space(
+        &self,
+        id: &str,
+        name_ct: &[u8],
+        wrapped_key: &[u8],
+        entry: &[u8],
+    ) -> TransportResult<()> {
+        let body = json!({
+            "space_id": id,
+            "name_ct": BASE64.encode(name_ct),
+            "wrapped_key": BASE64.encode(wrapped_key),
+            "entry": BASE64.encode(entry),
+        });
+        self.ask(Method::POST, "/v1/spaces", body)?;
+        Ok(())
     }
 
-    fn log(&self, _: &str, _: u64) -> TransportResult<Vec<Vec<u8>>> {
-        Err(no_log())
+    fn log(&self, space: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {
+        self.entries(&format!("/v1/spaces/{space}/log"), after)
     }
 
     fn append_log(
         &self,
-        _: &str,
-        _: u64,
-        _: &[Vec<u8>],
-        _: Option<&EpochKeys>,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: &[SealedKey],
     ) -> TransportResult<()> {
-        Err(no_log())
+        let path = format!("/v1/spaces/{space}/log");
+        let mut parts = entries.chunks(LOG_PAGE);
+        let mut n = after;
+        // The keys go with the last part, when everyone they are for is in.
+        let last = parts.next_back().unwrap_or_default();
+        for (part, keys) in parts.map(|p| (p, &[][..])).chain([(last, keys)]) {
+            let body = json!({
+                "expected_n": n,
+                "entries": part.iter().map(|e| BASE64.encode(e)).collect::<Vec<_>>(),
+                "wrapped_keys": sealed_keys(keys),
+            });
+            self.ask(Method::POST, &path, body)?;
+            n += part.len() as u64;
+        }
+        Ok(())
+    }
+
+    fn state(&self, space: &str, device: &str) -> TransportResult<Option<SpaceState>> {
+        let answer = self.ask_as(device, Method::GET, "/v1/spaces", Value::Null)?;
+        let found = list(&answer, "the spaces")?
+            .iter()
+            .find(|s| s["space_id"] == space)
+            .ok_or(TransportError::NotFound)?;
+        let snapshot = &found["snapshot"];
+        Ok(Some(SpaceState {
+            last_seq: found["device_seq"].as_u64().unwrap_or(0),
+            restored_at: found["restored_at"].as_i64(),
+            snapshot: (!snapshot.is_null()).then(|| snapshot.to_string()),
+        }))
+    }
+
+    fn teams(&self) -> Option<&dyn Teams> {
+        Some(self)
     }
 
     fn push(&self, space: &str, updates: &[SealedUpdate]) -> TransportResult<()> {
@@ -394,37 +806,42 @@ impl Transport for HttpTransport {
                 })
             })
             .collect();
-        let body = Sent::Json(json!({ "updates": list }));
-        let path = format!("/v1/spaces/{space}/updates");
         // The server takes updates of devices that signed in: a space put back from an old copy
         // goes on under a new one.
-        self.signed_in(&first.device, |token| {
-            self.send(Method::POST, &path, &body, Some(token))
-        })?;
+        let path = format!("/v1/spaces/{space}/updates");
+        self.ask_as(
+            &first.device,
+            Method::POST,
+            &path,
+            json!({ "updates": list }),
+        )?;
         Ok(())
     }
 
     fn pull(&self, space: &str, cursor: &str, limit: usize) -> TransportResult<Page> {
         let answer = self.get(&format!(
-            "/v1/spaces/{space}/updates?after={}&limit={limit}",
-            query(cursor)
+            "/v1/spaces/{space}/updates?after={}&limit={}",
+            query(cursor),
+            limit.clamp(1, 1000)
         ))?;
-        let list = answer["updates"].as_array().ok_or_else(|| odd("updates"))?;
         let mut updates = Vec::new();
-        for update in list {
+        for update in list(&answer["updates"], "updates")? {
             updates.push(SealedUpdate {
                 account: text(&update["account_id"], "an account")?,
                 device: text(&update["device_id"], "a device")?,
                 seq: number(&update["seq"], "a number")?,
-                epoch: number(&update["epoch"], "an epoch")? as u32,
+                epoch: epoch(&update["epoch"])?,
                 ct: bytes(&update["ct"], "bytes")?,
                 signature: bytes(&update["signature"], "a signature")?,
             });
         }
+        let next = text(&answer["cursor"], "a cursor")?;
+        // One that says there is more and does not move would be asked for ever.
+        let more = answer["more"].as_bool().unwrap_or(false) && next != cursor;
         Ok(Page {
             updates,
-            cursor: text(&answer["cursor"], "a cursor")?,
-            more: answer["more"].as_bool().unwrap_or(false),
+            cursor: next,
+            more,
             ..Page::default()
         })
     }
@@ -432,7 +849,18 @@ impl Transport for HttpTransport {
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool> {
         let path = format!("/v1/spaces/{space}/blobs/{id}");
         let found = self.signed_in(&self.device, |token| {
-            self.send(Method::HEAD, &path, &Sent::Nothing, Some(token))
+            let answer = self.request(
+                &self.agent,
+                Method::HEAD,
+                &path,
+                &Sent::Nothing,
+                Some(token),
+            )?;
+            // It has no body that says more.
+            if answer.status() == StatusCode::UNAUTHORIZED {
+                return Err(TransportError::refused("unauthorized", "signed out"));
+            }
+            Self::good(answer)
         });
         match found {
             Ok(_) => Ok(true),
@@ -442,19 +870,12 @@ impl Transport for HttpTransport {
     }
 
     fn put_blob(&self, space: &str, id: &str, bytes: &[u8]) -> TransportResult<()> {
-        let path = format!("/v1/spaces/{space}/blobs/{id}");
-        self.signed_in(&self.device, |token| {
-            let body = Sent::Bytes(bytes, Vec::new());
-            self.send(Method::PUT, &path, &body, Some(token))
-        })?;
-        Ok(())
+        self.put_file(&format!("/v1/spaces/{space}/blobs/{id}"), bytes, &[])
     }
 
     fn get_blob(&self, space: &str, id: &str) -> TransportResult<Option<Vec<u8>>> {
-        match self.file(&format!("/v1/spaces/{space}/blobs/{id}"))? {
-            Some(mut answer) => Ok(Some(read_file(&mut answer)?)),
-            None => Ok(None),
-        }
+        let found = self.file(&format!("/v1/spaces/{space}/blobs/{id}"))?;
+        Ok(found.map(|(_, bytes)| bytes))
     }
 
     fn put_snapshot(
@@ -464,20 +885,19 @@ impl Transport for HttpTransport {
         epoch: u32,
         snapshot: &SealedSnapshot,
     ) -> TransportResult<()> {
-        let path = format!("/v1/spaces/{space}/snapshot");
-        self.signed_in(&self.device, |token| {
-            let headers = vec![
-                ("Knode-Cursor", snapshot.cursor.clone()),
-                ("Knode-Epoch", epoch.to_string()),
-            ];
-            let body = Sent::Bytes(&snapshot.bytes, headers);
-            self.send(Method::PUT, &path, &body, Some(token))
-        })?;
-        Ok(())
+        let headers = [
+            ("Knode-Cursor", snapshot.cursor.clone()),
+            ("Knode-Epoch", epoch.to_string()),
+        ];
+        self.put_file(
+            &format!("/v1/spaces/{space}/snapshot"),
+            &snapshot.bytes,
+            &headers,
+        )
     }
 
     fn snapshots(&self, space: &str) -> TransportResult<Vec<SealedSnapshot>> {
-        let Some(mut answer) = self.file(&format!("/v1/spaces/{space}/snapshot"))? else {
+        let Some((answer, bytes)) = self.file(&format!("/v1/spaces/{space}/snapshot"))? else {
             return Ok(Vec::new());
         };
         let header = |name: &str| {
@@ -489,52 +909,185 @@ impl Transport for HttpTransport {
         Ok(vec![SealedSnapshot {
             account,
             cursor,
-            bytes: read_file(&mut answer)?,
+            bytes,
         }])
     }
 
+    /// The line to the server stays open between calls, so nothing is missed. The first time, and
+    /// after it was cut, everything may have changed.
     fn listen(&self, at_most: Duration) -> TransportResult<bool> {
-        let agent: Agent = Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_recv_response(Some(Duration::from_secs(30)))
-            .timeout_recv_body(Some(at_most.max(Duration::from_millis(100))))
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .build()
-            .into();
-        let start = Instant::now();
-        let mut answer = self.signed_in(&self.device, |token| {
-            let events = "/v1/events";
-            let answer = self.request(&agent, Method::GET, events, &Sent::Nothing, Some(token))?;
-            match answer.status() {
-                StatusCode::OK => Ok(answer),
-                StatusCode::UNAUTHORIZED => {
-                    Err(TransportError::refused("unauthorized", "signed out"))
+        let end = Instant::now() + at_most;
+        let mut held = lock(&self.events);
+        let mut events = match held.take() {
+            Some(events) => events,
+            None => self.connect_events()?,
+        };
+        let mut news = false;
+        loop {
+            let left = match news {
+                // What came together is one piece of news.
+                true => Duration::ZERO,
+                false => end.saturating_duration_since(Instant::now()),
+            };
+            match events.lines.recv_timeout(left) {
+                Ok(said) => {
+                    events.heard = Instant::now();
+                    news |= said;
                 }
-                other => Err(TransportError::Unreachable(format!(
-                    "the server answered {other}"
-                ))),
-            }
-        })?;
-        for line in BufReader::new(answer.body_mut().as_reader()).lines() {
-            match line {
-                Ok(line)
-                    if line.starts_with("event: update") || line.starts_with("event: space") =>
-                {
-                    return Ok(true);
+                Err(RecvTimeoutError::Timeout) if news || events.heard.elapsed() < QUIET => {
+                    *held = Some(events);
+                    return Ok(news);
                 }
-                Ok(line) if line.starts_with("event:update") || line.starts_with("event:space") => {
-                    return Ok(true);
-                }
-                Ok(_) => {}
-                Err(_) => break,
+                Err(_) if news => return Ok(true),
+                Err(_) => return Err(unreachable("the server closed the line")),
             }
         }
-        if start.elapsed() < at_most {
-            // The server closed the line: wait before opening another.
-            std::thread::sleep(Duration::from_secs(1).min(at_most));
+    }
+}
+
+impl Teams for HttpTransport {
+    fn address(&self) -> &str {
+        &self.url
+    }
+
+    fn invite(
+        &self,
+        space: &str,
+        role: Role,
+        expires_in: Option<u64>,
+    ) -> TransportResult<(String, Invite)> {
+        let mut body = json!({ "role": role.as_str() });
+        if let Some(seconds) = expires_in {
+            body["expires_in"] = seconds.into();
         }
-        Ok(false)
+        let answer = self.ask(Method::POST, &format!("/v1/spaces/{space}/invites"), body)?;
+        let code = text(&answer["code"], "a code")?;
+        if !code_is_safe(&code) {
+            return Err(odd("a code"));
+        }
+        // What the secret is made for: not what the server says it is.
+        let id = crate::keys::invite_id(&code);
+        let invite = Invite {
+            id,
+            role,
+            created_by: self.person.account_id(),
+            expires_at: time(&answer["expires_at"], "a time")?,
+        };
+        Ok((code, invite))
+    }
+
+    fn invites(&self, space: &str) -> TransportResult<Vec<Invite>> {
+        let answer = self.get(&format!("/v1/spaces/{space}/invites"))?;
+        let list = list(&answer, "the invitations")?.iter();
+        list.map(|invite| {
+            Ok(Invite {
+                id: hash(&invite["invite_id"], "an invitation")?,
+                role: role(&invite["role"])?,
+                created_by: text(&invite["created_by"], "an account")?,
+                expires_at: time(&invite["expires_at"], "a time")?,
+            })
+        })
+        .collect()
+    }
+
+    fn cancel_invite(&self, space: &str, id: &[u8; 32]) -> TransportResult<()> {
+        let path = format!("/v1/spaces/{space}/invites/{}", BASE64.encode(id));
+        self.ask(Method::DELETE, &path, Value::Null)?;
+        Ok(())
+    }
+
+    fn invitation(&self, code: &str) -> TransportResult<Invitation> {
+        if !code_is_safe(code) {
+            return Err(no_invitation());
+        }
+        let found = self
+            .get(&format!("/v1/invites/{code}"))
+            .map_err(|e| match e {
+                TransportError::NotFound => no_invitation(),
+                other => other,
+            })?;
+        let by = &found["invited_by"];
+        Ok(Invitation {
+            space: space_id(&found["space_id"])?,
+            role: role(&found["role"])?,
+            account: text(&by["account_id"], "an account")?,
+            name: text(&by["name"], "a name")?,
+            expires_at: time(&found["expires_at"], "a time")?,
+        })
+    }
+
+    fn invitation_log(&self, code: &str) -> TransportResult<Vec<Vec<u8>>> {
+        self.entries(&format!("/v1/invites/{code}/log"), 0)
+    }
+
+    fn accept(&self, code: &str, entry: &[u8], proof: Option<&[u8; 32]>) -> TransportResult<()> {
+        let mut body = json!({ "entry": BASE64.encode(entry) });
+        if let Some(proof) = proof {
+            body["proof"] = BASE64.encode(proof).into();
+        }
+        let path = format!("/v1/invites/{code}/accept");
+        let done = self.ask(Method::POST, &path, body);
+        done.map(|_| ()).map_err(|e| match e {
+            TransportError::NotFound => no_invitation(),
+            other => other,
+        })
+    }
+
+    fn members(&self, space: &str) -> TransportResult<Vec<RemoteMember>> {
+        let answer = self.get(&format!("/v1/spaces/{space}/members"))?;
+        let list = list(&answer, "the members")?.iter();
+        list.map(|member| {
+            let waiting = member["status"] == "waiting";
+            let epochs = member["epochs"].as_array().into_iter().flatten();
+            Ok(RemoteMember {
+                account: text(&member["account_id"], "an account")?,
+                name: text(&member["name"], "a name")?,
+                role: waiting.then(|| role(&member["role"]).ok()).flatten(),
+                epochs: epochs.map(epoch).collect::<TransportResult<_>>()?,
+                invite: hash(&member["invite_id"], "an invitation").ok(),
+                proof: bytes(&member["proof"], "a proof").ok(),
+            })
+        })
+        .collect()
+    }
+
+    fn drop_key(&self, space: &str, epoch: u32) -> TransportResult<()> {
+        let path = format!("/v1/spaces/{space}/keys/{epoch}");
+        self.ask(Method::DELETE, &path, Value::Null)?;
+        Ok(())
+    }
+
+    fn share(&self, ct: &[u8], expires_at: Option<i64>) -> TransportResult<String> {
+        let mut body = json!({ "ct": BASE64.encode(ct) });
+        if let Some(at) = expires_at {
+            body["expires_at"] = at.into();
+        }
+        let id = text(&self.ask(Method::POST, "/v1/links", body)?["id"], "a link")?;
+        if !code_is_safe(&id) {
+            return Err(odd("a link"));
+        }
+        Ok(id)
+    }
+
+    fn shared(&self) -> TransportResult<Vec<SharedLink>> {
+        let answer = self.get("/v1/links")?;
+        let list = list(&answer, "the links")?.iter();
+        list.map(|link| {
+            Ok(SharedLink {
+                id: text(&link["id"], "a link")?,
+                created_at: time(&link["created_at"], "a time")?,
+                expires_at: link["expires_at"].as_i64(),
+            })
+        })
+        .collect()
+    }
+
+    fn unshare(&self, id: &str) -> TransportResult<()> {
+        if !code_is_safe(id) {
+            return Err(TransportError::NotFound);
+        }
+        self.ask(Method::DELETE, &format!("/v1/links/{id}"), Value::Null)?;
+        Ok(())
     }
 }
 

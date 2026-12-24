@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 
 use crate::keys::Person;
 use crate::transport::{
-    EpochKeys, Page, RemoteSpace, SealedSnapshot, SealedUpdate, Transport, TransportError,
+    Page, RemoteSpace, SealedKey, SealedSnapshot, SealedUpdate, Transport, TransportError,
     TransportResult,
 };
 
@@ -340,7 +340,12 @@ impl Transport for FolderTransport {
                         keys.push((epoch, key));
                     }
                 }
-                out.push(RemoteSpace { id, name_ct, keys });
+                out.push(RemoteSpace {
+                    id,
+                    name_ct,
+                    keys,
+                    waiting: false,
+                });
             }
         }
         Ok(out)
@@ -389,19 +394,17 @@ impl Transport for FolderTransport {
         space: &str,
         after: u64,
         entries: &[Vec<u8>],
-        keys: Option<&EpochKeys>,
+        keys: &[SealedKey],
     ) -> TransportResult<()> {
         let there = self.log(space, 0)?;
         if there.len() as u64 != after {
             return Err(TransportError::LogConflict);
         }
         // The key goes first: an epoch nobody has the key of would stop every device.
-        if let Some(EpochKeys { epoch, keys }) = keys
-            && let Some((_, key)) = keys.iter().find(|(account, _)| *account == self.account)
-        {
+        for sealed in keys.iter().filter(|k| k.account == self.account) {
             // Two devices may try the same epoch: the log says whose key is the good one.
-            let name = format!("{epoch}-{}", ulid::Ulid::generate());
-            write(&self.space(space)?.join("keys").join(name), key)?;
+            let name = format!("{}-{}", sealed.epoch, ulid::Ulid::generate());
+            write(&self.space(space)?.join("keys").join(name), &sealed.key)?;
         }
         for (n, entry) in (after + 1..).zip(entries) {
             if !write_new(&self.log_file(space, n)?, entry)? {
