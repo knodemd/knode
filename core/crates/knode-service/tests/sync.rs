@@ -450,7 +450,7 @@ fn after_an_error_it_waits_and_a_person_need_not() {
 
 #[test]
 fn what_has_not_arrived_is_not_up_to_date() {
-    let (dir, _, one, two, _) = two();
+    let (dir, _, mut one, two, _) = two();
     two.client.sync_remove(two.space()).unwrap();
     let updates = || {
         let mut files = vec![dir.path().join("shared")];
@@ -475,6 +475,8 @@ fn what_has_not_arrived_is_not_up_to_date() {
             updates().len() > before && one.state() == SyncState::UpToDate
         });
     }
+    // Whoever sent them is off, or it would see the broken one and send it again.
+    one.service.take().unwrap().stop().unwrap();
     // Another program is still downloading one of the updates.
     let updates = updates();
     let late = updates.first().unwrap();
