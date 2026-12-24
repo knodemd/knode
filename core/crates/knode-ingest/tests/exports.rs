@@ -343,7 +343,8 @@ fn imports_gemini_activity_from_a_takeout_in_spanish() {
     assert_eq!(report.format, ExportFormat::GeminiTakeout);
     assert!(report.skipped.is_empty(), "{:?}", report.skipped);
     assert_eq!(report.created().count(), 1);
-    assert_eq!(report.conversations[0].title, "Uno");
+    // The label Google puts before the prompt is not one Knode knows, so it stays.
+    assert_eq!(report.conversations[0].title, "Has escrito Uno");
     assert_eq!(report.conversations[0].export_id, "takeout-1741251600000");
 }
 
