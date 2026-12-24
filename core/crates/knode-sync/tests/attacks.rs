@@ -3065,3 +3065,42 @@ fn only_who_is_left_alone_makes_a_lost_space_anew() {
         assert_eq!(there.body(&note).as_deref(), Some("Start\n"));
     }
 }
+
+/// Ada deletes her account and starts anew with another phrase, on the same server.
+#[test]
+fn another_account_of_a_person_makes_the_space_anew() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let (_server, proxy) = Server::behind(&program, &path.join("server"), &[]);
+    let (ada, anew) = (Somebody::new(), Somebody::new());
+    let mut mac = ada.device(path, &proxy.url(), "Ada", "ada-mac");
+    register("Ada", &mac);
+    mac.make(path, "Garden");
+    let note = mac.write("Plan", "Start\n");
+    mac.sync();
+    let space = mac.space.as_mut().unwrap();
+    mac.engine
+        .delete_account(&mac.carrier, &mut [&mut *space], true)
+        .unwrap();
+    if space.sync_device().unwrap().is_some() {
+        space.disable_sync().unwrap();
+    }
+    let mut again = anew.device(path, &proxy.url(), "Ada", "ada-anew");
+    register("Ada", &again);
+    again.space = mac.space.take();
+    let space = again.space.as_mut().unwrap();
+    let mut made = again.engine.set_up(space, &again.carrier);
+    // The server is still deleting what the other account had.
+    for _ in 0..12 {
+        let Err(SyncError::Transport(TransportError::Wait { .. })) = made else {
+            break;
+        };
+        std::thread::sleep(Duration::from_secs(5));
+        made = again.engine.set_up(space, &again.carrier);
+    }
+    made.unwrap();
+    again.sync();
+    assert_eq!(again.sync().waiting, 0);
+    assert_eq!(again.body(&note).as_deref(), Some("Start\n"));
+}

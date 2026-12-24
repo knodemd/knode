@@ -622,6 +622,10 @@ impl Engine {
         let Some(log) = self.kept_log(space)? else {
             return Ok(None);
         };
+        if matches!(log.trusted_by(&self.person), Err(LogError::Root)) {
+            // It is of another account of theirs: this one was never in it.
+            return Ok(None);
+        }
         let me = self.person.account_id();
         let alone = log.members().keys().eq([&me]);
         if alone && !log.made_by(&self.person) {
