@@ -21,8 +21,7 @@
 //! somewhere else, such as the Knode apps with iCloud, may take one out once it has it: it writes
 //! the empty `.away` first and removes the file after. Reading a file that is away writes the empty
 //! `.want` and answers that it is not here yet. The program puts the file back whole, and reading
-//! it removes `.want`: from then on it may leave again. Programs that know nothing of this never
-//! see either name.
+//! it removes `.want`: from then on it may leave again. Without such a program there are no marks.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

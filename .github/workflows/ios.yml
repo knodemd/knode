@@ -10,6 +10,7 @@ on:
     paths: &paths
       - "ios/**"
       - "core/**"
+      - "apple/**"
       - "brand"
       # The files the app takes from the Mac app (FromMac in ios/project.yml).
       - "mac/Knode/DesignSystem/KIcon.swift"
@@ -67,6 +68,10 @@ jobs:
           device="$(xcrun simctl create knode-tests com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
           xcrun simctl bootstatus "$device" -b
           echo "DEVICE=$device" >> "$GITHUB_ENV"
+
+      - name: Test the iCloud mirror
+        working-directory: apple/KnodeCloudMirror
+        run: swift test
 
       # A runner has no microphone to record from.
       - name: Test

@@ -61,6 +61,8 @@ arguments for a library of their own and example notes: see `Knode/App/DebugLibr
   what text it started from, and the core merges it with what was written to the note meanwhile
   (`update_node_from`), such as the link to a transcript.
 - **Sync** plugs in at `SyncProvider` (`Knode/Sync/SyncStatus.swift`). Today it is `LocalOnlySync`.
+  iCloud is in `apple/KnodeCloudMirror`, for this app and the Mac's, and no screen offers it yet: see
+  [`apple/README.md`](../apple/README.md).
 - **Recordings** start only when the person says so, after an explanation about consent, with a red
   bar over every screen. The sound file can be read up to its last second, so a crash loses nothing.
   Whether it records is read from the file growing, not from the clock of the recorder. One that
