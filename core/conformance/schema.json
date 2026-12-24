@@ -1021,6 +1021,12 @@
     0
    ],
    [
+    "seq",
+    "INTEGER",
+    1,
+    0
+   ],
+   [
     "node_id",
     "TEXT",
     1,
@@ -1195,6 +1201,38 @@
    [
     "value",
     "TEXT",
+    1,
+    0
+   ]
+  ],
+  "sync_unnamed": [
+   [
+    "node_id",
+    "TEXT",
+    1,
+    1
+   ],
+   [
+    "clock",
+    "INTEGER",
+    1,
+    2
+   ],
+   [
+    "device",
+    "TEXT",
+    1,
+    3
+   ],
+   [
+    "ends",
+    "BLOB",
+    1,
+    0
+   ],
+   [
+    "doc",
+    "BLOB",
     1,
     0
    ]
