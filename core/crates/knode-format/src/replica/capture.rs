@@ -1,25 +1,24 @@
 //! What changed here, as an update for the other devices.
+//!
+//! What the space had before sync goes in as the state of one more replica: every value with the
+//! time it was really written, so an old copy never wins by joining late, whatever part of what
+//! the others wrote has arrived.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::state::{LINK_SEPARATOR, Shown, has_life, in_state, in_tables};
-use super::wire::Held;
+use super::state::{LINK_SEPARATOR, Shown, file_of, has_life, in_state, in_tables, ulid_of};
+use super::wire::{Held, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
 use crate::space::DELETED_PROPERTIES;
 use crate::{ChangeId, ChangeOp, Result, actions};
 
-/// How a difference between the tables and the state is read.
-#[derive(Clone, Copy, PartialEq)]
-enum Reading {
-    /// The tables are what the state was, changed: whatever is missing was removed.
-    Edited,
-    /// The space had its own content before it was joined with the state of other devices:
-    /// nothing is removed, and where both have a value ours counts only when it is newer.
-    Joined { newer: bool },
-}
+/// How many notes of the triggers are looked at together.
+const CHUNK: usize = 200;
+const LINKS: &str = "entity IN ('name', 'key', 'path')";
 
 struct Author {
     at: i64,
@@ -47,8 +46,27 @@ fn group_of(update: &mut Update, subject: &str, author: &Author) -> usize {
 impl Replica<'_> {
     /// Everything that changed in the space since the last capture, whoever wrote it, already
     /// part of the state here. Empty when nothing did. Must run before [`apply`](Self::apply) in
-    /// the same transaction.
+    /// the same transaction. What the space had before sync goes with
+    /// [`capture_base`](Self::capture_base).
     pub fn capture(&mut self, bodies: &mut dyn Bodies) -> Result<Update> {
+        Ok(self.capture_until(None, bodies)?.0)
+    }
+
+    /// As [`capture`](Self::capture), but stops after `until`, so a long import does not keep
+    /// other programs from writing. Returns whether something is left for another transaction.
+    pub fn capture_until(
+        &mut self,
+        until: Option<Instant>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<(Update, bool)> {
+        let mut update = self.new_update()?;
+        let more = self.capture_changes(&mut update, until, bodies)?;
+        self.captured = !more;
+        update.groups.retain(|g| !g.ops.is_empty());
+        Ok((update, more))
+    }
+
+    fn new_update(&self) -> Result<Update> {
         let mut update = Update::default();
         for (device, seq) in self.applied()? {
             if device != self.device {
@@ -56,35 +74,55 @@ impl Replica<'_> {
                 update.after.push((index, seq));
             }
         }
-        self.captured = true;
-        if self.base {
-            self.capture_base(&mut update, bodies)?;
-        } else {
-            self.capture_changes(&mut update, bodies)?;
-        }
-        update.groups.retain(|g| !g.ops.is_empty());
         Ok(update)
     }
 
-    fn capture_changes(&mut self, update: &mut Update, bodies: &mut dyn Bodies) -> Result<()> {
-        self.replay_changes(update, bodies)?;
-        let dirty = self.take_dirty()?;
+    fn capture_changes(
+        &mut self,
+        update: &mut Update,
+        until: Option<Instant>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
+        let late = || until.is_some_and(|until| Instant::now() >= until);
+        if self.replay_changes(update, &late, bodies)? {
+            return Ok(true);
+        }
         // A folder removed and added again has a new id for the same path: the removal goes first.
-        let (gone, here): (Vec<_>, Vec<_>) = dirty
+        let folders = self.take_dirty("entity = 'folder'", usize::MAX >> 1)?;
+        let (gone, here): (Vec<_>, Vec<_>) = folders
             .into_iter()
-            .partition(|(entity, id)| *entity == Entity::Folder && !self.has_folder(id));
-        let (nodes, rest): (Vec<_>, Vec<_>) = gone
-            .into_iter()
-            .chain(here)
-            .partition(|(entity, _)| *entity == Entity::Node);
-        for (entity, id) in nodes {
-            self.capture_one(update, entity, &id, Reading::Edited, bodies)?;
+            .partition(|(_, id)| !self.has_folder(id));
+        for (entity, id) in gone.into_iter().chain(here) {
+            self.capture_one(update, entity, &id, bodies)?;
         }
-        self.restore_links()?;
-        for (entity, id) in rest {
-            self.capture_one(update, entity, &id, Reading::Edited, bodies)?;
+        // Nodes before the links between them.
+        for filter in ["entity = 'node'", LINKS, "1"] {
+            loop {
+                let chunk = self.take_dirty(filter, CHUNK)?;
+                let none = chunk.is_empty();
+                for (entity, id) in chunk {
+                    self.capture_one(update, entity, &id, bodies)?;
+                }
+                if filter != LINKS && none {
+                    break;
+                }
+                if late() {
+                    self.restore_links()?;
+                    return Ok(true);
+                }
+                if filter == LINKS && !self.has_dirty_links()? {
+                    break;
+                }
+            }
+            self.restore_links()?;
         }
-        self.capture_one(update, Entity::Space, "", Reading::Edited, bodies)
+        self.capture_one(update, Entity::Space, "", bodies)?;
+        Ok(false)
+    }
+
+    fn has_dirty_links(&self) -> Result<bool> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM sync_dirty WHERE {LINKS})");
+        Ok(self.tx.prepare_cached(&sql)?.query_row([], |r| r.get(0))?)
     }
 
     fn has_folder(&self, id: &str) -> bool {
@@ -95,7 +133,12 @@ impl Replica<'_> {
 
     /// Goes through the changes made here one by one, so the other devices get each version of a
     /// node with its author, not only the last one.
-    fn replay_changes(&mut self, update: &mut Update, bodies: &mut dyn Bodies) -> Result<()> {
+    fn replay_changes(
+        &mut self,
+        update: &mut Update,
+        late: &dyn Fn() -> bool,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         struct Row {
             id: ChangeId,
             at: i64,
@@ -122,7 +165,7 @@ impl Replica<'_> {
                 "SELECT c.id, c.changed_at, p.actor_kind, p.actor, p.session, p.source,
                         c.action, c.subject, c.undoes, c.detail
                  FROM changes c JOIN provenance p ON p.id = c.changed_by
-                 WHERE c.id > ?1 ORDER BY c.id",
+                 WHERE c.id > ?1 ORDER BY c.id LIMIT 1000",
             )?;
             let rows = stmt.query_map([after], |r| {
                 Ok(Row {
@@ -137,7 +180,12 @@ impl Replica<'_> {
             })?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        for row in rows {
+        let more = rows.len() == 1000;
+        for (at, row) in rows.into_iter().enumerate() {
+            if at > 0 && late() {
+                return Ok(true);
+            }
+            let change = row.id;
             let mut detail: Value = serde_json::from_str(&row.detail).unwrap_or_else(|_| json!({}));
             if let Some(object) = detail.as_object_mut() {
                 // Each device keeps these itself when it deletes the node.
@@ -177,6 +225,7 @@ impl Replica<'_> {
                     device: update.index(&self.device),
                 };
                 self.merge(&op, &update.devices, bodies)?;
+                self.leave_base(Entity::Node, &group.subject)?;
                 group.ops.push(op);
             }
             let versions: Vec<Version> = {
@@ -201,6 +250,10 @@ impl Replica<'_> {
                 rows.collect::<rusqlite::Result<_>>()?
             };
             for version in versions {
+                // One from before sync goes as it is now.
+                if self.in_base(Entity::Node, &version.node)? {
+                    continue;
+                }
                 let state = in_state(&self.tx, Entity::Node, &version.node)?;
                 let mut shown = state.clone();
                 shown.alive = version.op != ChangeOp::Delete.as_str();
@@ -223,7 +276,9 @@ impl Replica<'_> {
                         .or_insert_with(|| stamp.clone());
                     shown.fields.insert("updated".into(), stamp);
                     let tags: Vec<String> = serde_json::from_str(&version.tags).unwrap_or_default();
-                    shown.members = tags.into_iter().map(|t| (t, held(Value::Null))).collect();
+                    shown.members.retain(|m, _| file_of(m).is_some());
+                    let tags = tags.into_iter().map(|t| (t, held(Value::Null)));
+                    shown.members.extend(tags);
                 }
                 let ops = self.difference(
                     update,
@@ -231,33 +286,23 @@ impl Replica<'_> {
                     &version.node,
                     &shown,
                     &state,
-                    Reading::Edited,
                     shown.alive.then_some(&version.body),
                     bodies,
                 )?;
                 group.ops.extend(ops);
             }
             update.groups.push(group);
+            store::set(&self.tx, keys::CHANGE, Some(&change.to_string()))?;
         }
-        self.mark_seen()
-    }
-
-    /// Everything in the change log up to now is captured, or came from another device.
-    pub(super) fn mark_seen(&mut self) -> Result<()> {
-        for (key, table, column) in [
-            (keys::CHANGE, "changes", "id"),
-            (keys::HISTORY, "history", "seq"),
-        ] {
-            let last: i64 = self.tx.query_row(
-                &format!("SELECT coalesce(max({column}), 0) FROM {table}"),
-                [],
-                |r| r.get(0),
-            )?;
-            // The newest rows may have been removed since, by a run of edits that became one.
-            let last = last.max(store::number(&self.tx, key)? as i64);
-            store::set(&self.tx, key, Some(&last.to_string()))?;
+        if more {
+            return if late() {
+                Ok(true)
+            } else {
+                self.replay_changes(update, late, bodies)
+            };
         }
-        Ok(())
+        store::mark_seen(&self.tx)?;
+        Ok(false)
     }
 
     /// The name every device knows a change by.
@@ -275,35 +320,27 @@ impl Replica<'_> {
         update: &mut Update,
         entity: Entity,
         id: &str,
-        reading: Reading,
         bodies: &mut dyn Bodies,
     ) -> Result<()> {
         if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? {
             return Ok(());
         }
         let name = self.name.clone();
-        let Some(shown) = in_tables(&self.tx, entity, id, &name)? else {
+        let Some(mut shown) = in_tables(&self.tx, entity, id, &name)? else {
             return Ok(());
         };
+        if self.in_base(entity, id)? {
+            if shown.alive {
+                return Ok(());
+            }
+            self.leave_base(entity, id)?;
+        }
         let state = in_state(&self.tx, entity, id)?;
-        let body: Option<String> = if entity == Entity::Node && shown.alive {
-            self.tx
-                .prepare_cached("SELECT body FROM nodes WHERE id = ?1")?
-                .query_row([id], |r| r.get(0))
-                .optional()?
-        } else {
-            None
-        };
-        let mut ops = self.difference(
-            update,
-            entity,
-            id,
-            &shown,
-            &state,
-            reading,
-            body.as_ref(),
-            bodies,
-        )?;
+        if entity == Entity::Node && shown.alive {
+            self.name_files(id, &mut shown, &state);
+        }
+        let body = self.body_of(entity, id)?;
+        let mut ops = self.difference(update, entity, id, &shown, &state, body.as_ref(), bodies)?;
         if entity == Entity::Folder && !shown.alive && state.alive {
             // The same folder added on two devices is one folder to a person: it goes as one.
             for (other, twin) in self.folders_in_state()? {
@@ -313,9 +350,7 @@ impl Replica<'_> {
                 {
                     let gone = Shown::default();
                     ops.extend(
-                        self.difference(
-                            update, entity, &other, &gone, &twin, reading, None, bodies,
-                        )?,
+                        self.difference(update, entity, &other, &gone, &twin, None, bodies)?,
                     );
                 }
             }
@@ -327,6 +362,41 @@ impl Replica<'_> {
         let group = group_of(update, id, &author);
         update.groups[group].ops.extend(ops);
         Ok(())
+    }
+
+    fn body_of(&self, entity: Entity, id: &str) -> Result<Option<String>> {
+        if entity != Entity::Node {
+            return Ok(None);
+        }
+        Ok(self
+            .tx
+            .prepare_cached("SELECT body FROM nodes WHERE id = ?1")?
+            .query_row([id], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// Gives the files of a node the members the state has them under: one may go by another name
+    /// in the tables because two files had the same.
+    fn name_files(&mut self, id: &str, shown: &mut Shown, state: &Shown) {
+        let known = state.files();
+        let odd: Vec<(String, String)> = shown
+            .members
+            .keys()
+            .filter(|m| !state.members.contains_key(*m))
+            .filter_map(|m| {
+                let (name, hash) = file_of(m)?;
+                let member = known.get(name)?;
+                (file_of(member)?.1 == hash).then(|| (m.clone(), member.clone()))
+            })
+            .collect();
+        for (from, to) in odd {
+            if let Some(held) = shown.members.remove(&from) {
+                shown.members.insert(to, held);
+            }
+        }
+        if shown.files() != known {
+            self.renamed_files.insert(id.to_owned());
+        }
     }
 
     pub(super) fn folders_in_state(&self) -> Result<Vec<(String, Shown)>> {
@@ -394,7 +464,6 @@ impl Replica<'_> {
         id: &str,
         shown: &Shown,
         state: &Shown,
-        reading: Reading,
         body: Option<&String>,
         bodies: &mut dyn Bodies,
     ) -> Result<Vec<Op>> {
@@ -403,18 +472,10 @@ impl Replica<'_> {
         if life && !shown.alive {
             // The content of a deleted thing stays in the state: an edit made elsewhere at the
             // same time brings it back whole.
-            if state.alive && reading == Reading::Edited {
+            if state.alive {
                 ops.extend(self.removal(update, entity, id, "")?);
             }
             return self.merged(update, ops, bodies);
-        }
-        if life
-            && reading == (Reading::Joined { newer: false })
-            && !state.alive
-            && !state.fields.is_empty()
-        {
-            // Deleted elsewhere, and nothing newer here.
-            return Ok(ops);
         }
         let me = update.index(&self.device.clone());
         let clock = self.tick();
@@ -426,30 +487,23 @@ impl Replica<'_> {
             clock,
             device: me,
         };
-        let ours_wins = |has: bool| match reading {
-            Reading::Edited => true,
-            Reading::Joined { newer } => newer || !has,
-        };
         for (name, held) in &shown.fields {
-            let known = state.fields.get(name);
-            if known.is_none_or(|k| k.v != held.v) && ours_wins(known.is_some()) {
+            if state.fields.get(name).is_none_or(|known| known.v != held.v) {
                 ops.push(field(name, Some(held.text())));
             }
         }
-        if reading == Reading::Edited {
-            for name in state
-                .fields
-                .keys()
-                .filter(|f| !shown.fields.contains_key(*f))
+        for name in state
+            .fields
+            .keys()
+            .filter(|f| !shown.fields.contains_key(*f))
+        {
+            ops.push(field(name, None));
+        }
+        for member in state.members.keys() {
+            if !shown.members.contains_key(member)
+                && !(entity == Entity::Link && self.link_is_hidden(id, member)?)
             {
-                ops.push(field(name, None));
-            }
-            for member in state.members.keys() {
-                if !shown.members.contains_key(member)
-                    && !(entity == Entity::Link && self.link_is_hidden(id, member)?)
-                {
-                    ops.extend(self.removal(update, entity, id, member)?);
-                }
+                ops.extend(self.removal(update, entity, id, member)?);
             }
         }
         for (member, held) in &shown.members {
@@ -467,20 +521,19 @@ impl Replica<'_> {
         }
         if let Some(body) = body {
             let doc = self.doc(id)?;
-            if ours_wins(doc.is_some()) {
-                let edited = bodies.edit(doc.as_ref().map(|(_, _, d)| d.as_slice()), body)?;
-                if let Some((_, data)) = edited {
-                    let (clock, device) = match &doc {
-                        Some((clock, device, _)) => (*clock, update.index(device)),
-                        None => (clock, me),
-                    };
-                    ops.push(Op::Body {
-                        node: id.to_owned(),
-                        clock,
-                        device,
-                        data,
-                    });
-                }
+            let edited = bodies.edit(doc.as_ref().map(|(_, _, d)| d.as_slice()), body)?;
+            if let Some((_, data)) = edited {
+                let (started, device) = match &doc {
+                    Some((started, device, _)) => (*started, update.index(device)),
+                    None => (clock, me),
+                };
+                ops.push(Op::Body {
+                    node: id.to_owned(),
+                    clock: started,
+                    device,
+                    edited: clock,
+                    data,
+                });
             }
         }
         if entity == Entity::Node && !state.alive && !state.fields.is_empty() {
@@ -559,92 +612,194 @@ impl Replica<'_> {
         Ok(out)
     }
 
-    /// Captures the content the space had before sync, merged with whatever other devices
-    /// already sent.
-    fn capture_base(&mut self, update: &mut Update, bodies: &mut dyn Bodies) -> Result<()> {
-        let joining: bool =
-            self.tx
-                .query_row("SELECT EXISTS (SELECT 1 FROM sync_fields)", [], |r| {
-                    r.get(0)
-                })?;
-        self.take_dirty()?;
-        let mut things: Vec<(Entity, String)> = vec![(Entity::Space, String::new())];
-        for (entity, sql) in [
-            (Entity::Setting, "SELECT key FROM settings"),
-            (Entity::LinkKind, "SELECT kind FROM link_kinds"),
-            (Entity::Node, "SELECT id FROM nodes ORDER BY seq"),
-            (
-                Entity::Link,
-                "SELECT DISTINCT source_id FROM links WHERE kind <> 'mentions'",
-            ),
-            (Entity::Folder, "SELECT id FROM folders"),
-            (Entity::View, "SELECT id FROM views"),
-        ] {
-            let mut stmt = self.tx.prepare(sql)?;
-            let rows = stmt.query_map([], |r| r.get(0))?;
-            for id in rows {
-                things.push((entity, id?));
-            }
-        }
-        for (entity, id) in &things {
-            if *entity == Entity::Node {
-                self.stale.nodes.insert(id.clone());
-            }
-            let reading = if joining && self.joins(*entity, id, bodies)? {
-                Reading::Joined { newer: true }
-            } else {
-                Reading::Joined { newer: false }
-            };
-            self.capture_one(update, *entity, id, reading, bodies)?;
-        }
-        self.base = false;
-        store::set(&self.tx, keys::BASE, None)?;
-        if joining {
-            let mut all: BTreeSet<(Entity, String)> = things.into_iter().collect();
-            for table in ["sync_fields", "sync_members"] {
+    /// Takes in what the space had before sync, until `until`, merged with whatever others wrote
+    /// of the same things. Returns what they do not have, and whether something is left. Local
+    /// changes must have been captured first, in the same transaction.
+    pub fn capture_base(
+        &mut self,
+        until: Option<Instant>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<(Update, bool)> {
+        let mut update = self.new_update()?;
+        let mut met: BTreeSet<(Entity, String)> = BTreeSet::new();
+        while self.base {
+            let chunk: Vec<(String, String)> = {
                 let mut stmt = self
                     .tx
-                    .prepare(&format!("SELECT DISTINCT entity, id FROM {table}"))?;
-                let mut rows = stmt.query([])?;
-                while let Some(r) = rows.next()? {
-                    if let Some(entity) = Entity::parse(&r.get::<_, String>(0)?) {
-                        all.insert((entity, r.get(1)?));
-                    }
+                    .prepare_cached("SELECT entity, id FROM sync_base ORDER BY n LIMIT ?1")?;
+                let rows = stmt.query_map([CHUNK as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                rows.collect::<rusqlite::Result<_>>()?
+            };
+            self.base = !chunk.is_empty();
+            let mut late = false;
+            for (entity, id) in chunk {
+                let Some(entity) = Entity::parse(&entity) else {
+                    continue;
+                };
+                // The folders are compared all together.
+                late = entity != Entity::Folder && until.is_some_and(|u| Instant::now() >= u);
+                if late {
+                    break;
+                }
+                self.leave_base(entity, &id)?;
+                if self.capture_own(&mut update, entity, &id, bodies)? {
+                    met.insert((entity, id));
                 }
             }
-            self.materialise(&all, None, bodies)?;
+            if late {
+                break;
+            }
         }
-        self.mark_seen()
+        update.groups.retain(|g| !g.ops.is_empty());
+        self.materialise(&met, None, bodies)?;
+        self.restore_links()?;
+        store::mark_seen(&self.tx)?;
+        let left = "SELECT EXISTS (SELECT 1 FROM sync_base)";
+        self.base = self.tx.query_row(left, [], |r| r.get(0))?;
+        Ok((update, self.base))
     }
 
-    /// Whether, of a node both this space and the other devices have, the copy here is newer.
-    fn joins(&mut self, entity: Entity, id: &str, bodies: &mut dyn Bodies) -> Result<bool> {
-        if entity != Entity::Node {
-            return Ok(false);
-        }
+    /// Merges one thing the space had before sync into the state, with the times it says.
+    /// Returns whether others had written it too, so the tables may have to change.
+    fn capture_own(
+        &mut self,
+        update: &mut Update,
+        entity: Entity,
+        id: &str,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         let state = in_state(&self.tx, entity, id)?;
-        let Some(theirs) = state.fields.get("updated") else {
-            return Ok(true);
+        let purged = matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)?;
+        let life = has_life(entity);
+        let mut met = purged
+            || entity == Entity::Folder
+            || !state.fields.is_empty()
+            || !state.members.is_empty()
+            || (life && state.alive);
+        let name = self.name.clone();
+        let shown = in_tables(&self.tx, entity, id, &name)?.filter(|s| s.alive && !purged);
+        let Some(shown) = shown else {
+            return Ok(met);
         };
-        let ours: Option<(i64, String)> = self
-            .tx
-            .query_row(
-                "SELECT updated_at, body FROM nodes WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
-        let Some((at, body)) = ours else {
-            return Ok(false);
-        };
-        if at != theirs.at {
-            return Ok(at > theirs.at);
+        if life && !state.alive && !state.fields.is_empty() && shown.newest() <= state.newest() {
+            // Deleted elsewhere, and nothing newer here.
+            return Ok(met);
         }
-        // Written at the same moment: the same copy, unless the text says otherwise.
-        let same = match self.doc(id)? {
-            Some((_, _, doc)) => bodies.text(&doc)? == body,
-            None => false,
-        };
-        Ok(!same && state.alive)
+        // A value without a date is older than any with one, and the one of the first device
+        // stays.
+        let founder = store::get(&self.tx, keys::FOUNDER)?.is_some();
+        let clock_of =
+            |at: i64| ((at.max(0) as u64) << 16).clamp(1 + u64::from(founder), MAX_CLOCK);
+        let me = update.index(&self.device.clone());
+        let mut ops = Vec::new();
+        for (field, held) in &shown.fields {
+            if state
+                .fields
+                .get(field)
+                .is_some_and(|known| known.v == held.v)
+            {
+                continue;
+            }
+            let at = match (entity, field.as_str()) {
+                (Entity::Node, "title" | "kind") => self.written_at(id, field, held.at)?,
+                _ => held.at,
+            };
+            ops.push(Op::Field {
+                entity,
+                id: id.to_owned(),
+                field: field.clone(),
+                value: Some(held.text()),
+                clock: clock_of(at),
+                device: me,
+            });
+        }
+        for (member, held) in &shown.members {
+            let added = clock_of(held.at);
+            let removed: i64 = self
+                .tx
+                .prepare_cached(
+                    "SELECT coalesce(max(removed), 0) FROM sync_members
+                     WHERE entity = ?1 AND id = ?2 AND member = ?3",
+                )?
+                .query_row([entity.as_str(), id, member], |r| r.get(0))?;
+            // One that others had and took out is not added again by an old copy.
+            if state.members.contains_key(member) {
+                continue;
+            }
+            if added <= removed as u64 {
+                // It goes from here too.
+                met = true;
+            } else {
+                ops.push(Op::Member {
+                    entity,
+                    id: id.to_owned(),
+                    member: member.clone(),
+                    device: me,
+                    added,
+                    removed: 0,
+                    value: Some(held.text()),
+                });
+            }
+        }
+        if let Some(body) = self.body_of(entity, id)? {
+            let same = match self.doc(id)? {
+                Some((_, _, doc)) => bodies.text(&doc)? == body,
+                None => false,
+            };
+            if !same {
+                // The same text of the same note is the same document on every device.
+                let seed = format!("{id}\n{body}");
+                ops.push(Op::Body {
+                    node: id.to_owned(),
+                    clock: 0,
+                    device: update.index(&ulid_of(0, &seed)),
+                    edited: clock_of(self.written_at(id, "body", shown.newest())?),
+                    data: bodies.start(&seed, &body)?,
+                });
+            }
+        }
+        if entity == Entity::Node && !state.alive {
+            self.revived.insert(id.to_owned());
+        }
+        if life && (!ops.is_empty() || !state.alive) {
+            ops.insert(
+                0,
+                Op::Member {
+                    entity,
+                    id: id.to_owned(),
+                    member: String::new(),
+                    device: me,
+                    added: clock_of(shown.newest()),
+                    removed: 0,
+                    value: None,
+                },
+            );
+        }
+        let ops = self.merged(update, ops, bodies)?;
+        if !ops.is_empty() {
+            let author = self.author_of(entity, id, &shown)?;
+            let group = group_of(update, id, &author);
+            update.groups[group].ops.extend(ops);
+        }
+        Ok(met)
+    }
+
+    /// When a part of a node got the value it has, by its history: a new tag does not make an old
+    /// text new.
+    fn written_at(&self, id: &str, part: &str, or: i64) -> Result<i64> {
+        let found: Option<i64> = self
+            .tx
+            .prepare_cached(&format!(
+                "SELECT h.changed_at FROM history h JOIN nodes n ON n.id = h.node_id
+                 WHERE h.node_id = ?1 AND h.{part} = n.{part}
+                     AND h.op <> 'delete' AND h.seq > coalesce(
+                     (SELECT max(o.seq) FROM history o
+                      WHERE o.node_id = ?1 AND o.{part} <> n.{part}), 0)
+                 ORDER BY h.seq LIMIT 1"
+            ))?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        // An import writes the history now, and the note says when it was really written.
+        Ok(found.map_or(or, |at| at.min(or)))
     }
 }

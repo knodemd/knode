@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
-use super::state::{LINK_SEPARATOR, Shown, in_state, in_tables, shared_view_settings};
+use super::state::{LINK_SEPARATOR, Shown, file_of, in_state, in_tables, shared_view_settings};
 use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who};
+use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, store};
 use crate::history::purge_in;
 use crate::space::{
     Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
@@ -25,36 +25,44 @@ struct Log<'g> {
 
 impl Replica<'_> {
     /// Merges an update of another device and writes the result, with history rows by its
-    /// authors. Local changes must have been captured first, in the same transaction.
-    pub fn apply(&mut self, update: &Update, bodies: &mut dyn Bodies) -> Result<()> {
-        if !self.captured && !self.base {
+    /// authors. Local changes must have been captured first, in the same transaction. Returns
+    /// `false`, and changes nothing, when it builds on changes that are not here.
+    pub fn apply(&mut self, update: &Update, bodies: &mut dyn Bodies) -> Result<bool> {
+        if !self.captured {
             return Err(Error::Invalid(
                 "the changes made here must be captured before others are applied".into(),
             ));
         }
+        self.tx.execute_batch("SAVEPOINT apply")?;
+        let name = (self.name.clone(), self.renamed.clone());
+        let purged = (self.purged_blobs.len(), self.purged_nodes.len());
+        self.pending = false;
         for group in &update.groups {
             let mut touched = BTreeSet::new();
             for op in &group.ops {
                 touched.extend(self.merge(op, &update.devices, bodies)?);
             }
-            // Before the content of this space is captured, the state only gathers what others
-            // have: the capture merges both.
-            if !self.base {
-                self.materialise(&touched, Some(group), bodies)?;
+            if self.pending {
+                self.tx.execute_batch("ROLLBACK TO apply; RELEASE apply")?;
+                self.devices.clear();
+                (self.name, self.renamed) = name;
+                self.purged_blobs.truncate(purged.0);
+                self.purged_nodes.truncate(purged.1);
+                return Ok(false);
             }
-        }
-        if !self.base {
-            self.mark_seen()?;
+            self.materialise(&touched, Some(group), bodies)?;
         }
         for (device, seq) in &update.covers {
             if let Some(device) = update.devices.get(*device as usize)
                 && *device != self.device
-                && NodeId::parse(device).is_ok()
+                && is_device(device)
             {
                 self.set_applied(&device.clone(), *seq)?;
             }
         }
-        Ok(())
+        store::mark_seen(&self.tx)?;
+        self.tx.execute_batch("RELEASE apply")?;
+        Ok(true)
     }
 
     pub(super) fn materialise(
@@ -63,6 +71,14 @@ impl Replica<'_> {
         group: Option<&Group>,
         bodies: &mut dyn Bodies,
     ) -> Result<()> {
+        // What the space had before sync is not written over: its turn comes in `capture_base`.
+        let mut ready = BTreeSet::new();
+        for thing in touched {
+            if !self.in_base(thing.0, &thing.1)? {
+                ready.insert(thing.clone());
+            }
+        }
+        let touched = &ready;
         let mut log = Log {
             group: group.filter(|g| !g.action.is_empty()),
             change: None,
@@ -241,7 +257,12 @@ impl Replica<'_> {
             kind,
             title,
             body,
-            tags: shown.members.keys().cloned().collect(),
+            tags: shown
+                .members
+                .keys()
+                .filter(|m| file_of(m).is_none())
+                .cloned()
+                .collect(),
         };
         let stamp = |field: &str| {
             shown
@@ -344,12 +365,31 @@ impl Replica<'_> {
         Ok(())
     }
 
+    /// Gives the files of a node the names the state gives them.
+    pub(super) fn refile(&self, id: &str) -> Result<()> {
+        let shown = in_state(&self.tx, Entity::Node, id)?;
+        let mut log = Log {
+            group: None,
+            change: None,
+        };
+        if read_node(&self.tx, &NodeId::parse(id)?)?.is_some() {
+            self.write_attachments(id, &shown, &mut log)?;
+        }
+        Ok(())
+    }
+
     fn write_attachments(&self, id: &str, shown: &Shown, log: &mut Log<'_>) -> Result<()> {
-        let now = in_tables(&self.tx, Entity::Node, id, "")?.unwrap_or_default();
-        for field in now.fields.keys() {
-            if let Some(name) = field.strip_prefix("a:")
-                && shown.fields.get(field).map(|h| &h.v) != now.fields.get(field).map(|h| &h.v)
-            {
+        let now: BTreeMap<String, String> = {
+            let mut stmt = self
+                .tx
+                .prepare_cached("SELECT name, hash FROM attachments WHERE node_id = ?1")?;
+            let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let wanted = shown.files();
+        let hash_of = |member: &str| file_of(member).map(|(_, hash)| hash.to_owned());
+        for (name, hash) in &now {
+            if wanted.get(name).and_then(|m| hash_of(m)).as_ref() != Some(hash) {
                 self.change(log)?;
                 self.tx.execute(
                     "DELETE FROM attachments WHERE node_id = ?1 AND name = ?2",
@@ -357,25 +397,17 @@ impl Replica<'_> {
                 )?;
             }
         }
-        for (field, held) in &shown.fields {
-            let Some(name) = field.strip_prefix("a:") else {
+        for (name, member) in &wanted {
+            let (Some(hash), Some(held)) = (hash_of(member), shown.members.get(member)) else {
                 continue;
             };
-            if now.fields.get(field).is_some_and(|h| h.v == held.v) {
-                continue;
-            }
-            let (Some(hash), Some(size), Some(media)) = (
-                held.v.get(0).and_then(Value::as_str),
-                held.v.get(1).and_then(Value::as_i64),
-                held.v.get(2).and_then(Value::as_str),
+            let (Some(size), Some(media)) = (
+                held.v.get(0).and_then(Value::as_i64).filter(|s| *s >= 0),
+                held.v.get(1).and_then(Value::as_str),
             ) else {
                 continue;
             };
-            let hex = hash.len() == 64
-                && hash
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-            if !hex || size < 0 || name.is_empty() || name.chars().count() > 255 {
+            if now.get(name) == Some(&hash) {
                 continue;
             }
             self.change(log)?;
@@ -429,7 +461,7 @@ impl Replica<'_> {
                 .prepare_cached("SELECT 1 FROM nodes WHERE id = ?1")?
                 .exists([id])
         };
-        if !exists(source)? {
+        if !exists(source)? || self.in_base(Entity::Link, source)? {
             return Ok(());
         }
         let shown = in_state(&self.tx, Entity::Link, source)?;
@@ -547,6 +579,10 @@ impl Replica<'_> {
     /// Writes the project folders. When two devices added the same one, the oldest id is the
     /// folder everywhere.
     fn write_folders(&self, log: &mut Log<'_>) -> Result<()> {
+        let waiting = "SELECT EXISTS (SELECT 1 FROM sync_base WHERE entity = 'folder')";
+        if self.tx.query_row(waiting, [], |r| r.get(0))? {
+            return Ok(());
+        }
         let mut wanted: BTreeMap<(String, String), (String, Shown)> = BTreeMap::new();
         for (id, shown) in self.folders_in_state()? {
             if let (Some(kind), Some(path)) = (shown.text("kind"), shown.text("path"))
@@ -643,6 +679,14 @@ impl Replica<'_> {
                     )
                     .optional()?;
                 match other {
+                    // It was here before sync: this one waits until it is in the state.
+                    Some(other) if self.in_base(Entity::View, &other)? => {
+                        self.tx.execute(
+                            "INSERT OR IGNORE INTO sync_base (entity, id) VALUES ('view', ?1)",
+                            [id],
+                        )?;
+                        return Ok(());
+                    }
                     Some(other) if other.as_str() < id => return Ok(()),
                     Some(other) => {
                         self.tx
@@ -822,34 +866,35 @@ impl Replica<'_> {
             add(BY_KEY, key)?;
             add(WAITING, key)?;
         }
-        for path in &stale.paths {
+        if !stale.paths.is_empty() {
             // Whoever links to a file of the same name, by any path, may mean this one now.
-            let key = knode_md::title_key(path);
-            let name = key.rsplit('/').next().unwrap_or(&key);
-            let name = name.strip_suffix(".md").unwrap_or(name);
-            add(
-                "SELECT source_id FROM unresolved_links WHERE instr(target_key, ?1) > 0 AND ?2 <> ''",
-                name,
-            )?;
-            let same_name: Vec<String> = {
-                let mut stmt = self
-                    .tx
-                    .prepare_cached("SELECT node_id, value FROM properties WHERE key = ?1")?;
-                let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+            let wanted: BTreeSet<String> = stale.paths.iter().map(|p| file_name(p)).collect();
+            let near = |sql: &str, of: &str| -> Result<Vec<String>> {
+                let mut stmt = self.tx.prepare_cached(sql)?;
+                let mut rows = stmt.query([of])?;
                 let mut out = Vec::new();
                 while let Some(r) = rows.next()? {
-                    if knode_md::title_key(&r.get::<_, String>(1)?).contains(name) {
+                    if wanted.contains(&file_name(&r.get::<_, String>(1)?)) {
                         out.push(r.get(0)?);
                     }
                 }
-                out
+                Ok(out)
             };
+            let waiting = near(
+                "SELECT source_id, target_key FROM unresolved_links WHERE ?1 = ''",
+                "",
+            )?;
+            let same_name = near(
+                "SELECT node_id, value FROM properties WHERE key = ?1",
+                property_keys::MARKDOWN_PATH,
+            )?;
             for id in same_name {
                 add(
                     "SELECT source_id FROM links WHERE target_id = ?1 AND kind = ?2",
                     &id,
                 )?;
             }
+            sources.extend(waiting);
         }
         for source in sources {
             let written: Option<(i64, i64)> = self
@@ -863,6 +908,13 @@ impl Replica<'_> {
         }
         Ok(())
     }
+}
+
+/// The last part of a path as links are compared, without `.md`.
+fn file_name(path: &str) -> String {
+    let key = knode_md::title_key(path);
+    let name = key.rsplit('/').next().unwrap_or(&key);
+    name.strip_suffix(".md").unwrap_or(name).to_owned()
 }
 
 fn number(value: &Value, index: usize) -> Option<f64> {

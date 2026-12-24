@@ -61,7 +61,7 @@ fn two_devices_sync_through_the_server() {
     let client = |name: &str| {
         let device = Ulid::generate().to_string();
         let carrier = HttpTransport::new(&url, person(), &device, name).unwrap();
-        (Engine::new(person(), &device).unwrap(), carrier)
+        (Engine::new(person()), carrier)
     };
 
     let (mut mac_engine, mac_carrier) = client("Mac");

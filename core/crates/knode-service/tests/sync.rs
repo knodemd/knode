@@ -1,7 +1,9 @@
 //! Two services, each with its own Knode home, that share spaces through a folder.
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -29,10 +31,18 @@ struct Device {
 }
 
 fn serve(home: &Path, secrets: &Arc<MemoryKeyStore>) -> (ServiceHandle, Client) {
+    serve_with(home, secrets, Duration::from_millis(400))
+}
+
+fn serve_with(
+    home: &Path,
+    secrets: &Arc<MemoryKeyStore>,
+    max_backoff: Duration,
+) -> (ServiceHandle, Client) {
     let options = SyncOptions {
         every: Duration::from_millis(50),
-        backoff: Duration::from_millis(100),
-        max_backoff: Duration::from_millis(400),
+        backoff: Duration::from_millis(100).max(max_backoff / 4),
+        max_backoff,
         listen: Duration::from_millis(300),
         secrets: Some(secrets.clone()),
     };
@@ -379,4 +389,176 @@ fn an_open_editor_and_a_live_folder_get_what_the_other_device_writes() {
         let node = one.client.get_node(one.space(), &note.id).unwrap().unwrap();
         node.body.contains("goodbye")
     });
+}
+
+#[test]
+fn after_an_error_it_waits_and_a_person_need_not() {
+    let (dir, _, mut one, _two, _) = two();
+    one.service.take().unwrap().stop().unwrap();
+    let (service, client) = serve_with(&one.home, &one.secrets, Duration::from_secs(240));
+    (one.service, one.client) = (Some(service), client);
+    until("a good round", || one.state() == SyncState::UpToDate);
+    let (shared, away) = (dir.path().join("shared"), dir.path().join("away"));
+    fs::rename(&shared, &away).unwrap();
+    one.write("On the train", "No network.");
+    until("offline", || one.state() == SyncState::Offline);
+    fs::rename(&away, &shared).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(
+        one.state(),
+        SyncState::Offline,
+        "it is not tried all the time"
+    );
+    one.client.sync_now().unwrap();
+    until("the round someone asked for", || {
+        one.state() == SyncState::UpToDate
+    });
+}
+
+#[test]
+fn what_has_not_arrived_is_not_up_to_date() {
+    let (dir, _, one, two, _) = two();
+    two.client.sync_remove(two.space()).unwrap();
+    one.write("Second", "");
+    one.write("Third", "");
+    until("sent", || {
+        one.state() == SyncState::UpToDate
+            && one.client.sync_status().unwrap().spaces[0].to_send == 0
+    });
+    // Another program is still downloading one of the updates.
+    let mut files = vec![dir.path().join("shared")];
+    let mut updates = Vec::new();
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            files.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+        } else if path.components().any(|c| c.as_os_str() == "updates") {
+            updates.push(path);
+        }
+    }
+    updates.sort();
+    let late = updates.first().unwrap();
+    let whole = fs::read(late).unwrap();
+    fs::write(late, &whole[..whole.len() / 2]).unwrap();
+    two.client.sync_add(two.space()).unwrap();
+    until("incomplete", || two.state() == SyncState::Incomplete);
+    let status = two.client.sync_status().unwrap();
+    assert!(status.spaces[0].missing + status.spaces[0].waiting > 0);
+    fs::write(late, &whole).unwrap();
+    until("whole", || two.state() == SyncState::UpToDate);
+    assert_eq!(two.titles(), ["Harvest plan", "Second", "Third"]);
+}
+
+#[test]
+fn sync_stops_and_starts_in_the_middle_of_a_long_round() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    let carrier = Carrier::Folder { path: shared };
+    let mut one = Device::new(dir.path(), "one");
+    one.client.create_space(one.space(), "Work").unwrap();
+    let count = 1000;
+    let mut space = knode_format::Space::open(one.space()).unwrap();
+    for n in 0..count {
+        let note = NewNode::note(format!("Note {n}"), "word ".repeat(50));
+        space.create_node(note, &ada()).unwrap();
+    }
+    drop(space);
+    let phrase = one.client.sync_set_up(&carrier, None, None).unwrap().phrase;
+    one.client.sync_add(one.space()).unwrap();
+    until("the first round", || one.state() == SyncState::Syncing);
+
+    // The service stops and starts, and then the person takes the space out and puts it back.
+    let start = Instant::now();
+    one.restart();
+    assert!(start.elapsed() < Duration::from_secs(8));
+    one.client.sync_remove(one.space()).unwrap();
+    one.client.sync_add(one.space()).unwrap();
+    one.write("In the middle", "");
+    until("up to date", || one.state() == SyncState::UpToDate);
+
+    let two = Device::new(dir.path(), "two");
+    two.client.sync_join(&carrier, &phrase).unwrap();
+    let id = two.client.sync_spaces().unwrap()[0].id.clone();
+    two.client.sync_bring(&id, two.space()).unwrap();
+    let nodes = |device: &Device| {
+        let space = knode_format::Space::open(device.space()).unwrap();
+        space.node_count().unwrap()
+    };
+    until("everything on both", || {
+        nodes(&two) == count + 1 && two.state() == SyncState::UpToDate
+    });
+    assert_eq!(nodes(&one), count + 1);
+}
+
+/// The service of `one`, in a process that is killed: it writes until then.
+fn run_until_killed(home: &Path, phrase: &str) {
+    let secrets = Arc::new(MemoryKeyStore::new());
+    secrets.set("_sync", phrase).unwrap();
+    let (_service, client) = serve(home, &secrets);
+    let space = fs::canonicalize(home).unwrap().join("Work.knode");
+    for n in 0.. {
+        let title = format!("{} {n}", std::process::id());
+        client
+            .create_node(&space, NewNode::note(&title, "word ".repeat(200)), &ada())
+            .unwrap();
+        println!("wrote {title}");
+    }
+}
+
+#[test]
+fn a_service_that_is_killed_goes_on_when_it_starts_again() {
+    if let Ok(home) = std::env::var("KNODE_SERVICE_KILLED") {
+        let phrase = std::env::var("KNODE_SERVICE_KILLED_PHRASE").unwrap();
+        return run_until_killed(Path::new(&home), &phrase);
+    }
+    let (_dir, _, mut one, two, phrase) = two();
+    one.service.take().unwrap().stop().unwrap();
+    let device = || {
+        let space = knode_format::Space::open(one.space()).unwrap();
+        space.sync_device().unwrap()
+    };
+    let before = device();
+    let mut written = Vec::new();
+    for n in 0..5 {
+        let mut program = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "a_service_that_is_killed_goes_on_when_it_starts_again",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("KNODE_SERVICE_KILLED", &one.home)
+            .env("KNODE_SERVICE_KILLED_PHRASE", &phrase)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut said = BufReader::new(program.stdout.take().unwrap()).lines();
+        let mut note = |line: &str| match line.split_once("wrote ") {
+            Some((_, title)) => {
+                written.push(title.to_owned());
+                true
+            }
+            None => false,
+        };
+        while !note(&said.next().expect("the service works").unwrap()) {}
+        std::thread::sleep(Duration::from_millis(100 + n * 90));
+        program.kill().unwrap();
+        program.wait().unwrap();
+        for line in said.map_while(Result::ok) {
+            note(&line);
+        }
+    }
+    let (service, client) = serve(&one.home, &one.secrets);
+    (one.service, one.client) = (Some(service), client);
+    let there = |device: &Device| {
+        let space = knode_format::Space::open(device.space()).unwrap();
+        let has = |title: &String| !space.find_by_title(title).unwrap().is_empty();
+        written.iter().all(has)
+    };
+    assert!(there(&one));
+    until("everything on the other device", || there(&two));
+    until("up to date", || {
+        one.state() == SyncState::UpToDate && two.state() == SyncState::UpToDate
+    });
+    let space = knode_format::Space::open(one.space()).unwrap();
+    assert_eq!(space.sync_device().unwrap(), before, "it is no copy");
 }

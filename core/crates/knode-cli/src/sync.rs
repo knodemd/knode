@@ -181,7 +181,14 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             }
             println!("The file is on this device.");
         }
-        Action::Phrase => show_phrase(&client.sync_phrase()?),
+        Action::Phrase => {
+            // Whoever has it reads everything: it is for the eyes of a person, not for a script
+            // or an agent.
+            if !std::io::stdout().is_terminal() {
+                bail!("the recovery phrase is only shown in a terminal");
+            }
+            show_phrase(&client.sync_phrase()?);
+        }
         Action::Stop => {
             client.sync_stop()?;
             println!("Sync is off on this device. Your spaces are as they were.");
@@ -252,6 +259,7 @@ fn show(status: &SyncStatus) {
             SyncState::Waiting => "waiting",
             SyncState::Syncing => "syncing",
             SyncState::UpToDate => "up to date",
+            SyncState::Incomplete => "waiting for changes of other devices",
             SyncState::Offline => "offline, will try again",
             SyncState::Failed => "needs attention",
         };
@@ -265,6 +273,7 @@ fn show(status: &SyncStatus) {
         for (count, what) in [
             (space.to_send, "updates to send"),
             (space.waiting, "updates wait for an earlier one"),
+            (space.missing, "updates of other devices have not arrived"),
             (space.missing_files, "files are not on this device yet"),
         ] {
             if count > 0 {

@@ -11,6 +11,7 @@ use knode_sync::{
     Engine, EpochKeys, FolderTransport, Page, RemoteSpace, Role, SealedSnapshot, SealedUpdate,
     SyncError, Transport, TransportResult,
 };
+use sha2::{Digest, Sha256};
 use ulid::Ulid;
 
 struct Device {
@@ -46,7 +47,7 @@ impl World {
     }
 
     fn engine(&self) -> Engine {
-        Engine::new(self.person(), &Ulid::generate().to_string()).unwrap()
+        Engine::new(self.person())
     }
 
     /// The first device, with a new space.
@@ -57,7 +58,7 @@ impl World {
     }
 
     fn with(&self, mut space: Space, name: &str) -> Device {
-        let engine = self.engine();
+        let mut engine = self.engine();
         engine.set_up(&mut space, &self.carrier()).unwrap();
         Device {
             space,
@@ -379,6 +380,22 @@ fn files_come_when_they_are_asked_for() {
     assert!(phone.space.missing_blobs().unwrap().is_empty());
 }
 
+fn seq_of(file: &Path) -> u64 {
+    let name = file.file_name().unwrap().to_str().unwrap();
+    name.split_once('-').unwrap().0.parse().unwrap()
+}
+
+/// Writes an update beside another, under the name that number and content have.
+fn named(beside: &Path, seq: u64, bytes: &[u8]) -> PathBuf {
+    let mark: String = Sha256::digest(bytes)[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = beside.with_file_name(format!("{seq:020}-{mark}"));
+    fs::write(&file, bytes).unwrap();
+    file
+}
+
 #[test]
 fn a_damaged_or_replayed_update_is_refused_and_can_come_back_whole() {
     let world = World::new();
@@ -392,24 +409,34 @@ fn a_damaged_or_replayed_update_is_refused_and_can_come_back_whole() {
     let file = updates(&world).pop().unwrap();
     let whole = fs::read(&file).unwrap();
 
+    // Half downloaded or damaged on the way: it has not arrived yet, and it is said.
     let mut damaged = whole.clone();
     *damaged.last_mut().unwrap() ^= 1;
-    fs::write(&file, &damaged).unwrap();
+    for not_yet in [&damaged[..], &whole[..whole.len() / 2], &[]] {
+        fs::write(&file, not_yet).unwrap();
+        let report = phone.sync(&carrier);
+        assert_eq!((report.refused.len(), report.missing), (0, 1));
+        assert_eq!(phone.body(&one), None);
+    }
+    fs::remove_file(&file).unwrap();
+
+    // Changed by someone who gave it the name of its new content.
+    let changed = named(&file, seq_of(&file), &damaged);
     let report = phone.sync(&carrier);
     assert_eq!(report.refused.len(), 1);
     assert!(report.refused[0].reason.contains("signature"));
+    assert_eq!(report.missing, 1);
     assert_eq!(phone.body(&one), None);
+    fs::remove_file(&changed).unwrap();
 
     // The same update again under the next number, and as if another device had made it.
-    let name: u64 = file.file_name().unwrap().to_str().unwrap().parse().unwrap();
-    let next = file.with_file_name(format!("{:020}", name + 1));
-    fs::write(&next, &whole).unwrap();
+    let next = named(&file, seq_of(&file) + 1, &whole);
     let other = file
         .parent()
         .unwrap()
         .with_file_name(Ulid::generate().to_string());
     fs::create_dir_all(&other).unwrap();
-    fs::write(other.join(format!("{:020}", 1)), &whole).unwrap();
+    named(&other.join("x"), 1, &whole);
     let report = phone.sync(&carrier);
     assert_eq!(report.refused.len(), 2);
     assert_eq!(phone.body(&one), None);
@@ -417,7 +444,7 @@ fn a_damaged_or_replayed_update_is_refused_and_can_come_back_whole() {
     fs::remove_file(&next).unwrap();
     fs::remove_dir_all(&other).unwrap();
     fs::write(&file, &whole).unwrap();
-    assert!(phone.engine.start_over(&mut phone.space).unwrap());
+    assert!(phone.engine.start_over(&mut phone.space, &carrier).unwrap());
     assert_eq!(phone.sync(&carrier).refused, []);
     assert_eq!(phone.body(&one).unwrap(), "1");
     assert_eq!(phone.space.history(&one).unwrap().len(), 1);
@@ -506,7 +533,8 @@ fn forged(id: &str, key: &SpaceKey, epoch: u32, by: &Person, at: Position) -> Se
     let dir = tempfile::tempdir().unwrap();
     let mut space = Space::create_with_id(dir.path().join("a.knode"), "A", id).unwrap();
     let device = Ulid::generate().to_string();
-    space.enable_sync(&device).unwrap();
+    let name = format!("{}.{device}", by.account_id());
+    space.enable_sync(&name, false).unwrap();
     space
         .create_node(NewNode::note("Forged", "x"), &Provenance::person("Ada"))
         .unwrap();
@@ -623,7 +651,9 @@ fn only_editors_of_the_space_can_change_it() {
         extra: vec![forged(&id, &key, 1, &grace, writes)],
         ..Lies::default()
     });
-    mac.engine.start_over(&mut mac.space).unwrap();
+    mac.engine
+        .start_over(&mut mac.space, &world.carrier())
+        .unwrap();
     assert_eq!(mac.sync(&team).refused, []);
     assert_eq!(mac.space.node_count().unwrap(), 1);
 }
@@ -815,7 +845,12 @@ fn a_withheld_entry_is_noticed() {
     let report = laptop.sync(&lies);
     assert!(report.refused[0].reason.contains("kept back"));
     assert_eq!(laptop.space.node_count().unwrap(), 0);
-    assert!(laptop.engine.start_over(&mut laptop.space).unwrap());
+    assert!(
+        laptop
+            .engine
+            .start_over(&mut laptop.space, &world.carrier())
+            .unwrap()
+    );
     assert_eq!(laptop.sync(&world.carrier()).refused, []);
     assert_eq!(laptop.space.node_count().unwrap(), 1);
 }
@@ -862,7 +897,7 @@ fn a_space_put_back_from_an_old_copy_loses_nothing() {
     copy(&backup, &path);
     let mut mac = Device {
         space: Space::open(&path).unwrap(),
-        engine: Engine::new(world.person(), &Ulid::generate().to_string()).unwrap(),
+        engine: Engine::new(world.person()),
         by: Provenance::person("Ada"),
     };
     let old = mac.space.sync_device().unwrap();
@@ -933,7 +968,8 @@ fn a_snapshot_replaces_old_updates_for_new_and_late_devices() {
     }
     assert!(updates(&world).len() >= 20);
     mac.engine.compact(&mut mac.space, &carrier).unwrap();
-    assert_eq!(updates(&world).len(), 0);
+    // The newest stays: it says how far this device got.
+    assert_eq!(updates(&world).len(), 1);
     mac.write(&id, "20");
     mac.sync(&carrier);
 

@@ -1,8 +1,15 @@
 //! The `knode.db` schema and its migrations.
 
-use rusqlite::Connection;
+use std::time::Duration;
+
+use rusqlite::{Connection, TransactionBehavior};
 
 use crate::{Error, Result};
+
+/// How long a write waits for the one of another program.
+const BUSY: Duration = Duration::from_secs(5);
+/// How long opening an old space waits for another program that is bringing it up to date.
+const MIGRATION_BUSY: Duration = Duration::from_secs(120);
 
 /// Every migration, in order. Migration `n` (from 1) takes the database from schema version
 /// `n - 1` to `n`; the schema version is SQLite's `user_version`.
@@ -20,6 +27,7 @@ pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 /// Sets the connection options every `knode.db` connection uses.
 pub(crate) fn configure(conn: &Connection) -> Result<()> {
+    conn.busy_timeout(BUSY)?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Error::Invalid(format!(
@@ -28,8 +36,7 @@ pub(crate) fn configure(conn: &Connection) -> Result<()> {
     }
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
-         PRAGMA synchronous = NORMAL;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA synchronous = NORMAL;",
     )?;
     // Search by meaning is optional: a space opens whether or not sqlite-vec loads.
     crate::vector::load(conn);
@@ -41,24 +48,41 @@ pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
 }
 
-/// Brings a database up to [`SCHEMA_VERSION`], one migration per transaction.
+/// Brings a database up to [`SCHEMA_VERSION`], one migration per transaction. Programs that open
+/// an old space at the same moment take turns, and the ones after the first find it done.
 ///
 /// Fails with [`Error::NewerSchema`] when the database was written by a newer version.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
-    let found = version(conn)?;
-    if found > SCHEMA_VERSION {
-        return Err(Error::NewerSchema {
-            found,
-            supported: SCHEMA_VERSION,
-        });
+    let check = |found: u32| {
+        if found > SCHEMA_VERSION {
+            return Err(Error::NewerSchema {
+                found,
+                supported: SCHEMA_VERSION,
+            });
+        }
+        Ok(found as usize)
+    };
+    if check(version(conn)?)? == MIGRATIONS.len() {
+        return Ok(());
     }
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(found as usize) {
-        let tx = conn.transaction()?;
-        tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", index as u32 + 1)?;
-        tx.commit()?;
-    }
-    Ok(())
+    conn.busy_timeout(MIGRATION_BUSY)?;
+    let done = loop {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Read again: another program may have done it while this one waited.
+        let Some(sql) = MIGRATIONS.get(check(version(&tx)?)?) else {
+            break Ok(());
+        };
+        let next = version(&tx)? + 1;
+        let step = tx
+            .execute_batch(sql)
+            .and_then(|()| tx.pragma_update(None, "user_version", next))
+            .and_then(|()| tx.commit());
+        if let Err(e) = step {
+            break Err(e.into());
+        }
+    };
+    conn.busy_timeout(BUSY)?;
+    done
 }
 
 #[cfg(test)]

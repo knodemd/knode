@@ -184,7 +184,7 @@ fn write_one(
             let now = Timestamp::now();
             let created = draft.created.unwrap_or(now);
             let updated = draft.updated.unwrap_or(created).max(created);
-            let id = node_id(app, &draft.source_id, created);
+            let id = space.id_to_import(&node_id(app, &draft.source_id, created))?;
             let node = NewNode {
                 kind: String::new(),
                 title: draft.title.clone(),

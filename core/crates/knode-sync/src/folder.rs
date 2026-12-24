@@ -6,14 +6,18 @@
 //!                                         the first entry of its log
 //! spaces/<space id>/log/<n>               the other entries, one file each, never written again
 //! spaces/<space id>/keys/<epoch>-<id>     the sealed keys of later epochs
-//! spaces/<space id>/updates/<device>/     one file per update, named by its number
+//! spaces/<space id>/updates/<device>/     one file per update, <number>-<start of its SHA-256>
 //! spaces/<space id>/snapshots/<device>    everything up to a point, by the device that made it
 //! spaces/<space id>/blobs/<ab>/<id>       encrypted files
 //! ```
+//!
+//! Another program may bring the files late, in any order, half written, or rename one of two with
+//! the same name. The hash in the name of an update tells a whole one, by whatever name, and
+//! keeps two different ones apart.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -21,6 +25,7 @@ use std::time::{Duration, Instant, SystemTime};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::keys::Person;
 use crate::transport::{
@@ -32,6 +37,8 @@ use crate::transport::{
 /// days still gets every version and not only the last one.
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How much is read at a time, unless a single update is bigger.
+const PAGE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Sync through a folder.
 pub struct FolderTransport {
@@ -83,8 +90,11 @@ fn write_new(path: &Path, bytes: &[u8]) -> TransportResult<bool> {
                 .create_new(true)
                 .open(path)
                 .and_then(|mut file| {
-                    file.write_all(bytes)?;
-                    file.sync_all()
+                    let whole = file.write_all(bytes).and_then(|()| file.sync_all());
+                    // Half a file would stay for good: nobody writes it again.
+                    whole.inspect_err(|_| {
+                        let _ = fs::remove_file(path);
+                    })
                 })
         }
         done => done,
@@ -126,6 +136,63 @@ fn write_cursor(cursor: &Cursor) -> String {
     let parts: Vec<String> = cursor.iter().map(|(d, s)| format!("{d}:{s}")).collect();
     parts.join(",")
 }
+
+/// The device a folder of updates is of. Another program may have made a second one, such as
+/// `<device> 2` or `<device> (conflicted copy)`, with some of its files.
+fn device_of(folder: &str) -> Option<&str> {
+    let (device, rest) = folder.split_at_checked(26)?;
+    let copy = rest.is_empty() || rest.starts_with([' ', '(', '-', '_']);
+    (copy && part(device).is_ok()).then_some(device)
+}
+
+fn mark_of(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What an update has, from the first of its files that has arrived whole.
+fn whole_of(mark: &str, paths: &[PathBuf]) -> TransportResult<Option<Vec<u8>>> {
+    for path in paths {
+        let bytes = read(path)?.filter(|bytes| mark_of(bytes) == mark);
+        if bytes.is_some() {
+            return Ok(bytes);
+        }
+    }
+    Ok(None)
+}
+
+/// The update in a file. One that is not ours counts as an update nobody signed.
+fn unpack(device: &str, seq: u64, bytes: &[u8]) -> SealedUpdate {
+    let mut update = SealedUpdate {
+        account: String::new(),
+        device: device.to_owned(),
+        seq,
+        epoch: 0,
+        ct: Vec::new(),
+        signature: Vec::new(),
+    };
+    if let Some(line) = bytes.iter().position(|b| *b == b'\n')
+        && let Some((epoch, rest)) = bytes[line + 1..].split_first_chunk::<4>()
+        && let Some((signature, ct)) = rest.split_at_checked(64)
+    {
+        update.account = String::from_utf8_lossy(&bytes[..line]).into_owned();
+        update.epoch = u32::from_be_bytes(*epoch);
+        update.signature = signature.to_vec();
+        update.ct = ct.to_vec();
+    }
+    update
+}
+
+/// The number and the hash in the name of a file of an update, whatever follows them.
+fn update_of(name: &str) -> Option<(u64, &str)> {
+    let (seq, rest) = name.split_at_checked(20)?;
+    let mark = rest.strip_prefix('-')?.get(..16)?;
+    let hex = mark.bytes().all(|b| b.is_ascii_hexdigit());
+    hex.then_some((seq.parse().ok()?, mark))
+}
+
+/// The files of the updates of a device, by number and hash.
+type Files = BTreeMap<u64, BTreeMap<String, Vec<PathBuf>>>;
 
 /// An id is part of a path: only letters and digits.
 fn part(id: &str) -> TransportResult<&str> {
@@ -177,24 +244,48 @@ impl FolderTransport {
         Ok(serde_json::from_slice(&bytes).ok())
     }
 
-    fn update_file(&self, space: &str, device: &str, seq: u64) -> TransportResult<PathBuf> {
-        Ok(self
-            .space(space)?
-            .join("updates")
-            .join(part(device)?)
-            .join(format!("{seq:020}")))
-    }
-
     fn log_file(&self, space: &str, n: u64) -> TransportResult<PathBuf> {
         Ok(self.space(space)?.join("log").join(format!("{n:020}")))
     }
 
-    fn numbers(&self, space: &str, device: &str) -> TransportResult<Vec<u64>> {
-        let folder = self.space(space)?.join("updates").join(part(device)?);
-        Ok(names(&folder)?
-            .iter()
-            .filter_map(|n| n.parse().ok())
-            .collect())
+    fn updates(&self, space: &str) -> TransportResult<BTreeMap<String, Files>> {
+        let root = self.space(space)?.join("updates");
+        let mut out: BTreeMap<String, Files> = BTreeMap::new();
+        for folder in names(&root)? {
+            let Some(device) = device_of(&folder) else {
+                continue;
+            };
+            let files = out.entry(device.to_owned()).or_default();
+            for name in names(&root.join(&folder))? {
+                if let Some((seq, mark)) = update_of(&name) {
+                    let same = files.entry(seq).or_default();
+                    let path = root.join(&folder).join(&name);
+                    same.entry(mark.to_owned()).or_default().push(path);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The snapshots with what each says it covers, which is not to be believed.
+    fn snapshot_files(&self, space: &str) -> TransportResult<Vec<(PathBuf, Cursor)>> {
+        let folder = self.space(space)?.join("snapshots");
+        let mut out = Vec::new();
+        for name in names(&folder)? {
+            let path = folder.join(name);
+            let read = || -> io::Result<Cursor> {
+                let mut lines = io::BufReader::new(fs::File::open(&path)?).split(b'\n');
+                lines.next().transpose()?;
+                let cursor = lines.next().transpose()?.unwrap_or_default();
+                Ok(parse_cursor(&String::from_utf8_lossy(&cursor)))
+            };
+            match read() {
+                Ok(cursor) => out.push((path, cursor)),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(unreachable(e)),
+            }
+        }
+        Ok(out)
     }
 
     /// Something that changes when a file arrives anywhere in the folder.
@@ -215,6 +306,9 @@ impl FolderTransport {
                 mix(&device);
                 let last = names(&updates.join(&device)).unwrap_or_default();
                 mix(&format!("{}{:?}", last.len(), last.last()));
+            }
+            for snapshot in names(&spaces.join(&space).join("snapshots")).unwrap_or_default() {
+                mix(&snapshot);
             }
         }
         mark
@@ -321,17 +415,24 @@ impl Transport for FolderTransport {
         if self.info(space)?.is_none() {
             return Err(TransportError::NotFound);
         }
+        let there = self.updates(space)?;
         for update in updates {
-            let file = self.update_file(space, &update.device, update.seq)?;
             let mut bytes = update.account.as_bytes().to_vec();
             bytes.push(b'\n');
             bytes.extend_from_slice(&update.epoch.to_be_bytes());
             bytes.extend_from_slice(&update.signature);
             bytes.extend_from_slice(&update.ct);
-            match read(&file)? {
-                Some(there) if there == bytes => {}
-                Some(_) => return Err(TransportError::Conflict),
-                None => write(&file, &bytes)?,
+            let mark = mark_of(&bytes);
+            let same = there.get(&update.device).and_then(|d| d.get(&update.seq));
+            if same.is_some_and(|marks| marks.keys().any(|m| *m != mark)) {
+                return Err(TransportError::Conflict);
+            }
+            let folder = self.space(space)?.join("updates");
+            let name = format!("{:020}-{mark}", update.seq);
+            let file = folder.join(part(&update.device)?).join(name);
+            if !write_new(&file, &bytes)? && read(&file)?.as_ref() != Some(&bytes) {
+                // What is there by this name is not whole.
+                write(&file, &bytes)?;
             }
         }
         Ok(())
@@ -343,55 +444,66 @@ impl Transport for FolderTransport {
         }
         let mut at = parse_cursor(cursor);
         let mut page = Page::default();
-        for device in names(&self.space(space)?.join("updates"))? {
-            // Copies another program made of a folder, such as `name 2`, are not devices.
-            if part(&device).is_err() {
-                continue;
+        let mut size = 0;
+        let mut heads = Cursor::new();
+        for (device, files) in self.updates(space)? {
+            if let Some(last) = files.keys().next_back() {
+                heads.insert(device.clone(), *last);
+            }
+            if files.values().any(|marks| marks.len() > 1) {
+                page.forked.push(device.clone());
+                for (seq, marks) in &files {
+                    for (mark, paths) in marks {
+                        if let Some(bytes) = whole_of(mark, paths)? {
+                            page.variants.push(unpack(&device, *seq, &bytes));
+                        }
+                    }
+                }
             }
             let after = at.get(&device).copied().unwrap_or(0);
             let mut next = after + 1;
-            for seq in self.numbers(space, &device)? {
-                if seq < next {
-                    continue;
-                }
-                if seq > next {
-                    page.gap = true;
-                    break;
-                }
-                if page.updates.len() >= limit {
+            for (seq, marks) in files.range(next..) {
+                if page.updates.len() >= limit || size >= PAGE_BYTES {
                     page.more = true;
                     break;
                 }
-                let Some(bytes) = read(&self.update_file(space, &device, seq)?)? else {
+                let mut whole = None;
+                if *seq == next {
+                    for (mark, paths) in marks {
+                        whole = whole.or(whole_of(mark, paths)?);
+                    }
+                }
+                // Missing, or not all of it has arrived.
+                let Some(bytes) = whole else {
+                    page.gap = true;
                     break;
                 };
-                // A file that is not one of ours counts as an update nobody signed.
-                let mut update = SealedUpdate {
-                    account: String::new(),
-                    device: device.clone(),
-                    seq,
-                    epoch: 0,
-                    ct: Vec::new(),
-                    signature: Vec::new(),
-                };
-                if let Some(line) = bytes.iter().position(|b| *b == b'\n')
-                    && let Some((epoch, rest)) = bytes[line + 1..].split_first_chunk::<4>()
-                    && let Some((signature, ct)) = rest.split_at_checked(64)
-                {
-                    update.account = String::from_utf8_lossy(&bytes[..line]).into_owned();
-                    update.epoch = u32::from_be_bytes(*epoch);
-                    update.signature = signature.to_vec();
-                    update.ct = ct.to_vec();
-                }
-                page.updates.push(update);
+                size += bytes.len();
+                page.updates.push(unpack(&device, *seq, &bytes));
                 next += 1;
             }
             if next > after + 1 {
                 at.insert(device, next - 1);
             }
         }
+        // Updates may be gone with nothing after them: only the snapshots tell.
+        for (_, covers) in self.snapshot_files(space)? {
+            for (device, seq) in covers {
+                page.gap |= !page.more && at.get(&device).copied().unwrap_or(0) < seq;
+                let head = heads.entry(device).or_default();
+                *head = seq.max(*head);
+            }
+        }
+        if page.more {
+            page.variants.clear();
+        }
+        page.heads = heads.into_iter().collect();
         page.cursor = write_cursor(&at);
         Ok(page)
+    }
+
+    fn cursor_of(&self, applied: &[(String, u64)]) -> Option<String> {
+        Some(write_cursor(&applied.iter().cloned().collect()))
     }
 
     fn join_cursors(&self, one: &str, other: &str) -> String {
@@ -426,21 +538,42 @@ impl Transport for FolderTransport {
         let mut bytes = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
         bytes.extend_from_slice(&snapshot.bytes);
         write(&file, &bytes)?;
-        for (device, covered) in parse_cursor(&snapshot.cursor) {
-            for seq in self.numbers(space, &device)? {
-                let file = self.update_file(space, &device, seq)?;
-                let old = fs::metadata(&file)
-                    .and_then(|m| m.modified())
-                    .is_ok_and(|at| {
-                        SystemTime::now()
-                            .duration_since(at)
-                            .is_ok_and(|age| age >= self.keep)
-                    });
-                if seq > covered || !old {
+        if read(&file)?.as_ref() != Some(&bytes) {
+            return Ok(());
+        }
+        let covers = parse_cursor(&snapshot.cursor);
+        for (path, older) in self.snapshot_files(space)? {
+            let covered = |(d, seq): (&String, &u64)| covers.get(d).is_some_and(|c| c >= seq);
+            if path != file && !older.is_empty() && older.iter().all(covered) {
+                fs::remove_file(&path).map_err(unreachable)?;
+            }
+        }
+        for (device, files) in self.updates(space)? {
+            // Two copies wrote as this device: the files stay until both have seen it.
+            if files.values().any(|marks| marks.len() > 1) {
+                continue;
+            }
+            let covered = covers.get(&device).copied().unwrap_or(0);
+            // The last one stays, to tell whoever was away that there is something.
+            let all_but_last = files.len().saturating_sub(1);
+            for (seq, marks) in files.iter().take(all_but_last) {
+                let paths: BTreeSet<&PathBuf> = marks.values().flatten().collect();
+                let old = |file: &&PathBuf| {
+                    fs::metadata(file)
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|at| {
+                            SystemTime::now()
+                                .duration_since(at)
+                                .is_ok_and(|age| age >= self.keep)
+                        })
+                };
+                if *seq > covered || !paths.iter().all(old) {
                     // The ones that stay are always the last ones, with no hole among them.
                     break;
                 }
-                fs::remove_file(&file).map_err(unreachable)?;
+                for path in paths {
+                    fs::remove_file(path).map_err(unreachable)?;
+                }
             }
         }
         Ok(())

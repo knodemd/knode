@@ -20,12 +20,12 @@ use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 
-use crate::keys::{Person, SpaceKey, account_id, put, verify};
+use crate::keys::{Person, SpaceKey, account_id, is_box_key, put, verify};
 use crate::transport::Role;
 
 const LABEL: &[u8] = b"knode-log-v1";
 /// More than any entry takes.
-const MAX_ENTRY: usize = 1024;
+const MAX_ENTRY: usize = 512;
 
 /// Why the log of a space cannot be believed. The space stops syncing until a person looks.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -180,6 +180,17 @@ impl<'a> Reader<'a> {
         let len = u32::from_be_bytes(self.array()?) as usize;
         String::from_utf8(self.take(len)?.to_vec()).ok()
     }
+
+    fn account(&mut self) -> Option<String> {
+        let ok = |b: u8| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b);
+        self.text()
+            .filter(|text| text.len() == 26 && text.bytes().all(ok))
+    }
+
+    /// A key a space key may be sealed to.
+    fn box_key(&mut self) -> Option<[u8; 32]> {
+        self.array().filter(is_box_key)
+    }
 }
 
 fn role_number(role: Role) -> u8 {
@@ -207,26 +218,28 @@ fn parse(space: &str, message: &[u8]) -> Option<Parsed> {
     }
     let n = u64::from_be_bytes(r.array()?);
     let previous = r.array()?;
-    let actor = r.text()?;
+    let actor = r.account()?;
     let [kind] = r.array()?;
     let entry = match kind {
         1 => Entry::Create {
             sign_key: r.array()?,
-            box_key: r.array()?,
+            box_key: r.box_key()?,
             commit: r.array()?,
         },
         2 => Entry::Join {
             sign_key: r.array()?,
-            box_key: r.array()?,
+            box_key: r.box_key()?,
             root: r.array()?,
         },
         3 => Entry::Member {
-            account: r.text()?,
+            account: r.account()?,
             role: role_of(r.array::<1>()?[0])?,
             sign_key: r.array()?,
-            box_key: r.array()?,
+            box_key: r.box_key()?,
         },
-        4 => Entry::Remove { account: r.text()? },
+        4 => Entry::Remove {
+            account: r.account()?,
+        },
         5 => Entry::Epoch {
             epoch: u32::from_be_bytes(r.array()?),
             commit: r.array()?,
@@ -386,7 +399,7 @@ impl Log {
         let mine = self.member(actor).map(|m| m.role);
         let theirs = |account: &str| self.member(account).map(|m| m.role);
         let manages = mine.is_some_and(|r| r >= Role::Admin);
-        // An admin leaves owners and other admins alone.
+        // Only an owner makes, changes or takes out an admin or an owner.
         let below = |role: Option<Role>| mine == Some(Role::Owner) || role < Some(Role::Admin);
         match entry {
             Entry::Create {
@@ -417,8 +430,7 @@ impl Log {
                 box_key,
             } => {
                 let before = theirs(&account);
-                if !manages || !below(before) || (role == Role::Owner && mine != Some(Role::Owner))
-                {
+                if !manages || !below(before) || !below(Some(role)) {
                     return rule("its author may not do that");
                 }
                 if account_id(&sign_key) != account {
@@ -628,8 +640,12 @@ mod tests {
         no(&mut log, &grace, member(&ida, Role::Owner));
         no(&mut log, &grace, remove(&ada));
         no(&mut log, &grace, member(&ada, Role::Reader));
-        log.add(&grace, &member(&ida, Role::Admin)).unwrap();
+        no(&mut log, &grace, member(&ida, Role::Admin));
+        log.add(&grace, &member(&ida, Role::Editor)).unwrap();
+        no(&mut log, &grace, member(&ida, Role::Admin));
+        log.add(&ada, &member(&ida, Role::Admin)).unwrap();
         no(&mut log, &grace, remove(&ida));
+        no(&mut log, &grace, member(&ida, Role::Reader));
         let epoch = |epoch| Entry::Epoch {
             epoch,
             commit: [7; 32],
@@ -680,6 +696,52 @@ mod tests {
         log.add(&ada, &member(&grace, Role::Editor)).unwrap();
         assert_eq!(log.trusted_by(&grace), Ok(()));
         assert_eq!(log.trusted_by(&ada), Ok(()));
+    }
+
+    #[test]
+    fn a_box_key_that_keeps_no_secret_is_refused() {
+        let (ada, grace) = (person(0), person(64));
+        let mut log = started(&ada);
+        for first in [0, 1] {
+            let mut box_key = [0; 32];
+            box_key[0] = first;
+            let entry = Entry::Member {
+                account: grace.account_id(),
+                role: Role::Editor,
+                sign_key: grace.sign_key(),
+                box_key,
+            };
+            assert_eq!(log.add(&ada, &entry), Err(LogError::Broken(2)));
+        }
+    }
+
+    /// The same log, made by the crate of the server, gives the same people, roles and keys.
+    #[test]
+    fn the_vectors_of_the_server_say_the_same() {
+        let all: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/space-log-v1.json")).unwrap();
+        let bytes = |v: &serde_json::Value| -> Vec<u8> {
+            let hex = v.as_str().unwrap();
+            let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
+            (0..hex.len()).step_by(2).map(byte).collect()
+        };
+        let entries = all["log"].as_array().unwrap();
+        let first = bytes(&entries[0]["entry"]);
+        let space = String::from_utf8(first[LABEL.len() + 4..][..26].to_vec()).unwrap();
+        let mut log = Log::read(&space, [&first]).unwrap();
+        for (n, step) in entries.iter().enumerate() {
+            if n > 0 {
+                log.push(&bytes(&step["entry"])).unwrap();
+            }
+            assert_eq!(log.head().hash.to_vec(), bytes(&step["hash"]));
+            let then = &step["then"];
+            assert_eq!(u64::from(log.epoch()), then["epoch"].as_u64().unwrap());
+            for (account, member) in then["members"].as_object().unwrap() {
+                let role = log.member(account).map(|m| m.role.as_str());
+                let active = member["status"] == "active";
+                assert_eq!(role, active.then(|| member["role"].as_str().unwrap()));
+            }
+        }
     }
 
     #[test]

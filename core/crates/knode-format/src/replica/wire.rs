@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{ActorKind, Error, Provenance, Result};
+use crate::{ActorKind, Error, NodeId, Provenance, Result};
 
 /// The first byte of an update: the version of what follows.
 const VERSION: u8 = 1;
@@ -11,6 +11,22 @@ const VERSION: u8 = 1;
 /// The highest clock a device accepts, in the year 2200: a clock past it could never be passed
 /// by an honest edit.
 pub(crate) const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
+
+/// Whether a text names a device: its ULID, after the account it belongs to and a dot when it has
+/// one. A device of someone else with the same ULID is another device.
+pub fn is_device(text: &str) -> bool {
+    let id = match text.split_once('.') {
+        Some((account, id)) => {
+            let ok = |b: u8| b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b);
+            if account.len() != 26 || !account.bytes().all(ok) {
+                return false;
+            }
+            id
+        }
+        None => text,
+    };
+    NodeId::parse(id).is_ok_and(|parsed| parsed.to_string() == id)
+}
 
 /// The kinds of things that are replicated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -159,7 +175,7 @@ pub enum Op {
         /// When, by whom, and what goes with the member, as JSON.
         value: Option<String>,
     },
-    /// Changes to the text of a node, as Loro updates.
+    /// Changes to a document with the text of a node, as Loro updates.
     Body {
         /// The node.
         node: String,
@@ -167,6 +183,9 @@ pub enum Op {
         clock: u64,
         /// The device that started the document, as an index in [`Update::devices`].
         device: u32,
+        /// When it was written, in the hybrid clock. Of several documents of a node, the one
+        /// written last is its text.
+        edited: u64,
         /// The Loro updates.
         data: Vec<u8>,
     },

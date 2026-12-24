@@ -68,8 +68,19 @@ pub struct Page {
     pub cursor: String,
     /// Whether there are more now.
     pub more: bool,
-    /// Whether updates before the next ones were removed: a snapshot has them.
+    /// Whether there are updates past the cursor that are not here: ones that were removed, which
+    /// a snapshot has, or that have not arrived. A carrier that removes updates must say so also
+    /// when it has no later one of that device.
     pub gap: bool,
+    /// The last number the carrier knows of each device, as far as it can tell. Only a hint: a
+    /// space whose own numbers are behind these is not up to date.
+    pub heads: Vec<(String, u64)>,
+    /// Devices with two different updates of one number: two copies of a package wrote as one
+    /// device while they could not see each other.
+    pub forked: Vec<String>,
+    /// Every update there is of those devices, in the last page. Only one of each number comes in
+    /// `updates`, nothing says that all devices take the same, and one may be gone by now.
+    pub variants: Vec<SealedUpdate>,
 }
 
 /// What a member may do.
@@ -185,6 +196,12 @@ pub trait Transport: Send + Sync {
         other.to_owned()
     }
 
+    /// The cursor of whoever has these updates and nothing else, by device, for a carrier that
+    /// can tell. Else a snapshot is made only when everything up to the cursor is applied.
+    fn cursor_of(&self, _applied: &[(String, u64)]) -> Option<String> {
+        None
+    }
+
     /// Whether it has a file.
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool>;
 
@@ -195,7 +212,7 @@ pub trait Transport: Send + Sync {
     fn get_blob(&self, space: &str, id: &str) -> TransportResult<Option<Vec<u8>>>;
 
     /// Keeps a snapshot made by a device in place of its last one, and may drop the updates it
-    /// covers.
+    /// covers once it can be read back whole.
     fn put_snapshot(
         &self,
         space: &str,

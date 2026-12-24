@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,12 +29,16 @@ use crate::spaces::SpaceEventKind;
 /// The file in the Knode home that says how this device syncs. It holds no secret.
 pub const SYNC_FILE: &str = "sync.json";
 
+/// The folder in the Knode home that tells the spaces of this device from their copies.
+const COPIES: &str = "sync-copies";
 /// The name the secret is filed under. An agent's name never starts with `_`.
 const SECRET: &str = "_sync";
 /// How often updates that were refused are asked for again.
 const START_OVER: Duration = Duration::from_secs(10 * 60);
 /// How long the service waits for a round to end when it stops.
 const STOP_WAIT: Duration = Duration::from_secs(5);
+/// How long a change to what syncs waits for a round that a slow carrier holds.
+const TURN_WAIT: Duration = Duration::from_secs(10);
 
 /// How Knode Service runs sync.
 #[derive(Clone)]
@@ -115,6 +119,9 @@ pub enum SyncState {
     Syncing,
     /// Everything was sent and received.
     UpToDate,
+    /// The round went well, but something the other devices made is not here: it has not reached
+    /// the carrier whole, waits for something that has not, or was refused.
+    Incomplete,
     /// The carrier cannot be reached: it is tried again, and changes wait here.
     Offline,
     /// Something is wrong; `error` says what. It is tried again, further apart.
@@ -142,6 +149,9 @@ pub struct SyncedSpace {
     /// Updates that arrived and wait for an earlier one.
     #[serde(default)]
     pub waiting: u64,
+    /// Updates other devices made that have not arrived, or were refused.
+    #[serde(default)]
+    pub missing: u64,
     /// Attached files that are not on this device yet: `sync.fetch` brings one.
     #[serde(default)]
     pub missing_files: u64,
@@ -226,12 +236,18 @@ struct File {
 struct Account {
     person: Person,
     transport: Arc<dyn Transport>,
-    device: String,
+    copies: PathBuf,
+    interrupt: Arc<AtomicBool>,
 }
 
 impl Account {
     fn engine(&self) -> Result<Engine, SyncError> {
-        Engine::new(copy(&self.person)?, &self.device)
+        Ok(Engine::new(copy(&self.person)?).noting_in(&self.copies))
+    }
+
+    /// The engine of the worker, that others may interrupt.
+    fn worker(&self) -> Result<Engine, SyncError> {
+        Ok(self.engine()?.stopping_with(self.interrupt.clone()))
     }
 }
 
@@ -247,6 +263,7 @@ struct Progress {
     synced_at: Option<i64>,
     to_send: u64,
     waiting: u64,
+    missing: u64,
     missing_files: u64,
     refused: Vec<String>,
 }
@@ -276,6 +293,8 @@ pub(crate) struct SyncRuntime {
     /// Held for a round, and while what syncs changes, so a space never stops syncing in the
     /// middle of one. Locked before `inner` and before any space.
     work: Mutex<()>,
+    /// Tells the round that runs to end soon, for someone who waits for `work`.
+    interrupt: Arc<AtomicBool>,
     wake: Mutex<Sender<Wake>>,
     /// Changes with the account, so a listener of an old one ends.
     generation: AtomicU64,
@@ -372,6 +391,23 @@ impl SyncRuntime {
         }
     }
 
+    /// Waits for its turn to change what syncs, and asks the round that runs to end: what it did
+    /// stays done, and the next one goes on from there.
+    fn turn(&self) -> Result<MutexGuard<'_, ()>, RpcError> {
+        let end = Instant::now() + TURN_WAIT;
+        let turn = loop {
+            match self.work.try_lock() {
+                Ok(turn) => break Some(turn),
+                Err(TryLockError::Poisoned(e)) => break Some(e.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() > end => break None,
+                Err(TryLockError::WouldBlock) => self.interrupt.store(true, Ordering::SeqCst),
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        self.interrupt.store(false, Ordering::SeqCst);
+        turn.ok_or_else(|| failure("sync is busy with a slow carrier: try again in a moment"))
+    }
+
     fn wake(&self, wake: Wake) {
         let _ = lock_ignoring_poison(&self.wake).send(wake);
     }
@@ -403,7 +439,8 @@ impl SyncRuntime {
         let account = Account {
             person,
             transport,
-            device: device.to_owned(),
+            copies: self.home.join(COPIES),
+            interrupt: self.interrupt.clone(),
         };
         Ok((account, registrar))
     }
@@ -501,6 +538,7 @@ impl SyncRuntime {
                     synced_at: p.synced_at,
                     to_send: p.to_send,
                     waiting: p.waiting,
+                    missing: p.missing,
                     missing_files: p.missing_files,
                     refused: p.refused,
                 }
@@ -566,7 +604,7 @@ impl SyncRuntime {
         check: impl FnOnce(&Account, Option<HttpTransport>) -> Result<(), RpcError>,
     ) -> Result<(), RpcError> {
         check_carrier(&carrier)?;
-        let _work = lock_ignoring_poison(&self.work);
+        let _work = self.turn()?;
         if lock_ignoring_poison(&self.inner).file.is_some() {
             return Err(failure(
                 "sync is already set up on this device: stop it first",
@@ -655,7 +693,7 @@ impl SyncRuntime {
     /// Starts syncing a space of this device.
     pub(crate) fn add(self: &Arc<Self>, path: &Path) -> Result<SyncStatus, RpcError> {
         let account = self.account()?;
-        let _work = lock_ignoring_poison(&self.work);
+        let _work = self.turn()?;
         let path = std::fs::canonicalize(path)
             .map_err(|_| knode_format::Error::NotASpace(path.to_path_buf()))?;
         let mut space = Space::open(&path)?;
@@ -727,7 +765,7 @@ impl SyncRuntime {
 
     /// Stops syncing a space here. Its content stays, here and on the carrier.
     pub(crate) fn remove(&self, path: &Path) -> Result<SyncStatus, RpcError> {
-        let _work = lock_ignoring_poison(&self.work);
+        let _work = self.turn()?;
         let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let entry = self
             .status()
@@ -746,7 +784,7 @@ impl SyncRuntime {
     /// Stops sync on this device and forgets its secret. Every space keeps its content, here and
     /// on the carrier.
     pub(crate) fn stop(&self) -> Result<(), RpcError> {
-        let _work = lock_ignoring_poison(&self.work);
+        let _work = self.turn()?;
         let Some(file) = lock_ignoring_poison(&self.inner).file.clone() else {
             return Ok(());
         };
@@ -847,6 +885,7 @@ impl SyncTask {
             secrets,
             inner: Mutex::new(inner),
             work: Mutex::new(()),
+            interrupt: Arc::default(),
             wake: Mutex::new(wake),
             generation: AtomicU64::new(0),
             stopping: AtomicBool::new(false),
@@ -865,6 +904,7 @@ impl SyncTask {
     /// a few seconds: what it was writing is in one transaction.
     pub(crate) fn stop(self) {
         self.runtime.stopping.store(true, Ordering::SeqCst);
+        self.runtime.interrupt.store(true, Ordering::SeqCst);
         self.runtime.wake(Wake::Stop);
         let end = Instant::now() + STOP_WAIT;
         while !self.thread.is_finished() {
@@ -938,7 +978,7 @@ fn work(state: &State, runtime: &Arc<SyncRuntime>, woken: &Receiver<Wake>) {
         };
         let generation = runtime.generation.load(Ordering::SeqCst);
         if engine.as_ref().is_none_or(|(g, _)| *g != generation) {
-            match account.engine() {
+            match account.worker() {
                 Ok(made) => engine = Some((generation, made)),
                 Err(e) => {
                     lock_ignoring_poison(&runtime.inner).error = Some(e.to_string());
@@ -1023,7 +1063,7 @@ fn one(
     runtime.progress(id, |p| p.state = Some(SyncState::Syncing));
     if o.checked.elapsed() >= START_OVER {
         o.checked = Instant::now();
-        let _ = engine.start_over(&mut o.space);
+        let _ = engine.start_over(&mut o.space, &*account.transport);
     }
     let mark = last_change(&o.space).unwrap_or(0);
     let name = state_name(&entry.path);
@@ -1050,20 +1090,28 @@ fn one(
                     .map(|(hash, reason)| format!("file {hash}: {reason}")),
             );
             refused.truncate(10);
+            let still_refused = Engine::has_refused(&o.space).unwrap_or(true);
             runtime.progress(id, |p| {
-                p.state = Some(SyncState::UpToDate);
                 p.error = None;
                 p.synced_at = Some(now_ms());
                 p.to_send = to_send;
                 p.waiting = waiting;
+                p.missing = report.missing;
                 p.missing_files = missing;
                 // A quiet round does not hide what an earlier one refused until it is tried
                 // again.
-                if !refused.is_empty() || report.received > 0 {
+                if !refused.is_empty() || report.received > 0 || !still_refused {
                     p.refused = refused;
                 }
+                let whole = p.waiting + p.missing == 0 && p.refused.is_empty();
+                p.state = Some(match whole {
+                    true => SyncState::UpToDate,
+                    false => SyncState::Incomplete,
+                });
             });
         }
+        // It goes on after whoever asked for it.
+        Err(SyncError::Stopped) => runtime.progress(id, |p| p.state = Some(SyncState::Waiting)),
         Err(e) => {
             let wait = wait_after(&runtime.options, o.failures);
             o.failures += 1;

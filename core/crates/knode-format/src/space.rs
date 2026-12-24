@@ -252,7 +252,8 @@ impl Space {
     ///
     /// Fails with [`Error::Invalid`] when a node with this id exists (update it instead) or
     /// `updated_at` is earlier than `created_at`. An id that only the history still has, such
-    /// as a node deleted here, is created again as a recovered node would be.
+    /// as a node deleted here, is created again as a recovered node would be. One that was erased
+    /// for good in a space that syncs gets another id (see [`id_to_import`](Self::id_to_import)).
     pub fn import_node(
         &mut self,
         imported: ImportedNode,
@@ -261,13 +262,14 @@ impl Space {
     ) -> Result<Node> {
         check_properties(properties)?;
         let ImportedNode {
-            id,
+            id: wanted,
             node: new,
             created_at,
             updated_at,
             created_by,
             updated_by,
         } = imported;
+        let id = self.id_to_import(&wanted)?;
         if updated_at < created_at {
             return Err(Error::Invalid(format!(
                 "node {id} cannot be updated ({updated_at}) before it was created ({created_at})"

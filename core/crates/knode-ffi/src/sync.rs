@@ -265,6 +265,7 @@ impl Transport for Foreign {
             cursor: page.cursor,
             more: page.more,
             gap: page.gap,
+            ..knode_sync::Page::default()
         })
     }
 
@@ -337,6 +338,9 @@ pub struct SyncReport {
     pub files_sent: u64,
     /// Updates that arrived and wait for an earlier one.
     pub waiting: u64,
+    /// Updates others made that have not arrived, or were refused. The space is up to date only
+    /// when nothing waits, is missing or was refused.
+    pub missing: u64,
     /// Attached files that are not on this device yet.
     pub missing_files: u64,
     /// Whether the content of the space changed here.
@@ -364,12 +368,6 @@ pub fn new_recovery_phrase() -> String {
     Person::generate().phrase().to_string()
 }
 
-/// A new id for this device, to keep for as long as the app is installed.
-#[uniffi::export]
-pub fn new_sync_device() -> String {
-    ulid::Ulid::generate().to_string()
-}
-
 /// Keeps spaces the same on every device of a person through a carrier.
 #[derive(uniffi::Object)]
 pub struct KnodeSync {
@@ -380,12 +378,12 @@ pub struct KnodeSync {
 impl KnodeSync {
     fn with(
         phrase: &str,
-        device: &str,
+        notes: String,
         carrier: impl FnOnce(&Person) -> Box<dyn Transport>,
     ) -> Result<Arc<Self>, KnodeError> {
         let person = Person::from_phrase(phrase).map_err(|e| sync_error(e.into()))?;
         let carrier = carrier(&person);
-        let engine = Engine::new(person, device).map_err(sync_error)?;
+        let engine = Engine::new(person).noting_in(notes);
         Ok(Arc::new(KnodeSync {
             engine: Mutex::new(engine),
             carrier,
@@ -405,24 +403,26 @@ fn aside(space: &KnodeSpace) -> Result<format::Space, KnodeError> {
 
 #[uniffi::export]
 impl KnodeSync {
-    /// Sync through the app's carrier, as the person of a recovery phrase on this device.
+    /// Sync through the app's carrier, as the person of a recovery phrase. `notes` is a folder of
+    /// this device, outside every space and every backup, that tells a space from its copies:
+    /// always the same one, such as one in the app's support files.
     #[uniffi::constructor]
     pub fn new(
         phrase: String,
-        device: String,
+        notes: String,
         carrier: Arc<dyn SyncCarrier>,
     ) -> Result<Arc<Self>, KnodeError> {
-        Self::with(&phrase, &device, |_| Box::new(Foreign(carrier)))
+        Self::with(&phrase, notes, |_| Box::new(Foreign(carrier)))
     }
 
-    /// Sync through a folder every device reaches.
+    /// Sync through a folder every device reaches. `notes` is as in [`new`](Self::new).
     #[uniffi::constructor]
     pub fn through_folder(
         phrase: String,
-        device: String,
+        notes: String,
         folder: String,
     ) -> Result<Arc<Self>, KnodeError> {
-        Self::with(&phrase, &device, |person| {
+        Self::with(&phrase, notes, |person| {
             Box::new(FolderTransport::new(folder, person))
         })
     }
@@ -454,8 +454,7 @@ impl KnodeSync {
     /// travels with the next [`sync`](Self::sync).
     pub fn add(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
         let mut space = aside(space)?;
-        let engine = self.engine();
-        engine
+        self.engine()
             .set_up(&mut space, &*self.carrier)
             .map_err(sync_error)
     }
@@ -509,6 +508,7 @@ impl KnodeSync {
             received: report.received,
             files_sent: report.blobs_sent,
             waiting: report.waiting,
+            missing: report.missing,
             missing_files: other.missing_blobs()?.len() as u64,
             changed: report.changed,
             refused,
@@ -519,7 +519,9 @@ impl KnodeSync {
     /// broken. Returns whether there were any.
     pub fn try_refused_again(&self, space: &KnodeSpace) -> Result<bool, KnodeError> {
         let mut space = aside(space)?;
-        self.engine().start_over(&mut space).map_err(sync_error)
+        self.engine()
+            .start_over(&mut space, &*self.carrier)
+            .map_err(sync_error)
     }
 
     /// The hashes of the attached files that are not on this device yet.
@@ -668,8 +670,9 @@ mod tests {
         let path = |name: &str| dir.path().join(name).display().to_string();
         let carrier = Arc::new(Memory::default());
         let phrase = new_recovery_phrase();
-        let open = || KnodeSync::new(phrase.clone(), new_sync_device(), carrier.clone()).unwrap();
-        let (mac, phone) = (open(), open());
+        let open =
+            |notes: &str| KnodeSync::new(phrase.clone(), path(notes), carrier.clone()).unwrap();
+        let (mac, phone) = (open("mac notes"), open("phone notes"));
         assert_eq!(mac.account(), phone.account());
         let ada = Provenance {
             kind: ActorKind::Person,

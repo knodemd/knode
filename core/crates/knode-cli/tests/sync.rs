@@ -57,7 +57,9 @@ fn a_space_goes_to_another_device_with_the_recovery_phrase() {
     until("the first round", || {
         one.ok(&["sync", "status"]).contains("up to date")
     });
-    assert_eq!(one.ok(&["sync", "phrase"]).trim(), phrase);
+    // Only in a terminal: not to a program that reads what this one prints.
+    let refused = one.fails(&["sync", "phrase"]);
+    assert!(refused.contains("terminal") && !refused.contains(&phrase));
 
     assert!(!join(&two, folder, "not a phrase").status.success());
     let out = join(&two, folder, &phrase);

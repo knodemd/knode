@@ -4,6 +4,14 @@
 //! so nothing is lost while there is no connection. What arrives is checked before anything else:
 //! who signed it, whether they may write, and that it opens with the key of the space. Updates
 //! are applied in order, each after the ones its author had seen; the rest wait.
+//!
+//! The space is locked for writing only a moment at a time: what a round does is cut into
+//! transactions, and the carrier is never asked inside one.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
@@ -12,6 +20,7 @@ use knode_format::{NodeId, Space};
 use serde_json::json;
 
 use crate::LoroBodies;
+use crate::copies::Copies;
 use crate::keys::{Header, KeyError, Person, SpaceKey, SpaceKeys, put};
 use crate::log::{Entry, Log, LogError, Position, commit};
 use crate::transport::{
@@ -20,6 +29,14 @@ use crate::transport::{
 
 /// How big an update may get, in bytes, before it is split.
 const UPDATE_BYTES: usize = 1024 * 1024;
+/// How many things an update may hold before it is split: they are written together.
+const UPDATE_THINGS: usize = 250;
+/// How long a transaction goes on before others get a turn, as far as a single piece of work
+/// allows.
+const TURN: Duration = Duration::from_millis(300);
+/// How long the space is left alone after a turn. SQLite asks again every 100 ms for a lock that
+/// is taken, so with a shorter pause a program that waits may never find it free.
+const PAUSE: Duration = Duration::from_millis(120);
 /// How much is sent at a time.
 const PUSH_BYTES: usize = 4 * 1024 * 1024;
 const PUSH_COUNT: usize = 200;
@@ -32,6 +49,8 @@ const KEYS: &str = "keys";
 const LOG: &str = "log";
 const SNAPSHOT_AT: &str = "snapshot_at";
 const RECHECK: &str = "recheck";
+/// The mark that tells this copy of the package from others (see [`Copies`]).
+const MARK: &str = "mark";
 
 /// Why a space could not be synced.
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +70,9 @@ pub enum SyncError {
     /// Sync is not set up for the space, or is set up in another way.
     #[error("{0}")]
     Setup(String),
+    /// The program asked to stop. What was done stays done.
+    #[error("sync was stopped")]
+    Stopped,
 }
 
 impl SyncError {
@@ -86,6 +108,9 @@ pub struct Report {
     pub files_refused: Vec<(String, String)>,
     /// Updates that wait for one that has not arrived.
     pub waiting: u64,
+    /// Updates others made that are not here: they have not arrived, are damaged, or were refused.
+    /// While there are any, or some wait, the space is not up to date.
+    pub missing: u64,
     /// Updates refused.
     pub refused: Vec<Refusal>,
     /// Whether the space holds changes of others now.
@@ -163,36 +188,82 @@ impl<T: Into<String>> From<T> for Refused {
 /// Syncs the spaces of one person on one device.
 pub struct Engine {
     person: Person,
-    device: String,
     bodies: LoroBodies,
+    copies: Copies,
+    stop: Arc<AtomicBool>,
+    /// How long the space has been locked since others had their turn, and when it ended.
+    held: (Duration, Option<Instant>),
 }
 
 impl std::fmt::Debug for Engine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Engine")
             .field("person", &self.person)
-            .field("device", &self.device)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 /// An update that passed every check.
 struct Checked {
+    /// The account and the id of its device.
     device: String,
     seq: u64,
-    epoch: u32,
     signature: Vec<u8>,
     payload: Vec<u8>,
 }
 
+/// The name of a device in the space: nobody else can write as it.
+fn name_of(account: &str, device: &str) -> String {
+    format!("{account}.{device}")
+}
+
+/// The id of a device as carriers know it.
+fn id_of(name: &str) -> &str {
+    name.split_once('.').map_or(name, |(_, id)| id)
+}
+
+/// How a transaction went.
+enum Turn {
+    Done,
+    /// There is more to do.
+    More,
+    /// Another copy of the package writes as this device.
+    Stranger,
+}
+
 impl Engine {
-    /// The engine of a person on the device with this id, a ULID made once per device.
-    pub fn new(person: Person, device: &str) -> Result<Engine> {
-        Ok(Engine {
+    /// The engine of a person. Each package it syncs goes on under a device id of its own, and
+    /// under a new one in every engine, unless [`noting_in`](Self::noting_in) says where to
+    /// remember it.
+    pub fn new(person: Person) -> Engine {
+        Engine {
             person,
-            device: NodeId::parse(device)?.to_string(),
             bodies: LoroBodies::default(),
-        })
+            copies: Copies::default(),
+            stop: Arc::default(),
+            held: Default::default(),
+        }
+    }
+
+    /// Notes in a folder of this computer, outside every package, which copy of a package goes on
+    /// under its device id. A package that was copied or put back from a backup gets another one.
+    pub fn noting_in(mut self, folder: impl Into<PathBuf>) -> Engine {
+        self.copies.folder = Some(folder.into());
+        self
+    }
+
+    /// Ends a round soon after `stop` becomes true, with [`SyncError::Stopped`].
+    pub fn stopping_with(mut self, stop: Arc<AtomicBool>) -> Engine {
+        self.stop = stop;
+        self
+    }
+
+    /// Believes that every package is the one that goes on under its device id, as if a whole
+    /// computer had been cloned. For tests of what the carrier tells.
+    #[doc(hidden)]
+    pub fn believing_packages(mut self) -> Engine {
+        self.copies.believe = true;
+        self
     }
 
     /// The person.
@@ -226,7 +297,7 @@ impl Engine {
 
     /// Sets sync up for a space. When the carrier already has it, the content of both is merged;
     /// else it is added. The content travels with the next [`sync`](Self::sync).
-    pub fn set_up(&self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
+    pub fn set_up(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
         if space.sync_device()?.is_some() {
             return Err(SyncError::Setup(
                 "sync is already set up for this space".into(),
@@ -236,7 +307,9 @@ impl Engine {
         let find = || -> Result<Option<RemoteSpace>> {
             Ok(transport.spaces()?.into_iter().find(|s| s.id == id))
         };
-        let remote = match find()? {
+        let found = find()?;
+        let founder = found.is_none();
+        let remote = match found {
             Some(remote) => remote,
             None => {
                 let key = SpaceKey::generate();
@@ -251,7 +324,13 @@ impl Engine {
             }
         };
         let trust = self.first_trust(&remote, transport)?;
-        space.enable_sync(&self.device)?;
+        let device = ulid::Ulid::generate().to_string();
+        let mark = ulid::Ulid::generate().to_string();
+        self.copies
+            .note(&format!("{id}-{device}"), vec![mark.clone()])
+            .map_err(knode_format::Error::from)?;
+        space.enable_sync(&name_of(&self.person.account_id(), &device), founder)?;
+        space.set_sync_value(MARK, Some(&mark))?;
         keep_log(space, &trust.log)?;
         keep_keys(space, &remote)?;
         Ok(())
@@ -399,29 +478,94 @@ impl Engine {
         Err(TransportError::LogConflict.into())
     }
 
-    /// Queues what changed here, without sending it. [`sync`](Self::sync) does it too.
+    fn go_on(&self) -> Result<()> {
+        match self.stop.load(Ordering::SeqCst) {
+            true => Err(SyncError::Stopped),
+            false => Ok(()),
+        }
+    }
+
+    /// Leaves the space alone for a moment when it has been locked for a whole turn.
+    fn give_way(&mut self) {
+        let free = self.held.1.map_or(PAUSE, |end| end.elapsed());
+        if free < PAUSE && self.held.0 >= TURN {
+            std::thread::sleep(PAUSE - free);
+        }
+        if free >= PAUSE || self.held.0 >= TURN {
+            self.held.0 = Duration::ZERO;
+        }
+    }
+
+    /// Works on the space in one transaction, as the only copy of the package that writes under
+    /// its device id: another copy becomes another device first.
+    fn write<T>(
+        &mut self,
+        space: &mut Space,
+        trust: &Trust,
+        work: impl FnOnce(&mut Replica<'_>, &Work<'_>, &mut LoroBodies) -> Result<T>,
+    ) -> Result<T> {
+        self.go_on()?;
+        self.give_way();
+        let id = space.manifest().id.clone();
+        let Engine {
+            person,
+            bodies,
+            copies,
+            ..
+        } = self;
+        let with = Work {
+            id: &id,
+            person,
+            trust,
+        };
+        let mut noted = None;
+        let start = Instant::now();
+        let out = space.replicate(|replica| -> Result<T> {
+            let mark = replica.value(MARK)?;
+            let known = copies.knows(&with.copy_of(replica), mark.as_deref());
+            if !known {
+                with.go_on_as_new_device(replica, false)?;
+            }
+            let out = work(replica, &with, bodies)?;
+            if !known || replica.is_numbered() {
+                let next = ulid::Ulid::generate().to_string();
+                let name = with.copy_of(replica);
+                let marks = mark.into_iter().filter(|_| known).chain([next.clone()]);
+                // Noted before the package has it: stopping between the two leaves both good.
+                copies
+                    .note(&name, marks.collect())
+                    .map_err(knode_format::Error::from)?;
+                replica.set_value(MARK, Some(&next))?;
+                noted = Some((name, next));
+            }
+            Ok(out)
+        })?;
+        self.held = (self.held.0 + start.elapsed(), Some(Instant::now()));
+        if let Some((name, mark)) = noted {
+            // If it fails, the note still has the mark, with the one before.
+            let _ = self.copies.note(&name, vec![mark]);
+        }
+        Ok(out)
+    }
+
+    /// Queues what changed here, without sending it. [`sync`](Self::sync) does it too. What the
+    /// space had before sync waits for the first round.
     pub fn capture(&mut self, space: &mut Space) -> Result<()> {
-        // Until the first round, what others have is not known: both are merged then.
         if !space.has_local_changes()? {
             return Ok(());
         }
         let trust = self.trust(space)?;
-        let id = space.manifest().id.clone();
-        let (person, bodies) = (&self.person, &mut self.bodies);
-        space.replicate(|replica| {
-            if replica.is_base_pending() {
-                return Ok(());
-            }
-            queue_changes(replica, &id, person, &trust, bodies)
-        })
+        self.capture_all(space, &trust)
     }
 
     /// One round: takes what others sent, then sends what changed here, then the files.
     pub fn sync(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
         match self.round(space, transport) {
-            // A copy of this space is in use elsewhere under this device's id. Taking what it
-            // sent gives this one a new id.
-            Err(SyncError::Transport(TransportError::Conflict)) => self.round(space, transport),
+            // Another copy of this space wrote as this device, where no note could tell.
+            Err(SyncError::Transport(TransportError::Conflict)) => {
+                self.send_everything(space)?;
+                self.round(space, transport)
+            }
             // The carrier lost updates it had, as a server put back from a backup.
             Err(SyncError::Transport(TransportError::Refused { code, .. }))
                 if code == "seq_gap" =>
@@ -433,23 +577,13 @@ impl Engine {
         }
     }
 
-    /// Queues the whole state as the first updates of a new device id, so a carrier that lost
-    /// updates has everything this device has again.
+    /// Goes on as a new device and queues the whole state as its first updates: whatever became
+    /// of the updates of the old one, everything this space has reaches the others.
     fn send_everything(&mut self, space: &mut Space) -> Result<()> {
-        let id = space.manifest().id.clone();
         let trust = self.trust(space)?;
-        let (person, bodies) = (&self.person, &mut self.bodies);
-        space.replicate(|replica| -> Result<()> {
-            queue_changes(replica, &id, person, &trust, bodies)?;
-            replica.take_outbox()?;
-            let old = replica.device().to_owned();
-            let written = replica.applied_of(&old)?;
-            let state = replica.snapshot()?;
-            replica.become_device(&ulid::Ulid::generate().to_string(), written)?;
-            for part in split(state) {
-                queue(replica, &id, person, &trust, &part)?;
-            }
-            Ok(())
+        self.write(space, &trust, |replica, with, bodies| {
+            with.queue_changes(replica, bodies)?;
+            with.go_on_as_new_device(replica, true)
         })
     }
 
@@ -457,11 +591,16 @@ impl Engine {
         let id = space.manifest().id.clone();
         let mut report = Report::default();
         let mut trust = self.refresh(space, transport, &mut report)?;
+        self.capture_all(space, &trust)?;
+        // What waits may have what it needed since.
+        self.drain(space, &trust, &mut report)?;
         if space.sync_value(CURSOR)?.is_none() {
             self.apply_snapshots(space, transport, &trust, &mut report)?;
         }
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
+        let mut heads;
+        let mut variants;
         loop {
             let page = transport.pull(&id, &cursor, PULL_COUNT)?;
             if page.gap && page.updates.is_empty() && !tried_snapshots {
@@ -481,9 +620,8 @@ impl Engine {
                 }
                 match verdict {
                     Ok(payload) => checked.push(Checked {
-                        device: update.device.clone(),
+                        device: name_of(&update.account, &update.device),
                         seq: update.seq,
-                        epoch: update.epoch,
                         signature: update.signature.clone(),
                         payload,
                     }),
@@ -494,84 +632,192 @@ impl Engine {
                     }),
                 }
             }
-            self.receive(space, &id, &trust, checked, &page.cursor, &mut report)?;
+            self.receive(space, &trust, checked, &page.cursor, &page.forked)?;
+            self.drain(space, &trust, &mut report)?;
+            heads = page.heads;
+            variants = page.variants;
             let done = !page.more && (page.updates.is_empty() || page.cursor == cursor);
             cursor = page.cursor;
             if done || (!page.more && !page.gap) {
                 break;
             }
         }
-        if !report.refused.is_empty() {
+        // A snapshot is read again whenever something is missing.
+        if report.refused.iter().any(|r| !r.device.is_empty()) {
             space.set_sync_value(RECHECK, Some("1"))?;
         }
 
-        self.capture_all(space, &id, &trust)?;
+        let unseen = self.apply_variants(space, &trust, &variants, &mut report)?;
+
+        self.capture_base(space, &trust)?;
+        self.capture_all(space, &trust)?;
         self.send(space, transport, &id, &trust, &mut report)?;
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         report.waiting = space.sync_waiting()?.1;
-        if report.waiting == 0 && space.sync_value(RECHECK)?.is_none() {
-            self.snapshot_if_due(space, transport, &id, &trust, &cursor)?;
-        }
+        report.missing = missing(space, &heads)? + unseen;
+        self.snapshot_if_due(space, transport, &id, &trust, &report)?;
         Ok(report)
     }
 
-    /// Asks for every update again: some may have been refused because they arrived broken.
-    /// What is already applied is not applied twice.
-    pub fn start_over(&self, space: &mut Space) -> Result<bool> {
+    /// Whether an earlier round refused an update that was not asked for again since.
+    pub fn has_refused(space: &Space) -> Result<bool> {
+        Ok(space.sync_value(RECHECK)?.is_some())
+    }
+
+    /// Asks again for every update that is not applied: some may have been refused because they
+    /// arrived broken. What is already applied is not applied twice.
+    pub fn start_over(&self, space: &mut Space, transport: &dyn Transport) -> Result<bool> {
         if space.sync_value(RECHECK)?.is_none() {
             return Ok(false);
         }
+        let cursor = transport
+            .cursor_of(&applied_ids(space)?)
+            .unwrap_or_default();
         space.set_sync_value(RECHECK, None)?;
-        space.set_sync_value(CURSOR, Some(""))?;
+        space.set_sync_value(CURSOR, Some(&cursor))?;
         Ok(true)
     }
 
+    /// Keeps what arrived, to be applied in its turn.
     fn receive(
         &mut self,
         space: &mut Space,
-        id: &str,
         trust: &Trust,
         updates: Vec<Checked>,
         cursor: &str,
-        report: &mut Report,
+        forked: &[String],
     ) -> Result<()> {
-        let (person, bodies) = (&self.person, &mut self.bodies);
-        let mut received = 0;
-        space.replicate(|replica| -> Result<()> {
-            if !updates.is_empty() {
-                go_on_as_new_device(replica, id, person, trust, &updates)?;
-                if !replica.is_base_pending() {
-                    queue_changes(replica, id, person, trust, bodies)?;
+        if updates.is_empty() && space.sync_value(CURSOR)?.as_deref() == Some(cursor) {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, with, bodies| {
+            with.queue_changes(replica, bodies)?;
+            let alone = with.is_alone(replica, &updates)?;
+            if !alone || forked.iter().any(|d| d == id_of(replica.device())) {
+                with.go_on_as_new_device(replica, true)?;
+            }
+            for update in updates {
+                if update.seq > replica.applied_of(&update.device)? {
+                    replica.wait(&Waiting {
+                        device: update.device,
+                        seq: update.seq,
+                        payload: update.payload,
+                    })?;
                 }
-                for update in updates {
-                    if update.seq > replica.applied_of(&update.device)? {
-                        replica.wait(&Waiting {
-                            device: update.device,
-                            seq: update.seq,
-                            payload: update.payload,
-                        })?;
-                    }
-                }
-                received = drain(replica, bodies)?;
             }
             replica.set_value(CURSOR, Some(cursor))?;
             Ok(())
-        })?;
-        report.received += received;
-        report.changed |= received > 0;
+        })
+    }
+
+    /// Applies the waiting updates whose turn has come.
+    fn drain(&mut self, space: &mut Space, trust: &Trust, report: &mut Report) -> Result<()> {
+        while space.sync_waiting()?.1 > 0 {
+            let mut received = 0;
+            let turn = self.write(space, trust, |replica, with, bodies| {
+                with.queue_changes(replica, bodies)?;
+                let turn = drain(replica, bodies, Instant::now() + TURN, &mut received)?;
+                if matches!(turn, Turn::Stranger) {
+                    with.go_on_as_new_device(replica, true)?;
+                }
+                Ok(turn)
+            })?;
+            report.received += received;
+            report.changed |= received > 0;
+            if matches!(turn, Turn::Done) {
+                break;
+            }
+        }
         Ok(())
     }
 
-    fn capture_all(&mut self, space: &mut Space, id: &str, trust: &Trust) -> Result<()> {
-        if !space.has_local_changes()? {
-            return Ok(());
+    /// Applies every one of the different updates that two copies of a package sent under one
+    /// number. Those copies send all they have again when they see it, but one of them may be
+    /// gone by then. Returns how many could not be applied yet.
+    fn apply_variants(
+        &mut self,
+        space: &mut Space,
+        trust: &Trust,
+        variants: &[SealedUpdate],
+        report: &mut Report,
+    ) -> Result<u64> {
+        let id = space.manifest().id.clone();
+        let mut left = 0;
+        for update in variants {
+            let mark: String = update
+                .signature
+                .iter()
+                .take(8)
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            let key = format!("variant:{}:{}:{mark}", update.device, update.seq);
+            if space.sync_value(&key)?.is_some() {
+                continue;
+            }
+            // One that is refused was not made by a copy.
+            let Ok(payload) = check(&id, update, trust) else {
+                continue;
+            };
+            let device = name_of(&update.account, &update.device);
+            let applied = self.write(space, trust, |replica, with, bodies| {
+                with.queue_changes(replica, bodies)?;
+                // Its turn comes first.
+                if replica.applied_of(&device)? < update.seq {
+                    return Ok(false);
+                }
+                let Ok(update) = Update::decode(&payload) else {
+                    return Ok(false);
+                };
+                let applied = replica.apply(&update, bodies)?;
+                if applied {
+                    replica.set_value(&key, Some("1"))?;
+                }
+                Ok(applied)
+            })?;
+            report.changed |= applied;
+            left += u64::from(!applied);
         }
-        let (person, bodies) = (&self.person, &mut self.bodies);
-        space.replicate(|replica| queue_changes(replica, id, person, trust, bodies))
+        // What waited may build on one of them.
+        self.drain(space, trust, report)?;
+        Ok(left)
+    }
+
+    fn capture_all(&mut self, space: &mut Space, trust: &Trust) -> Result<()> {
+        while space.has_changes_since_capture()? {
+            let more = self.write(space, trust, |replica, with, bodies| {
+                let until = Some(Instant::now() + TURN);
+                let (update, more) = replica.capture_until(until, bodies)?;
+                with.queue_all(replica, update)?;
+                Ok(more)
+            })?;
+            if !more {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes in what the space had before sync, after what others have so far.
+    fn capture_base(&mut self, space: &mut Space, trust: &Trust) -> Result<()> {
+        loop {
+            let more = self.write(space, trust, |replica, with, bodies| {
+                if !replica.is_base_pending() {
+                    return Ok(false);
+                }
+                with.queue_changes(replica, bodies)?;
+                let until = Some(Instant::now() + TURN);
+                let (update, more) = replica.capture_base(until, bodies)?;
+                with.queue_all(replica, update)?;
+                Ok(more)
+            })?;
+            if !more {
+                return Ok(());
+            }
+        }
     }
 
     fn send(
-        &self,
+        &mut self,
         space: &mut Space,
         transport: &dyn Transport,
         id: &str,
@@ -579,6 +825,7 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         loop {
+            let device = space.sync_device()?.unwrap_or_default();
             let mut size = 0;
             let batch: Vec<Outgoing> = space
                 .sync_outbox(PUSH_COUNT)?
@@ -599,12 +846,11 @@ impl Engine {
                 )
                 .into());
             }
-            let device = space.sync_device()?.unwrap_or_default();
             let updates: Vec<SealedUpdate> = batch
                 .into_iter()
                 .map(|u| SealedUpdate {
                     account: self.person.account_id(),
-                    device: device.clone(),
+                    device: id_of(&device).to_owned(),
                     seq: u.seq,
                     epoch: u.epoch,
                     ct: u.ct,
@@ -613,7 +859,13 @@ impl Engine {
                 .collect();
             transport.push(id, &updates)?;
             report.sent += updates.len() as u64;
-            space.replicate(|replica| -> Result<()> { Ok(replica.sent(last)?) })?;
+            self.write(space, trust, |replica, _, _| {
+                // Unless it went on as another device meanwhile.
+                if replica.device() == device {
+                    replica.sent(last)?;
+                }
+                Ok(())
+            })?;
         }
     }
 
@@ -626,6 +878,7 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         for hash in space.blobs_to_send()? {
+            self.go_on()?;
             let name = blob_name(&trust.keys, &hash)?;
             if !transport.has_blob(id, &name)? {
                 // A file that was damaged here is not sent: another device may have it whole.
@@ -669,7 +922,7 @@ impl Engine {
         Ok(true)
     }
 
-    /// Merges the snapshots of the carrier, to start from them instead of from every update.
+    /// Merges the snapshots of the carrier that have something this space does not.
     fn apply_snapshots(
         &mut self,
         space: &mut Space,
@@ -678,32 +931,57 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         let id = space.manifest().id.clone();
-        let snapshots = transport.snapshots(&id)?;
-        if snapshots.is_empty() {
-            return Ok(());
-        }
-        for snapshot in snapshots {
+        for snapshot in transport.snapshots(&id)? {
             let Some((cursor, update)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
                     seq: 0,
-                    reason: "a snapshot is not one of this space".into(),
+                    reason: "a snapshot is not one of this space, or has not arrived whole".into(),
                 });
                 continue;
             };
-            let (person, bodies) = (&self.person, &mut self.bodies);
-            space.replicate(|replica| -> Result<()> {
-                if !replica.is_base_pending() {
-                    queue_changes(replica, &id, person, trust, bodies)?;
+            let covers: Vec<(String, u64)> = update
+                .covers
+                .iter()
+                .filter_map(|(d, seq)| Some((update.devices.get(*d as usize)?.clone(), *seq)))
+                .collect();
+            let new = self.write(space, trust, |replica, with, bodies| {
+                with.queue_changes(replica, bodies)?;
+                let sent = replica.last_sent()?;
+                if covers
+                    .iter()
+                    .any(|(d, seq)| d == replica.device() && *seq > sent)
+                {
+                    with.go_on_as_new_device(replica, true)?;
                 }
-                replica.apply(&update, bodies)?;
-                drain(replica, bodies)?;
-                let now = replica.value(CURSOR)?.unwrap_or_default();
-                let cursor = transport.join_cursors(&now, &cursor);
-                replica.set_value(CURSOR, Some(&cursor))?;
-                Ok(())
+                let mut new = false;
+                for (device, seq) in &covers {
+                    new |= replica.applied_of(device)? < *seq;
+                }
+                Ok(new)
             })?;
-            report.changed = true;
+            // In parts, each whole nodes. The last one says what it covers, so one that is not
+            // applied to the end is applied again.
+            for part in split(update).into_iter().filter(|_| new) {
+                self.write(space, trust, |replica, with, bodies| {
+                    with.queue_changes(replica, bodies)?;
+                    if !replica.apply(&part, bodies)? {
+                        let what = "a snapshot has only part of a text".to_owned();
+                        return Err(knode_format::Error::Invalid(what).into());
+                    }
+                    Ok(())
+                })?;
+                report.changed = true;
+            }
+            let ids: Vec<_> = covers
+                .iter()
+                .map(|(d, s)| (id_of(d).to_owned(), *s))
+                .collect();
+            let cursor = transport.cursor_of(&ids).unwrap_or(cursor);
+            let now = space.sync_value(CURSOR)?.unwrap_or_default();
+            let cursor = transport.join_cursors(&now, &cursor);
+            space.set_sync_value(CURSOR, Some(&cursor))?;
+            self.drain(space, trust, report)?;
         }
         Ok(())
     }
@@ -714,31 +992,33 @@ impl Engine {
         transport: &dyn Transport,
         id: &str,
         trust: &Trust,
-        cursor: &str,
+        report: &Report,
     ) -> Result<()> {
         let last: u64 = space
             .sync_value(SNAPSHOT_AT)?
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        let applied = |replica: &mut Replica<'_>| -> Result<u64> {
-            Ok(replica.applied()?.iter().map(|(_, seq)| seq).sum())
-        };
-        let now = space.replicate(applied)?;
+        let now: u64 = space.sync_applied()?.iter().map(|(_, seq)| seq).sum();
         if now < last + SNAPSHOT_AFTER {
             return Ok(());
         }
-        self.snapshot(space, transport, id, trust, cursor)
+        let cursor = space.sync_value(CURSOR)?.unwrap_or_default();
+        self.snapshot(
+            space,
+            transport,
+            id,
+            trust,
+            &cursor,
+            is_whole(space, report)?,
+        )?;
+        Ok(())
     }
 
     /// Makes a snapshot now, so new devices start from it and the carrier can drop old updates.
     pub fn compact(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
         // Takes what is new first: the snapshot must have everything its cursor covers.
         let report = self.sync(space, transport)?;
-        if report.waiting > 0 || space.sync_value(RECHECK)?.is_some() {
-            return Err(SyncError::Setup(
-                "some updates have not arrived whole, so nothing can be cleared yet".into(),
-            ));
-        }
+        let whole = is_whole(space, &report)?;
         let id = space.manifest().id.clone();
         let trust = self.trust(space)?;
         let cursor = space.sync_value(CURSOR)?.unwrap_or_default();
@@ -749,15 +1029,22 @@ impl Engine {
         let only_ours = page
             .updates
             .iter()
-            .all(|u| u.account == account && Some(&u.device) == device.as_ref());
+            .all(|u| u.account == account && device.as_deref().map(id_of) == Some(&u.device));
         let cursor = if only_ours && !page.more && !page.gap {
             page.cursor
         } else {
             cursor
         };
-        self.snapshot(space, transport, &id, &trust, &cursor)
+        if self.snapshot(space, transport, &id, &trust, &cursor, whole)? {
+            return Ok(());
+        }
+        Err(SyncError::Setup(
+            "some updates have not arrived whole, so nothing can be cleared yet".into(),
+        ))
     }
 
+    /// Makes a snapshot of what is applied here. For a carrier whose cursor cannot say exactly
+    /// that, only when `whole`: everything up to the cursor is applied. Returns whether it could.
     fn snapshot(
         &mut self,
         space: &mut Space,
@@ -765,14 +1052,24 @@ impl Engine {
         id: &str,
         trust: &Trust,
         cursor: &str,
-    ) -> Result<()> {
-        if cursor.is_empty() || self.role(&trust.log)? == Role::Reader {
-            return Ok(());
+        whole: bool,
+    ) -> Result<bool> {
+        if self.role(&trust.log)? == Role::Reader {
+            return Ok(true);
         }
-        let (update, device, applied) = space.replicate(|replica| -> Result<_> {
-            let applied: u64 = replica.applied()?.iter().map(|(_, seq)| seq).sum();
-            Ok((replica.snapshot()?, replica.device().to_owned(), applied))
-        })?;
+        let update = space.sync_snapshot()?;
+        let covers: Vec<(String, u64)> = update
+            .covers
+            .iter()
+            .map(|(d, seq)| (id_of(&update.devices[*d as usize]).to_owned(), *seq))
+            .collect();
+        let exact = transport.cursor_of(&covers);
+        if exact.is_none() && (!whole || cursor.is_empty()) {
+            return Ok(false);
+        }
+        let cursor = exact.as_deref().unwrap_or(cursor);
+        let applied: u64 = covers.iter().map(|(_, seq)| seq).sum();
+        let device = space.sync_device()?.unwrap_or_default();
         // The carrier is told the cursor too, but only the one in here is believed.
         let mut plain = Vec::new();
         put(&mut plain, cursor.as_bytes());
@@ -785,7 +1082,7 @@ impl Engine {
             cursor: cursor.to_owned(),
             bytes,
         };
-        match transport.put_snapshot(id, &device, epoch, &sealed) {
+        match transport.put_snapshot(id, id_of(&device), epoch, &sealed) {
             Ok(()) => {}
             // Another device was faster, or the server was put back from a backup: next time.
             Err(TransportError::Refused { code, .. })
@@ -793,8 +1090,38 @@ impl Engine {
             Err(e) => return Err(e.into()),
         }
         space.set_sync_value(SNAPSHOT_AT, Some(&applied.to_string()))?;
-        Ok(())
+        Ok(true)
     }
+}
+
+/// Whether everything the carrier gave is applied.
+fn is_whole(space: &Space, report: &Report) -> Result<bool> {
+    let behind = report.waiting + report.missing;
+    Ok(behind == 0 && space.sync_value(RECHECK)?.is_none())
+}
+
+/// What is applied, by the ids carriers know.
+fn applied_ids(space: &Space) -> Result<Vec<(String, u64)>> {
+    let applied = space.sync_applied()?.into_iter();
+    Ok(applied
+        .map(|(d, seq)| (id_of(&d).to_owned(), seq))
+        .collect())
+}
+
+/// How many updates the carrier knows of that are neither applied nor waiting here.
+fn missing(space: &Space, heads: &[(String, u64)]) -> Result<u64> {
+    let applied = applied_ids(space)?;
+    let waiting = space.sync_waiting_of()?;
+    let mut count = 0u64;
+    for (device, last) in heads {
+        let of = |all: &[(String, u64)]| {
+            let found = all.iter().filter(|(d, _)| id_of(d) == device);
+            found.map(|(_, n)| *n).max().unwrap_or(0)
+        };
+        let here = of(&applied).saturating_add(of(&waiting));
+        count = count.saturating_add(last.saturating_sub(here));
+    }
+    Ok(count)
 }
 
 fn keep_log(space: &mut Space, log: &Log) -> Result<()> {
@@ -907,49 +1234,136 @@ fn blob_name(keys: &SpaceKeys, hash: &str) -> Result<String> {
     Ok(keys.get(1).ok_or(KeyError::Locked)?.blob_id(&content))
 }
 
-/// Captures what changed here and queues it, sealed, in the same transaction.
-fn queue_changes(
-    replica: &mut Replica<'_>,
-    space: &str,
-    person: &Person,
-    trust: &Trust,
-    bodies: &mut LoroBodies,
-) -> Result<()> {
-    let update = replica.capture(bodies)?;
-    if update.is_empty() {
-        return Ok(());
-    }
-    for part in split(update) {
-        queue(replica, space, person, trust, &part)?;
-    }
-    Ok(())
+/// What sealing the updates of a space takes.
+struct Work<'a> {
+    id: &'a str,
+    person: &'a Person,
+    trust: &'a Trust,
 }
 
-fn queue(
-    replica: &mut Replica<'_>,
-    space: &str,
-    person: &Person,
-    trust: &Trust,
-    update: &Update,
-) -> Result<()> {
-    let (epoch, key) = trust.key()?;
-    let seq = replica.next_seq()?;
-    let device = replica.device().to_owned();
-    let header = Header {
-        space,
-        device: &device,
-        seq,
-        epoch,
-    };
-    let ct = key.seal_update(&header, &trust.at().before(&update.encode()?));
-    let signature = person.sign_update(&header, &ct).to_vec();
-    replica.queue(&Outgoing {
-        seq,
-        epoch,
-        ct,
-        signature,
-    })?;
-    Ok(())
+impl Work<'_> {
+    /// The name of the note about the package.
+    fn copy_of(&self, replica: &Replica<'_>) -> String {
+        format!("{}-{}", self.id, id_of(replica.device()))
+    }
+
+    /// Captures what changed here and queues it, sealed, in the same transaction.
+    fn queue_changes(&self, replica: &mut Replica<'_>, bodies: &mut LoroBodies) -> Result<()> {
+        let update = replica.capture(bodies)?;
+        self.queue_all(replica, update)
+    }
+
+    fn queue_all(&self, replica: &mut Replica<'_>, update: Update) -> Result<()> {
+        for part in split(update) {
+            self.queue(replica, &part)?;
+        }
+        Ok(())
+    }
+
+    fn queue(&self, replica: &mut Replica<'_>, update: &Update) -> Result<()> {
+        let (epoch, key) = self.trust.key()?;
+        let seq = replica.next_seq()?;
+        let device = replica.device().to_owned();
+        let header = Header {
+            space: self.id,
+            device: id_of(&device),
+            seq,
+            epoch,
+        };
+        let ct = key.seal_update(&header, &self.trust.at().before(&update.encode()?));
+        let signature = self.person.sign_update(&header, &ct).to_vec();
+        replica.queue(&Outgoing {
+            seq,
+            epoch,
+            ct,
+            signature,
+        })?;
+        Ok(())
+    }
+
+    /// Whether what came under the id of this device was written by this copy of the package.
+    /// Notes which of the queued updates the carrier has, although its answer did not arrive.
+    fn is_alone(&self, replica: &mut Replica<'_>, updates: &[Checked]) -> Result<bool> {
+        let sent = replica.last_sent()?;
+        let mut arrived = 0;
+        let queued = replica.outbox()?;
+        for update in updates.iter().filter(|u| u.device == replica.device()) {
+            if let Some(ours) = queued.iter().find(|q| q.seq == update.seq) {
+                if ours.signature != update.signature {
+                    return Ok(false);
+                }
+                arrived = update.seq;
+            } else if update.seq > sent {
+                return Ok(false);
+            }
+        }
+        if arrived > 0 {
+            replica.sent(arrived)?;
+        }
+        Ok(true)
+    }
+
+    /// Goes on under a device id nothing ever used, and queues again what was not sent. With
+    /// `everything`, also the whole state: the others may lack updates this one sent, because
+    /// another copy sent different ones under the same numbers.
+    fn go_on_as_new_device(&self, replica: &mut Replica<'_>, everything: bool) -> Result<()> {
+        let old = replica.device().to_owned();
+        let sent = replica.last_sent()?;
+        let mut queued = Vec::new();
+        for update in replica.outbox()? {
+            let header = Header {
+                space: self.id,
+                device: id_of(&old),
+                seq: update.seq,
+                epoch: update.epoch,
+            };
+            let key = self.trust.keys.get(update.epoch).ok_or(KeyError::Locked)?;
+            let plain = key.open_update(&header, &update.ct)?;
+            let (_, plain) = Position::split(&plain).ok_or(KeyError::Locked)?;
+            queued.push(Update::decode(plain)?);
+        }
+        let number = |uid: &str| {
+            uid.strip_prefix(&old)?
+                .strip_prefix(':')?
+                .parse::<i64>()
+                .ok()
+        };
+        let again: Vec<i64> = queued
+            .iter()
+            .flat_map(|u| &u.groups)
+            .filter_map(|g| number(&g.uid))
+            .collect();
+        let device = name_of(
+            &self.person.account_id(),
+            &ulid::Ulid::generate().to_string(),
+        );
+        replica.become_device(&device, sent, &again)?;
+        if everything {
+            // Before the rest, and after nothing: updates of others may build on what only the
+            // old device had, so they wait for this one.
+            let mut state = replica.snapshot()?;
+            // The numbers of the old device may stand for other updates elsewhere.
+            state.covers.clear();
+            state.after.clear();
+            self.queue_all(replica, state)?;
+        }
+        for mut update in queued {
+            let index = update.index(&old);
+            update.after.retain(|(d, _)| *d != index);
+            if sent > 0 {
+                update.after.push((index, sent));
+            }
+            for group in &mut update.groups {
+                for uid in [&mut group.uid, &mut group.undoes] {
+                    if let Some(n) = number(uid).filter(|n| again.contains(n)) {
+                        *uid = format!("{device}:{n}");
+                    }
+                }
+            }
+            self.queue(replica, &update)?;
+        }
+        Ok(())
+    }
 }
 
 /// Cuts an update into ones of a size carriers take. A change that does not fit in one goes on
@@ -964,6 +1378,7 @@ fn split(update: Update) -> Vec<Update> {
     let mut out = Vec::new();
     let mut part: Vec<Group> = Vec::new();
     let mut size = 0;
+    let mut things = 0;
     let mut close = |part: &mut Vec<Group>| {
         out.push(Update {
             devices: devices.clone(),
@@ -984,9 +1399,10 @@ fn split(update: Update) -> Vec<Update> {
             while let Some(op) = group.ops.get(taken) {
                 // Whole nodes only, unless a single one is bigger than an update.
                 let same = taken > 0 && id(&group.ops[taken - 1]) == id(op);
-                if size >= UPDATE_BYTES && !same {
+                if (size >= UPDATE_BYTES || things >= UPDATE_THINGS) && !same {
                     break;
                 }
+                things += usize::from(!same);
                 size += Update::weight_of(op);
                 taken += 1;
             }
@@ -997,9 +1413,10 @@ fn split(update: Update) -> Vec<Update> {
                     ..head
                 });
             }
-            if size >= UPDATE_BYTES {
+            if size >= UPDATE_BYTES || things >= UPDATE_THINGS {
                 close(&mut part);
                 size = 0;
+                things = 0;
             }
         }
     }
@@ -1013,9 +1430,13 @@ fn split(update: Update) -> Vec<Update> {
     out
 }
 
-/// Applies the waiting updates whose turn has come. Returns how many.
-fn drain(replica: &mut Replica<'_>, bodies: &mut LoroBodies) -> Result<u64> {
-    let mut count = 0;
+/// Applies the waiting updates whose turn has come, until `until`.
+fn drain(
+    replica: &mut Replica<'_>,
+    bodies: &mut LoroBodies,
+    until: Instant,
+    count: &mut u64,
+) -> Result<Turn> {
     loop {
         let mut moved = false;
         for waiting in replica.waiting()? {
@@ -1030,74 +1451,29 @@ fn drain(replica: &mut Replica<'_>, bodies: &mut LoroBodies) -> Result<u64> {
                 };
                 let mut ready = true;
                 for (device, seq) in &update.after {
-                    if let Some(device) = update.devices.get(*device as usize) {
-                        ready &= replica.applied_of(device)? >= *seq;
+                    let Some(device) = update.devices.get(*device as usize) else {
+                        continue;
+                    };
+                    // It names an update of this device that was never sent.
+                    if device == replica.device() && *seq > replica.last_sent()? {
+                        return Ok(Turn::Stranger);
                     }
+                    ready &= replica.applied_of(device)? >= *seq;
                 }
-                if !ready {
+                // One that builds on changes that are not here waits, whatever the numbers say.
+                if !ready || !replica.apply(&update, bodies)? {
                     continue;
                 }
-                replica.apply(&update, bodies)?;
-                count += 1;
+                *count += 1;
             }
             replica.set_applied(&waiting.device, waiting.seq.max(applied))?;
             moved = true;
+            if Instant::now() >= until {
+                return Ok(Turn::More);
+            }
         }
         if !moved {
-            return Ok(count);
+            return Ok(Turn::Done);
         }
     }
-}
-
-/// A space put back from an old copy finds updates of this device it does not remember. Going on
-/// with the same numbers would clash with them, so it goes on under a new device id, and takes
-/// what the old one wrote like anyone else's.
-fn go_on_as_new_device(
-    replica: &mut Replica<'_>,
-    space: &str,
-    person: &Person,
-    trust: &Trust,
-    updates: &[Checked],
-) -> Result<()> {
-    let device = replica.device().to_owned();
-    let mine: Vec<&Checked> = updates.iter().filter(|u| u.device == device).collect();
-    if mine.is_empty() {
-        return Ok(());
-    }
-    let queued = replica.take_outbox()?;
-    let known = replica.applied_of(&device)? - queued.len() as u64;
-    let strange = mine.iter().any(|update| {
-        update.seq > known
-            && !queued.iter().any(|q| {
-                q.seq == update.seq && q.epoch == update.epoch && q.signature == update.signature
-            })
-    });
-    if !strange {
-        // They may be ours that arrived although the answer did not: those are sent.
-        let arrived = mine.iter().map(|u| u.seq).max().unwrap_or(0);
-        for update in queued.iter().filter(|q| q.seq > arrived) {
-            replica.queue(update)?;
-        }
-        return Ok(());
-    }
-    replica.become_device(&ulid::Ulid::generate().to_string(), known)?;
-    for old in queued {
-        let header = Header {
-            space,
-            device: &device,
-            seq: old.seq,
-            epoch: old.epoch,
-        };
-        let key = trust.keys.get(old.epoch).ok_or(KeyError::Locked)?;
-        let plain = key.open_update(&header, &old.ct)?;
-        let (_, plain) = Position::split(&plain).ok_or(KeyError::Locked)?;
-        let mut update = Update::decode(plain)?;
-        let index = update.index(&device);
-        update.after.retain(|(d, _)| *d != index);
-        if known > 0 {
-            update.after.push((index, known));
-        }
-        queue(replica, space, person, trust, &update)?;
-    }
-    Ok(())
 }

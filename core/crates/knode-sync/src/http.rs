@@ -425,7 +425,7 @@ impl Transport for HttpTransport {
             updates,
             cursor: text(&answer["cursor"], "a cursor")?,
             more: answer["more"].as_bool().unwrap_or(false),
-            gap: false,
+            ..Page::default()
         })
     }
 

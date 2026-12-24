@@ -118,7 +118,7 @@ fn split_extension(name: &str) -> (&str, &str) {
 }
 
 /// `name` with `suffix` before its extension, cut to 255 characters.
-fn fit(name: &str, suffix: &str) -> String {
+pub(crate) fn fit(name: &str, suffix: &str) -> String {
     let (stem, ext) = split_extension(name);
     let room = 255usize.saturating_sub(ext.chars().count() + suffix.chars().count());
     let stem: String = stem.chars().take(room).collect();

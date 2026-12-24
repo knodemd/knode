@@ -43,6 +43,7 @@
 #![warn(missing_docs)]
 
 mod bodies;
+mod copies;
 mod engine;
 mod error;
 mod files;
@@ -86,6 +87,9 @@ const WRITE_ATTEMPTS: usize = 100;
 
 /// How long a character diff of a new full text may take before a line diff is used instead.
 const DIFF_TIMEOUT_MS: f64 = 50.0;
+/// How many new lines a text may have for its edits to be told apart. With more, applying each one
+/// takes seconds, and the part that changed is written again as a whole.
+const DIFF_LINES: usize = 3_000;
 
 /// A change to a node's body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -797,23 +801,54 @@ fn apply_change(text: &LoroText, change: &BodyChange) -> Result<()> {
     }
 }
 
+/// How many lines of `new` are not in `old`.
+fn new_lines(old: &str, new: &str) -> usize {
+    let mut there: HashMap<&str, usize> = HashMap::new();
+    for line in old.lines() {
+        *there.entry(line).or_default() += 1;
+    }
+    let mut count = 0;
+    for line in new.lines() {
+        match there.get_mut(line) {
+            Some(left) if *left > 0 => *left -= 1,
+            _ => count += 1,
+        }
+    }
+    count
+}
+
 /// Turns `text` into `new` by the Loro operations of a character diff, or of a line diff when
-/// the character diff takes too long.
+/// the character diff takes too long. When that does too, as in a long note rewritten whole, the
+/// part between the first and the last difference is replaced.
 fn set_text(text: &LoroText, new: &str) -> Result<()> {
     if text.to_string() == new {
         return Ok(());
     }
-    let options = UpdateOptions {
+    let options = || UpdateOptions {
         timeout_ms: Some(DIFF_TIMEOUT_MS),
         use_refined_diff: true,
     };
-    if text.update(new, options).is_err() {
-        // What the character diff applied before it stopped is diffed again, by lines.
-        text.update_by_line(new, UpdateOptions::default())
-            .map_err(|e| Error::Loro(e.to_string()))?;
+    if new_lines(&text.to_string(), new) <= DIFF_LINES
+        && (text.update(new, options()).is_ok() || text.update_by_line(new, options()).is_ok())
+        && text.to_string() == new
+    {
+        return Ok(());
     }
-    if text.to_string() != new {
-        text.splice(0, text.len_unicode(), new)?;
-    }
+    // What a diff applied before it stopped stays, and the rest goes on from there.
+    let old = text.to_string();
+    let same = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+        a.zip(b).take_while(|(a, b)| a == b).count()
+    };
+    let (old_len, new_len) = (old.chars().count(), new.chars().count());
+    let start = same(&mut old.chars(), &mut new.chars());
+    let end = same(&mut old.chars().rev(), &mut new.chars().rev())
+        .min(old_len - start)
+        .min(new_len - start);
+    let middle: String = new
+        .chars()
+        .skip(start)
+        .take(new_len - start - end)
+        .collect();
+    text.splice(start, old_len - start - end, &middle)?;
     Ok(())
 }

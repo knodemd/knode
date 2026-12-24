@@ -856,6 +856,9 @@ fn write(
     keep_edits: bool,
     hook: &mut Hook<'_>,
 ) -> Result<(NodeId, Outcome)> {
+    if let Some(id) = note.id {
+        note.id = Some(space.id_to_import(&id)?);
+    }
     let existing = match (note.id, &note.file) {
         (Some(id), _) => find(space, &id.to_string())?,
         // A file on its own is found by its key, never by its name alone.

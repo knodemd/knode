@@ -1,18 +1,44 @@
 //! One thing seen two ways, as the tables show it and as the replicated state has it, and how
 //! pieces of other devices merge into that state.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
-use super::wire::{Held, MAX_CLOCK};
+use super::store::applied;
+use super::wire::{Held, MAX_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
+use crate::attachments::fit;
 use crate::space::{check_link_kind, check_name, check_title, clean_tags};
 use crate::{NodeId, Result, folder_kinds, link_kinds};
 
 /// Between the kind and the target of a link in the name of its member.
 pub(super) const LINK_SEPARATOR: char = '\u{1f}';
+
+/// Before the name and the hash of an attached file in the name of its member. No tag has it.
+const FILE: char = '\u{1f}';
+
+/// The member of a node for a file attached to it. Its value is the size and the media type.
+pub(super) fn file_member(name: &str, hash: &str) -> String {
+    format!("{FILE}{hash}{FILE}{name}")
+}
+
+/// The name and the hash of the file a member of a node is, or `None` for a tag.
+pub(super) fn file_of(member: &str) -> Option<(&str, &str)> {
+    let (hash, name) = member.strip_prefix(FILE)?.split_once(FILE)?;
+    Some((name, hash))
+}
+
+/// A ULID made of a time and a text, always the same.
+pub(super) fn ulid_of(ms: u64, text: &str) -> String {
+    let hash: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+    let random = hash[..16]
+        .iter()
+        .fold(0u128, |n, byte| n << 8 | u128::from(*byte));
+    ulid::Ulid::from_parts(ms, random).to_string()
+}
 
 /// The values and members of one thing.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -25,6 +51,43 @@ pub(super) struct Shown {
 impl Shown {
     pub fn text(&self, field: &str) -> Option<String> {
         self.fields.get(field)?.v.as_str().map(str::to_owned)
+    }
+
+    /// When it was last written, as far as its values say.
+    pub fn newest(&self) -> i64 {
+        let all = self.fields.values().chain(self.members.values());
+        all.map(|h| h.at).max().unwrap_or(0)
+    }
+
+    /// The files attached to a node, by the name each one has in the tables, with its member. A
+    /// note keeps every file that was attached to it: of several with the same name the first
+    /// keeps it, and the others get part of their hash in theirs, the same on every device.
+    pub fn files(&self) -> BTreeMap<String, String> {
+        let mut found: Vec<(&str, i64, &str, &String)> = self
+            .members
+            .iter()
+            .filter_map(|(m, held)| file_of(m).map(|(name, hash)| (name, held.at, hash, m)))
+            .collect();
+        found.sort_unstable();
+        let mut out = BTreeMap::new();
+        let mut late = Vec::new();
+        for (name, _, hash, member) in found {
+            if out.contains_key(name) {
+                late.push((name, hash, member));
+            } else {
+                out.insert(name.to_owned(), member.clone());
+            }
+        }
+        for (name, hash, member) in late {
+            for part in [8, 64] {
+                let other = fit(name, &format!(" ({})", hash.get(..part).unwrap_or(hash)));
+                if let btree_map::Entry::Vacant(free) = out.entry(other) {
+                    free.insert(member.clone());
+                    break;
+                }
+            }
+        }
+        out
     }
 }
 
@@ -127,15 +190,9 @@ pub(super) fn in_tables(
             ))?;
             let mut rows = stmt.query([id])?;
             while let Some(r) = rows.next()? {
-                let v = json!([
-                    r.get::<_, String>(1)?,
-                    r.get::<_, i64>(2)?,
-                    r.get::<_, String>(3)?
-                ]);
-                out.fields.insert(
-                    format!("a:{}", r.get::<_, String>(0)?),
-                    held(v, r.get(4)?, who(r, 5)?),
-                );
+                let member = file_member(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?);
+                let v = json!([r.get::<_, i64>(2)?, r.get::<_, String>(3)?]);
+                out.members.insert(member, held(v, r.get(4)?, who(r, 5)?));
             }
             let mut stmt = conn.prepare_cached("SELECT tag FROM tags WHERE node_id = ?1")?;
             let mut rows = stmt.query([id])?;
@@ -396,7 +453,12 @@ fn is_id(text: &str) -> bool {
 /// break a table is left out everywhere.
 fn valid(op: &Op) -> bool {
     match op {
-        Op::Body { node, clock, .. } => is_id(node) && *clock <= MAX_CLOCK,
+        Op::Body {
+            node,
+            clock,
+            edited,
+            ..
+        } => is_id(node) && *clock <= MAX_CLOCK && *edited <= MAX_CLOCK,
         Op::Member {
             entity,
             id,
@@ -408,8 +470,17 @@ fn valid(op: &Op) -> bool {
         } => {
             let member_ok = member.is_empty()
                 || match entity {
-                    Entity::Node => clean_tags(std::slice::from_ref(member))
-                        .is_ok_and(|tags| tags == [member.clone()]),
+                    Entity::Node => match file_of(member) {
+                        Some((name, hash)) => {
+                            let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+                            hash.len() == 64
+                                && hash.bytes().all(hex)
+                                && !name.is_empty()
+                                && name.chars().count() <= 255
+                        }
+                        None => clean_tags(std::slice::from_ref(member))
+                            .is_ok_and(|tags| tags == [member.clone()]),
+                    },
                     Entity::Link => member.split_once(LINK_SEPARATOR).is_some_and(|(k, to)| {
                         is_id(to)
                             && k != link_kinds::MENTIONS
@@ -456,10 +527,14 @@ fn valid(op: &Op) -> bool {
     }
 }
 
+/// Whether a node was erased for good: nothing about it comes back.
+pub(super) fn is_purged(conn: &Connection, id: &str) -> Result<bool> {
+    Ok(conn.prepare_cached(PURGED)?.exists([id])?)
+}
+
 impl Replica<'_> {
-    /// Whether a node was erased for good: nothing about it comes back.
     pub(super) fn is_purged(&self, id: &str) -> Result<bool> {
-        Ok(self.tx.prepare_cached(PURGED)?.exists([id])?)
+        is_purged(&self.tx, id)
     }
 
     /// Merges a piece. Returns what it changed, if anything.
@@ -474,7 +549,7 @@ impl Replica<'_> {
                 *device
             }
         };
-        let Some(device) = names.get(index as usize).filter(|d| is_id(d)) else {
+        let Some(device) = names.get(index as usize).filter(|d| is_device(d)) else {
             return Ok(None);
         };
         if !valid(op) {
@@ -504,7 +579,9 @@ impl Replica<'_> {
                          value = excluded.value, clock = excluded.clock, device = excluded.device
                      WHERE excluded.clock > clock OR (excluded.clock = clock AND
                          (SELECT device FROM sync_devices WHERE id = excluded.device)
-                         > (SELECT device FROM sync_devices WHERE id = sync_fields.device))",
+                         > (SELECT device FROM sync_devices WHERE id = sync_fields.device))
+                         OR (excluded.clock = clock AND excluded.device = device
+                             AND coalesce(excluded.value, '') > coalesce(value, ''))",
                     )?
                     .execute(params![
                         entity.as_str(),
@@ -546,10 +623,16 @@ impl Replica<'_> {
                     "INSERT INTO sync_members (entity, id, member, device, added, removed, value)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                      ON CONFLICT (entity, id, member, device) DO UPDATE SET
-                         value = CASE WHEN excluded.added > added THEN excluded.value ELSE value END,
+                         value = CASE
+                             WHEN excluded.added > added THEN excluded.value
+                             WHEN excluded.added = added AND added > 0
+                                 AND coalesce(excluded.value, '') > coalesce(value, '')
+                             THEN excluded.value ELSE value END,
                          added = max(added, excluded.added),
                          removed = max(removed, excluded.removed)
-                     WHERE excluded.added > added OR excluded.removed > removed",
+                     WHERE excluded.added > added OR excluded.removed > removed
+                         OR (excluded.added = added AND added > 0
+                             AND coalesce(excluded.value, '') > coalesce(value, ''))",
                 )?
                 .execute(params![
                     entity.as_str(),
@@ -563,39 +646,58 @@ impl Replica<'_> {
                 Ok((changed > 0).then(|| (*entity, id.clone())))
             }
             Op::Body {
-                node, clock, data, ..
+                node,
+                clock,
+                edited,
+                data,
+                ..
             } => {
-                self.clock = self.clock.max(*clock);
+                self.clock = self.clock.max(*clock).max(*edited);
                 if self.is_purged(node)? {
                     return Ok(None);
                 }
-                let current = self.doc(node)?;
-                let ours = current.as_ref().map(|(c, d, _)| (*c, d.as_str()));
-                let theirs = (*clock, device.as_str());
-                if ours.is_some_and(|ours| ours > theirs) {
-                    return Ok(None);
-                }
-                let doc = current
-                    .as_ref()
-                    .filter(|_| ours == Some(theirs))
-                    .map(|(_, _, doc)| doc.as_slice());
+                let current: Option<(u64, Vec<u8>)> = self
+                    .tx
+                    .prepare_cached(
+                        "SELECT edited, doc FROM sync_docs
+                         WHERE node_id = ?1 AND clock = ?2 AND device = ?3",
+                    )?
+                    .query_row(params![node, *clock as i64, row], |r| {
+                        Ok((r.get::<_, i64>(0)? as u64, r.get(1)?))
+                    })
+                    .optional()?;
+                let doc = current.as_ref().map(|(_, doc)| doc.as_slice());
                 // Bytes that are not Loro updates are left out, as every device does.
                 let Ok(merged) = bodies.merge(doc, data) else {
                     return Ok(None);
                 };
-                self.put_doc(node, *clock, row, &merged)?;
+                let Some(merged) = merged else {
+                    self.pending = true;
+                    return Ok(None);
+                };
+                let edited = current.map_or(*edited, |(before, _)| before.max(*edited));
+                self.tx
+                    .prepare_cached(
+                        "INSERT INTO sync_docs (node_id, clock, device, edited, doc)
+                         VALUES (?1, ?2, ?3, ?4, ?5)
+                         ON CONFLICT (node_id, clock, device) DO UPDATE SET
+                             edited = excluded.edited, doc = excluded.doc",
+                    )?
+                    .execute(params![node, *clock as i64, row, edited as i64, merged])?;
                 Ok(Some((Entity::Node, node.clone())))
             }
         }
     }
 
-    /// The document of a node's body: its clock, the device that started it and its bytes.
+    /// The document with the text of a node, the one edited last: its clock, the device that
+    /// started it and its bytes.
     pub(super) fn doc(&self, node: &str) -> Result<Option<(u64, String, Vec<u8>)>> {
         Ok(self
             .tx
             .prepare_cached(
                 "SELECT s.clock, d.device, s.doc FROM sync_docs s
-                 JOIN sync_devices d ON d.id = s.device WHERE s.node_id = ?1",
+                 JOIN sync_devices d ON d.id = s.device WHERE s.node_id = ?1
+                 ORDER BY s.edited DESC, s.clock DESC, d.device DESC LIMIT 1",
             )?
             .query_row([node], |row| {
                 Ok((row.get::<_, i64>(0)? as u64, row.get(1)?, row.get(2)?))
@@ -603,96 +705,91 @@ impl Replica<'_> {
             .optional()?)
     }
 
-    pub(super) fn put_doc(&self, node: &str, clock: u64, device: i64, doc: &[u8]) -> Result<()> {
-        self.tx
-            .prepare_cached(
-                "INSERT INTO sync_docs (node_id, clock, device, doc) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT (node_id) DO UPDATE SET
-                     clock = excluded.clock, device = excluded.device, doc = excluded.doc",
-            )?
-            .execute(params![node, clock as i64, device, doc])?;
-        Ok(())
-    }
-
     /// Every piece of the state, to start a new device or one that was away for long.
-    pub fn snapshot(&mut self) -> Result<Update> {
-        let mut update = Update::default();
-        for (device, seq) in self.applied()? {
-            let index = update.index(&device);
-            update.covers.push((index, seq));
-        }
-        let mut ops: BTreeMap<(Entity, String), Vec<Op>> = BTreeMap::new();
-        {
-            let mut stmt = self.tx.prepare(
-                "SELECT f.entity, f.id, f.field, f.value, f.clock, d.device
-                 FROM sync_fields f JOIN sync_devices d ON d.id = f.device",
-            )?;
-            let mut rows = stmt.query([])?;
-            while let Some(r) = rows.next()? {
-                let Some(entity) = Entity::parse(&r.get::<_, String>(0)?) else {
-                    continue;
-                };
-                let id: String = r.get(1)?;
-                ops.entry((entity, id.clone()))
-                    .or_default()
-                    .push(Op::Field {
-                        entity,
-                        id,
-                        field: r.get(2)?,
-                        value: r.get(3)?,
-                        clock: r.get::<_, i64>(4)? as u64,
-                        device: update.index(&r.get::<_, String>(5)?),
-                    });
-            }
-            let mut stmt = self.tx.prepare(
-                "SELECT m.entity, m.id, m.member, m.added, m.removed, m.value, d.device
-                 FROM sync_members m JOIN sync_devices d ON d.id = m.device",
-            )?;
-            let mut rows = stmt.query([])?;
-            while let Some(r) = rows.next()? {
-                let Some(entity) = Entity::parse(&r.get::<_, String>(0)?) else {
-                    continue;
-                };
-                let id: String = r.get(1)?;
-                ops.entry((entity, id.clone()))
-                    .or_default()
-                    .push(Op::Member {
-                        entity,
-                        id,
-                        member: r.get(2)?,
-                        added: r.get::<_, i64>(3)? as u64,
-                        removed: r.get::<_, i64>(4)? as u64,
-                        value: r.get(5)?,
-                        device: update.index(&r.get::<_, String>(6)?),
-                    });
-            }
-            let mut stmt = self.tx.prepare(
-                "SELECT s.node_id, s.clock, s.doc, d.device
-                 FROM sync_docs s JOIN sync_devices d ON d.id = s.device",
-            )?;
-            let mut rows = stmt.query([])?;
-            while let Some(r) = rows.next()? {
-                let node: String = r.get(0)?;
-                ops.entry((Entity::Node, node.clone()))
-                    .or_default()
-                    .push(Op::Body {
-                        node,
-                        clock: r.get::<_, i64>(1)? as u64,
-                        data: r.get(2)?,
-                        device: update.index(&r.get::<_, String>(3)?),
-                    });
-            }
-        }
-        update.groups.push(super::Group {
-            uid: String::new(),
-            at: 0,
-            by: Who::knode(),
-            action: String::new(),
-            subject: String::new(),
-            undoes: String::new(),
-            detail: String::new(),
-            ops: ops.into_values().flatten().collect(),
-        });
-        Ok(update)
+    pub fn snapshot(&self) -> Result<Update> {
+        snapshot(&self.tx)
     }
+}
+
+/// Every piece of the replicated state, and which updates of each device are in it.
+pub(super) fn snapshot(conn: &Connection) -> Result<Update> {
+    let mut update = Update::default();
+    for (device, seq) in applied(conn)? {
+        let index = update.index(&device);
+        update.covers.push((index, seq));
+    }
+    let mut ops: BTreeMap<(Entity, String), Vec<Op>> = BTreeMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT f.entity, f.id, f.field, f.value, f.clock, d.device
+             FROM sync_fields f JOIN sync_devices d ON d.id = f.device",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(entity) = Entity::parse(&r.get::<_, String>(0)?) else {
+                continue;
+            };
+            let id: String = r.get(1)?;
+            ops.entry((entity, id.clone()))
+                .or_default()
+                .push(Op::Field {
+                    entity,
+                    id,
+                    field: r.get(2)?,
+                    value: r.get(3)?,
+                    clock: r.get::<_, i64>(4)? as u64,
+                    device: update.index(&r.get::<_, String>(5)?),
+                });
+        }
+        let mut stmt = conn.prepare(
+            "SELECT m.entity, m.id, m.member, m.added, m.removed, m.value, d.device
+             FROM sync_members m JOIN sync_devices d ON d.id = m.device",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(entity) = Entity::parse(&r.get::<_, String>(0)?) else {
+                continue;
+            };
+            let id: String = r.get(1)?;
+            ops.entry((entity, id.clone()))
+                .or_default()
+                .push(Op::Member {
+                    entity,
+                    id,
+                    member: r.get(2)?,
+                    added: r.get::<_, i64>(3)? as u64,
+                    removed: r.get::<_, i64>(4)? as u64,
+                    value: r.get(5)?,
+                    device: update.index(&r.get::<_, String>(6)?),
+                });
+        }
+        let mut stmt = conn.prepare(
+            "SELECT s.node_id, s.clock, s.doc, d.device, s.edited
+             FROM sync_docs s JOIN sync_devices d ON d.id = s.device",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            let node: String = r.get(0)?;
+            ops.entry((Entity::Node, node.clone()))
+                .or_default()
+                .push(Op::Body {
+                    node,
+                    clock: r.get::<_, i64>(1)? as u64,
+                    edited: r.get::<_, i64>(4)? as u64,
+                    data: r.get(2)?,
+                    device: update.index(&r.get::<_, String>(3)?),
+                });
+        }
+    }
+    update.groups.push(super::Group {
+        uid: String::new(),
+        at: 0,
+        by: Who::knode(),
+        action: String::new(),
+        subject: String::new(),
+        undoes: String::new(),
+        detail: String::new(),
+        ops: ops.into_values().flatten().collect(),
+    });
+    Ok(update)
 }

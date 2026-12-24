@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
-pub use wire::{Entity, Group, Op, Update, Who};
+pub use wire::{Entity, Group, Op, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
 use crate::{Error, Manifest, NodeId, Result, Space, Timestamp, setting_keys};
@@ -36,8 +36,12 @@ pub trait Bodies {
     /// Changes a document, or starts one, so its text is `text`. Returns the document and the
     /// changes to send, or `None` when the text is already that.
     fn edit(&mut self, doc: Option<&[u8]>, text: &str) -> Result<Option<(Vec<u8>, Vec<u8>)>>;
-    /// Merges changes made elsewhere into a document.
-    fn merge(&mut self, doc: Option<&[u8]>, changes: &[u8]) -> Result<Vec<u8>>;
+    /// Starts a document whose text is `text`, always the same one for the same `seed` and text:
+    /// two devices that had a copy of a note make one document, not two.
+    fn start(&mut self, seed: &str, text: &str) -> Result<Vec<u8>>;
+    /// Merges changes made elsewhere into a document. `None` when they build on changes that are
+    /// not in it: they must wait for those.
+    fn merge(&mut self, doc: Option<&[u8]>, changes: &[u8]) -> Result<Option<Vec<u8>>>;
     /// The text of a document.
     fn text(&mut self, doc: &[u8]) -> Result<String>;
 }
@@ -48,11 +52,12 @@ const SHARED_SETTINGS: &[&str] = &[setting_keys::SPACE_ICON, setting_keys::CAPTU
 /// Names in `sync_state`.
 mod keys {
     pub const DEVICE: &str = "device";
-    pub const FORMER: &str = "former_devices";
     pub const CLOCK: &str = "clock";
     pub const SEQ: &str = "seq";
-    /// Present until the content the space had before sync has been captured.
-    pub const BASE: &str = "base";
+    /// Present on the device that added the space to the carrier.
+    pub const FOUNDER: &str = "founder";
+    /// A name that came from another device and is not in the manifest yet.
+    pub const RENAME: &str = "rename";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -63,10 +68,16 @@ pub struct Replica<'a> {
     name: String,
     renamed: Option<String>,
     device: String,
-    me: i64,
     clock: u64,
+    /// Whether content from before sync is still to be captured.
     base: bool,
     captured: bool,
+    /// An operation built on changes that are not here.
+    pending: bool,
+    /// Whether an update of this device took a number.
+    numbered: bool,
+    /// Nodes whose files may go by other names now.
+    renamed_files: BTreeSet<String>,
     /// Whose links may point elsewhere now.
     stale: Stale,
     /// Deleted nodes put back here since the last capture.
@@ -90,10 +101,15 @@ impl Space {
         store::get(&self.conn, keys::DEVICE)
     }
 
-    /// Starts noting what changes, as `device`. The content the space has now is captured by
-    /// the first [`Replica::capture`].
-    pub fn enable_sync(&mut self, device: &str) -> Result<()> {
-        let device = NodeId::parse(device)?.to_string();
+    /// Starts noting what changes, as `device`, an id nothing else ever used. The content the
+    /// space has now goes in with [`Replica::capture_base`]. `founder` is whether the carrier did
+    /// not have the space: of two values nobody dated, that of the founder stays.
+    pub fn enable_sync(&mut self, device: &str, founder: bool) -> Result<()> {
+        if !is_device(device) {
+            return Err(Error::Invalid(format!(
+                "{device} is not the id of a device"
+            )));
+        }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -102,43 +118,87 @@ impl Space {
                 "sync is already set up for this space".into(),
             ));
         }
-        store::set(&tx, keys::DEVICE, Some(&device))?;
-        store::set(&tx, keys::BASE, Some("1"))?;
+        store::set(&tx, keys::DEVICE, Some(device))?;
+        store::set(&tx, keys::FOUNDER, founder.then_some("1"))?;
+        tx.execute_batch(include_str!("../sql/sync-triggers.sql"))?;
+        tx.execute_batch(
+            "INSERT INTO sync_base (entity, id) VALUES ('space', '');
+             INSERT INTO sync_base (entity, id) SELECT 'setting', key FROM settings;
+             INSERT INTO sync_base (entity, id) SELECT 'link_kind', kind FROM link_kinds;
+             INSERT INTO sync_base (entity, id) SELECT 'folder', id FROM folders;
+             INSERT INTO sync_base (entity, id) SELECT 'node', id FROM nodes ORDER BY seq;
+             INSERT INTO sync_base (entity, id)
+                 SELECT DISTINCT 'link', source_id FROM links WHERE kind <> 'mentions';
+             INSERT INTO sync_base (entity, id) SELECT 'view', id FROM views;",
+        )?;
+        store::mark_seen(&tx)?;
         tx.commit()?;
         Ok(())
     }
 
-    /// Forgets everything about sync. The content of the space stays as it is.
+    /// Forgets everything about sync but the nodes that were erased for good. The content of the
+    /// space stays as it is.
     pub fn disable_sync(&mut self) -> Result<()> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in [
-            "sync_state",
-            "sync_dirty",
-            "sync_fields",
-            "sync_members",
-            "sync_docs",
-            "sync_changes",
-            "sync_outbox",
-            "sync_inbox",
-            "sync_blobs",
-            "sync_devices",
-        ] {
-            tx.execute(&format!("DELETE FROM {table}"), [])?;
+        let triggers: Vec<String> = {
+            let mut stmt = tx.prepare(
+                "SELECT name FROM sqlite_schema WHERE type = 'trigger' AND substr(name, 1, 5) = 'sync_'",
+            )?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for name in triggers {
+            tx.execute_batch(&format!("DROP TRIGGER \"{name}\""))?;
         }
+        tx.execute_batch(
+            "DELETE FROM sync_state;
+             DELETE FROM sync_dirty;
+             DELETE FROM sync_base;
+             DELETE FROM sync_fields WHERE NOT (entity = 'node' AND field = 'purged');
+             DELETE FROM sync_members;
+             DELETE FROM sync_docs;
+             DELETE FROM sync_changes;
+             DELETE FROM sync_outbox;
+             DELETE FROM sync_inbox;
+             DELETE FROM sync_blobs;
+             UPDATE sync_devices SET applied = 0;
+             DELETE FROM sync_devices WHERE id NOT IN (SELECT device FROM sync_fields);",
+        )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// The id to import a node under: `id`, or when that node was erased for good on every device
+    /// another one, always the same. What was erased never comes back under its own id: the other
+    /// devices would not take it.
+    pub fn id_to_import(&self, id: &NodeId) -> Result<NodeId> {
+        let mut id = *id;
+        while state::is_purged(&self.conn, &id.to_string())? {
+            id = NodeId::parse(&state::ulid_of(
+                id.created_at().0.max(0) as u64,
+                &id.to_string(),
+            ))?;
+        }
+        Ok(id)
     }
 
     /// Whether something changed here since the last capture.
     pub fn has_local_changes(&self) -> Result<bool> {
         Ok(self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM sync_dirty)
-                 OR EXISTS (SELECT 1 FROM sync_state WHERE key = 'base')",
+                 OR EXISTS (SELECT 1 FROM sync_base)",
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Whether something changed here since the last capture, besides what the space had before
+    /// sync.
+    pub fn has_changes_since_capture(&self) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM sync_dirty)";
+        Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
     }
 
     /// Works on the replicated state in one transaction: if `work` fails, nothing is written.
@@ -146,6 +206,10 @@ impl Space {
         &mut self,
         work: impl FnOnce(&mut Replica<'_>) -> std::result::Result<T, E>,
     ) -> std::result::Result<T, E> {
+        if let Some(name) = store::get(&self.conn, keys::RENAME)? {
+            // Stopped between writing the name and the manifest.
+            self.take_name(&name)?;
+        }
         let name = Manifest::read(self.path())?.name;
         let tx = self
             .conn
@@ -159,9 +223,20 @@ impl Space {
             let _ = std::fs::remove_dir_all(self.loro_dir(&node));
         }
         if let Some(name) = done.renamed {
-            self.rename(&name)?;
+            self.take_name(&name)?;
         }
         Ok(out)
+    }
+
+    fn take_name(&mut self, name: &str) -> Result<()> {
+        self.rename(name)?;
+        store::set(&self.conn, keys::RENAME, None)
+    }
+
+    /// The whole replicated state, read while others go on writing.
+    pub fn sync_snapshot(&mut self) -> Result<Update> {
+        let tx = self.conn.transaction()?;
+        state::snapshot(&tx)
     }
 }
 
@@ -176,15 +251,17 @@ impl<'a> Replica<'a> {
         let device = store::get(&tx, keys::DEVICE)?
             .ok_or_else(|| Error::Invalid("sync is not set up for this space".into()))?;
         let clock = store::number(&tx, keys::CLOCK)?;
-        let base = store::get(&tx, keys::BASE)?.is_some();
+        let base = tx.query_row("SELECT EXISTS (SELECT 1 FROM sync_base)", [], |r| r.get(0))?;
         let mut replica = Replica {
             tx,
             name,
             renamed: None,
-            me: 0,
             clock,
             base,
             captured: false,
+            pending: false,
+            numbered: false,
+            renamed_files: BTreeSet::new(),
             stale: Stale::default(),
             revived: BTreeSet::new(),
             purged_blobs: Vec::new(),
@@ -192,17 +269,23 @@ impl<'a> Replica<'a> {
             devices: BTreeMap::new(),
             device: String::new(),
         };
-        replica.me = replica.device_row(&device)?;
+        replica.device_row(&device)?;
         replica.device = device;
         Ok(replica)
     }
 
     fn finish(mut self) -> Result<Done> {
         // What applying wrote is already in the replicated state: it is not a change to send.
+        for node in std::mem::take(&mut self.renamed_files) {
+            self.refile(&node)?;
+        }
         if self.captured {
-            self.take_dirty()?;
+            self.clear_dirty()?;
         }
         self.refresh_links()?;
+        if self.renamed.is_some() {
+            store::set(&self.tx, keys::RENAME, self.renamed.as_deref())?;
+        }
         store::set(&self.tx, keys::CLOCK, Some(&self.clock.to_string()))?;
         self.tx.commit()?;
         Ok(Done {
@@ -217,8 +300,14 @@ impl<'a> Replica<'a> {
         &self.device
     }
 
-    /// Whether the content the space had before sync is still to be captured. Updates applied
-    /// before that are merged with it by the next [`capture`](Self::capture).
+    /// Whether this device took a number for an update in this transaction.
+    pub fn is_numbered(&self) -> bool {
+        self.numbered
+    }
+
+    /// Whether content the space had before sync is still to be captured, by
+    /// [`capture_base`](Self::capture_base). What others wrote of the same things waits in the
+    /// state until then.
     pub fn is_base_pending(&self) -> bool {
         self.base
     }
@@ -247,38 +336,64 @@ impl<'a> Replica<'a> {
         Ok(row)
     }
 
-    /// Takes the notes the triggers left, keeping what they say about links.
-    fn take_dirty(&mut self) -> Result<BTreeSet<(Entity, String)>> {
-        let mut dirty = BTreeSet::new();
-        {
-            let mut stmt = self
+    /// Whether a thing the space had before sync is still to be captured.
+    fn in_base(&self, entity: Entity, id: &str) -> Result<bool> {
+        Ok(self.base
+            && self
                 .tx
-                .prepare_cached("SELECT entity, id FROM sync_dirty")?;
-            let mut rows = stmt.query([])?;
-            while let Some(row) = rows.next()? {
-                let (entity, id): (String, String) = (row.get(0)?, row.get(1)?);
-                match entity.as_str() {
-                    "name" => {
-                        self.stale.names.insert(id);
-                    }
-                    "key" => {
-                        self.stale.keys.insert(id);
-                    }
-                    "path" => {
-                        self.stale.paths.insert(id);
-                    }
-                    _ => {
-                        if let Some(entity) = Entity::parse(&entity) {
-                            if entity == Entity::Node {
-                                self.stale.nodes.insert(id.clone());
-                            }
-                            dirty.insert((entity, id));
+                .prepare_cached("SELECT 1 FROM sync_base WHERE entity = ?1 AND id = ?2")?
+                .exists([entity.as_str(), id])?)
+    }
+
+    fn leave_base(&self, entity: Entity, id: &str) -> Result<()> {
+        self.tx
+            .prepare_cached("DELETE FROM sync_base WHERE entity = ?1 AND id = ?2")?
+            .execute([entity.as_str(), id])?;
+        Ok(())
+    }
+
+    /// Takes some of the notes the triggers left: the ones `filter` allows, at most `limit`.
+    /// What they say about links is kept apart.
+    fn take_dirty(&mut self, filter: &str, limit: usize) -> Result<Vec<(Entity, String)>> {
+        let rows: Vec<(String, String)> = {
+            let mut stmt = self.tx.prepare_cached(&format!(
+                "SELECT entity, id FROM sync_dirty WHERE {filter} LIMIT ?1"
+            ))?;
+            let rows = stmt.query_map([limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut dirty = Vec::new();
+        for (entity, id) in rows {
+            self.tx
+                .prepare_cached("DELETE FROM sync_dirty WHERE entity = ?1 AND id = ?2")?
+                .execute([&entity, &id])?;
+            match entity.as_str() {
+                "name" => {
+                    self.stale.names.insert(id);
+                }
+                "key" => {
+                    self.stale.keys.insert(id);
+                }
+                "path" => {
+                    self.stale.paths.insert(id);
+                }
+                _ => {
+                    if let Some(entity) = Entity::parse(&entity) {
+                        if entity == Entity::Node {
+                            self.stale.nodes.insert(id.clone());
                         }
+                        dirty.push((entity, id));
                     }
                 }
             }
         }
-        self.tx.execute("DELETE FROM sync_dirty", [])?;
         Ok(dirty)
+    }
+
+    /// Drops the notes of what applying wrote: it is in the state already.
+    fn clear_dirty(&mut self) -> Result<()> {
+        self.take_dirty("entity IN ('node', 'name', 'key', 'path')", usize::MAX >> 1)?;
+        self.tx.execute("DELETE FROM sync_dirty", [])?;
+        Ok(())
     }
 }

@@ -3,7 +3,7 @@
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{Replica, keys};
-use crate::{NodeId, Result, Space};
+use crate::{Error, Result, Space};
 
 /// A sealed update of this device, ready to send as it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +52,46 @@ pub(super) fn set(conn: &Connection, key: &str, value: Option<&str>) -> Result<(
     Ok(())
 }
 
+/// Everything in the change log up to now is captured, or came from another device.
+pub(super) fn mark_seen(conn: &Connection) -> Result<()> {
+    for (key, table, column) in [
+        (keys::CHANGE, "changes", "id"),
+        (keys::HISTORY, "history", "seq"),
+    ] {
+        let last: i64 = conn.query_row(
+            &format!("SELECT coalesce(max({column}), 0) FROM {table}"),
+            [],
+            |r| r.get(0),
+        )?;
+        // The newest rows may have been removed since, by a run of edits that became one.
+        let last = last.max(number(conn, key)? as i64);
+        set(conn, key, Some(&last.to_string()))?;
+    }
+    Ok(())
+}
+
+fn outbox(conn: &Connection, limit: usize) -> Result<Vec<Outgoing>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT seq, epoch, ct, signature FROM sync_outbox ORDER BY seq LIMIT ?1",
+    )?;
+    let rows = stmt.query_map([limit as i64], |row| {
+        Ok(Outgoing {
+            seq: row.get::<_, i64>(0)? as u64,
+            epoch: row.get(1)?,
+            ct: row.get(2)?,
+            signature: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+pub(super) fn applied(conn: &Connection) -> Result<Vec<(String, u64)>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT device, applied FROM sync_devices WHERE applied > 0")?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 impl Space {
     /// A value the sync engine keeps in the space.
     pub fn sync_value(&self, key: &str) -> Result<Option<String>> {
@@ -65,18 +105,12 @@ impl Space {
 
     /// The sealed updates no carrier has taken yet, oldest first.
     pub fn sync_outbox(&self, limit: usize) -> Result<Vec<Outgoing>> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT seq, epoch, ct, signature FROM sync_outbox ORDER BY seq LIMIT ?1",
-        )?;
-        let rows = stmt.query_map([limit as i64], |row| {
-            Ok(Outgoing {
-                seq: row.get::<_, i64>(0)? as u64,
-                epoch: row.get(1)?,
-                ct: row.get(2)?,
-                signature: row.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        outbox(&self.conn, limit)
+    }
+
+    /// The last update applied of each device, this one included.
+    pub fn sync_applied(&self) -> Result<Vec<(String, u64)>> {
+        applied(&self.conn)
     }
 
     /// How many updates wait to be sent, and how many of other devices wait for one that has
@@ -87,6 +121,15 @@ impl Space {
             [],
             |row| Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64)),
         )?)
+    }
+
+    /// How many updates of each device wait for one that has not arrived.
+    pub fn sync_waiting_of(&self) -> Result<Vec<(String, u64)>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT device, count(*) FROM sync_inbox GROUP BY device")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The blobs with a file here that no carrier is known to have.
@@ -145,11 +188,7 @@ impl Replica<'_> {
 
     /// The last update applied of each device, this one included.
     pub fn applied(&self) -> Result<Vec<(String, u64)>> {
-        let mut stmt = self
-            .tx
-            .prepare_cached("SELECT device, applied FROM sync_devices WHERE applied > 0")?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        applied(&self.tx)
     }
 
     /// The last update applied of one device.
@@ -180,6 +219,7 @@ impl Replica<'_> {
     pub fn next_seq(&mut self) -> Result<u64> {
         let seq = number(&self.tx, keys::SEQ)? + 1;
         set(&self.tx, keys::SEQ, Some(&seq.to_string()))?;
+        self.numbered = true;
         self.set_applied(&self.device.clone(), seq)?;
         Ok(seq)
     }
@@ -200,43 +240,52 @@ impl Replica<'_> {
         Ok(())
     }
 
-    /// Every update not sent yet, taken out of the queue.
-    pub fn take_outbox(&mut self) -> Result<Vec<Outgoing>> {
-        let out = {
-            let mut stmt = self
-                .tx
-                .prepare("SELECT seq, epoch, ct, signature FROM sync_outbox ORDER BY seq")?;
-            let rows = stmt.query_map([], |row| {
-                Ok(Outgoing {
-                    seq: row.get::<_, i64>(0)? as u64,
-                    epoch: row.get(1)?,
-                    ct: row.get(2)?,
-                    signature: row.get(3)?,
-                })
-            })?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        self.tx.execute("DELETE FROM sync_outbox", [])?;
-        Ok(out)
+    /// The updates not sent yet, oldest first.
+    pub fn outbox(&self) -> Result<Vec<Outgoing>> {
+        outbox(&self.tx, usize::MAX >> 1)
     }
 
-    /// Goes on as a new device: someone else wrote as this one, as happens when the space was
-    /// put back from an old copy. `written` is the last update of the old id in the space.
-    pub fn become_device(&mut self, device: &str, written: u64) -> Result<()> {
-        let device = NodeId::parse(device)?.to_string();
-        let old = self.device.clone();
+    /// The last update of this device a carrier has taken.
+    pub fn last_sent(&self) -> Result<u64> {
+        let waiting: i64 = self
+            .tx
+            .query_row("SELECT count(*) FROM sync_outbox", [], |r| r.get(0))?;
+        Ok(self
+            .applied_of(&self.device)?
+            .saturating_sub(waiting as u64))
+    }
+
+    /// Goes on as a new device: another copy of the space may write as this one. `sent` is the
+    /// last update of the old id that is in the space and in the carrier. The updates that were
+    /// queued are dropped, for the caller to queue again: the changes `again`, by their number
+    /// here, get their name from the new id, and the rest keep the one others know them by.
+    pub fn become_device(&mut self, device: &str, sent: u64, again: &[i64]) -> Result<()> {
+        if !super::is_device(device) {
+            return Err(Error::Invalid(format!(
+                "{device} is not the id of a device"
+            )));
+        }
+        let old = std::mem::replace(&mut self.device, device.to_owned());
+        self.tx.execute("DELETE FROM sync_outbox", [])?;
         self.tx.execute(
             "UPDATE sync_devices SET applied = ?2 WHERE device = ?1",
-            params![old, written as i64],
+            params![old, sent as i64],
         )?;
-        let mut former = get(&self.tx, keys::FORMER)?.unwrap_or_default();
-        former.push_str(&old);
-        former.push(' ');
-        set(&self.tx, keys::FORMER, Some(&former))?;
-        set(&self.tx, keys::DEVICE, Some(&device))?;
+        self.tx.execute(
+            "INSERT OR IGNORE INTO sync_changes (uid, change_id)
+             SELECT ?1 || ':' || id, id FROM changes
+             WHERE id <= ?2 AND id NOT IN (SELECT change_id FROM sync_changes)",
+            params![old, number(&self.tx, keys::CHANGE)? as i64],
+        )?;
+        for change in again {
+            self.tx.execute(
+                "DELETE FROM sync_changes WHERE uid = ?1",
+                [format!("{old}:{change}")],
+            )?;
+        }
+        set(&self.tx, keys::DEVICE, Some(device))?;
         set(&self.tx, keys::SEQ, Some("0"))?;
-        self.me = self.device_row(&device)?;
-        self.device = device;
+        self.device_row(device)?;
         Ok(())
     }
 

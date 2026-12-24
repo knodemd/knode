@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use knode_format::replica::Update;
+use knode_format::replica::{Replica, Update};
 use knode_format::{
     FolderSpec, GroupSpec, LinkKindSpec, NewNode, NodeId, NodeUpdate, PositionSpec, Properties,
     Provenance, Space,
@@ -360,7 +360,7 @@ impl Device {
         let mut space =
             Space::create_with_id(dir.join(format!("{name}.knode")), "Garden", id).unwrap();
         let device = Ulid::generate().to_string();
-        space.enable_sync(&device).unwrap();
+        space.enable_sync(&device, false).unwrap();
         Device {
             space,
             bodies: LoroBodies::default(),
@@ -371,12 +371,28 @@ impl Device {
         }
     }
 
+    /// What the space had before sync: its name and kinds of links.
+    fn capture_base(&mut self) {
+        self.keep(|replica, bodies| {
+            let (update, more) = replica.capture_base(None, bodies)?;
+            assert!(!more);
+            Ok(update)
+        });
+    }
+
     fn capture(&mut self) {
+        self.keep(|replica, bodies| replica.capture(bodies));
+    }
+
+    fn keep(
+        &mut self,
+        capture: impl FnOnce(&mut Replica<'_>, &mut LoroBodies) -> knode_format::Result<Update>,
+    ) {
         let bodies = &mut self.bodies;
         let update = self
             .space
             .replicate(|replica| -> knode_format::Result<_> {
-                let update = replica.capture(bodies)?;
+                let update = capture(replica, bodies)?;
                 if !update.is_empty() {
                     replica.next_seq()?;
                 }
@@ -431,7 +447,7 @@ fn deliver(devices: &mut [Device], to: usize) {
                         r.capture(bodies)?.is_empty(),
                         "nothing new was written here"
                     );
-                    r.apply(&update, bodies)?;
+                    assert!(r.apply(&update, bodies)?);
                     r.set_applied(&id, seq)
                 })
                 .unwrap();
@@ -446,6 +462,9 @@ fn run(seed: u64, count: usize, steps: usize) {
     let mut devices: Vec<Device> = (0..count)
         .map(|n| Device::new(dir.path(), &format!("Ada{n}"), &id))
         .collect();
+    for device in &mut devices {
+        device.capture_base();
+    }
     let mut delivered = vec![vec![0; count]; count];
     for _ in 0..steps {
         let who = dice.roll(count);
@@ -512,18 +531,21 @@ fn run(seed: u64, count: usize, steps: usize) {
     // A device that starts from a snapshot is the same as one that saw every update.
     let bytes = devices[0]
         .space
-        .replicate(|r| -> knode_format::Result<_> { r.snapshot()?.encode() })
+        .sync_snapshot()
+        .and_then(|s| s.encode())
         .unwrap();
     let mut late = Device::new(dir.path(), "Late", &id);
     let bodies = &mut late.bodies;
     let snapshot = Update::decode(&bytes).unwrap();
     late.space
         .replicate(|r| -> knode_format::Result<_> {
-            r.apply(&snapshot, bodies)?;
+            assert!(r.capture(bodies)?.is_empty());
+            assert!(r.apply(&snapshot, bodies)?);
             assert!(r.capture(bodies)?.is_empty());
             Ok(())
         })
         .unwrap();
+    late.capture_base();
     same(
         seed,
         "a device from the snapshot",

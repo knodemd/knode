@@ -11,6 +11,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use crypto_box::aead::OsRng;
 use crypto_box::aead::rand_core::RngCore;
+use curve25519_dalek::montgomery::MontgomeryPoint;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
@@ -267,6 +268,12 @@ fn signed(mut header: Vec<u8>, ct: &[u8]) -> Vec<u8> {
     header
 }
 
+/// Whether a box key is one that keeps a secret: the few of small order make every shared secret
+/// zeros, so anyone could open what is sealed to them.
+pub(crate) fn is_box_key(key: &[u8; 32]) -> bool {
+    MontgomeryPoint(*key).mul_clamped([1; 32]).to_bytes() != [0; 32]
+}
+
 pub(crate) fn verify(sign_key: &[u8; 32], message: &[u8], signature: &[u8]) -> Result<()> {
     let key = VerifyingKey::from_bytes(sign_key).map_err(|_| KeyError::Key)?;
     let signature = Signature::from_slice(signature).map_err(|_| KeyError::Signature)?;
@@ -301,6 +308,9 @@ impl SpaceKey {
 
     /// Seals the key to the person with this public key. Nobody can tell who sealed it.
     pub fn wrap(&self, box_key: &[u8; 32]) -> Result<Vec<u8>> {
+        if !is_box_key(box_key) {
+            return Err(KeyError::Key);
+        }
         crypto_box::PublicKey::from_bytes(*box_key)
             .seal(&mut OsRng, self.0.as_ref())
             .map_err(|_| KeyError::Key)
