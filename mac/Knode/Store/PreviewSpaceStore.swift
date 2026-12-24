@@ -85,7 +85,7 @@ public actor PreviewSpaceStore: SpaceStore {
         return node
     }
 
-    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node {
+    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?, over base: String?) async throws -> Node {
         var node = try await self.node(id, in: space)
         let before = node
         if let title { node.title = title }

@@ -63,6 +63,7 @@ struct MarkdownSourceEditor: NSViewRepresentable {
         textView.textStorage?.delegate = highlighter
         // Setting the text styles all of it, through the highlighter.
         textView.string = editor.body
+        context.coordinator.shown = editor.body
         textView.setAccessibilityLabel("Markdown")
         context.coordinator.textView = textView
         return scroll
@@ -87,6 +88,8 @@ struct MarkdownSourceEditor: NSViewRepresentable {
         /// The edit the text view is about to make.
         private var change: (range: NSRange, replacement: String)?
         private var patching = false
+        /// The text in the view, as it was before the next edit.
+        var shown = ""
 
         static var attributes: [NSAttributedString.Key: Any] {
             MarkdownStyle.base
@@ -107,7 +110,11 @@ struct MarkdownSourceEditor: NSViewRepresentable {
             self.change = nil
             editor.isComposing = textView.hasMarkedText()
             if !editor.isComposing, let storage = textView.textStorage { highlighter.finishComposing(storage) }
-            editor.viewDidEdit(text: textView.string, range: change?.range, replacement: change?.replacement)
+            let before = shown
+            shown = textView.string
+            editor.viewDidEdit(text: shown, range: change?.range, replacement: change?.replacement, before: before)
+            // What others wrote and the view did not show yet.
+            show(editor.body)
         }
 
         /// Shows `text`, patching only what differs and moving the selection with it. Waits while
@@ -123,6 +130,7 @@ struct MarkdownSourceEditor: NSViewRepresentable {
                 storage.replaceCharacters(in: patch.range, with: NSAttributedString(string: patch.replacement, attributes: Self.attributes))
             }
             storage.endEditing()
+            shown = textView.string
             textView.selectedRanges = selection.map { NSValue(range: $0) }
             // The undo stack holds ranges of the text before: the person's own edits are undone
             // through the history instead.

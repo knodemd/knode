@@ -1175,7 +1175,7 @@ final class AppModel {
             // The app's own saves come back as changes too: those are already shown.
             guard self.editor === editor, !editor.hasUnsavedChanges, node.updatedAt > editor.updatedAt else { return }
             let reopened = await makeEditor(node, in: change.space)
-            guard self.editor === editor else { return }
+            guard self.editor === editor, !editor.hasUnsavedChanges else { return }
             self.editor = reopened
         } catch SpaceStoreError.nodeNotFound {
             if self.editor === editor { self.editor = nil }

@@ -116,11 +116,12 @@ public actor ServiceSpaceStore: CoeditingStore {
     }
 
     /// A blank title leaves the title as it is: every node has one.
-    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node {
+    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?, over base: String?) async throws -> Node {
         let path = try path(space)
         var params: [String: JSONValue] = ["space": .string(path), "id": .string(id), "by": author]
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { params["title"] = .string(title) }
         if let body { params["body"] = .string(body) }
+        if let base { params["base"] = .string(base) }
         return remember(try await call("node.update", params, as: WireNode.self, node: id))
     }
 

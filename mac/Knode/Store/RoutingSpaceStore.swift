@@ -82,8 +82,8 @@ public actor RoutingSpaceStore: SpaceStore {
         try await route(space, retry: false) { store in try await store.createNode(in: space, title: title, body: body) }
     }
 
-    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?) async throws -> Node {
-        try await route(space) { store in try await store.updateNode(id, in: space, title: title, body: body) }
+    public func updateNode(_ id: Node.ID, in space: Space.ID, title: String?, body: String?, over base: String?) async throws -> Node {
+        try await route(space) { store in try await store.updateNode(id, in: space, title: title, body: body, over: base) }
     }
 
     public func search(_ query: String, in space: Space.ID) async throws -> [NodeSummary] {
