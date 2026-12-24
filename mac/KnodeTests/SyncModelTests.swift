@@ -221,7 +221,8 @@ struct SyncModelTests {
         space.leftOut = 1
         space.snapshotRefused = "disk full"
         let notices = SyncText.notices(of: space)
-        #expect(notices.count == 5 && notices.contains { $0.contains("Plan") })
+        #expect(notices.count == 4)
+        #expect(SyncText.erasedElsewhere([.init(id: "n1", title: "Plan"), .init(id: "n2", title: "Trip")]).contains("“Plan” and “Trip”"))
     }
 
     @Test func theServiceStoppedKeepsWhatWasKnown() async {

@@ -218,6 +218,8 @@ final class KOverlays {
     var addingProject: PendingProject?
     var keepingMedia: SpaceMediaModel?
     var syncSheet: SyncSheetRequest?
+    /// The space whose Recently Deleted is shown.
+    var recentlyDeleted: URL?
 }
 
 extension EnvironmentValues {
@@ -252,6 +254,9 @@ extension View {
             }
             .kSheet(item: $overlays.syncSheet, width: 540) { request in
                 SyncSheetView(request: request) { overlays.syncSheet = nil }.id(request.id)
+            }
+            .kSheet(item: $overlays.recentlyDeleted, width: nil) { url in
+                RecentlyDeletedSheet(url: url) { overlays.recentlyDeleted = nil }
             }
             .kConfirm($overlays.confirmation)
             .kPromptHost()

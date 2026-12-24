@@ -235,12 +235,22 @@ enum Command {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Put a node back to an earlier version, or recover it after a delete.
+    /// List the nodes in Recently Deleted. `knode restore <node>` brings one back.
+    Deleted {
+        /// How many to show at most.
+        #[arg(long, short = 'n', default_value_t = 50)]
+        limit: usize,
+        /// Print them as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put a node back to an earlier version, or bring it back from Recently Deleted.
     Restore {
         /// A node id or exact title.
         node: String,
-        /// The version, from `knode history <node>`.
-        version: i64,
+        /// The version, from `knode history <node>`. A deleted node needs none: it comes back as
+        /// it was.
+        version: Option<i64>,
     },
     /// The live Markdown folder: a folder Knode Service keeps current with every note.
     Markdown {
@@ -495,10 +505,18 @@ fn run(cli: Cli) -> Result<()> {
             let backend = service::backend(&space)?;
             history::delete(backend.as_ref(), &node, yes, &person())
         }
+        Command::Deleted { limit, json } => {
+            let space = existing_space(&paths, cli.space.as_deref())?;
+            let backend = service::backend(&space)?;
+            history::deleted(backend.as_ref(), limit, json)
+        }
         Command::Restore { node, version } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::restore(backend.as_ref(), &node, version, &person())
+            match version {
+                Some(version) => history::restore(backend.as_ref(), &node, version, &person()),
+                None => history::bring_back(backend.as_ref(), &node, &person()),
+            }
         }
         Command::Markdown {
             action: MarkdownAction::Folder { dir, off },

@@ -402,8 +402,16 @@ pub struct DeletedNode {
     pub kind: String,
     /// When it was deleted.
     pub deleted_at: Timestamp,
-    /// The change that deleted it, which [`Space::undo`](crate::Space::undo) takes.
+    /// The change that deleted it.
     pub change: i64,
+    /// Its last version, which [`Space::restore`](crate::Space::restore) takes to bring it back.
+    pub version: i64,
+    /// When it goes by itself, for the copy of a note erased for good on another device. Any
+    /// other deleted node stays until a person erases it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Timestamp>,
+    /// Whether the person may erase it for good ([`Space::purge`](crate::Space::purge)).
+    pub may_erase: bool,
 }
 
 /// One version of a node in its history: the node as it was right after the change (or, for a

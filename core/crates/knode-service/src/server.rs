@@ -1299,6 +1299,12 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             state.notify_since(&space, mark)?;
             to_value(node)
         }
+        methods::DELETED_LIST => {
+            let p: DeletedListParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let space = lock_ignoring_poison(&space);
+            to_value(space.deleted_nodes(p.limit.min(MAX_LIMIT))?)
+        }
         methods::PURGE => {
             let p: NodeDeleteParams = params(method, raw)?;
             let space = state.space(&p.space)?;

@@ -312,18 +312,26 @@ enum Excerpt {
     }
 }
 
-private struct DeletedRow: View {
+struct DeletedRow: View {
     @Environment(AppModel.self) private var model
     var note: DeletedNote
+    @State private var reads = false
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
-                Text(Date(unixMilliseconds: note.deletedAt).ago)
-                    .kMeta()
+                Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
+                if let until = note.until {
+                    Text("Erased on another device. Your copy is here until \(Date(unixMilliseconds: until).formatted(date: .abbreviated, time: .omitted)).").kMeta()
+                } else {
+                    Text(Date(unixMilliseconds: note.deletedAt).ago).kMeta()
+                }
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+            .onTapGesture { reads = true }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             if model.canWrite {
                 Button("Bring Back") { Task { await model.bringBack(note) } }
                     .font(KFont.text(.subheadline, .semibold))
@@ -332,6 +340,43 @@ private struct DeletedRow: View {
         }
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Color.kLine)
+        .sheet(isPresented: $reads) { DeletedNoteView(note: note).environment(model).knodeStyle() }
+    }
+}
+
+/// The text a deleted note had, to read before bringing it back.
+struct DeletedNoteView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var note: DeletedNote
+    @State private var text: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let text {
+                    Text(text.isEmpty ? String(localized: "This note has no text.") : text)
+                        .foregroundStyle(text.isEmpty ? Color.kMuted : Color.kText)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(20)
+                }
+            }
+            .background(Color.kBackground)
+            .navigationTitle(note.title.isEmpty ? String(localized: "Untitled") : note.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                if model.canWrite {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Bring Back") { Task { await model.bringBack(note); dismiss() } }
+                    }
+                }
+            }
+        }
+        .task {
+            do { text = try await model.store.history(of: note.id).first { $0.seq == note.version }?.body ?? "" } catch { model.show(error); dismiss() }
+        }
     }
 }
 

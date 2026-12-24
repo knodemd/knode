@@ -92,15 +92,18 @@ enum SyncText {
         return String(localized: "Some notes cannot be opened on this Mac: a key made by \(name) is missing. What is locked with it waits. Ask \(name) to open Knode, or whoever runs the server.")
     }
 
+    /// Notes erased for good on another device that the person had written in here.
+    static func erasedElsewhere(_ notes: [SyncedSpace.KeptNote]) -> String {
+        let titles = notes.map { String(localized: "“\($0.title)”") }.formatted(.list(type: .and))
+        return String(localized: "Someone erased notes you had changed: \(titles). What you had is in Recently Deleted for 30 days, only on this Mac.",
+                      comment: "The value is the title of a note, or several: “Plan” and “Trip”")
+    }
+
     /// The other things worth knowing about a space, one sentence each.
     static func notices(of space: SyncedSpace) -> [String] {
         var notices: [String] = []
         if let kept = space.keptHere, kept > 0 {
             notices.append(String(localized: "\(kept) changes stayed on this Mac: you made them and can only read this space now."))
-        }
-        if let notes = space.keptNotes, !notes.isEmpty {
-            let titles = notes.map { String(localized: "“\($0.title)”") }.formatted(.list(type: .and))
-            notices.append(String(localized: "Someone erased a note you had changed. Your text is safe in \(titles), and only you have it until you change it."))
         }
         if let files = space.missingFiles, files > 0 {
             notices.append(String(localized: "\(files) attached files are not on this Mac yet. Each one comes when you open its note."))

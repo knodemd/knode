@@ -82,6 +82,8 @@ pub mod methods {
     pub const UNDO: &str = "undo";
     /// Puts a node back to one of its versions, or recovers a deleted node.
     pub const RESTORE: &str = "restore";
+    /// The nodes in Recently Deleted. People only.
+    pub const DELETED_LIST: &str = "deleted.list";
     /// Erases a node and every version of it, for good. People only.
     pub const PURGE: &str = "purge";
     /// Moves a project, the projects inside it and their nodes, with their history, to another
@@ -1058,6 +1060,13 @@ pub(crate) struct RecentParams {
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct ProjectsParams {
     pub space: PathBuf,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct DeletedListParams {
+    pub space: PathBuf,
+    #[serde(default = "default_limit")]
+    pub limit: usize,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

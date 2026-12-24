@@ -13,8 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_format::{
-    ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link, MovePreview, MovedProject, NewNode,
-    Node, NodeId, NodeSummary, NodeUpdate, Project, Provenance, SearchHit, SearchMode, UndoneMove,
+    ChangeDetail, ChangeId, DeletedNode, GrantLevel, HistoryEntry, Link, MovePreview, MovedProject,
+    NewNode, Node, NodeId, NodeSummary, NodeUpdate, Project, Provenance, SearchHit, SearchMode,
+    UndoneMove,
 };
 use knode_vault::{ExportReport, ImportReport};
 use serde::Serialize;
@@ -786,6 +787,16 @@ impl Client {
             by: by.clone(),
         };
         self.request(methods::RESTORE, params)
+    }
+
+    /// The nodes in Recently Deleted, most recently deleted first. [`restore`](Self::restore)
+    /// with its `version` brings one back.
+    pub fn deleted_nodes(&self, space: impl AsRef<Path>, limit: usize) -> Result<Vec<DeletedNode>> {
+        let params = DeletedListParams {
+            space: space_path(space.as_ref())?,
+            limit,
+        };
+        self.request(methods::DELETED_LIST, params)
     }
 
     /// Erases a node and every version of it for good. Only a person can purge.

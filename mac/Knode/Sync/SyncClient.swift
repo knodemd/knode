@@ -15,6 +15,7 @@ protocol SyncClient: Sendable {
     func bring(_ id: String, from carrier: String, to space: URL) async throws -> SyncStatus
     func remove(_ space: URL) async throws -> SyncStatus
     func syncNow() async throws -> SyncStatus
+    func keptSeen(_ notes: [Node.ID], in space: URL) async throws -> SyncStatus
     /// Asks for a file that stayed behind. True once it is here.
     func fetch(_ hash: String, in space: URL) async throws -> Bool
     func removeCarrier(_ id: String) async throws -> SyncStatus
@@ -296,6 +297,10 @@ struct ServiceSync: SyncClient {
     func remove(_ space: URL) async throws -> SyncStatus { try await call("sync.remove", ["space": .path(space)]) }
 
     func syncNow() async throws -> SyncStatus { try await call("sync.now") }
+
+    func keptSeen(_ notes: [Node.ID], in space: URL) async throws -> SyncStatus {
+        try await call("sync.kept_seen", ["space": .path(space), "ids": .array(notes.map(JSONValue.string))])
+    }
 
     func fetch(_ hash: String, in space: URL) async throws -> Bool {
         try await call("sync.fetch", ["space": .path(space), "hash": .string(hash)])

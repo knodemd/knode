@@ -66,6 +66,18 @@ struct SpaceSyncForm: View {
                     Spacer()
                 }
             }
+            if let notes = entry.keptNotes, !notes.isEmpty {
+                KHairline()
+                KExplanation(SyncText.erasedElsewhere(notes))
+                HStack(spacing: KSpace.x2) {
+                    KButton(String(localized: "Show my copy"), icon: .show, size: .small) {
+                        Task { await sync.keptSeen(notes.map(\.id), in: space) }
+                        overlays?.recentlyDeleted = space
+                    }
+                    KButton(String(localized: "Got it"), kind: .ghost, size: .small) { Task { await sync.keptSeen(notes.map(\.id), in: space) } }
+                    Spacer()
+                }
+            }
             ForEach(SyncText.notices(of: entry), id: \.self) { notice in
                 KHairline()
                 KExplanation(notice)

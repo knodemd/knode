@@ -25,8 +25,15 @@ pub struct DeletedNode {
     pub kind: String,
     /// When it was deleted, in Unix milliseconds.
     pub deleted_at: i64,
-    /// The change that deleted it: `undo` takes it and brings the node back.
+    /// The change that deleted it.
     pub change: i64,
+    /// Its last version: `restore` takes it and brings the node back.
+    pub version: i64,
+    /// When it goes by itself, in Unix milliseconds, for the copy of a note erased for good on
+    /// another device. Any other deleted node stays until a person erases it.
+    pub until: Option<i64>,
+    /// Whether the person may erase it for good.
+    pub may_erase: bool,
 }
 
 #[uniffi::export]
@@ -83,6 +90,14 @@ impl KnodeSpace {
         Ok(nodes.into_iter().map(NodeSummary::from).collect())
     }
 
+    /// Erases a node and every version of it for good, as its person: nothing brings it back. If
+    /// the space syncs, the other devices move their copy to Recently Deleted for 30 days.
+    pub fn purge(&self, id: String, by: Provenance) -> Result<()> {
+        let id = parse_id(&id)?;
+        self.lock().purge(&id, &by.into())?;
+        Ok(())
+    }
+
     /// The nodes that are deleted and can be brought back, most recently deleted first.
     pub fn deleted_nodes(&self, limit: u32) -> Result<Vec<DeletedNode>> {
         let nodes = self.lock().deleted_nodes(limit as usize)?;
@@ -94,6 +109,9 @@ impl KnodeSpace {
                 kind: n.kind,
                 deleted_at: n.deleted_at.as_millis(),
                 change: n.change,
+                version: n.version,
+                until: n.until.map(|at| at.as_millis()),
+                may_erase: n.may_erase,
             })
             .collect())
     }

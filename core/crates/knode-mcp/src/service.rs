@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use knode_format::{
-    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, GrantLevel, HistoryEntry, Link,
-    LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate, Project,
-    Provenance, SearchMode, View,
+    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, DeletedNode, GrantLevel, HistoryEntry,
+    Link, LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
+    Project, Provenance, SearchMode, View,
 };
 use knode_service::{Client, Error};
 
@@ -311,6 +311,10 @@ impl Backend for ServiceBackend {
 
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change> {
         self.with(|c, s| c.undo(s, id, force, by))
+    }
+
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>> {
+        self.with(|c, s| c.deleted_nodes(s, limit))
     }
 
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node> {

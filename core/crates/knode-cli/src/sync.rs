@@ -590,8 +590,8 @@ fn show_spaces<'a>(spaces: impl Iterator<Item = &'a SyncedSpace>) {
         for note in &space.kept_notes {
             println!(
                 "  \"{}\" was erased for good on another device. What this one had of it is deleted \
-                 here, for 30 days: `knode history {1}` shows it, and `knode restore {1} <version>` \
-                 makes it a new note",
+                 here, for 30 days: `knode history {1}` shows it, and `knode restore {1}` makes it a \
+                 new note",
                 note.title, note.id
             );
         }

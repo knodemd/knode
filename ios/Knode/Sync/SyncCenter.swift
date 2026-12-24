@@ -294,6 +294,13 @@ final class SyncCenter {
         library.settings.readOnlySpaces = Set(book.spaces.filter { $0.value.role == .reader }.keys)
     }
 
+    /// The person was told of the copies, in Recently Deleted, of notes erased on another device.
+    func keptSeen(in id: SpaceRef.ID) async throws {
+        guard let entry = book.spaces[id], let client = client(entry.carrier) else { return }
+        try await inLane(id) { try client.keptNotesSeen(space: $0) }
+        reports[id]?.keptNotes = []
+    }
+
     /// Runs work with a space open for sync only, and closes it.
     private func inLane<T: Sendable>(_ id: SpaceRef.ID, _ work: @escaping @Sendable (KnodeSpace) throws -> T) async throws -> T {
         guard let ref = library.spaces().first(where: { $0.id == id }) else { throw StoreError.notFound }

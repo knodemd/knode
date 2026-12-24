@@ -19,6 +19,8 @@ enum SpaceSheet: Identifiable, Hashable {
     case folders(URL)
     /// Whether the space goes to other devices, and the people in it.
     case sync(URL)
+    /// Recently Deleted: the notes of the space that can be brought back.
+    case deleted(URL)
 
     var id: Self { self }
 }
@@ -905,6 +907,19 @@ final class AppModel {
         await reload()
         graph?.reloadSoon()
         await deletedNotes?.load()
+    }
+
+    /// Recently Deleted of a space, which is selected first.
+    func recentlyDeleted(at url: URL) async -> RecentlyDeletedModel? {
+        await selectSpace(at: url)
+        guard let space = selectedSpace, space.url == url, let store = store(for: space.id) as? any DeletedNotesStore & SpaceStore else { return nil }
+        let model = RecentlyDeletedModel(spaceID: space.id, store: store)
+        model.onChange = { [weak self] in
+            await self?.reload()
+            self?.graph?.reloadSoon()
+        }
+        await model.load()
+        return model
     }
 
     /// Undoes the last delete through the history and opens the note again.

@@ -106,6 +106,12 @@ final class FakeSync: SyncClient {
     }
 
     func syncNow() throws -> SyncStatus { try note("now"); return current }
+    func keptSeen(_ notes: [Node.ID], in space: URL) throws -> SyncStatus {
+        try note("kept_seen", notes.joined(separator: ","))
+        for index in current.spaces.indices { current.spaces[index].keptNotes?.removeAll { notes.contains($0.id) } }
+        return current
+    }
+
     func fetch(_ hash: String, in space: URL) throws -> Bool { try note("fetch", hash); return true }
 
     func removeCarrier(_ id: String) throws -> SyncStatus {

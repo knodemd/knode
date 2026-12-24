@@ -87,6 +87,38 @@ struct SyncScreensTests {
         await bench.clean()
     }
 
+    @Test func recentlyDeleted() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "deleted-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = CoreSpaceStore(person: "Ada")
+        let space = try await store.createSpace(at: folder.appending(path: "D.knode", directoryHint: .isDirectory), name: "D")
+        let plan = try await store.createNode(in: space.id, title: "Plan", body: "Ripe in September.\n\nMake jam.")
+        try await store.deleteNode(plan.id, in: space.id)
+        var notes = try await store.recentlyDeleted(in: space.id)
+        notes.append(RecentlyDeletedNote(id: "copy", title: "Trip to the coast", deletedAt: .now, version: 1, until: .now.addingTimeInterval(30 * 86400)))
+        let deleted = RecentlyDeletedModel(spaceID: space.id, store: store, notes: notes)
+        await deleted.read(notes[0])
+        try sheet("recently-deleted", height: 420, RecentlyDeletedList(deleted: deleted, canWrite: true, syncs: true))
+        await deleted.load()
+        await deleted.bringBack(deleted.notes[0])
+        try sheet("recently-deleted-empty", height: 320, RecentlyDeletedList(deleted: deleted, canWrite: true, syncs: true))
+        let copy = notes[1]
+        #expect(RecentlyDeletedList.consequences(of: notes[0], syncs: true).contains("30"))
+        #expect(!RecentlyDeletedList.consequences(of: notes[0], syncs: false).contains("30"))
+        #expect(!RecentlyDeletedList.consequences(of: copy, syncs: true).contains("30"))
+    }
+
+    @Test func theNoticeOfANoteErasedElsewhereGoesOnceSeen() async throws {
+        let bench = SyncBench()
+        bench.onServer(state: "up_to_date", role: "owner")
+        bench.client.current.spaces[0].keptNotes = [.init(id: "n1", title: "Plan")]
+        await bench.sync.refresh()
+        #expect(bench.sync.entry(for: bench.space("Work"))?.keptNotes?.count == 1)
+        await bench.sync.keptSeen(["n1"], in: bench.space("Work"))
+        #expect(bench.sync.entry(for: bench.space("Work"))?.keptNotes?.isEmpty == true)
+        await bench.clean()
+    }
+
     @Test func thePeopleOfASpace() async throws {
         let bench = SyncBench()
         bench.onServer()

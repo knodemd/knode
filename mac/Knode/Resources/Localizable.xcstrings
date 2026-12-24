@@ -7291,16 +7291,6 @@
         }
       }
     },
-    "Its links go with it. Edit > Undo Delete Note or the history brings it back, with its links." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sus enlaces se van con ella. Edición > Deshacer borrado de nota, o el historial, la recuperan con sus enlaces."
-          }
-        }
-      }
-    },
     "Its notes stay here and on your other devices. What you change here no longer reaches them, and what changes there no longer comes." : {
       "localizations" : {
         "es" : {
@@ -12678,16 +12668,6 @@
         }
       }
     },
-    "Someone erased a note you had changed. Your text is safe in %@, and only you have it until you change it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alguien borró una nota que habías cambiado. Tu texto está a salvo en %@, y solo lo tienes tú hasta que lo cambies."
-          }
-        }
-      }
-    },
     "Someone sent you a link" : {
       "localizations" : {
         "es" : {
@@ -16423,6 +16403,207 @@
           }
         }
       }
+    },
+    "Its links go with it. You can bring it back, with its links, from Recently Deleted in the Space menu." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus enlaces se van con ella. Puedes recuperarla, con sus enlaces, en Borradas hace poco, en el menú Espacio."
+          }
+        }
+      }
+    },
+    "Show my copy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver mi copia"
+          }
+        }
+      }
+    },
+    "Got it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        }
+      }
+    },
+    "Recently Deleted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borradas hace poco"
+          }
+        }
+      }
+    },
+    "Recently Deleted…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borradas hace poco…"
+          }
+        }
+      }
+    },
+    "Deleted notes stay here until you bring them back or erase them. The copy of a note erased on another device goes by itself after 30 days." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas borradas se quedan aquí hasta que las recuperes o las borres para siempre. La copia de una nota borrada para siempre en otro dispositivo se va sola a los 30 días."
+          }
+        }
+      }
+    },
+    "This space could not be opened" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido abrir este espacio"
+          }
+        }
+      }
+    },
+    "Nothing deleted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nada borrado"
+          }
+        }
+      }
+    },
+    "Notes you delete wait here, and you can bring them back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas que borras esperan aquí, y puedes recuperarlas."
+          }
+        }
+      }
+    },
+    "Read it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leerla"
+          }
+        }
+      }
+    },
+    "Bring back" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuperar"
+          }
+        }
+      }
+    },
+    "Erase for good…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar para siempre…"
+          }
+        }
+      }
+    },
+    "Erase for good" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar para siempre"
+          }
+        }
+      }
+    },
+    "This note has no text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta nota no tiene texto."
+          }
+        }
+      }
+    },
+    "Deleted on %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrada el %@"
+          }
+        }
+      }
+    },
+    "Erased on another device. Your copy is here until %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrada para siempre en otro dispositivo. Tu copia está aquí hasta el %@."
+          }
+        }
+      }
+    },
+    "Erase “%@” for good?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar «%@» para siempre?"
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this Mac now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este Mac. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this Mac now. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este Mac. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "Someone erased notes you had changed: %@. What you had is in Recently Deleted for 30 days, only on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguien ha borrado para siempre notas que habías cambiado: %@. Lo que tenías está en Borradas hace poco durante 30 días, solo en este Mac."
+          }
+        }
+      },
+      "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
     }
   },
   "version" : "1.0"

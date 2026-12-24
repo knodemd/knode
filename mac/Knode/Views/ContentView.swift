@@ -55,6 +55,7 @@ struct ContentView: View {
             case .access(let url): SpaceAccessSheet(url: url)
             case .folders(let url): SpaceFoldersSheet(url: url)
             case .sync(let url): SpaceSyncSheet(url: url)
+            case .deleted(let url): RecentlyDeletedSheet(url: url) { if model.sheet != nil { model.sheet = nil } }
             case .onboarding: OnboardingSheet()
             case .onboardingReview(let url): OnboardingSheet(existing: url)
             case .connectAgents: ConnectAgentsSheet()
@@ -149,7 +150,7 @@ extension AppModel {
 extension SpaceSheet {
     fileprivate var isPanel: Bool {
         switch self {
-        case .access, .folders, .sync, .onboarding, .onboardingReview, .connectAgents, .connectSources: true
+        case .access, .folders, .sync, .deleted, .onboarding, .onboardingReview, .connectAgents, .connectSources: true
         case .newSpace, .rename, .icon: false
         }
     }
@@ -160,7 +161,7 @@ extension SpaceSheet {
 private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfirmation {
     KConfirmation(
         title: String(localized: "Delete “\(note.title)”?"),
-        message: String(localized: "Its links go with it. Edit > Undo Delete Note or the history brings it back, with its links."),
+        message: String(localized: "Its links go with it. You can bring it back, with its links, from Recently Deleted in the Space menu."),
         confirmTitle: String(localized: "Delete"),
         isDestructive: true,
         confirmIcon: .delete
@@ -511,6 +512,7 @@ func spaceMenuEntries(_ item: SpaceItem, model: AppModel) -> [KMenuEntry] {
         }
         entries.append(.action(String(localized: "Agent access"), icon: .`private`, isEnabled: !item.isMissing) { model.sheet = .access(item.url) })
         entries.append(.action(String(localized: "Folders and capture"), icon: .folder, isEnabled: !item.isMissing) { model.sheet = .folders(item.url) })
+        entries.append(.action(String(localized: "Recently Deleted"), icon: .delete, isEnabled: !item.isMissing) { model.sheet = .deleted(item.url) })
         if FileManager.default.fileExists(atPath: item.url.appending(path: "onboarding.json").path(percentEncoded: false)) {
             entries.append(.action(String(localized: "Review import / archive"), icon: .folder) { model.sheet = .onboardingReview(item.url) })
         }
@@ -554,6 +556,8 @@ struct SpaceMenuItems: View {
             Button("Agent Access…") { model.sheet = .access(item.url) }
                 .disabled(item.isMissing)
             Button("Folders and Capture…") { model.sheet = .folders(item.url) }
+                .disabled(item.isMissing)
+            Button("Recently Deleted…") { model.sheet = .deleted(item.url) }
                 .disabled(item.isMissing)
             if item.isDefault {
                 Button("Stop Using for Agents and Capture") { model.setDefaultSpace(nil) }

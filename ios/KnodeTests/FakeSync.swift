@@ -81,6 +81,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     }
     func invites(space: KnodeSpace) throws -> [TeamInvite] { try did("invites").invites }
     func isOn(space: KnodeSpace) throws -> Bool { true }
+    func keptNotesSeen(space: KnodeSpace) throws { try did("keptNotesSeen"); state.withLock { $0.report.keptNotes = [] } }
     func leave(space: KnodeSpace) throws { try did("leave") }
     func letIn(space: KnodeSpace, account: String, role: String) throws { try did("letIn", "\(account) \(role)") }
     func listen(seconds: UInt32) throws -> Bool {

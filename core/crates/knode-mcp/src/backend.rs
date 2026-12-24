@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use knode_format::{
-    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, HistoryEntry, HybridHit, Link,
-    LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate, Project,
-    Provenance, SearchMode, Space, View, rrf_score, view_kinds,
+    Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, DeletedNode, HistoryEntry, HybridHit,
+    Link, LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
+    Project, Provenance, SearchMode, Space, View, rrf_score, view_kinds,
 };
 use knode_sync::{BodyEdit, Docs, Splice, Version};
 use serde::Serialize;
@@ -229,6 +229,9 @@ pub trait Backend: Send + Sync + 'static {
     fn change(&self, id: ChangeId) -> BackendResult<Option<ChangeDetail>>;
     /// `undo`: undoes a change and returns the change that undoes it.
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change>;
+    /// `deleted.list`: the nodes in Recently Deleted, most recently deleted first. For the
+    /// person at the command line: no tool of the MCP server shows it.
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>>;
     /// `restore`: puts a node back to one of its versions and returns it.
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node>;
     /// Whether the backend knows which agent is calling from its key, and records and checks
@@ -569,6 +572,10 @@ impl Backend for DirectBackend {
         self.with(|s| s.undo(id, by, force))
     }
 
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>> {
+        self.with(|s| s.deleted_nodes(limit))
+    }
+
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node> {
         self.with(|s| s.restore(id, version, by))
     }
@@ -830,6 +837,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn undo(&self, id: ChangeId, force: bool, by: &Provenance) -> BackendResult<Change> {
         (**self).undo(id, force, by)
+    }
+
+    fn deleted_nodes(&self, limit: usize) -> BackendResult<Vec<DeletedNode>> {
+        (**self).deleted_nodes(limit)
     }
 
     fn restore(&self, id: &NodeId, version: i64, by: &Provenance) -> BackendResult<Node> {

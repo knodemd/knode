@@ -2692,16 +2692,6 @@
         }
       }
     },
-    "Notes in Markdown, linked to each other, saved by themselves." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notas en Markdown, enlazadas entre sí, que se guardan solas."
-          }
-        }
-      }
-    },
     "Notes you delete wait here, and you can bring them back." : {
       "localizations" : {
         "es" : {
@@ -3462,16 +3452,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Algunos servidores lo piden. Lo tiene quien lleva el servidor."
-          }
-        }
-      }
-    },
-    "Someone deleted for good notes you had changed. Your text is in new notes, only on this device: %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alguien ha borrado para siempre notas que habías cambiado. Tu texto está en notas nuevas, solo en este dispositivo: %@."
           }
         }
       }
@@ -5405,6 +5385,267 @@
           }
         }
       }
+    },
+    "“%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@»"
+          }
+        }
+      }
+    },
+    "Show my copy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver mi copia"
+          }
+        }
+      }
+    },
+    "Got it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
+          }
+        }
+      }
+    },
+    "Erased on another device. Your copy is here until %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrada para siempre en otro dispositivo. Tu copia está aquí hasta el %@."
+          }
+        }
+      }
+    },
+    "This note has no text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta nota no tiene texto."
+          }
+        }
+      }
+    },
+    "Your notes, linked to each other and saved by themselves." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas, enlazadas entre sí y guardadas solas."
+          }
+        }
+      }
+    },
+    "Your AIs, from the Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus IA, desde el Mac"
+          }
+        }
+      }
+    },
+    "They connect in Knode for Mac. What you write here reaches them when your Mac has the same space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se conectan en Knode para Mac. Lo que escribes aquí les llega cuando tu Mac tiene el mismo espacio."
+          }
+        }
+      }
+    },
+    "Where do your notes start?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Dónde empiezan tus notas?"
+          }
+        }
+      }
+    },
+    "Knode keeps notes in spaces. You can have several, such as one for home and one for work, and each is kept apart." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode guarda las notas en espacios. Puedes tener varios, como uno para casa y otro para el trabajo, y cada uno va aparte."
+          }
+        }
+      }
+    },
+    "Start a new space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar un espacio nuevo"
+          }
+        }
+      }
+    },
+    "If you are new to Knode. It is on this device, and you can take it to others later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si es tu primera vez con Knode. Está en este dispositivo, y luego puedes llevarlo a otros."
+          }
+        }
+      }
+    },
+    "Bring mine from my Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traer el mío de mi Mac"
+          }
+        }
+      }
+    },
+    "If you already use Knode on another device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si ya usas Knode en otro dispositivo."
+          }
+        }
+      }
+    },
+    "Someone invited me" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me han invitado"
+          }
+        }
+      }
+    },
+    "If they sent you a link to a space of theirs." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si te han enviado un enlace a un espacio suyo."
+          }
+        }
+      }
+    },
+    "Go to my notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir a mis notas"
+          }
+        }
+      }
+    },
+    "Name your space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponle nombre a tu espacio"
+          }
+        }
+      }
+    },
+    "You can change it later, and make more spaces." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes cambiarlo después y crear más espacios."
+          }
+        }
+      }
+    },
+    "Bring your space here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trae aquí tu espacio"
+          }
+        }
+      }
+    },
+    "Look again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar otra vez"
+          }
+        }
+      }
+    },
+    "My notes are on a Knode server…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis notas están en un servidor de Knode…"
+          }
+        }
+      }
+    },
+    "You need its address and your recovery phrase, the 24 words Knode gave you on the other device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesitas su dirección y tu frase de recuperación, las 24 palabras que Knode te dio en el otro dispositivo."
+          }
+        }
+      }
+    },
+    "I'll do it later" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo haré luego"
+          }
+        }
+      }
+    },
+    "On the Mac, choose Sync and People in the Space menu and turn on iCloud for the space. This device needs the same Apple Account. The space then shows here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el Mac, elige Sincronización y personas en el menú Espacio y activa iCloud para el espacio. Este dispositivo necesita la misma cuenta de Apple. Después, el espacio aparece aquí."
+          }
+        }
+      }
+    },
+    "Someone erased notes you had changed: %@. What you had is in Recently Deleted for 30 days, only on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguien ha borrado para siempre notas que habías cambiado: %@. Lo que tenías está en Borradas hace poco durante 30 días, solo en este dispositivo."
+          }
+        }
+      },
+      "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
     }
   },
   "version" : "1.0"

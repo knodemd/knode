@@ -667,6 +667,21 @@ extension CoreSpaceStore: DeletedNotesStore {
         let author = author
         try await run { try core.deleteNode(id: id, by: author) }
     }
+
+    public func recentlyDeleted(in space: Space.ID) async throws -> [RecentlyDeletedNote] {
+        let core = try self.core(space)
+        func date(_ milliseconds: Int64) -> Date { Date(timeIntervalSince1970: Double(milliseconds) / 1000) }
+        return try await run { try core.deletedNodes(limit: 500) }.map {
+            RecentlyDeletedNote(id: $0.id, title: $0.title, deletedAt: date($0.deletedAt), version: $0.version,
+                                until: $0.until.map(date), mayErase: $0.mayErase)
+        }
+    }
+
+    public func eraseNode(_ id: Node.ID, in space: Space.ID) async throws {
+        let core = try self.core(space)
+        let author = author
+        try await run { try core.purge(id: id, by: author) }
+    }
 }
 
 // MARK: - Recordings

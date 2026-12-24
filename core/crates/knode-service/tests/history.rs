@@ -172,6 +172,17 @@ fn changes_undo_restore_and_purge() {
         .unwrap();
     assert_eq!(changed(&events, 1), [(node.id, ChangeKind::Create)]);
 
+    // Recently Deleted has it until it is back.
+    assert!(client.deleted_nodes(&space, 10).unwrap().is_empty());
+    client.delete_node(&space, &node.id, &ada()).unwrap();
+    let gone = client.deleted_nodes(&space, 10).unwrap().remove(0);
+    assert_eq!((gone.id, gone.until, gone.may_erase), (node.id, None, true));
+    client
+        .restore(&space, &gone.id, gone.version, &ada())
+        .unwrap();
+    assert!(client.deleted_nodes(&space, 10).unwrap().is_empty());
+    changed(&events, 2);
+
     // Only a person purges.
     let refused = rpc(client.purge(&space, &node.id, &claude()));
     assert_eq!(

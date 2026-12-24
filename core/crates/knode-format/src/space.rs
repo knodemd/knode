@@ -768,24 +768,33 @@ impl Space {
     }
 
     /// The nodes that were deleted and are still deleted, with the change that deleted each,
-    /// most recently deleted first. Undoing that change brings the node back. Purged nodes are
-    /// left out: nothing is kept of them.
+    /// most recently deleted first. [`restore`](Self::restore) with its `version` brings one back.
+    /// Purged nodes are left out, as nothing is kept of them, and so are those moved to another
+    /// space, where they live on.
     pub fn deleted_nodes(&self, limit: usize) -> Result<Vec<DeletedNode>> {
+        const KEEP: i64 = crate::discard::KEEP_DAYS * 24 * 60 * 60 * 1000;
+        let may_purge = self.may_purge()?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT h.node_id, h.title, h.kind, h.changed_at, h.change_id
-             FROM history h
-             WHERE h.op = 'delete' AND h.change_id IS NOT NULL
+            "SELECT h.node_id, h.title, h.kind, h.changed_at, h.change_id, h.seq, a.at
+             FROM history h JOIN changes c ON c.id = h.change_id
+             LEFT JOIN sync_aside a ON a.node_id = h.node_id
+             WHERE h.op = 'delete' AND c.action <> ?2
                AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.id = h.node_id)
                AND h.seq = (SELECT MAX(l.seq) FROM history l WHERE l.node_id = h.node_id)
              ORDER BY h.changed_at DESC, h.seq DESC LIMIT ?1",
         )?;
-        let rows = stmt.query_map([limit_param(limit)], |row| {
+        let params = params![limit_param(limit), actions::PROJECT_MOVE];
+        let rows = stmt.query_map(params, |row| {
+            let aside: Option<i64> = row.get(6)?;
             Ok(DeletedNode {
                 id: node_id(row, 0)?,
                 title: row.get(1)?,
                 kind: row.get(2)?,
                 deleted_at: Timestamp(row.get(3)?),
                 change: row.get(4)?,
+                version: row.get(5)?,
+                until: aside.map(|at| Timestamp(at.saturating_add(KEEP))),
+                may_erase: may_purge || aside.is_some(),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

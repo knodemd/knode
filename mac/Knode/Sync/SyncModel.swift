@@ -452,6 +452,11 @@ final class SyncModel {
         if cloudCarrier != nil { await cloud.syncNow() }
     }
 
+    /// The person was told of these copies of notes erased on another device.
+    func keptSeen(_ notes: [Node.ID], in space: URL) async {
+        await perform { self.take(try await self.client.keptSeen(notes, in: space)) }
+    }
+
     // MARK: Read-only links
 
     func share(_ note: Node.ID, in space: URL, days: Int?, through carrier: String) async -> NewNoteLink? {

@@ -299,6 +299,11 @@ fn a_note_erased_elsewhere_is_told_until_it_is_seen() {
     phone.settled("Notes");
     assert!(phone.synced("Notes").kept_notes.is_empty());
 
+    let gone = phone.client.deleted_nodes(&here, 10).unwrap().remove(0);
+    let days = gone.until.unwrap().as_millis() - gone.deleted_at.as_millis();
+    assert_eq!((gone.id, days / 86_400_000), (kept[0].id, 30));
+    assert!(gone.may_erase);
+
     // It is still there, and is a new note for everyone when someone puts it back.
     let history = phone.client.history(&here, &kept[0].id).unwrap();
     let last = history.last().unwrap().seq;

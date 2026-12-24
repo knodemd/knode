@@ -113,7 +113,16 @@ struct SpaceSyncScreen: View {
             }.font(KFont.text(.footnote))
         }
         if !report.keptNotes.isEmpty {
-            detail(.note, Text("Someone deleted for good notes you had changed. Your text is in new notes, only on this device: \(report.keptNotes.formatted())."))
+            detail(.note, Text("Someone erased notes you had changed: \(report.keptNotes.map { String(localized: "“\($0)”") }.formatted()). What you had is in Recently Deleted for 30 days, only on this device."))
+            Button("Show my copy") {
+                attempt {
+                    await model.open(space)
+                    model.section = .deleted
+                    model.sheet = nil
+                    try await sync.keptSeen(in: space.id)
+                }
+            }.font(KFont.text(.body, .semibold))
+            Button("Got it") { attempt { try await sync.keptSeen(in: space.id) } }.font(KFont.text(.body, .semibold))
         }
         if report.missingFiles > 0 {
             detail(.attach, Text("\(Int(report.missingFiles)) attached files are not on this device. Each one comes when you open its note."))
