@@ -9,10 +9,40 @@
     },
     "%lld conversations, messages and other things stay out." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld conversation, message or other thing stays out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld conversations, messages and other things stay out."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld conversaciones, mensajes y otras cosas se quedan fuera."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se queda fuera %lld conversación, mensaje u otra cosa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se quedan fuera %lld conversaciones, mensajes y otras cosas."
+                }
+              }
+            }
           }
         }
       }
@@ -7123,10 +7153,40 @@
     },
     "It shows the title and the text of %lld notes, without the attached files." : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It shows the title and the text of %lld note, without the attached files."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It shows the title and the text of %lld notes, without the attached files."
+                }
+              }
+            }
+          }
+        },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Muestra el título y el texto de %lld nota, sin los archivos adjuntos."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
+                }
+              }
+            }
           }
         }
       }
