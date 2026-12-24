@@ -2,5 +2,8 @@
 // Local.xcconfig, which git ignores, and set your team there. Never commit a team id.
 KNODE_BUNDLE_ID = md.knode.Knode
 KNODE_APP_GROUP = group.md.knode
+// The iCloud container, such as iCloud.com.example.knode. Empty: this build does not offer iCloud.
+KNODE_ICLOUD_CONTAINER =
+KNODE_ENTITLEMENTS = Knode/Knode.entitlements
 
 #include? "Local.xcconfig"

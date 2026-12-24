@@ -106,6 +106,7 @@
 		6E695C024AD552F01B2B6BD7 /* CalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AE0E56AD57011F713611D1C /* CalendarTests.swift */; };
 		6F81254293CF35297304AEA0 /* RoutingPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A23B7C524E037EBED72AA0 /* RoutingPhotos.swift */; };
 		6F9C14E6DD8BF4CC863DEAAB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 589D1B5A99FDE143376F1AB3 /* Assets.xcassets */; };
+		6FADC83508F2F624D891F6F4 /* KnodeCloudMirror in Frameworks */ = {isa = PBXBuildFile; productRef = 2879C162E072DF6B87FAF992 /* KnodeCloudMirror */; };
 		71F7B0C23971922149D3B138 /* DeviceTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB97A25FD5F0A12E9CB704B5 /* DeviceTranscriber.swift */; };
 		768470D298ACA52E6BF9EE3A /* CommandLineToolInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D81D9BBE595AB5EF4BA6CE /* CommandLineToolInstaller.swift */; };
 		76BDAC1BB7E9BD0D584C9009 /* KKeyboardList.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE436D9E998B50B2E416F59F /* KKeyboardList.swift */; };
@@ -315,6 +316,7 @@
 		3B65FED5CAA2B40891950D07 /* Broadcast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Broadcast.swift; sourceTree = "<group>"; };
 		3B9B6A0BDC67A0795CFE69A2 /* PhotosProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosProcessor.swift; sourceTree = "<group>"; };
 		3BEE894F0D78AB2E5BD1A0D3 /* AttachingTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachingTextView.swift; sourceTree = "<group>"; };
+		3D550F79A406C66B4CC3EE13 /* KnodeCloudMirror */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KnodeCloudMirror; path = ../apple/KnodeCloudMirror; sourceTree = SOURCE_ROOT; };
 		3EEF3359B92E4ACA7294A421 /* MIT-whisper.cpp.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "MIT-whisper.cpp.txt"; sourceTree = "<group>"; };
 		4231DF6BFA40F05E84660309 /* SpaceStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceStorage.swift; sourceTree = "<group>"; };
 		430C04EC06D588A51DC31C79 /* KMenus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KMenus.swift; sourceTree = "<group>"; };
@@ -462,6 +464,7 @@
 			files = (
 				CEFADFD00FD50BC5A7D28D33 /* KnodeBrand in Frameworks */,
 				974FEFA34500752ADC8C566F /* Whisper in Frameworks */,
+				6FADC83508F2F624D891F6F4 /* KnodeCloudMirror in Frameworks */,
 				E8614B23865DF10714A3454F /* libKnodeCore.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -545,6 +548,7 @@
 			isa = PBXGroup;
 			children = (
 				AE6E4A2F4819EE2F22C0756B /* KnodeBrand */,
+				3D550F79A406C66B4CC3EE13 /* KnodeCloudMirror */,
 				85D57C8ED95FEFCA061F463B /* Whisper */,
 			);
 			path = Packages;
@@ -905,6 +909,7 @@
 			packageProductDependencies = (
 				5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */,
 				179A01BD2B743AB198E5C27E /* Whisper */,
+				2879C162E072DF6B87FAF992 /* KnodeCloudMirror */,
 			);
 			productName = Knode;
 			productReference = D1EAFF9DAC325C9B0B21945F /* Knode.app */;
@@ -969,6 +974,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				3088911C93D126F42B2D62C4 /* XCLocalSwiftPackageReference "../brand/12 Code/swift/KnodeBrand" */,
+				B46460D999925E5FCAA98FD6 /* XCLocalSwiftPackageReference "../apple/KnodeCloudMirror" */,
 				6E4E2C9A1BB56B143777B86E /* XCLocalSwiftPackageReference "Packages/Whisper" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -1443,6 +1449,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				KNODE_CORE_SLICE = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/macos-arm64_x86_64";
+				KNODE_ICLOUD_CONTAINER = "";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
@@ -1563,6 +1570,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				KNODE_CORE_SLICE = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/macos-arm64_x86_64";
+				KNODE_ICLOUD_CONTAINER = "";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 0.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
@@ -1714,12 +1722,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/Whisper;
 		};
+		B46460D999925E5FCAA98FD6 /* XCLocalSwiftPackageReference "../apple/KnodeCloudMirror" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../apple/KnodeCloudMirror;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		179A01BD2B743AB198E5C27E /* Whisper */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = Whisper;
+		};
+		2879C162E072DF6B87FAF992 /* KnodeCloudMirror */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnodeCloudMirror;
 		};
 		5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */ = {
 			isa = XCSwiftPackageProductDependency;

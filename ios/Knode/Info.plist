@@ -40,6 +40,8 @@
 	<false/>
 	<key>KnodeAppGroup</key>
 	<string>$(KNODE_APP_GROUP)</string>
+	<key>KnodeICloudContainer</key>
+	<string>$(KNODE_ICLOUD_CONTAINER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
@@ -64,6 +66,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>remote-notification</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict>

@@ -25,6 +25,7 @@
 		332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */; };
 		35A0B93E7837EAD305DA9E24 /* KIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */; };
 		36055CFC3CA0916BCE11299F /* KnodeShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C05BC5C78465BF9529A800FB /* KnodeShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		368D985FDB6422BBF78870E3 /* KnodeCloudMirrorTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 127BB97D41342D0385BD935D /* KnodeCloudMirrorTesting */; };
 		3710FD05A71A0F139088CB2A /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B971112839296C6D47FDC489 /* Components.swift */; };
 		39D8E8A2A88373E8285C83BA /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 509ADE2F0F18A47A7B7079BE /* ShareViewController.swift */; };
 		3BEDC1B200B9A67DF83A8A84 /* SpaceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402D5727792C1C727EC59F6F /* SpaceLibrary.swift */; };
@@ -39,6 +40,7 @@
 		611CE12FE8DF904924D8B4B3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EAFF9730697E7E86A9161DF /* Theme.swift */; };
 		61404CEAF04E981E08AC2C29 /* DebugLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2530772FCED2BE8ED2041420 /* DebugLibrary.swift */; };
 		6554A35374D06CD580BFFD5A /* Thumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E040C8E52F2838D6B9912B /* Thumbnail.swift */; };
+		6994D62C0E6BA497709E3AB5 /* CloudMirrorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9471D9B61875BDC4627A493A /* CloudMirrorTests.swift */; };
 		6F9EEF1FB308998115B2E87C /* Geist-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */; };
 		7356D121D5FEF797E68C6FCE /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042C66B8F27D645382500874 /* RecordView.swift */; };
 		74C5814C1B9252E73796154A /* KnodeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE2093D55756B2CB89D0263E /* KnodeApp.swift */; };
@@ -52,6 +54,7 @@
 		8E506846E2E56E4F4D4EEE8E /* ShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */; };
 		912A5B5D11385F464B797131 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77AE283B28AAC20EDEA8D874 /* AppModel.swift */; };
 		95E25DE67F91EE17082B0506 /* RecordingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DB16CCFB0D460F4B32A940 /* RecordingModel.swift */; };
+		974FEFA34500752ADC8C566F /* KnodeCloudMirror in Frameworks */ = {isa = PBXBuildFile; productRef = 2879C162E072DF6B87FAF992 /* KnodeCloudMirror */; };
 		98B00E179CCAFC06CE1A17D1 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FE9025EE236D917F081880 /* SidebarView.swift */; };
 		991E203FEEEFBFC014541597 /* CoreTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C38AC1B24FD6C5962754D /* CoreTypes.swift */; };
 		9955B6CB7ED0C7CAC9CDD395 /* FailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340C85B58F5B26323DA32D63 /* FailureTests.swift */; };
@@ -162,6 +165,7 @@
 		340C85B58F5B26323DA32D63 /* FailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureTests.swift; sourceTree = "<group>"; };
 		3841980BFBC4E1C6C23908E5 /* Theme.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Theme.xcassets; sourceTree = "<group>"; };
 		3C06DED09FB33D61256D56CC /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
+		3D550F79A406C66B4CC3EE13 /* KnodeCloudMirror */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KnodeCloudMirror; path = ../apple/KnodeCloudMirror; sourceTree = SOURCE_ROOT; };
 		3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownSyntax.swift; path = ../mac/Knode/Editor/MarkdownSyntax.swift; sourceTree = "<group>"; };
 		402D5727792C1C727EC59F6F /* SpaceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLibrary.swift; sourceTree = "<group>"; };
 		45D4A149F5524CD1A0807F86 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
@@ -182,6 +186,7 @@
 		8AE79189A6F29DBC157BD38E /* SpaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceStore.swift; sourceTree = "<group>"; };
 		8E25D076D48B548993941E5F /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTextView.swift; sourceTree = "<group>"; };
 		9269EBF76B79686E5609292B /* PhotoDrafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDrafts.swift; sourceTree = "<group>"; };
+		9471D9B61875BDC4627A493A /* CloudMirrorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudMirrorTests.swift; sourceTree = "<group>"; };
 		98ABB41895240E97751642B0 /* SyncStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatus.swift; sourceTree = "<group>"; };
 		9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "GeistMono-Regular.ttf"; path = "../brand/04 Typography/Geist Mono/ttf/GeistMono-Regular.ttf"; sourceTree = "<group>"; };
 		9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditor.swift; sourceTree = "<group>"; };
@@ -220,6 +225,7 @@
 			files = (
 				CEFADFD00FD50BC5A7D28D33 /* KnodeBrand in Frameworks */,
 				E8614B23865DF10714A3454F /* libKnodeCore.a in Frameworks */,
+				974FEFA34500752ADC8C566F /* KnodeCloudMirror in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -229,6 +235,14 @@
 			files = (
 				2D1FE918A108E9FEFB8585A4 /* KnodeBrand in Frameworks */,
 				4998A0CBA963E005BA073344 /* libKnodeCore.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9225C0058ED34C1B73E44FD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				368D985FDB6422BBF78870E3 /* KnodeCloudMirrorTesting in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,6 +333,7 @@
 			isa = PBXGroup;
 			children = (
 				AE6E4A2F4819EE2F22C0756B /* KnodeBrand */,
+				3D550F79A406C66B4CC3EE13 /* KnodeCloudMirror */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -409,6 +424,7 @@
 		A5E23F349B3EFF883D816035 /* KnodeTests */ = {
 			isa = PBXGroup;
 			children = (
+				9471D9B61875BDC4627A493A /* CloudMirrorTests.swift */,
 				FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */,
 				340C85B58F5B26323DA32D63 /* FailureTests.swift */,
 				1905A6A4D7B0210618C9B6DE /* ModelTests.swift */,
@@ -511,6 +527,7 @@
 			buildConfigurationList = BFE12942716CD7502067C8D2 /* Build configuration list for PBXNativeTarget "KnodeTests" */;
 			buildPhases = (
 				176C38DFD81675776E30A405 /* Sources */,
+				F9225C0058ED34C1B73E44FD /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -519,6 +536,7 @@
 			);
 			name = KnodeTests;
 			packageProductDependencies = (
+				127BB97D41342D0385BD935D /* KnodeCloudMirrorTesting */,
 			);
 			productName = KnodeTests;
 			productReference = 0F4F01FEC8A78BA73E5D02F0 /* KnodeTests.xctest */;
@@ -542,6 +560,7 @@
 			name = Knode;
 			packageProductDependencies = (
 				5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */,
+				2879C162E072DF6B87FAF992 /* KnodeCloudMirror */,
 			);
 			productName = Knode;
 			productReference = D1EAFF9DAC325C9B0B21945F /* Knode.app */;
@@ -625,6 +644,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				3088911C93D126F42B2D62C4 /* XCLocalSwiftPackageReference "../brand/12 Code/swift/KnodeBrand" */,
+				B46460D999925E5FCAA98FD6 /* XCLocalSwiftPackageReference "../apple/KnodeCloudMirror" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6869DCD595CA0ABEB945C1CA /* Products */;
@@ -730,6 +750,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6994D62C0E6BA497709E3AB5 /* CloudMirrorTests.swift in Sources */,
 				FD52D91AE248AE5A787BF6EC /* EditorTests.swift in Sources */,
 				9955B6CB7ED0C7CAC9CDD395 /* FailureTests.swift in Sources */,
 				C71A8CF369B4A028E474B19B /* ModelTests.swift in Sources */,
@@ -850,6 +871,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Knode/Knode.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=*]" = "$(KNODE_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Knode/Info.plist;
@@ -1110,6 +1132,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Knode/Knode.entitlements;
+				"CODE_SIGN_ENTITLEMENTS[sdk=*]" = "$(KNODE_ENTITLEMENTS)";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Knode/Info.plist;
@@ -1249,9 +1272,21 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "../brand/12 Code/swift/KnodeBrand";
 		};
+		B46460D999925E5FCAA98FD6 /* XCLocalSwiftPackageReference "../apple/KnodeCloudMirror" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../apple/KnodeCloudMirror;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		127BB97D41342D0385BD935D /* KnodeCloudMirrorTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnodeCloudMirrorTesting;
+		};
+		2879C162E072DF6B87FAF992 /* KnodeCloudMirror */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnodeCloudMirror;
+		};
 		5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KnodeBrand;

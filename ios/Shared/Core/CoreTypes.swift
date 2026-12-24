@@ -90,7 +90,8 @@ enum StoreError: Error, LocalizedError, Equatable {
         case .AlreadyExists(let path): .alreadyExists(URL(filePath: path).deletingPathExtension().lastPathComponent)
         case .UndoConflict(let change, _, _): .undoConflict(change: change)
         case .Invalid(let message), .Storage(let message), .CannotUndo(let message),
-             .PersonOnly(let message), .Config(let message): .other(message)
+             .PersonOnly(let message), .Config(let message), .ReadOnly(let message),
+             .SyncOffline(let message), .Sync(_, let message): .other(message)
         }
     }
 
