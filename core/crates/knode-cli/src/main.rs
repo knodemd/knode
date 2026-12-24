@@ -572,11 +572,22 @@ pub(crate) fn resolve(paths: &Paths, flag: Option<&Path>) -> Result<ResolvedSpac
     Ok(knode_config::resolve_space_from_env(flag, &config)?)
 }
 
+/// Whether `--space` names a space rather than its file. Only a `.knode` or something with a
+/// folder in it is a file: a folder that happens to be here with the name of a space is not it.
+fn is_space_name(flag: &Path) -> bool {
+    let is_file = flag
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(knode_format::EXTENSION));
+    let mut parts = flag.components();
+    let one = matches!(parts.next(), Some(std::path::Component::Normal(_)));
+    one && parts.next().is_none() && !is_file
+}
+
 /// `--space` as a path: a name of a space Knode knows is looked up, anything else is taken as
 /// a path.
 pub(crate) fn named_space(paths: &Paths, flag: Option<&Path>) -> Result<Option<PathBuf>> {
     match flag {
-        Some(flag) if !flag.exists() && flag.extension().is_none() => {
+        Some(flag) if is_space_name(flag) => {
             Ok(Some(spaces::find(paths, &flag.to_string_lossy())?))
         }
         Some(flag) => Ok(Some(absolute(flag)?)),
@@ -586,7 +597,7 @@ pub(crate) fn named_space(paths: &Paths, flag: Option<&Path>) -> Result<Option<P
 
 /// The space to use, which must exist. `--space` may also name a space Knode knows.
 fn existing_space(paths: &Paths, flag: Option<&Path>) -> Result<PathBuf> {
-    if let Some(flag) = flag.filter(|f| !f.exists() && f.extension().is_none()) {
+    if let Some(flag) = flag.filter(|f| is_space_name(f)) {
         return spaces::find(paths, &flag.to_string_lossy());
     }
     let resolved = resolve(paths, flag)?;

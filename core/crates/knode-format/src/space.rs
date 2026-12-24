@@ -326,7 +326,7 @@ impl Space {
         update: NodeUpdate,
         by: &Provenance,
     ) -> Result<Node> {
-        self.write_update(id, update, by, false)
+        self.write_update(id, None, update, by, false)
     }
 
     /// Changes a node like [`update_node`](Self::update_node) with a body written over `base`, the
@@ -336,13 +336,10 @@ impl Space {
         &mut self,
         id: &NodeId,
         base: &str,
-        mut update: NodeUpdate,
+        update: NodeUpdate,
         by: &Provenance,
     ) -> Result<Node> {
-        if let Some(body) = update.body.take() {
-            update.body = Some(self.merged_body(id, base, &body)?);
-        }
-        self.update_node(id, update, by)
+        self.write_update(id, Some(base), update, by, false)
     }
 
     /// The body [`update_node_from`](Self::update_node_from) writes: `body`, written over `base`,
@@ -369,23 +366,29 @@ impl Space {
     ) -> Result<Node> {
         let coalesce = by.kind == ActorKind::Agent
             && by.session.as_deref().is_some_and(|s| !s.trim().is_empty());
-        self.write_update(id, update, by, coalesce)
+        self.write_update(id, None, update, by, coalesce)
     }
 
     fn write_update(
         &mut self,
         id: &NodeId,
-        update: NodeUpdate,
+        base: Option<&str>,
+        mut update: NodeUpdate,
         by: &Provenance,
         coalesce: bool,
     ) -> Result<Node> {
-        let current = self.require_node(id)?;
+        // The node is read inside the transaction, which holds the write lock from its start: what
+        // another program writes between reading and writing would be lost without a word.
+        let tx = self.conn.transaction()?;
+        let current = read_node(&tx, id)?.ok_or(Error::NotFound(*id))?;
+        if let (Some(base), Some(body)) = (base, update.body.as_mut()) {
+            *body = merge(base, body, &current.body);
+        }
         let fields = Fields::diff(&current, update)?;
         if fields.is_empty() {
             return Ok(current);
         }
         let now = Timestamp::now();
-        let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_UPDATE, &id.to_string(), None)?;
         let write = Write { prov, now, change };

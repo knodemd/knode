@@ -21,17 +21,15 @@
 //!
 //! Both are written in the language of the account: the names of the files, the dates of the HTML
 //! form and the label before each prompt ("Prompted " in English, "Eingegebener Prompt: " in
-//! German). Google does not list the labels, so one that is not known is learned from the export
-//! itself: it is the start that the titles of the activities with an answer share. With fewer
-//! than [`ENOUGH_TITLES`] of them the title is kept whole. A label written after the prompt is
-//! not found and stays in the text. None of this has been checked against a real export yet.
+//! German). Google does not list the labels: after one that is not known here, the title is kept
+//! whole, label included. What titles share cannot tell a label from a prompt that starts the same
+//! way each time, and no word a person wrote may go. None of this has been checked against a real
+//! export yet.
 //!
 //! Takeout keeps no conversation ids: every activity is one prompt and its answer. Activities
 //! less than [`GAP_MINUTES`] apart are read as one conversation, whose session id is
 //! `takeout-` and the time of its first prompt in milliseconds, so a later export of the same
 //! activity finds the same nodes.
-
-use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Duration, FixedOffset, NaiveDate, TimeZone, Utc};
 use serde_json::Value;
@@ -47,17 +45,11 @@ pub(crate) const GAP_MINUTES: i64 = 30;
 /// The labels known to come before a prompt in the title of its activity.
 const LABELS: [&str; 2] = ["Prompted ", "Eingegebener Prompt: "];
 
-/// How many different titles it takes to learn a label from them.
-const ENOUGH_TITLES: usize = 5;
-
-/// How many words a label has at most.
-const LABEL_WORDS: usize = 6;
-
 /// One prompt and its answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Activity {
     pub(crate) at: DateTime<Utc>,
-    /// The prompt, or the whole title until its label is known.
+    /// The prompt, or the whole title when its label is not known.
     pub(crate) prompt: String,
     /// Whether `prompt` is only the prompt.
     pub(crate) label_removed: bool,
@@ -129,57 +121,6 @@ fn prompt_of(title: &str) -> (String, bool) {
         }
     }
     (title.to_string(), false)
-}
-
-/// The label the titles of activities with an answer start with, when nearly all of them start
-/// with the same words. It ends at the first word they do not share, or after a colon.
-fn learned_label(activities: &[Activity]) -> Option<String> {
-    let titles: BTreeSet<&str> = activities
-        .iter()
-        .filter(|a| !a.label_removed && !a.answer.is_empty())
-        .map(|a| a.prompt.as_str())
-        .collect();
-    if titles.len() < ENOUGH_TITLES {
-        return None;
-    }
-    let mut label = String::new();
-    for _ in 0..LABEL_WORDS {
-        let mut next: BTreeMap<&str, usize> = BTreeMap::new();
-        for rest in titles.iter().filter_map(|t| t.strip_prefix(label.as_str())) {
-            let end = rest.find([' ', '：']).map(|at| {
-                let sign = rest[at..].chars().next().map_or(0, char::len_utf8);
-                at + sign
-            });
-            if let Some(end) = end {
-                *next.entry(&rest[..end]).or_default() += 1;
-            }
-        }
-        // Nine in ten: a few titles are of other things, such as an extension used.
-        let shared = next
-            .into_iter()
-            .find(|(_, count)| count * 10 >= titles.len() * 9);
-        let Some((word, _)) = shared else { break };
-        label.push_str(word);
-        if word.trim_end().ends_with([':', '：']) {
-            break;
-        }
-    }
-    (!label.is_empty()).then_some(label)
-}
-
-/// Only the prompts: without the label of the language of the export, and without the
-/// activities that are not prompts, which have neither a label nor an answer.
-fn only_prompts(mut activities: Vec<Activity>) -> Vec<Activity> {
-    if let Some(label) = learned_label(&activities) {
-        for activity in activities.iter_mut().filter(|a| !a.label_removed) {
-            if let Some(rest) = activity.prompt.strip_prefix(&label) {
-                activity.prompt = rest.trim().to_string();
-                activity.label_removed = true;
-            }
-        }
-    }
-    activities.retain(|a| a.label_removed || !a.answer.is_empty());
-    activities
 }
 
 /// The activities of `MyActivity.html`, and the ones that could not be read.
@@ -289,24 +230,37 @@ fn parse_html_date(text: &str) -> Option<DateTime<Utc>> {
     let mut time = time.split(':').map(str::parse::<u32>);
     let (mut hour, minute) = (time.next()?.ok()?, time.next()?.ok()?);
     let second = time.next().unwrap_or(Ok(0)).ok()?;
-    // `AM`, `a.m.` and `a. m.`, then the zone.
-    let rest: String = rest
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '.')
-        .collect();
-    let half = rest.get(..2).map(str::to_ascii_lowercase);
-    let zone = match half.as_deref() {
-        Some(half @ ("am" | "pm")) if (1..=12).contains(&hour) => {
-            hour = hour % 12 + if half == "pm" { 12 } else { 0 };
-            &rest[2..]
-        }
-        _ => &rest[..],
-    };
-    let offset = parse_offset(zone).or(FixedOffset::east_opt(0))?;
+    let (half, zone) = half_of_day(rest);
+    if let Some(pm) = half
+        && (1..=12).contains(&hour)
+    {
+        hour = hour % 12 + if pm { 12 } else { 0 };
+    }
+    let offset = parse_offset(&zone).or(FixedOffset::east_opt(0))?;
     offset
         .from_local_datetime(&day.and_hms_opt(hour, minute, second)?)
         .single()
         .map(|at| at.with_timezone(&Utc))
+}
+
+/// Whether what follows a time says `PM`, or `AM`, as `AM`, `a.m.` or `a. m.`, and the zone after
+/// it. A zone that only starts with those letters, such as `AMT`, is a zone.
+fn half_of_day(text: &str) -> (Option<bool>, String) {
+    let plain: String = text.chars().filter(|c| *c != '.').collect();
+    let plain = plain.trim();
+    let mut chars = plain.chars();
+    let pm = match chars.next().map(|c| c.to_ascii_lowercase()) {
+        Some('a') => Some(false),
+        Some('p') => Some(true),
+        _ => None,
+    };
+    let rest = chars.as_str().trim_start();
+    if let (Some(pm), Some(after)) = (pm, rest.strip_prefix(['m', 'M']))
+        && !after.starts_with(char::is_alphanumeric)
+    {
+        return (Some(pm), after.trim().to_string());
+    }
+    (None, plain.to_string())
 }
 
 /// `GMT+02:00`, `UTC-5` or `GMT` as an offset.
@@ -329,8 +283,9 @@ fn parse_offset(zone: &str) -> Option<FixedOffset> {
 
 /// The activities as conversations: sorted by time, a new conversation after every pause of
 /// more than [`GAP_MINUTES`].
-pub(crate) fn conversations(activities: Vec<Activity>) -> Vec<Conversation> {
-    let mut activities = only_prompts(activities);
+pub(crate) fn conversations(mut activities: Vec<Activity>) -> Vec<Conversation> {
+    // One that is not a prompt has neither a label nor an answer.
+    activities.retain(|a| a.label_removed || !a.answer.is_empty());
     activities.sort_by_key(|activity| activity.at);
     activities.dedup();
     let mut conversations: Vec<Conversation> = Vec::new();
@@ -465,6 +420,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_zone_that_starts_like_am_or_pm_is_a_zone() {
+        let utc = |text: &str| parse_html_date(text).map(|at| at.to_rfc3339());
+        for text in [
+            "2 jan 2025, 12:30:00 AMT",
+            "2 jan 2025, 12:30:00 PMST",
+            "Jan 2, 2025, 12:30:00 PM AMT",
+        ] {
+            assert_eq!(
+                utc(text).as_deref(),
+                Some("2025-01-02T12:30:00+00:00"),
+                "{text}"
+            );
+        }
+    }
+
     /// The prompts of an export whose titles are these; an empty answer is no answer.
     fn prompts(titles: &[(&str, &str)]) -> Vec<String> {
         let activities = titles
@@ -489,61 +460,24 @@ mod tests {
     }
 
     #[test]
-    fn learns_the_label_of_another_language() {
-        // The wording is made up: what matters is that it is the same in every title.
+    fn keeps_every_word_when_the_label_is_not_known() {
+        assert_eq!(prompts(&[("Eingegebener Prompt: Hallo", "Hi")]), ["Hallo"]);
+        // Titles that all start the same, by their label or by what the person wrote.
+        let same = ["uno", "dos", "tres", "cuatro", "cinco", "seis"]
+            .map(|n| format!("Dijiste Traduce al inglés: {n}"));
+        let titles: Vec<_> = same.iter().map(|t| (t.as_str(), "x")).collect();
+        assert_eq!(prompts(&titles), same);
+        // The same in an export whose label is known, for what is not a prompt but has an answer.
         let read = prompts(&[
-            (
-                "Has escrito la petición ¿Cómo funcionan las mareas?",
-                "Con la luna.",
-            ),
-            ("Has escrito la petición Una receta de lentejas", "Claro."),
-            ("Has escrito la petición Traduce esto: hola", "Hello."),
-            ("Has escrito la petición Resume el libro", "Es largo."),
-            ("Has escrito la petición Qué tiempo hace", "Sol."),
-            // No answer, but the same label.
-            ("Has escrito la petición Dibuja un gato", ""),
+            ("Prompted hi", "x"),
+            ("Used Gem Coach", "x"),
+            ("Used Gem Chef", "x"),
+            ("Used Gem Guide", "x"),
+            ("Used Gem Editor", "x"),
+            ("Used Gem Tutor", "x"),
             ("Has enviado comentarios", ""),
         ]);
-        assert_eq!(
-            read,
-            [
-                "¿Cómo funcionan las mareas?",
-                "Una receta de lentejas",
-                "Traduce esto: hola",
-                "Resume el libro",
-                "Qué tiempo hace",
-                "Dibuja un gato"
-            ]
-        );
-        // A label ends at its colon, even when the prompts go on the same way.
-        let read = prompts(&[
-            ("Petición: Dime uno", "1"),
-            ("Petición: Dime dos", "2"),
-            ("Petición: Dime tres", "3"),
-            ("Petición: Dime cuatro", "4"),
-            ("Petición: Dime cinco", "5"),
-        ]);
-        assert_eq!(read[0], "Dime uno");
-        assert_eq!(prompts(&[("Eingegebener Prompt: Hallo", "Hi")]), ["Hallo"]);
-    }
-
-    #[test]
-    fn keeps_whole_titles_with_no_label_to_learn() {
-        assert_eq!(
-            prompts(&[("Petición: uno", "1"), ("Petición: dos", "2")]),
-            ["Petición: uno", "Petición: dos"]
-        );
-        let different = [
-            ("Uno a", "1"),
-            ("Dos b", "2"),
-            ("Tres c", "3"),
-            ("Cuatro d", "4"),
-            ("Cinco e", "5"),
-        ];
-        assert_eq!(prompts(&different)[0], "Uno a");
-        // In an export with known labels, prompts that start the same stay whole.
-        let english = ["one", "two", "three", "four", "five"].map(|n| format!("Prompted Say {n}"));
-        let english: Vec<_> = english.iter().map(|t| (t.as_str(), "x")).collect();
-        assert_eq!(prompts(&english)[4], "Say five");
+        assert_eq!(read[..2], ["hi", "Used Gem Coach"]);
+        assert_eq!(read.len(), 6);
     }
 }

@@ -1089,7 +1089,7 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             to_value(space.find_by_title(&p.title)?)
         }
         methods::NODE_UPDATE => {
-            let mut p: NodeUpdateParams = params(method, raw)?;
+            let p: NodeUpdateParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
             // A new title rewrites `[[links]]` in the nodes that mention this one.
@@ -1105,9 +1105,6 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 }
             }
             let before = space.get_node(&p.id)?;
-            if let (None, Some(base), Some(body)) = (&p.version, &p.base, &p.update.body) {
-                p.update.body = Some(space.merged_body(&p.id, base, body)?);
-            }
             // A body goes through the node's document when it has one or the caller sent the
             // version it read; that write is announced with the document's version.
             let (node, body) = crate::coedit::update_node(
@@ -1116,6 +1113,7 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 &p.id,
                 p.update,
                 p.version.as_deref(),
+                p.base.as_deref(),
                 &p.by,
             )?;
             let short_fields_changed = before.as_ref().is_none_or(|b| {

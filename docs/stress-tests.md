@@ -17,6 +17,9 @@ asked for it got an answer, and each one is looked for afterwards.
 - `knode import`, a new process for each note;
 - two programs that open the space without the service, as `knode` does when it cannot run.
 
+The agents and the app here only add to a note. Writing over a whole note from several programs at
+once is tested in [`many_writers.rs`](../core/crates/knode-format/tests/many_writers.rs).
+
 For the first quarter nobody kills Knode Service, and every write must succeed. After that it is
 killed with `kill -9` about once a second, and the agents at times with a write on its way. The
 programs without the service are killed all along.

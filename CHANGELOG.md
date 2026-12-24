@@ -33,10 +33,13 @@ Sync is not in yet: a space stays on the device it was made on.
 
 - **Several programs can write to a space at once**: a write no longer fails at times with "database
   is locked" when another program writes at the same moment, and a space made by an older version can
-  be opened by several programs at once.
+  be opened by several programs at once. When two of them write over the same note, what each wrote
+  stays.
 - **Gemini exports in other languages**: a Google Takeout in Spanish or another language is found,
-  its dates are read, and the words Google puts before each prompt are left out of it.
-- `knode mcp --space` takes the name of a space, as its help says, and not only a path.
+  and its dates are read. The words Google puts before each prompt stay in it when Knode does not
+  know them, so that nothing you wrote is taken for one of them.
+- `knode mcp --space` takes the name of a space, as its help says, and not only a path. A folder
+  with the name of a space no longer hides it from `--space`.
 - `knode history` names the graph views it lists instead of calling them deleted.
 - Knode Service no longer stops answering when a project folder changes while a new conversation is
   being captured.
