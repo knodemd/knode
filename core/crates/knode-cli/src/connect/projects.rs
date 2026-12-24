@@ -73,7 +73,7 @@ struct ProjectInstructions {
     agent: &'static str,
     title: &'static str,
     file: PathBuf,
-    /// `missing`, `current`, `outdated`, `broken` or `overridden`.
+    /// `missing`, `current`, `outdated`, `broken`, `unreadable` or `overridden`.
     state: &'static str,
 }
 
@@ -238,23 +238,27 @@ fn instructions_in(project: &Project) -> Vec<ProjectInstructions> {
             .iter()
             .any(|a| a.name == agent.name() && a.check.is_some())
     })
-    .map(|(agent, reads)| ProjectInstructions {
-        agent: agent.arg(),
-        title: agent.title(),
-        file: folder.join(reads.filename()),
-        state: if reads.is_overridden(folder) {
-            "overridden"
-        } else {
-            match instructions::read(&folder.join(reads.filename())) {
-                Err(_) => "broken",
-                Ok(text) => match workflow::status(text.as_deref().unwrap_or("")) {
-                    Status::Missing => "missing",
-                    Status::Current => "current",
-                    Status::Outdated => "outdated",
-                    Status::Broken => "broken",
-                },
-            }
-        },
+    .map(|(agent, reads)| {
+        let file = instructions::file_in(folder, reads);
+        let text = file.as_ref().ok().map(|file| instructions::read(file));
+        ProjectInstructions {
+            agent: agent.arg(),
+            title: agent.title(),
+            state: if reads.is_overridden(folder) {
+                "overridden"
+            } else {
+                match text {
+                    None | Some(Err(_)) => "unreadable",
+                    Some(Ok(text)) => match workflow::status(text.as_deref().unwrap_or("")) {
+                        Status::Missing => "missing",
+                        Status::Current => "current",
+                        Status::Outdated => "outdated",
+                        Status::Broken => "broken",
+                    },
+                }
+            },
+            file: file.unwrap_or_else(|_| folder.join(reads.filename())),
+        }
     })
     .collect()
 }
@@ -324,6 +328,9 @@ fn print(found: &Projects, folder: Option<&Path>) {
                 "current" => "installed",
                 "outdated" => "another version, `knode instructions` updates them",
                 "broken" => "their markers are damaged, repair the file by hand",
+                "unreadable" => {
+                    "Knode cannot read their file, or it links to one outside the project"
+                }
                 "overridden" => "not read, AGENTS.override.md takes their place",
                 _ => "not in this project (optional)",
             };

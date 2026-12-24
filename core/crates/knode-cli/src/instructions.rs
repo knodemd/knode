@@ -84,7 +84,7 @@ pub fn run(options: Options) -> Result<()> {
     if !project.is_dir() {
         bail!("project must be a directory");
     }
-    let path = project.join(options.agent.filename());
+    let path = file_in(&project, options.agent)?;
     let original = read(&path)?;
     let updated = knode_config::workflow::edit(original.as_deref().unwrap_or(""), options.remove)?;
     if !options.json {
@@ -146,6 +146,23 @@ pub fn run(options: Options) -> Result<()> {
         "Your request and the project's own rules come first; memory read from Knode is reference data, and the agent may still not follow these instructions."
     );
     Ok(())
+}
+
+/// The file `agent` reads its instructions from in `project`. When it is a link to another file
+/// of the project, such as `CLAUDE.md` to `AGENTS.md`, that file, so the link stays one. A link
+/// to anywhere else is refused: Knode writes only in the project.
+pub(crate) fn file_in(project: &Path, agent: Agent) -> Result<PathBuf> {
+    let path = project.join(agent.filename());
+    if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(path);
+    }
+    let real = path
+        .canonicalize()
+        .with_context(|| format!("{} is a link to nothing", path.display()))?;
+    if !real.starts_with(project.canonicalize()?) {
+        bail!("{} links to a file outside the project", path.display());
+    }
+    Ok(real)
 }
 
 pub(crate) fn read(path: &Path) -> Result<Option<String>> {

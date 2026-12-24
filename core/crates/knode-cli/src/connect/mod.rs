@@ -24,6 +24,7 @@ use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use knode_config::Paths;
 use knode_format::GrantLevel;
+use knode_service::AgentInfo;
 use knode_service::keys::{KeyStore, default_key_store, fingerprint, generate_key};
 use serde_json::Value;
 
@@ -261,10 +262,10 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let target = crate::resolve(paths, flag.as_deref().or(kept))
+    let named = crate::resolve(paths, flag.as_deref().or(kept))
         .ok()
-        .map(|r| r.path)
-        .filter(|p| p.exists());
+        .map(|r| r.path);
+    let target = named.clone().filter(|p| p.exists());
     if print {
         println!(
             "Would give {} its own key, kept in {}.",
@@ -273,13 +274,14 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
         );
         if let Some(space) = &target {
             println!(
-                "Would let it read and write {} if it has no access yet.",
+                "Would let it read and write {} if it has no access to any space yet and you \
+                 did not take that one away from it.",
                 space.display()
             );
         }
         println!();
     } else {
-        issue_key(paths, agent, target.as_deref())?;
+        issue_key(paths, agent, named.as_deref())?;
     }
     match agent {
         Agent::ClaudeCode => claude_code(&knode, &args, print),
@@ -303,8 +305,35 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
     }
 }
 
+/// Whether connecting `agent` lets it read and write `space`: it has access to no space yet, and
+/// the person decided nothing about this one. A space taken away from it stays so, except after
+/// its keys were revoked, which takes every space away: connecting it again starts over.
+fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
+    let space = crate::spaces::canonical(space);
+    agent.is_none_or(|agent| {
+        agent.spaces.iter().all(|g| {
+            g.level.unwrap_or(GrantLevel::None) == GrantLevel::None
+                && (!agent.has_valid_key() || crate::spaces::canonical(&g.space) != space)
+        })
+    })
+}
+
+/// Whether an agent whose settings already run Knode is still to be given its first access, such
+/// as one connected before there was a space. One whose key was revoked is not, nor one whose
+/// access cannot be read now: its space may be on a disk that is not here.
+fn waits_for_access(paths: &Paths, agent: Agent, known: &[AgentInfo], flag: Option<&Path>) -> bool {
+    let info = known.iter().find(|a| a.name == agent.name());
+    if info.is_some_and(|i| !i.has_valid_key() || i.spaces.iter().any(|g| g.level.is_none())) {
+        return false;
+    }
+    let pin = current_pin(agent).map(PathBuf::from);
+    crate::resolve(paths, flag.or(pin.as_deref()))
+        .is_ok_and(|r| r.path.exists() && gains_access(info, &r.path))
+}
+
 /// `knode connect --detected`: connects every agent on this machine whose settings do not run
-/// Knode yet, one after another. One that fails does not stop the others.
+/// Knode yet, or that has no access because there was no space when it was connected, one after
+/// another. One that fails does not stop the others.
 pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<()> {
     let found: Vec<Agent> = Agent::ALL
         .into_iter()
@@ -316,11 +345,40 @@ pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<
         );
         return Ok(());
     }
+    let known = if found.iter().any(|&agent| connected(agent)) {
+        crate::service::client().and_then(|c| c.agents().ok())
+    } else {
+        None
+    };
+    let flag = space.map(crate::absolute).transpose()?;
     let mut missed = Vec::new();
     for agent in found {
         println!("{}", agent.title());
-        if connected(agent) {
-            println!("Already connected.\n");
+        if connected(agent)
+            && !known
+                .as_deref()
+                .is_some_and(|known| waits_for_access(paths, agent, known, flag.as_deref()))
+        {
+            println!("Already connected.");
+            if let Some(info) = known.iter().flatten().find(|a| a.name == agent.name()) {
+                if !info.has_valid_key() {
+                    println!(
+                        "Its key was revoked. `knode connect {}` gives it a new one.",
+                        agent.arg()
+                    );
+                } else if !info
+                    .spaces
+                    .iter()
+                    .any(|g| g.level.is_some_and(|l| l > GrantLevel::None))
+                {
+                    println!(
+                        "It has no access to any space. `knode agents grant {} <space> write` \
+                         gives it.",
+                        agent.name()
+                    );
+                }
+            }
+            println!();
             continue;
         }
         if let Err(error) = run(paths, agent, print, space) {
@@ -518,12 +576,14 @@ pub fn store(paths: &Paths) -> Box<dyn KeyStore> {
 }
 
 /// Makes sure the agent has a valid key in the credential store and in Knode Service, and,
-/// when it has no access to any space, gives it write access to `space`. Prints what it can do.
+/// when it has no access to any space and `space` was not taken away from it, gives it write
+/// access to `space`. Prints what it can do.
 fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
     let client = crate::service::connect().context("Knode Service could not start")?;
     let store = store(paths);
     let name = agent.name();
     let known = client.agents()?.into_iter().find(|a| a.name == name);
+    let gains = space.is_some_and(|space| gains_access(known.as_ref(), space));
     let stored = store
         .get(name)
         .with_context(|| format!("cannot read the key of {name} from {}", store.describe()))?;
@@ -537,36 +597,34 @@ fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
         }
         _ => false,
     };
-    let info = if valid {
-        known.expect("a valid key belongs to a known agent")
-    } else {
+    if !valid {
         let key = generate_key().context("cannot make a key")?;
         store
             .set(name, &key)
             .with_context(|| format!("cannot keep the key of {name} in {}", store.describe()))?;
-        let info = client.add_agent(name, name, &fingerprint(&key), &crate::person())?;
+        client.add_agent(name, name, &fingerprint(&key), &crate::person())?;
         println!(
             "Gave {name} its own key, kept in {}. Its old keys, if any, no longer work.",
             store.describe()
         );
-        info
-    };
-    let has_access = info
-        .spaces
-        .iter()
-        .any(|s| s.level.is_some_and(|l| l > GrantLevel::None));
-    if !has_access {
-        match space {
-            Some(space) => {
+    }
+    match space {
+        Some(space) if space.exists() => {
+            if gains {
                 client.set_grant(name, space, GrantLevel::Write, &crate::person())?;
             }
-            None => {
-                println!(
-                    "There is no space yet, so {name} cannot see anything. Create one with \
-                     `knode init <name>`, then `knode agents grant {name} <space> write`."
-                );
-                return Ok(());
-            }
+        }
+        Some(space) => println!(
+            "{} is not on this machine now, so {name} was not given access to it.",
+            space.display()
+        ),
+        None => {
+            println!(
+                "There is no space yet, so {name} cannot see anything. Create one with \
+                 `knode init <name>`, then run `knode connect {}` again.",
+                agent.arg()
+            );
+            return Ok(());
         }
     }
     let info = client
@@ -575,6 +633,21 @@ fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
         .find(|a| a.name == name)
         .context("the agent was not saved")?;
     crate::agents::print_access(&info);
+    if let Some(space) = space.filter(|s| s.exists()) {
+        let real = crate::spaces::canonical(space);
+        let sees = info.spaces.iter().any(|g| {
+            g.level.is_some_and(|l| l > GrantLevel::None)
+                && crate::spaces::canonical(&g.space) == real
+        });
+        if !sees {
+            println!(
+                "Its settings make it use {}, which it may not see, and connecting does not \
+                 change that: `knode agents grant {name} {} write` does.",
+                crate::agents::space_name(space),
+                space.display()
+            );
+        }
+    }
     println!(
         "It cannot see any other space. Change this with `knode agents grant {name} <space> \
          none|read|write`."

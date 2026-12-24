@@ -241,3 +241,185 @@ fn folders_check_says_which_instructions_a_project_has() {
     fs::write(&file, "<!-- knode:workflow:start -->\n").unwrap();
     assert_eq!(state(), "broken");
 }
+
+#[test]
+fn an_agent_without_a_default_space_can_use_the_one_named() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["connect", "gemini"]);
+    sb.ok(&["init", "Work"]);
+    fs::write(sb.knode_home().join("config.toml"), "").unwrap();
+    let work = sb.space("Work");
+    let work = work.to_str().unwrap();
+    let check = || -> Value {
+        let args = ["--space", work, "connect", "gemini", "--check", "--json"];
+        serde_json::from_str(&sb.ok(&args)).unwrap()
+    };
+    let report = check();
+    let fix = &report["problems"][0]["fix"];
+    assert_eq!(report["problems"][0]["code"], "no_space", "{report}");
+    assert_eq!(fix["kind"], "fix", "{report}");
+    assert_eq!(fix["grants"], true, "{report}");
+    let args: Vec<String> = serde_json::from_value(fix["args"].clone()).unwrap();
+    sb.ok(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(check()["ok"], true);
+}
+
+/// What `name` may do in each space, as `knode agents list` says it.
+fn access_lines(sb: &Sandbox, name: &str) -> String {
+    let out = sb.ok(&["agents", "list"]);
+    out.lines()
+        .skip_while(|l| !l.starts_with(name))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn agents_connected_before_there_is_a_space_get_it_afterwards() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    fs::create_dir_all(sb.home().join(".cursor")).unwrap();
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(out.contains("There is no space yet"), "{out}");
+    sb.ok(&["init", "Memory"]);
+    let space = sb.space("Memory");
+    let space = space.to_str().unwrap();
+    // One was told that it may see nothing: that stays.
+    sb.ok(&["agents", "grant", "cursor", space, "none"]);
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"));
+
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+    assert!(!access_lines(&sb, "cursor").contains("write"), "{out}");
+    assert!(out.contains("It has no access to any space."), "{out}");
+    let out = sb.ok(&["connect", "cursor"]);
+    assert!(out.contains("which it may not see"), "{out}");
+    assert!(!access_lines(&sb, "cursor").contains("write"), "{out}");
+    // Nor does it bring back an agent whose key was revoked.
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(out.contains("Its key was revoked."), "{out}");
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+}
+
+#[test]
+fn a_step_says_the_access_it_gives_and_the_access_left() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "main"]);
+    sb.ok(&["init", "work"]);
+    let site = sb.home().join("site");
+    fs::create_dir_all(&site).unwrap();
+    sb.ok(&["--space", "work", "folders", "add", site.to_str().unwrap()]);
+    let fix = |code: &str| {
+        let report = folders_check(&sb, &[]);
+        let gemini = agent(&report["projects"][0], "gemini-cli").clone();
+        let problems = gemini["check"]["problems"].as_array().unwrap().clone();
+        assert_eq!(problems[0]["code"], code, "{gemini}");
+        problems[0]["fix"].clone()
+    };
+
+    // Unknown to Knode: connecting comes first, and nothing offers what would fail.
+    let settings = sb.home().join(".gemini/settings.json");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let entry = json!({ "mcpServers": { "knode": { "command": "knode", "args": ["mcp", "--agent", "gemini-cli"] } } });
+    fs::write(&settings, entry.to_string()).unwrap();
+    let connect = fix("unknown_agent");
+    assert_eq!(connect["kind"], "connect");
+    assert_eq!(connect["grants"], true);
+    let report = folders_check(&sb, &[]);
+    let problems = &agent(&report["projects"][0], "gemini-cli")["check"]["problems"];
+    assert_eq!(problems[1]["code"], "wrong_space", "{problems}");
+    assert!(problems[1].get("fix").is_none(), "{problems}");
+
+    // Fixed to one more space, with access to it only: following the project leaves it without
+    // access outside projects, and says so.
+    sb.ok(&["init", "other"]);
+    sb.ok(&["--space", "other", "connect", "gemini"]);
+    let follow = fix("wrong_space");
+    assert_eq!(follow["kind"], "follow", "{follow}");
+    assert_eq!(follow["grants"], false);
+    assert_eq!(follow["access"], "none");
+
+    // Without any, following gives it the default space, and says that instead.
+    let other = sb.space("other");
+    sb.ok(&[
+        "agents",
+        "grant",
+        "gemini-cli",
+        other.to_str().unwrap(),
+        "none",
+    ]);
+    let follow = fix("wrong_space");
+    assert_eq!(follow["grants"], true, "{follow}");
+    assert_eq!(follow["access"], "write");
+
+    // Not when the person took the default space away from it: doing it keeps that.
+    let main = sb.space("main");
+    sb.ok(&[
+        "agents",
+        "grant",
+        "gemini-cli",
+        main.to_str().unwrap(),
+        "none",
+    ]);
+    let follow = fix("wrong_space");
+    assert_eq!(follow["grants"], false, "{follow}");
+    let args: Vec<String> = serde_json::from_value(follow["args"].clone()).unwrap();
+    sb.ok(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_file_that_links_to_the_agents_file_is_that_file() {
+    use std::os::unix::fs::symlink;
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    let site = sb.home().join("site");
+    fs::create_dir_all(&site).unwrap();
+    let folder = site.to_str().unwrap();
+    sb.ok(&["folders", "add", folder]);
+    let entry = json!({ "mcpServers": { "knode": { "command": "knode", "args": ["mcp", "--agent", "claude-code"] } } });
+    fs::write(site.join(".mcp.json"), entry.to_string()).unwrap();
+    let state = || {
+        let report = folders_check(&sb, &[]);
+        let one = report["projects"][0]["instructions"][0].clone();
+        assert_eq!(one["agent"], "claude-code", "{report}");
+        (
+            one["state"].as_str().unwrap().to_string(),
+            one["file"].as_str().unwrap().to_string(),
+        )
+    };
+    let args = [
+        "instructions",
+        "claude-code",
+        "--project",
+        folder,
+        "--apply",
+    ];
+    fs::write(site.join("AGENTS.md"), "# Rules\n").unwrap();
+    symlink("AGENTS.md", site.join("CLAUDE.md")).unwrap();
+    let (is, file) = state();
+    assert_eq!(is, "missing");
+    assert!(file.ends_with("/site/AGENTS.md"), "{file}");
+    sb.ok(&args);
+    assert_eq!(state().0, "current");
+    assert!(site.join("CLAUDE.md").is_symlink());
+    assert!(
+        fs::read_to_string(site.join("AGENTS.md"))
+            .unwrap()
+            .starts_with("# Rules\n")
+    );
+
+    // A link out of the project is not followed, and is not called damaged.
+    let outside = sb.home().join("mine.md");
+    fs::write(&outside, "mine").unwrap();
+    fs::remove_file(site.join("CLAUDE.md")).unwrap();
+    symlink(&outside, site.join("CLAUDE.md")).unwrap();
+    assert_eq!(state().0, "unreadable");
+    let err = sb.fails(&args);
+    assert!(err.contains("outside the project"), "{err}");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "mine");
+}

@@ -132,17 +132,25 @@ pub struct Fix {
     pub kind: FixKind,
     /// The arguments of `knode` that do it.
     pub args: Vec<String>,
-    /// The space it is about: the one granted or fixed, or the default one it follows.
+    /// The space it is about: the one granted or fixed, the default one it follows, or the one
+    /// the agent uses once connected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub space: Option<Named>,
+    /// Whether taking it also lets the agent read and write `space`: connecting does that for an
+    /// agent with no access to any space, unless the person took `space` away from it.
+    pub grants: bool,
+    /// What the agent may do in `space` once it is taken, or `None` when that is not known.
+    pub access: Option<GrantLevel>,
 }
 
 impl Fix {
-    fn connect(agent: Agent) -> Self {
+    fn connect(agent: Agent, space: Option<Named>) -> Self {
         Fix {
             kind: FixKind::Connect,
             args: vec!["connect".into(), agent.arg().into()],
-            space: None,
+            space,
+            grants: false,
+            access: None,
         }
     }
 
@@ -154,6 +162,8 @@ impl Fix {
                 .map(String::from)
                 .into(),
             space: Some(space),
+            grants: false,
+            access: None,
         }
     }
 
@@ -165,8 +175,38 @@ impl Fix {
                 .map(String::from)
                 .into(),
             space: Some(space.clone()),
+            grants: true,
+            access: Some(GrantLevel::Write),
         }
     }
+
+    /// Says what the step does to the agent's access. `agents` as in [`Inputs`].
+    fn with_access(mut self, agent: Agent, agents: Option<&[AgentInfo]>) -> Self {
+        if let (Some(space), Some(agents)) = (&self.space, agents)
+            && self.kind != FixKind::Grant
+        {
+            let info = agents.iter().find(|a| a.name == agent.name());
+            self.grants = super::gains_access(info, &space.space);
+            self.access = Some(if self.grants {
+                GrantLevel::Write
+            } else {
+                level_in(info, space)
+            });
+        }
+        self
+    }
+}
+
+/// What the agent may do in `space`: nothing when Knode does not know the agent.
+fn level_in(agent: Option<&AgentInfo>, space: &Named) -> GrantLevel {
+    agent
+        .and_then(|a| {
+            a.spaces
+                .iter()
+                .find(|g| Named::of(&g.space).space == space.space)
+        })
+        .and_then(|g| g.level)
+        .unwrap_or(GrantLevel::None)
 }
 
 /// One thing that stops the agent from using the intended space.
@@ -224,7 +264,8 @@ pub struct Inputs<'a> {
 }
 
 /// The step that solves the problem `code`, when one command does. `reaches` is whether
-/// the agent uses the intended space.
+/// the agent uses the intended space, and `known` whether Knode can give it access: it needs a
+/// key first.
 fn fix_for(
     code: &str,
     agent: Agent,
@@ -232,22 +273,28 @@ fn fix_for(
     intended: Option<&Intended>,
     default: Option<&Path>,
     reaches: bool,
+    known: bool,
 ) -> Option<Fix> {
+    let default = default.filter(|d| d.exists()).map(Named::of);
     let Some(used) = used else {
-        return (code == "not_connected").then(|| Fix::connect(agent));
+        return (code == "not_connected").then(|| Fix::connect(agent, default));
     };
     let writable = used.entry.written_by_connect();
-    let default = default.filter(|d| d.exists()).map(Named::of);
+    let uses = || used.space.clone().filter(|s| s.space.exists());
     match code {
-        "unknown_agent" => Some(Fix::connect(agent)),
-        "no_key" | "other_agent" if writable => Some(Fix::connect(agent)),
-        "no_space" if writable && !used.follows_default => {
+        "unknown_agent" => Some(Fix::connect(agent, uses())),
+        "no_key" | "other_agent" if writable => Some(Fix::connect(agent, uses())),
+        "no_space" if writable && !used.follows_default && default.is_some() => {
             default.map(|d| Fix::use_space(FixKind::Follow, agent, d))
         }
+        // No space to follow, and the person named one that is here: the agent can use that.
+        "no_space" if writable => intended
+            .filter(|i| i.from == Meant::Flag && i.space.space.exists())
+            .map(|i| Fix::use_space(FixKind::Fix, agent, i.space.clone())),
         "wrong_space" => {
             let intended = intended?;
             if used.follows_default && intended.from == Meant::Project {
-                return Some(Fix::grant(agent, &intended.space));
+                return known.then(|| Fix::grant(agent, &intended.space));
             }
             if !writable {
                 return None;
@@ -439,21 +486,14 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                     let info = agents
                         .as_ref()
                         .and_then(|all| all.iter().find(|a| a.name == agent.name()));
-                    let level_in = |space: &Named| {
-                        info.and_then(|i| {
-                            i.spaces
-                                .iter()
-                                .find(|g| Named::of(&g.space).space == space.space)
-                        })
-                        .and_then(|g| g.level)
-                        .unwrap_or(GrantLevel::None)
-                    };
                     // Without a space in its settings, the agent saves to the space of the
                     // project folder it works in when it may write there (decision 0017).
                     let follows_folder = reach.follows_default
                         && intended.as_ref().is_some_and(|i| i.from == Meant::Project);
                     let space = match &intended {
-                        Some(i) if follows_folder && level_in(&i.space) == GrantLevel::Write => {
+                        Some(i)
+                            if follows_folder && level_in(info, &i.space) == GrantLevel::Write =>
+                        {
                             &i.space
                         }
                         _ => default_or_fixed,
@@ -555,10 +595,7 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                             ),
                         ));
                     }
-                    match agents
-                        .as_ref()
-                        .map(|all| all.iter().find(|a| a.name == agent.name()))
-                    {
+                    match agents.as_ref().map(|_| info) {
                         None => notes.push(Notice::new(
                             "check.note.no_answer",
                             vec![],
@@ -587,12 +624,7 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
                             ),
                         )),
                         Some(Some(info)) => {
-                            let level = info
-                                .spaces
-                                .iter()
-                                .find(|g| Named::of(&g.space).space == space.space)
-                                .and_then(|g| g.level)
-                                .unwrap_or(GrantLevel::None);
+                            let level = level_in(Some(info), space);
                             access = Some(level);
                             match level {
                                 GrantLevel::None => problems.push(problem(
@@ -651,6 +683,9 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             ));
         }
     }
+    // An agent without a key cannot be given access: connecting it comes first.
+    problems.sort_by_key(|p| p.code != "unknown_agent");
+    let known = !problems.iter().any(|p| p.code == "unknown_agent");
     let reaches = !problems.iter().any(|p| p.code == "wrong_space");
     for problem in &mut problems {
         problem.fix = fix_for(
@@ -660,7 +695,9 @@ pub fn assess(inputs: Inputs<'_>) -> Report {
             intended.as_ref(),
             default,
             reaches,
-        );
+            known,
+        )
+        .map(|fix| fix.with_access(agent, agents.as_deref()));
     }
     Report {
         agent: agent.arg(),

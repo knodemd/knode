@@ -566,7 +566,8 @@ impl MappedFolder {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OverlapKind {
-    /// The same folder is a project folder of two spaces: its conversations go to both.
+    /// The same folder is a project folder of two spaces: its conversations go to both, unless
+    /// the two write its path in different ways.
     Same,
     /// One folder is inside the other: its conversations go to the inner folder's space only.
     Nested,
@@ -604,9 +605,11 @@ pub fn project_folders(spaces: &[SpaceFolders]) -> impl Iterator<Item = MappedFo
 /// inside another. Capture sends a conversation to the project folder nearest to where it was
 /// held, and to every space that has that folder, so both are worth a look: the same folder in
 /// two spaces is captured into both, and a nested folder takes its conversations away from the
-/// folder around it. Each pair once, in the order of `spaces` and their folders.
+/// folder around it. A folder that two spaces write in different ways, such as through a link or
+/// with other capitals, is the same one too. Each pair once, in the order of `spaces` and their
+/// folders.
 pub fn folder_overlaps(spaces: &[SpaceFolders]) -> Vec<FolderOverlap> {
-    let projects: Vec<MappedFolder> = project_folders(spaces).collect();
+    let projects: Vec<Placed> = project_folders(spaces).map(Placed::of).collect();
     let mut overlaps = Vec::new();
     for (i, a) in projects.iter().enumerate() {
         overlaps.extend(projects[i + 1..].iter().filter_map(|b| overlap(a, b)));
@@ -625,7 +628,7 @@ pub fn overlaps_when_adding(
     let Some(target) = spaces.iter().find(|s| s.space == space) else {
         return Vec::new();
     };
-    let added = MappedFolder {
+    let added = Placed::of(MappedFolder {
         space: target.space.clone(),
         space_name: target.name.clone(),
         folder: String::new(),
@@ -633,22 +636,46 @@ pub fn overlaps_when_adding(
         project: None,
         capture,
         space_capture: target.capture,
-    };
-    spaces
-        .iter()
-        .flat_map(|space| {
-            space
-                .folders
-                .iter()
-                .filter(|f| f.kind == folder_kinds::PROJECT)
-                .map(move |f| MappedFolder::of(space, f))
-        })
-        .filter_map(|other| overlap(&added, &other))
+    });
+    project_folders(spaces)
+        .filter_map(|other| overlap(&added, &Placed::of(other)))
         .collect()
 }
 
+/// A project folder and where it really is, links resolved, when it is on this machine.
+struct Placed {
+    folder: MappedFolder,
+    real: Option<PathBuf>,
+}
+
+impl Placed {
+    fn of(folder: MappedFolder) -> Self {
+        let real = resolve_path(&folder.path).and_then(|path| std::fs::canonicalize(path).ok());
+        Placed { folder, real }
+    }
+}
+
 /// How two project folders overlap, or `None` when they do not.
-fn overlap(a: &MappedFolder, b: &MappedFolder) -> Option<FolderOverlap> {
+fn overlap(a: &Placed, b: &Placed) -> Option<FolderOverlap> {
+    let same_place = a.real.is_some() && a.real == b.real;
+    let (a, b) = (&a.folder, &b.folder);
+    if same_place && a.path != b.path && a.space != b.space {
+        // Capture and agents compare the paths as they are written.
+        let message = format!(
+            "{} and {} are the same folder, written in two ways: a conversation held in it goes \
+             to one of them at most, the one that writes it the way the agent does. Keep it in \
+             one space.",
+            a.named_in_space(),
+            b.named_in_space()
+        );
+        return Some(FolderOverlap {
+            kind: OverlapKind::Same,
+            notice: Some(overlap_notice("folders.same.written", a, b, &message)),
+            message,
+            outer: a.clone(),
+            inner: b.clone(),
+        });
+    }
     if a.path == b.path {
         if a.space == b.space {
             return None; // A space keeps one folder per kind and path.
@@ -1080,6 +1107,53 @@ mod tests {
         assert!(found[0].message.contains("both in \"Work\""));
         assert!(folder_overlaps(&spaces[1..]).len() == 1);
         assert!(folder_overlaps(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_same_folder_written_in_two_ways_overlaps() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().join("Site");
+        std::fs::create_dir(&site).unwrap();
+        let found = |other: PathBuf| {
+            folder_overlaps(&[
+                space(
+                    "Work",
+                    vec![folder("w", folder_kinds::PROJECT, site.to_str().unwrap())],
+                ),
+                space(
+                    "Personal",
+                    vec![folder("p", folder_kinds::PROJECT, other.to_str().unwrap())],
+                ),
+            ])
+        };
+        assert!(found(dir.path().join("elsewhere")).is_empty());
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&site, &link).unwrap();
+            let same = found(link.clone());
+            assert_eq!(same.len(), 1);
+            assert_eq!(same[0].kind, OverlapKind::Same);
+            assert_eq!(same[0].notice.as_ref().unwrap().key, "folders.same.written");
+            assert!(same[0].message.contains("the same folder"), "{same:?}");
+            // Before it is added, too.
+            let work = space(
+                "Work",
+                vec![folder("w", folder_kinds::PROJECT, site.to_str().unwrap())],
+            );
+            let personal = space("Personal", Vec::new());
+            let target = personal.space.clone();
+            assert_eq!(
+                overlaps_when_adding(&[work, personal], &target, &link, true).len(),
+                1
+            );
+        }
+        // Where capitals make no difference, they make none here.
+        let other_case = dir.path().join("SITE");
+        assert_eq!(
+            found(other_case.clone()).len(),
+            usize::from(other_case.exists())
+        );
     }
 
     #[test]
