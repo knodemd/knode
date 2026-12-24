@@ -72,6 +72,7 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "wrong_name": String(localized: "That is not the name of the space. Nothing was deleted.")
         case "not_let_in": String(localized: "Nobody has let you in yet. It happens by itself when a device of an owner or an admin is on.")
         case "log": String(localized: "The server shows another history of this space. Sync has stopped to keep your notes safe. Ask whoever runs the server.")
+        case "update_needed": String(localized: "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe.")
         case "key": String(localized: "These are not the words of a recovery phrase. Check each one and their order.")
         case "wrong_host", "redirected": String(localized: "The server goes by another address. Ask whoever runs it for the right one.")
         case "bad_address": String(localized: "This is not the address of a server. It looks like https://notes.example.com.")

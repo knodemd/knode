@@ -51,6 +51,16 @@
         }
       }
     },
+    "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dispositivo con un Knode más nuevo cambió quién está en este espacio. Actualiza Knode aquí para seguir sincronizando. Tus notas están a salvo."
+          }
+        }
+      }
+    },
     "Checking what arrived" : {
       "localizations" : {
         "es" : {

@@ -649,6 +649,24 @@
         }
       }
     },
+    "error.sync_update_needed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dispositivo con un Knode más nuevo cambió quién está en este espacio. Actualiza Knode aquí para seguir sincronizando. Tus notas están a salvo."
+          }
+        }
+      }
+    },
     "error.sync_wait" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",

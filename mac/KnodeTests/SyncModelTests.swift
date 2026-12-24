@@ -240,7 +240,7 @@ struct SyncModelTests {
     nonisolated static let kinds = [
         "sync_unreachable", "sync_wait", "sync_signed_out", "sync_unknown_account", "sync_invite_required", "sync_no_invitation", "sync_wrong_host",
         "sync_bad_address", "sync_disk_full", "sync_limit_reached", "sync_gone", "sync_space_deleted", "sync_no_carrier", "sync_which_carrier", "sync_carrier_exists",
-        "sync_other_phrase", "sync_other_carrier", "sync_not_let_in", "sync_log", "sync_key", "team_no_teams", "team_bad_link", "team_wrong_space",
+        "sync_other_phrase", "sync_other_carrier", "sync_not_let_in", "sync_log", "sync_update_needed", "sync_key", "team_no_teams", "team_bad_link", "team_wrong_space",
         "team_already_member", "team_not_member", "team_not_waiting", "team_not_allowed", "team_owners_only", "team_bad_role", "team_last_owner",
         "team_already_owner", "team_too_large", "team_wrong_name", "team_owns_shared", "read_only_space",
     ]
