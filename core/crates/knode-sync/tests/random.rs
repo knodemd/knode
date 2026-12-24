@@ -320,7 +320,7 @@ impl Device {
                 let _ = space.attach(&id, "f.txt", bytes.as_bytes(), &by);
             }
             _ if dice.roll(3) == 0 => drop(space.purge(&id, &by)),
-            _ => drop(space.rename(["One", "Two"][dice.roll(2)]).unwrap()),
+            _ => space.rename(["One", "Two"][dice.roll(2)]).unwrap(),
         }
     }
 
@@ -605,14 +605,12 @@ fn run(seed: u64) -> Result<(), String> {
         devices.push(device);
     }
     let mut quiet = 0;
-    for round in 0.. {
+    for round in 0..u32::MAX {
         let mut busy = 0;
-        for n in 0..devices.len() {
-            let folder = devices[n].folder;
+        for (n, device) in devices.iter_mut().enumerate() {
+            let folder = device.folder;
             world.exchange(folder, &mut dice, true);
-            let report = world
-                .sync(&mut devices[n])
-                .map_err(|e| format!("end {n}: {e}"))?;
+            let report = world.sync(device).map_err(|e| format!("end {n}: {e}"))?;
             world.exchange(folder, &mut dice, true);
             if trace {
                 println!("round {round}, {n}: {report:?}");
@@ -692,7 +690,7 @@ fn devices_end_the_same_and_lose_nothing() {
             println!(
                 "seed {seed} {:?}: {}",
                 Chaos::of(seed),
-                &e.chars().take(2000).collect::<String>()
+                e.chars().take(2000).collect::<String>()
             );
             bad.push(seed);
         }

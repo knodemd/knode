@@ -496,7 +496,7 @@ fn run_until_killed(home: &Path, phrase: &str) {
     secrets.set("_sync", phrase).unwrap();
     let (_service, client) = serve(home, &secrets);
     let space = fs::canonicalize(home).unwrap().join("Work.knode");
-    for n in 0.. {
+    for n in 0..u32::MAX {
         let title = format!("{} {n}", std::process::id());
         client
             .create_node(&space, NewNode::note(&title, "word ".repeat(200)), &ada())

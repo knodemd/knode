@@ -127,6 +127,8 @@ impl Space {
              INSERT INTO sync_base (entity, id) SELECT 'link_kind', kind FROM link_kinds;
              INSERT INTO sync_base (entity, id) SELECT 'folder', id FROM folders;
              INSERT INTO sync_base (entity, id) SELECT 'node', id FROM nodes ORDER BY seq;
+             INSERT OR IGNORE INTO sync_base (entity, id)
+                 SELECT 'node', id FROM sync_fields WHERE field = 'purged';
              INSERT INTO sync_base (entity, id)
                  SELECT DISTINCT 'link', source_id FROM links WHERE kind <> 'mentions';
              INSERT INTO sync_base (entity, id) SELECT 'view', id FROM views;",

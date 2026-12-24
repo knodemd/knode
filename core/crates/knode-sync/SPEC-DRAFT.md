@@ -8,25 +8,46 @@ it is accepted.
 
 Schema version 6 adds tables whose names start with `sync_`. They hold the same content as the
 rest of the space in a form that merges, and are empty until sync is set up for the space. A
-program that does not sync ignores them: triggers note in `sync_dirty` every row it changes. An
-older version of Knode refuses a space of schema version 6, as with every migration.
+program that does not sync ignores them: triggers, there only while the space syncs, note in
+`sync_dirty` every row it changes. An older version of Knode refuses a space of schema version 6, as with every migration.
 
 Every write has a **clock**: `milliseconds since 1970 << 16 | counter`, never lower than any clock
-the device has seen, and at most the year 2200. Ties are broken by the id of the device, a ULID.
+the device has seen, and at most the year 2200. Ties are broken by the name of the device (1.1),
+and then by the value.
 
 | Kind of data | Rule |
 |---|---|
 | Kind, title and properties of a node; dates; fields of links, link kinds, views, positions, groups and folders; settings; the name of the space | The last write wins, each value on its own. Properties merge key by key |
-| Tags, attachments, links made by hand, positions and groups of a view | A set. An add survives a removal that had not seen it |
+| Tags, links made by hand, positions and groups of a view | A set. An add survives a removal that had not seen it |
+| Attachments | A set of (name, SHA-256). Two files of one name are both kept: the first added has the name, and the other gets ` (<8 digits of its hash>)` before the extension |
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
-| Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, the one with the highest (clock, device) stays |
-| Purge | A value that is never taken back: the node, its history, its text and its files go on every device |
+| Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
+| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
 were made in).
 
 An undo, a restore or moving a project is new writes, and travels like any other.
+
+### 1.1 Devices
+
+A device id belongs to one living copy of a package, not to its bytes. Its name in the state is
+`<account>.<ULID>`: nobody can write as a device of another account.
+
+- The package and a note outside it, in the Knode home, hold the same random mark, and both change
+  it whenever the device numbers an update. The note also says which file of its disk it is. A
+  package whose mark the note does not have was copied or put back: it goes on under a new id, and
+  numbers again what it had not sent.
+- Where no note can tell, as with a cloned computer, the carrier does. A device that finds, under
+  its own id, an update or a snapshot past the last one it sent, a different update with a number
+  of its own, or an `after` it never sent, takes a new id and sends its whole state again.
+
+### 1.2 What a space had before sync
+
+It is merged as what another device wrote, at the time it was really written: the history says when
+a title or a text got its value. What has no date is older than anything with one. So the copy that
+joins last never wins by being last. A device takes in first what the carrier has.
 
 ### What does not travel
 
@@ -52,13 +73,19 @@ every device knows one by is `<device>:<number there>`. A new device that starts
 An update is version byte `1` and a [postcard](https://postcard.jamesmunns.com) value:
 
 - `devices`: the ids that the rest names by their index.
-- `after`: `(device, seq)` its author had applied. It waits until they are here.
+- `after`: `(device, seq)` its author had applied. It waits until they are here, and also while a
+  text in it builds on edits that are not.
 - `covers`: `(device, seq)` whose content it has whole, in snapshots.
 - `groups`: a change of the log (its name, action, subject, author, date) with its operations:
   a value, a member of a set, or Loro changes of a body.
 
 Updates of a device are numbered from 1 without holes. Applying one twice, or several in any order
-their `after` allows, gives the same state. An update has 1 MiB at most unless one text is larger.
+their `after` allows, gives the same state. An update has 1 MiB and 250 things at most, unless one
+text is larger.
+
+A space is up to date only when, for every device, all the updates the carrier knows of (the highest
+number of a file, or of what a snapshot covers) are applied. Anything else is told as waiting or
+missing.
 
 ## 3. Keys and bytes
 
@@ -104,14 +131,16 @@ signs everything before the signature.
 |---|---|---|
 | 1 create | `sign key 32, box key 32, commit 32` | Its actor is the owner. Only the first entry |
 | 2 join | `sign key 32, box key 32, root 32` | Whoever accepts an invitation. It gives nothing by itself |
-| 3 member | `lp(account), role u8, sign key 32, box key 32` | Owners and admins |
+| 3 member | `lp(account), role u8, sign key 32, box key 32` | Owners and admins. Only owners make or change an admin |
 | 4 remove | `lp(account)` | Owners and admins, or whoever leaves |
 | 5 epoch | `epoch u32, commit 32` | Owners and admins. The one before plus one |
 
-- Roles are 1 reader, 2 editor, 3 admin, 4 owner. An admin may give any role but owner, and does
-  not touch owners or other admins. The last owner stays. Nobody's keys change.
+- Roles are 1 reader, 2 editor, 3 admin, 4 owner. Only an owner makes, changes or removes an
+  admin or an owner; an admin does the rest. The last owner stays. Nobody's keys change.
 - `commit` is SHA-256 of `"knode-key-commit-v1", lp(space), epoch u32, key`. A key that does not
   match it is not used.
+- An entry has 512 bytes at most, an account is the 26 characters of an account id, and a box key
+  of small order, with which every secret would be the same, is refused.
 - `root` is the hash of entry 1. It comes in the invitation, out of sight of the carrier.
 - A device believes a log whose first entry its person signed, or that has a `join` its person
   signed. It keeps the log it last saw. One that is shorter gets its end back; one that differs, or
@@ -125,9 +154,10 @@ Test vectors: `tests/vectors.txt` and `tests/log-vectors.txt`.
 
 ### 3.4 Snapshots
 
-The whole state as one update, made after every 500. Merging it is the same as applying all it
-covers. A new device starts from the snapshots there are and goes on from their cursor; one whose
-updates were dropped does too. Only the cursor inside the signed bytes is believed.
+The whole state as one update, made after every 500. `covers` says exactly, for each device, what it
+contains, and merging it is the same as applying that. A device that is behind in any of them
+applies it, also when nothing later of that device is left. A new device starts from the snapshots
+there are and goes on from their cursor. Only what is inside the signed bytes is believed.
 
 ## 4. A shared folder as carrier
 
@@ -138,17 +168,34 @@ names that start with a dot.
 spaces/<space id>/space.json            account, name, sealed key and entry 1, made once
 spaces/<space id>/log/<n>               entry n, 20 digits, made once
 spaces/<space id>/keys/<epoch>-<ulid>   sealed keys of later epochs; the log says which is good
-spaces/<space id>/updates/<device>/<seq>   account, a line feed, epoch, signature and bytes
+spaces/<space id>/updates/<device>/<seq>-<mark>   account, a line feed, epoch, signature and bytes
 spaces/<space id>/snapshots/<device>    account, line feed, cursor, line feed and bytes
 spaces/<space id>/blobs/<ab>/<id>       files
 ```
 
-Updates are removed 30 days after a snapshot covers them.
+`<seq>` has 20 digits and `<mark>` is the first 8 bytes of the SHA-256 of the file, in hexadecimal. A
+file that does not match it has not arrived yet, and what follows it waits. So two copies of a
+package never write the same file. What another program adds to a name, such as
+`(conflicted copy)`, is ignored.
+
+When one number has two different updates, every device applies all there are of that device, and
+none of them is removed. Otherwise an update is removed 30 days after a snapshot that covers it was
+written and read back, but the last one of each device always stays.
 
 ## 5. What a carrier can still do
 
 Keep anything back or lose it, from everyone or from one device; see sizes, times, device ids, who
 is in the space, and when. It cannot read content, change it, put a person in or choose a key.
+
+## 6. What can still go wrong
+
+- Two unrelated copies of a note, both edited before sync, show the text edited last. The other one
+  is in the history of its device only.
+- A computer cloned whole, with the same file numbers, writes as its twin until the carrier shows
+  it. If it leaves sync or is lost before that, and the updates of the twin were dropped meanwhile,
+  the others may not get what it sent.
+- If two devices add the same space at the same moment to a folder that lags, one of the two
+  `space.json` stays and the other device stops with an error. Nothing is overwritten.
 
 ## Open questions
 

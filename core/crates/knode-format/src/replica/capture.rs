@@ -670,6 +670,9 @@ impl Replica<'_> {
     ) -> Result<bool> {
         let state = in_state(&self.tx, entity, id)?;
         let purged = matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)?;
+        if purged && entity == Entity::Node {
+            self.say_purged(update, id)?;
+        }
         let life = has_life(entity);
         let mut met = purged
             || entity == Entity::Folder
@@ -782,6 +785,37 @@ impl Replica<'_> {
             update.groups[group].ops.extend(ops);
         }
         Ok(met)
+    }
+
+    /// Says again that a node was erased for good: when this device took the space out of sync the
+    /// others may not have known yet.
+    fn say_purged(&self, update: &mut Update, id: &str) -> Result<()> {
+        let (value, clock, device): (String, i64, String) = self
+            .tx
+            .prepare_cached(
+                "SELECT f.value, f.clock, d.device
+                 FROM sync_fields f JOIN sync_devices d ON d.id = f.device
+                 WHERE f.entity = 'node' AND f.id = ?1 AND f.field = 'purged'",
+            )?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        let Some(held) = Held::parse(&value) else {
+            return Ok(());
+        };
+        let device = update.index(&device);
+        let author = Author {
+            at: held.at,
+            by: held.by,
+        };
+        let group = group_of(update, id, &author);
+        update.groups[group].ops.push(Op::Field {
+            entity: Entity::Node,
+            id: id.to_owned(),
+            field: "purged".into(),
+            value: Some(value),
+            clock: clock as u64,
+            device,
+        });
+        Ok(())
     }
 
     /// When a part of a node got the value it has, by its history: a new tag does not make an old

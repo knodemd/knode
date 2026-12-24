@@ -22,14 +22,19 @@ belongs to, newest first.
 - **What carries your spaces can read nothing**: everything is encrypted and signed on your device,
   and a signed log says who is in a space and with which keys, so a carrier cannot add anyone or
   choose a key. Agents cannot set sync up, stop it or see the recovery phrase.
-- Attached files come when they are asked for: `knode sync fetch`.
+- **A copy is never taken for the original**: a space put back from a backup, a package copied to
+  another computer, or a folder that is still downloading neither brings old text back nor loses new
+  one. `knode sync status` says up to date only when everything the other devices made is here.
+- Agents go on writing during the first sync of a large space.
+- Attached files come when they are asked for: `knode sync fetch`. Two files with one name are both
+  kept.
 - `sync.*` in the protocol of Knode Service, and `KnodeSync` in the library of the apps, with a
   carrier the app gives, such as iCloud.
 
 #### Changed
 
 - Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
-  after that.
+  after that. Several programs can do it at the same moment: one moves the space and the rest wait.
 
 ### v0.4 - Capture life (in progress)
 

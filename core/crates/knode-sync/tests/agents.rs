@@ -1,7 +1,7 @@
 //! Agents go on writing while a space syncs: no write fails, waits for long or is lost.
 //!
-//! `cargo test --release -p knode-sync --test agents -- --nocapture --test-threads 1` tells how
-//! long the longest wait was.
+//! `cargo test --release -p knode-sync --test agents -- --nocapture --test-threads 1` tries 10,000
+//! notes and tells how long the longest wait was.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -107,8 +107,13 @@ fn has_all(space: &Space, notes: &[NodeId]) {
 }
 
 #[test]
-fn an_agent_writes_during_the_first_sync_of_ten_thousand_notes() {
-    let count = 10_000;
+fn an_agent_writes_during_the_first_sync_of_a_large_space() {
+    // A build without optimization is ten times slower: it only shows that it works.
+    let count = if cfg!(debug_assertions) {
+        1_500
+    } else {
+        10_000
+    };
     let world = World::new();
     let carrier = world.carrier();
     let ada = Provenance::person("Ada");

@@ -22,7 +22,7 @@ fn write_and_sync(dir: &Path, phrase: &str) {
     let (mut engine, carrier) = engine(dir, phrase);
     let mut space = Space::open(dir.join("Mac.knode")).unwrap();
     let ada = Provenance::person("Ada");
-    for n in 0.. {
+    for n in 0..u32::MAX {
         let note = NewNode::note(format!("Note {n}"), "word ".repeat(500));
         println!("wrote {}", space.create_node(note, &ada).unwrap().id);
         engine.sync(&mut space, &carrier).unwrap();

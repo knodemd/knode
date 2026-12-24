@@ -486,3 +486,27 @@ fn what_a_clone_sent_before_it_was_gone_reaches_everyone() {
         assert_eq!(device.body(&n2).as_deref(), Some("2"));
     }
 }
+
+/// A note is erased for good, and the space leaves sync before the others know. It is erased
+/// there too once the space is back.
+#[test]
+fn a_purge_is_said_again_when_a_space_comes_back() {
+    let w = World::new();
+    let c = w.carrier("c");
+    let mut a = w.first(&c);
+    let id = a.note("Diary", "text");
+    a.sync(&c);
+    let mut b = w.join("Grace", &c);
+    b.sync(&c);
+    a.space.purge(&id, &a.by.clone()).unwrap();
+    a.engine.capture(&mut a.space).unwrap();
+    a.space.disable_sync().unwrap();
+    a.engine.set_up(&mut a.space, &c).unwrap();
+    for _ in 0..2 {
+        a.sync(&c);
+        b.sync(&c);
+    }
+    assert_eq!(a.body(&id), None);
+    assert_eq!(b.body(&id), None);
+    assert!(b.space.history(&id).unwrap().is_empty());
+}

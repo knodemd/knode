@@ -892,7 +892,7 @@ system's credential store, like the keys of [sources](#sources). A carrier is
 
 | Method | Params | Result |
 |---|---|---|
-| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "synced_at"?, "to_send", "waiting", "missing_files", "refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. |
+| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "synced_at"?, "to_send", "waiting", "missing", "missing_files", "refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, or some were refused), `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again every 10 minutes. |
 | `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase", "status" }`: a new account and its recovery phrase, 24 words. Show it once and never keep it in a file. |
 | `sync.join` | `carrier`, `phrase` | The status, with the account of the phrase. |
 | `sync.phrase` | none | The recovery phrase. |
@@ -903,6 +903,11 @@ system's credential store, like the keys of [sources](#sources). A carrier is
 | `sync.now` | none | The status. Tries every space without waiting. |
 | `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachment.read` fails and `missing_files` counts them. |
 | `sync.stop` | none | The status, after stopping every space and forgetting the secret. |
+
+A long round, as the first one, leaves the space free every 300 ms for others to write. `sync.add`,
+`sync.remove` and `sync.stop` end the round that runs; if a carrier that does not answer keeps it for
+10 seconds they fail, and can be tried again. `sync-copies` in the Knode home tells the packages of
+this device from their copies: without it they go on as new devices, and nothing is lost.
 
 What arrives is told like any other change: `changed` for nodes and `space` for the name, settings,
 folders, kinds of link and views, with the author who made it on the other device.
