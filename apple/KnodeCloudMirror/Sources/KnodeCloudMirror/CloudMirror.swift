@@ -224,7 +224,9 @@ public actor CloudMirror: RemoteStoreDelegate {
                 }
             }
         case .condition(let now):
+            guard now != condition else { return }
             condition = now
+            if now == .working { late = [] }
         case .erased:
             journal.attention = .erased
             forgetPending()
