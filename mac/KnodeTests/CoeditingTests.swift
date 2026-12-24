@@ -63,6 +63,12 @@ struct TextDiffTests {
         #expect(TextDiff.transform(NSRange(location: 8, length: 0), through: deleted) == NSRange(location: 5, length: 0))
     }
 
+    @Test func anEditIsMadeToTheTextOthersChanged() {
+        #expect(TextDiff.rebase(from: "a b", to: "a bc", onto: "Soon: a b\nEnd") == "Soon: a bc\nEnd")
+        #expect(TextDiff.rebase(from: "a b", to: "b", onto: "a b, and c") == "b, and c")
+        #expect(TextDiff.rebase(from: "a", to: "a", onto: "ab") == "ab")
+    }
+
     @Test func aSelectionKeepsCoveringItsWords() {
         let old = "one two three"
         let new = "zero one two three four"
@@ -205,6 +211,17 @@ struct TextDiffTests {
         #expect(try await core.node(node.id, in: space.id).body == "One two three four\n\nBy an agent")
         #expect(editor.body == "One two three four\n\nBy an agent")
         #expect(!editor.hasUnsavedChanges)
+
+        // A save of the title alone shows what others wrote too.
+        _ = try await core.updateNode(node.id, in: space.id, title: nil, body: "One\n\nBy an agent")
+        editor.title = "The plan"
+        await editor.save()
+        #expect(editor.body == "One\n\nBy an agent")
+        // A key typed before the view shows it keeps it.
+        editor.viewDidEdit(text: "One!", range: nil, replacement: nil, before: "One")
+        #expect(editor.body == "One!\n\nBy an agent")
+        await editor.save()
+        #expect(try await core.node(node.id, in: space.id).body == "One!\n\nBy an agent")
 
         // A store that never edits together saves whole from the start.
         let alone = await NoteEditorModel.open(node, spaceID: space.id, store: PreviewSpaceStore())

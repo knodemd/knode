@@ -120,9 +120,14 @@ final class NoteEditorModel {
     // MARK: Local edits
 
     /// The text view changed the text to `text`: `range` (UTF-16, in the text before) was replaced
-    /// by `replacement`, when it says so.
-    func viewDidEdit(text: String, range: NSRange?, replacement: String?) {
-        guard text != body else { return }
+    /// by `replacement`, when it says so. `before` is the text it showed until then: the body may
+    /// already have more, which others wrote.
+    func viewDidEdit(text: String, range: NSRange?, replacement: String?, before: String? = nil) {
+        guard text != before ?? body else { return }
+        if let before, before != body {
+            body = TextDiff.rebase(from: before, to: text, onto: body)
+            return
+        }
         if let range, let replacement,
            let splice = TextDiff.splice(in: body, replacing: range, with: replacement),
            TextDiff.apply([splice], to: body) == text {
@@ -226,9 +231,11 @@ final class NoteEditorModel {
         do {
             let document = try await store.openBody(nodeID, in: spaceID)
             base = document.version
+            // Every edit typed, over the body as it is now.
+            let typed = TextDiff.rebase(from: original, to: body, onto: document.text)
             original = document.text
-            // The text shown already holds every edit typed: written over the body as it is now.
-            pending = TextDiff.splices(from: document.text, to: body)
+            pending = TextDiff.splices(from: document.text, to: typed)
+            applyRemote(typed)
             await send()
         } catch {
             errorMessage = error.localizedDescription
@@ -323,14 +330,12 @@ final class NoteEditorModel {
             if self.title == title { titleChanged = false }
             if let body {
                 original = body
-                if self.body == body {
-                    bodyChanged = false
-                    if node.body != body, !isComposing {
-                        // With what others wrote meanwhile.
-                        applyRemote(node.body)
-                        original = node.body
-                    }
-                }
+                if self.body == body { bodyChanged = false }
+            }
+            if !isShared, !bodyChanged, self.body == original {
+                // With what others wrote meanwhile.
+                applyRemote(node.body)
+                original = node.body
             }
             if !titleChanged, !bodyChanged, pending.isEmpty { hasUnsavedChanges = false }
             errorMessage = nil

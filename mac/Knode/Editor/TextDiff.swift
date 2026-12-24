@@ -98,6 +98,14 @@ public enum TextDiff {
         return string as String
     }
 
+    /// The change from `old` to `new`, made to `text`, which came from `old` too.
+    public static func rebase(from old: String, to new: String, onto text: String) -> String {
+        let theirs = patches(from: old, to: text)
+        return apply(patches(from: old, to: new).map { patch in
+            TextPatch(range: transform(patch.range, through: theirs), replacement: patch.replacement)
+        }, to: text)
+    }
+
     /// Where a position in the old text is after the patches. A position inside a replaced run
     /// keeps its offset into the replacement, as far as the replacement goes; text inserted
     /// right at the position goes after it.
