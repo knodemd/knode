@@ -1,7 +1,7 @@
 //! Sync without Knode Service, for iOS and for carriers only an app can reach, such as iCloud:
 //! the app gives a [`SyncCarrier`] and calls [`KnodeSync::sync`] when something changed here or
 //! there. The keys, the encryption, the log of who is in a space and the merge are all on this
-//! side: a carrier only moves bytes.
+//! side: a carrier only moves bytes. A server is the one carrier that also has other people.
 //!
 //! Every call blocks while the carrier works. Call them away from the main thread.
 
@@ -11,9 +11,11 @@ use std::time::Duration;
 
 use knode_format as format;
 use knode_sync::keys::Person;
+use knode_sync::log::LogError;
+use knode_sync::teams::{self, InviteLink, Standing};
 use knode_sync::{
-    Engine, EpochKeys, FolderTransport, RemoteSpace, SealedSnapshot, SealedUpdate, SyncError,
-    Transport, TransportError, TransportResult,
+    Engine, FolderTransport, HttpTransport, RemoteSpace, Role, SealedKey, SealedSnapshot,
+    SealedUpdate, SyncError, Teams, Transport, TransportError, TransportResult,
 };
 
 use crate::{KnodeError, KnodeSpace};
@@ -105,6 +107,15 @@ pub struct SyncCarrierUpdate {
     pub signature: Vec<u8>,
 }
 
+/// The last update a carrier knows of a device.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SyncCarrierHead {
+    /// The device.
+    pub device: String,
+    /// The highest number of an update of it, whether it can be given now or not.
+    pub last: u64,
+}
+
 /// Some updates, and where to go on.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SyncCarrierPage {
@@ -116,6 +127,10 @@ pub struct SyncCarrierPage {
     pub more: bool,
     /// Whether updates after the cursor asked for were already dropped: a snapshot has them.
     pub gap: bool,
+    /// In the last page, the last update the carrier knows of each device, as far as it can
+    /// tell: also of one whose record is there and whose content has not downloaded. What is not
+    /// here by then counts as missing, and the space is not up to date. Empty when it cannot tell.
+    pub heads: Vec<SyncCarrierHead>,
 }
 
 /// An encrypted and signed snapshot.
@@ -198,6 +213,7 @@ impl Transport for Foreign {
             id: s.id,
             name_ct: s.name,
             keys: s.keys.into_iter().map(|k| (k.epoch, k.bytes)).collect(),
+            waiting: false,
         });
         Ok(spaces.collect())
     }
@@ -222,14 +238,12 @@ impl Transport for Foreign {
         space: &str,
         after: u64,
         entries: &[Vec<u8>],
-        keys: Option<&EpochKeys>,
+        keys: &[SealedKey],
     ) -> TransportResult<()> {
-        let sealed = keys.into_iter().flat_map(|k| {
-            k.keys.iter().map(|(account, bytes)| SyncSealedKey {
-                account: account.clone(),
-                epoch: k.epoch,
-                bytes: bytes.clone(),
-            })
+        let sealed = keys.iter().map(|k| SyncSealedKey {
+            account: k.account.clone(),
+            epoch: k.epoch,
+            bytes: k.key.clone(),
         });
         let sealed = sealed.collect();
         Ok(self
@@ -265,6 +279,7 @@ impl Transport for Foreign {
             cursor: page.cursor,
             more: page.more,
             gap: page.gap,
+            heads: page.heads.into_iter().map(|h| (h.device, h.last)).collect(),
             ..knode_sync::Page::default()
         })
     }
@@ -325,6 +340,9 @@ pub struct CarriedSpace {
     pub name: String,
     /// What the person may do in it: `owner`, `admin`, `editor` or `reader`.
     pub role: String,
+    /// Whether the person accepted an invitation to it and nobody has let them in yet; then it
+    /// has no name and no role.
+    pub waiting: bool,
 }
 
 /// What one round did.
@@ -347,6 +365,124 @@ pub struct SyncReport {
     pub changed: bool,
     /// Why some updates were not applied or some files not sent, for a person.
     pub refused: Vec<String>,
+    /// What the person may do in the space now. The space of a `reader` refuses changes.
+    pub role: String,
+    /// Updates made here that nobody else gets, because the person may only read the space now.
+    pub kept_here: u64,
+    /// Whether who is in the space, or what they may do, changed.
+    pub team_changed: bool,
+    /// How many people accepted an invitation and wait for someone to let them in.
+    pub people_waiting: u64,
+}
+
+/// Someone in a space, or who waits to be let in.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamPerson {
+    /// Their account. Two people may go by the same name, never by the same account.
+    pub account: String,
+    /// The name they chose, as the server says it. Empty while it is not known.
+    pub name: String,
+    /// What they may do or, while they wait, what their invitation says, if it is known.
+    pub role: Option<String>,
+    /// Whether they accepted an invitation and nobody has let them in.
+    pub waiting: bool,
+    /// Whether it is the person of this device.
+    pub you: bool,
+}
+
+/// An invitation nobody has used yet.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamInvite {
+    /// What names it. It does not let anyone in.
+    pub id: String,
+    /// What the guest will be.
+    pub role: String,
+    /// The account that made it.
+    pub created_by: String,
+    /// When it ends, in seconds since 1970.
+    pub expires_at: i64,
+}
+
+/// An invitation just made.
+#[derive(Clone, uniffi::Record)]
+pub struct NewTeamInvite {
+    /// The whole link, for the guest only. It is not kept anywhere: it cannot be shown again.
+    pub link: String,
+    /// The invitation.
+    pub invite: TeamInvite,
+}
+
+/// Where the link of an invitation goes, without asking anyone.
+#[derive(Clone, uniffi::Record)]
+pub struct TeamInviteLink {
+    /// The address of the server.
+    pub server: String,
+    /// The code of the invitation, which also opens an account on that server.
+    pub code: String,
+}
+
+/// What an invitation is for.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamInvited {
+    /// The id of the space. Its name can only be read once in it.
+    pub space: String,
+    /// What the guest will be.
+    pub role: String,
+    /// Who invites: their account.
+    pub account: String,
+    /// Who invites: the name the server gives.
+    pub name: String,
+    /// When it ends, in seconds since 1970.
+    pub expires_at: i64,
+}
+
+/// Who made a change that arrived from another device.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChangeAuthor {
+    /// The change.
+    pub change: i64,
+    /// The account whose signature brought it.
+    pub account: String,
+    /// The name that person goes by. Empty when it is not known.
+    pub name: String,
+    /// Whether it is the person of this device.
+    pub you: bool,
+}
+
+/// A read-only link to one note, just made.
+#[derive(Clone, uniffi::Record)]
+pub struct NewNoteLink {
+    /// Its id, to end it.
+    pub id: String,
+    /// The whole link. It is not kept anywhere: it cannot be shown again.
+    pub link: String,
+}
+
+/// A read-only link that works. The server does not know what it shows: an app that wants to say
+/// it keeps the title by the id.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteLink {
+    /// Its id.
+    pub id: String,
+    /// When it was made, in seconds since 1970.
+    pub created_at: i64,
+    /// When it ends by itself.
+    pub expires_at: Option<i64>,
+}
+
+/// A device of the person on the server.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SyncDevice {
+    /// Its id.
+    pub id: String,
+    /// The name it gave.
+    pub name: String,
+    /// When it signed in first, in seconds since 1970.
+    pub created_at: i64,
+    /// When it asked for something last.
+    pub last_seen_at: i64,
+    /// Whether it is this one.
+    pub current: bool,
 }
 
 fn sync_error(e: SyncError) -> KnodeError {
@@ -356,9 +492,75 @@ fn sync_error(e: SyncError) -> KnodeError {
             message: e.to_string(),
         },
         e => KnodeError::Sync {
+            code: code_of(&e),
             message: e.to_string(),
         },
     }
+}
+
+fn code_of(e: &SyncError) -> String {
+    let code = match e {
+        SyncError::Transport(TransportError::Refused { code, .. }) => code,
+        SyncError::Transport(TransportError::SignedOut) => "signed_out",
+        SyncError::Transport(TransportError::UnknownAccount) => "unknown_account",
+        SyncError::Transport(TransportError::NotFound) => "not_found",
+        SyncError::Team { code, .. } => code,
+        SyncError::Gone => "gone",
+        SyncError::Key(_) => "key",
+        SyncError::Log(LogError::Waiting) => "not_let_in",
+        SyncError::Log(_) => "log",
+        _ => "other",
+    };
+    code.to_owned()
+}
+
+fn wrong(code: &str, message: &str) -> KnodeError {
+    KnodeError::Sync {
+        code: code.into(),
+        message: message.into(),
+    }
+}
+
+fn read_role(role: &str) -> Result<Role, KnodeError> {
+    Role::parse(role).ok_or_else(|| KnodeError::Invalid {
+        message: format!("{role:?} is not a role: owner, admin, editor or reader"),
+    })
+}
+
+fn invite_record(invite: knode_sync::Invite) -> TeamInvite {
+    TeamInvite {
+        id: teams::invite_name(&invite.id),
+        role: invite.role.as_str().into(),
+        created_by: invite.created_by,
+        expires_at: invite.expires_at,
+    }
+}
+
+fn invited_record(invited: teams::Invited) -> TeamInvited {
+    TeamInvited {
+        space: invited.space,
+        role: invited.role.as_str().into(),
+        account: invited.account,
+        name: invited.name,
+        expires_at: invited.expires_at,
+    }
+}
+
+/// A new id for this device, for [`KnodeSync::through_server`]. The app makes it once, when sync
+/// is set up, and keeps it; a device that was signed out needs another.
+#[uniffi::export]
+pub fn new_sync_device() -> String {
+    ulid::Ulid::generate().to_string()
+}
+
+/// Reads the link of an invitation, to know its server before there is an account on it.
+#[uniffi::export]
+pub fn read_invite_link(link: String) -> Result<TeamInviteLink, KnodeError> {
+    let link = InviteLink::parse(&link).map_err(sync_error)?;
+    Ok(TeamInviteLink {
+        server: link.server,
+        code: link.code,
+    })
 }
 
 /// A new recovery phrase: 24 words that stand for the person's secret. The app shows it once and
@@ -372,22 +574,40 @@ pub fn new_recovery_phrase() -> String {
 #[derive(uniffi::Object)]
 pub struct KnodeSync {
     engine: Mutex<Engine>,
-    carrier: Box<dyn Transport>,
+    carrier: Arc<dyn Transport>,
+    server: Option<Arc<HttpTransport>>,
 }
 
 impl KnodeSync {
     fn with(
         phrase: &str,
         notes: String,
-        carrier: impl FnOnce(&Person) -> Box<dyn Transport>,
-    ) -> Result<Arc<Self>, KnodeError> {
+        carrier: impl FnOnce(&Person) -> Arc<dyn Transport>,
+    ) -> Result<Self, KnodeError> {
         let person = Person::from_phrase(phrase).map_err(|e| sync_error(e.into()))?;
         let carrier = carrier(&person);
         let engine = Engine::new(person).noting_in(notes);
-        Ok(Arc::new(KnodeSync {
+        Ok(KnodeSync {
             engine: Mutex::new(engine),
             carrier,
-        }))
+            server: None,
+        })
+    }
+
+    fn server(&self) -> Result<&HttpTransport, KnodeError> {
+        self.server
+            .as_deref()
+            .ok_or_else(|| wrong("no_teams", "this needs a server"))
+    }
+
+    /// Does something about the people of a space, on a connection of its own.
+    fn on<T>(
+        &self,
+        space: &KnodeSpace,
+        act: impl FnOnce(&Engine, &mut format::Space, &dyn Transport) -> Result<T, SyncError>,
+    ) -> Result<T, KnodeError> {
+        let mut space = aside(space)?;
+        act(&self.engine(), &mut space, &*self.carrier).map_err(sync_error)
     }
 
     fn engine(&self) -> std::sync::MutexGuard<'_, Engine> {
@@ -412,7 +632,7 @@ impl KnodeSync {
         notes: String,
         carrier: Arc<dyn SyncCarrier>,
     ) -> Result<Arc<Self>, KnodeError> {
-        Self::with(&phrase, notes, |_| Box::new(Foreign(carrier)))
+        Self::with(&phrase, notes, |_| Arc::new(Foreign(carrier))).map(Arc::new)
     }
 
     /// Sync through a folder every device reaches. `notes` is as in [`new`](Self::new).
@@ -423,8 +643,255 @@ impl KnodeSync {
         folder: String,
     ) -> Result<Arc<Self>, KnodeError> {
         Self::with(&phrase, notes, |person| {
-            Box::new(FolderTransport::new(folder, person))
+            Arc::new(FolderTransport::new(folder, person))
         })
+        .map(Arc::new)
+    }
+
+    /// Sync through Knode Cloud or a server of one's own, at an `https` address. `notes` is as in
+    /// [`new`](Self::new), `device` comes from [`new_sync_device`] and `device_name` is what the
+    /// person sees in the list of their devices. It asks the server nothing yet: a new person
+    /// calls [`register`](Self::register) once.
+    #[uniffi::constructor]
+    pub fn through_server(
+        phrase: String,
+        notes: String,
+        url: String,
+        device: String,
+        device_name: String,
+    ) -> Result<Arc<Self>, KnodeError> {
+        let person = Person::from_phrase(&phrase).map_err(|e| sync_error(e.into()))?;
+        let server = HttpTransport::new(&url, person, &device, &device_name)
+            .map_err(|e| sync_error(e.into()))?;
+        let server = Arc::new(server);
+        let mut sync = Self::with(&phrase, notes, |_| server.clone())?;
+        sync.server = Some(server);
+        Ok(Arc::new(sync))
+    }
+
+    /// Opens an account on the server for the person of the recovery phrase. `name` is what others
+    /// see. `invite` is a code of the server, or the one of an invitation to a space, for a server
+    /// that is not open to everyone.
+    pub fn register(&self, name: String, invite: Option<String>) -> Result<(), KnodeError> {
+        let server = self.server()?;
+        let done = server.register(&name, invite.as_deref());
+        done.map_err(|e| sync_error(e.into()))
+    }
+
+    /// Waits for news of the server, at most some seconds. Returns whether there may be any, and
+    /// then it is time to call [`sync`](Self::sync). Call it in a loop, in a thread of its own; it
+    /// can run at the same time as every other call. Other carriers return `false` at once.
+    pub fn listen(&self, seconds: u32) -> Result<bool, KnodeError> {
+        let at_most = Duration::from_secs(seconds.into());
+        self.carrier
+            .listen(at_most)
+            .map_err(|e| sync_error(e.into()))
+    }
+
+    /// The devices of the person on the server.
+    pub fn devices(&self) -> Result<Vec<SyncDevice>, KnodeError> {
+        let devices = self.server()?.devices();
+        let devices = devices.map_err(|e| sync_error(e.into()))?.into_iter();
+        Ok(devices
+            .map(|d| SyncDevice {
+                id: d.id,
+                name: d.name,
+                created_at: d.created_at,
+                last_seen_at: d.last_seen_at,
+                current: d.current,
+            })
+            .collect())
+    }
+
+    /// Signs a device out of the server, for good. For this one, only when sync stops here.
+    pub fn sign_out(&self, device: String) -> Result<(), KnodeError> {
+        let done = self.server()?.sign_out(&device);
+        done.map_err(|e| sync_error(e.into()))
+    }
+
+    /// The name the others see.
+    pub fn my_name(&self) -> Result<String, KnodeError> {
+        self.server()?.my_name().map_err(|e| sync_error(e.into()))
+    }
+
+    /// Changes the name the others see.
+    pub fn rename_me(&self, name: String) -> Result<(), KnodeError> {
+        let done = self.server()?.rename_me(&name);
+        done.map_err(|e| sync_error(e.into()))
+    }
+
+    /// Who is in a space, and then who waits to be let in. Asks the server when it can, and says
+    /// what is known when it cannot be reached.
+    pub fn people(&self, space: &KnodeSpace) -> Result<Vec<TeamPerson>, KnodeError> {
+        let people = self.on(space, |engine, space, carrier| {
+            match engine.refresh_people(space, carrier) {
+                Err(e) if !e.is_temporary() && !matches!(e, SyncError::Team { .. }) => Err(e),
+                _ => engine.people(space),
+            }
+        })?;
+        Ok(people
+            .into_iter()
+            .map(|p| TeamPerson {
+                account: p.account,
+                name: p.name,
+                role: p.role.map(|r| r.as_str().into()),
+                waiting: p.standing == Standing::Waiting,
+                you: p.you,
+            })
+            .collect())
+    }
+
+    /// Makes an invitation for one person: `admin`, `editor` or `reader`. `expires_in` is in
+    /// seconds, a week if left out.
+    pub fn invite(
+        &self,
+        space: &KnodeSpace,
+        role: String,
+        expires_in: Option<u64>,
+    ) -> Result<NewTeamInvite, KnodeError> {
+        let role = read_role(&role)?;
+        let made = self.on(space, |engine, space, carrier| {
+            engine.invite(space, carrier, role, expires_in)
+        })?;
+        Ok(NewTeamInvite {
+            link: made.link,
+            invite: invite_record(made.invite),
+        })
+    }
+
+    /// The invitations nobody has used yet. For owners and admins.
+    pub fn invites(&self, space: &KnodeSpace) -> Result<Vec<TeamInvite>, KnodeError> {
+        let invites = self.on(space, |engine, space, carrier| {
+            engine.invites(space, carrier)
+        })?;
+        Ok(invites.into_iter().map(invite_record).collect())
+    }
+
+    /// Ends an invitation, by its id.
+    pub fn cancel_invite(&self, space: &KnodeSpace, id: String) -> Result<(), KnodeError> {
+        let id = teams::read_invite_name(&id).ok_or_else(|| KnodeError::Invalid {
+            message: "that is not the id of an invitation".into(),
+        })?;
+        self.on(space, |engine, space, carrier| {
+            engine.cancel_invite(space, carrier, &id)
+        })
+    }
+
+    /// What the link of an invitation is for. It accepts nothing.
+    pub fn look_at_invite(&self, link: String) -> Result<TeamInvited, KnodeError> {
+        let link = InviteLink::parse(&link).map_err(sync_error)?;
+        let found = self.engine().look_at_invite(&link, &*self.carrier);
+        found.map(invited_record).map_err(sync_error)
+    }
+
+    /// Accepts an invitation. [`spaces`](Self::spaces) says `waiting` until a device of an owner
+    /// or an admin lets the guest in, which it does by itself.
+    pub fn accept_invite(&self, link: String) -> Result<TeamInvited, KnodeError> {
+        let link = InviteLink::parse(&link).map_err(sync_error)?;
+        let done = self.engine().accept_invite(&link, &*self.carrier);
+        done.map(invited_record).map_err(sync_error)
+    }
+
+    /// Lets in someone who waits.
+    pub fn let_in(
+        &self,
+        space: &KnodeSpace,
+        account: String,
+        role: String,
+    ) -> Result<(), KnodeError> {
+        let role = read_role(&role)?;
+        self.on(space, |engine, space, carrier| {
+            engine.let_in(space, carrier, &account, role)
+        })
+    }
+
+    /// Changes what someone may do.
+    pub fn set_role(
+        &self,
+        space: &KnodeSpace,
+        account: String,
+        role: String,
+    ) -> Result<(), KnodeError> {
+        let role = read_role(&role)?;
+        self.on(space, |engine, space, carrier| {
+            engine.set_role(space, carrier, &account, role)
+        })
+    }
+
+    /// Takes someone out. They keep what they already have; what comes next has a new key.
+    pub fn remove_person(&self, space: &KnodeSpace, account: String) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.remove_person(space, carrier, &account)
+        })
+    }
+
+    /// Leaves a space and stops syncing it here. Its content stays and can be changed.
+    pub fn leave(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| engine.leave(space, carrier))?;
+        self.remove(space)
+    }
+
+    /// Makes someone else the owner. The person stays as an admin.
+    pub fn pass_ownership(&self, space: &KnodeSpace, account: String) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.pass_ownership(space, carrier, &account)
+        })
+    }
+
+    /// Who made some changes, by the signature that brought them. A change of this device that was
+    /// not sent yet is not in the answer.
+    pub fn authors(
+        &self,
+        space: &KnodeSpace,
+        changes: Vec<i64>,
+    ) -> Result<Vec<ChangeAuthor>, KnodeError> {
+        let me = self.account();
+        let found = self.on(space, |engine, space, _| engine.authors(space, &changes))?;
+        Ok(found
+            .into_iter()
+            .map(|(change, account, name)| ChangeAuthor {
+                change,
+                you: account == me,
+                account,
+                name,
+            })
+            .collect())
+    }
+
+    /// Makes a link that shows one note, as it is now, to whoever has it. `expires_in` is in
+    /// seconds; without it the link works until it is ended.
+    pub fn share_note(
+        &self,
+        space: &KnodeSpace,
+        note: String,
+        expires_in: Option<i64>,
+    ) -> Result<NewNoteLink, KnodeError> {
+        let id = format::NodeId::parse(&note).map_err(|_| KnodeError::NotFound { id: note })?;
+        let made = self.on(space, |engine, space, carrier| {
+            engine.share_note(space, carrier, &id, expires_in)
+        })?;
+        Ok(NewNoteLink {
+            id: made.id,
+            link: made.link,
+        })
+    }
+
+    /// The links that work.
+    pub fn shared_notes(&self) -> Result<Vec<NoteLink>, KnodeError> {
+        let links = Teams::shared(self.server()?).map_err(|e| sync_error(e.into()))?;
+        Ok(links
+            .into_iter()
+            .map(|l| NoteLink {
+                id: l.id,
+                created_at: l.created_at,
+                expires_at: l.expires_at,
+            })
+            .collect())
+    }
+
+    /// Ends a link. Nobody can open it any more.
+    pub fn stop_sharing(&self, id: String) -> Result<(), KnodeError> {
+        Teams::unshare(self.server()?, &id).map_err(|e| sync_error(e.into()))
     }
 
     /// The id of the person's account.
@@ -440,11 +907,20 @@ impl KnodeSync {
         spaces
             .iter()
             .map(|remote| {
+                if remote.waiting {
+                    return Ok(CarriedSpace {
+                        id: remote.id.clone(),
+                        name: String::new(),
+                        role: String::new(),
+                        waiting: true,
+                    });
+                }
                 let space = engine.look(remote, &*self.carrier).map_err(sync_error)?;
                 Ok(CarriedSpace {
                     id: space.id,
                     name: space.name,
                     role: space.role.as_str().into(),
+                    waiting: false,
                 })
             })
             .collect()
@@ -463,6 +939,9 @@ impl KnodeSync {
     pub fn bring(&self, id: String, path: String) -> Result<Arc<KnodeSpace>, KnodeError> {
         let found = self.spaces()?.into_iter().find(|s| s.id == id);
         let found = found.ok_or(KnodeError::NotFound { id })?;
+        if found.waiting {
+            return Err(wrong("not_let_in", "nobody has let you in this space yet"));
+        }
         let space = format::Space::create_with_id(&path, &found.name, &found.id)?;
         let space = Arc::new(KnodeSpace {
             space: Mutex::new(space),
@@ -493,7 +972,14 @@ impl KnodeSync {
     /// One round: takes what others sent, then sends what changed here and the files.
     pub fn sync(&self, space: &KnodeSpace) -> Result<SyncReport, KnodeError> {
         let mut other = aside(space)?;
-        let done = self.engine().sync(&mut other, &*self.carrier);
+        let mut engine = self.engine();
+        let done = engine.sync(&mut other, &*self.carrier);
+        let standing = engine.my_role(&other).and_then(|role| {
+            let people = engine.people(&other)?;
+            let waiting = people.iter().filter(|p| p.standing == Standing::Waiting);
+            Ok((role, waiting.count() as u64))
+        });
+        drop(engine);
         let name = format::Space::open(other.path())?.manifest().name.clone();
         let mut shown = space.lock();
         if shown.manifest().name != name {
@@ -501,6 +987,7 @@ impl KnodeSync {
         }
         drop(shown);
         let report = done.map_err(sync_error)?;
+        let (role, people_waiting) = standing.map_err(sync_error)?;
         let mut refused: Vec<String> = report.refused.into_iter().map(|r| r.reason).collect();
         refused.extend(report.files_refused.into_iter().map(|(_, reason)| reason));
         Ok(SyncReport {
@@ -512,6 +999,10 @@ impl KnodeSync {
             missing_files: other.missing_blobs()?.len() as u64,
             changed: report.changed,
             refused,
+            role: role.as_str().into(),
+            kept_here: report.kept_here,
+            team_changed: report.team_changed,
+            people_waiting,
         })
     }
 
@@ -543,6 +1034,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::cloud;
     use crate::{ActorKind, Provenance};
 
     /// What an app would write: everything in memory.
@@ -556,6 +1048,8 @@ mod tests {
         updates: BTreeMap<String, Vec<SyncCarrierUpdate>>,
         files: BTreeMap<String, Vec<u8>>,
         offline: bool,
+        /// How many of the last updates have a record here and no content yet.
+        late: usize,
     }
 
     impl Memory {
@@ -630,8 +1124,18 @@ mod tests {
             let kept = self.kept()?;
             let all = kept.updates.get(&space).cloned().unwrap_or_default();
             let from = cursor.parse().unwrap_or(0);
-            let updates: Vec<_> = all.into_iter().skip(from).take(limit as usize).collect();
+            let there = all.len() - kept.late;
+            let mut last = BTreeMap::new();
+            for update in &all {
+                last.insert(update.device.clone(), update.seq);
+            }
+            let updates = all.into_iter().take(there).skip(from);
+            let updates: Vec<_> = updates.take(limit as usize).collect();
             Ok(SyncCarrierPage {
+                heads: last
+                    .into_iter()
+                    .map(|(device, last)| SyncCarrierHead { device, last })
+                    .collect(),
                 cursor: (from + updates.len()).to_string(),
                 more: updates.len() == limit as usize,
                 gap: false,
@@ -706,7 +1210,7 @@ mod tests {
         carrier.0.lock().unwrap().offline = true;
         there.rename("Orchard".into()).unwrap();
         there
-            .create_node("Pears".into(), "January".into(), ada)
+            .create_node("Pears".into(), "January".into(), ada.clone())
             .unwrap();
         assert!(phone.has_changes(&there).unwrap());
         assert!(matches!(
@@ -719,8 +1223,111 @@ mod tests {
         assert_eq!(here.recent(10).unwrap().len(), 2);
         assert_eq!(here.info().unwrap().name, "Orchard");
 
+        // The carrier knows of an update whose content has not arrived.
+        carrier.0.lock().unwrap().late = 1;
+        here.create_node("Figs".into(), "September".into(), ada)
+            .unwrap();
+        mac.sync(&here).unwrap();
+        let report = phone.sync(&there).unwrap();
+        assert_eq!((report.missing, report.received), (1, 0));
+        carrier.0.lock().unwrap().late = 0;
+        let report = phone.sync(&there).unwrap();
+        assert_eq!((report.missing, report.received), (0, 1));
+
+        // A carrier of the app has no other people.
+        assert_eq!(phone.people(&there).unwrap().len(), 1);
+        let alone = phone.invite(&there, "editor".into(), None).err().unwrap();
+        assert!(matches!(alone, KnodeError::Sync { code, .. } if code == "no_teams"));
+
         phone.remove(&there).unwrap();
         assert!(!phone.is_on(&there).unwrap());
-        assert_eq!(there.recent(10).unwrap().len(), 2);
+        assert_eq!(there.recent(10).unwrap().len(), 3);
+    }
+
+    fn code<T>(done: Result<T, KnodeError>) -> String {
+        match done {
+            Err(KnodeError::Sync { code, .. }) => code,
+            Err(e) => panic!("another error: {e}"),
+            Ok(_) => panic!("it went well"),
+        }
+    }
+
+    #[test]
+    fn two_people_share_a_space_through_a_server() {
+        let Some(program) = cloud::program() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).display().to_string();
+        let server = cloud::Server::start(&program, &dir.path().join("server"));
+        let open = |phrase: String, notes: &str| {
+            let (device, name) = (new_sync_device(), "Phone".to_owned());
+            KnodeSync::through_server(phrase, path(notes), server.url(), device, name).unwrap()
+        };
+        let person = Provenance {
+            kind: ActorKind::Person,
+            actor: "user".into(),
+            session: None,
+            source: None,
+        };
+        let ada = open(new_recovery_phrase(), "ada notes");
+        assert_eq!(code(ada.spaces()), "unknown_account");
+        ada.register("Ada".into(), None).unwrap();
+        let garden = KnodeSpace::create(path("ada.knode"), "Garden".into()).unwrap();
+        let note = garden
+            .create_node("Plums".into(), "July".into(), person.clone())
+            .unwrap();
+        ada.add(&garden).unwrap();
+        assert_eq!(ada.sync(&garden).unwrap().role, "owner");
+
+        let made = ada.invite(&garden, "reader".into(), None).unwrap();
+        assert_eq!(ada.invites(&garden).unwrap(), [made.invite]);
+        let link = read_invite_link(made.link.clone()).unwrap();
+        assert_eq!(link.server, server.url());
+        assert_eq!(
+            code(read_invite_link("https://example.com".into())),
+            "bad_link"
+        );
+        let grace = open(new_recovery_phrase(), "grace notes");
+        grace.register("Grace".into(), Some(link.code)).unwrap();
+        assert_eq!(grace.look_at_invite(made.link.clone()).unwrap().name, "Ada");
+        let id = grace.accept_invite(made.link).unwrap().space;
+        assert!(grace.spaces().unwrap()[0].waiting);
+        assert_eq!(
+            code(grace.bring(id.clone(), path("grace.knode"))),
+            "not_let_in"
+        );
+        assert!(ada.sync(&garden).unwrap().team_changed);
+        let hers = grace.bring(id, path("grace.knode")).unwrap();
+        assert_eq!(grace.sync(&hers).unwrap().role, "reader");
+        assert!(matches!(
+            hers.create_node("No".into(), String::new(), person.clone()),
+            Err(KnodeError::ReadOnly { .. })
+        ));
+        let people = ada.people(&garden).unwrap();
+        assert_eq!(people.len(), 2);
+        ada.set_role(&garden, grace.account(), "editor".into())
+            .unwrap();
+        grace.sync(&hers).unwrap();
+        let pears = hers
+            .create_node("Pears".into(), String::new(), person)
+            .unwrap();
+        grace.sync(&hers).unwrap();
+        ada.sync(&garden).unwrap();
+        let change = garden.changes_of(pears.id, 1).unwrap()[0].id;
+        assert_eq!(ada.authors(&garden, vec![change]).unwrap()[0].name, "Grace");
+
+        let link = ada.share_note(&garden, note.id, Some(60)).unwrap();
+        assert_eq!(ada.shared_notes().unwrap()[0].id, link.id);
+        ada.stop_sharing(link.id).unwrap();
+        assert!(ada.shared_notes().unwrap().is_empty());
+        assert_eq!(ada.devices().unwrap().len(), 1);
+
+        assert_eq!(code(ada.leave(&garden)), "last_owner");
+        ada.pass_ownership(&garden, grace.account()).unwrap();
+        ada.leave(&garden).unwrap();
+        assert!(!ada.is_on(&garden).unwrap());
+        grace.sync(&hers).unwrap();
+        assert_eq!(grace.people(&hers).unwrap().len(), 1);
     }
 }
