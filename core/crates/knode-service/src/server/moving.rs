@@ -65,6 +65,7 @@ pub(super) fn move_project(state: &State, raw: Value) -> Result<Value, RpcError>
             .into_iter()
             .collect();
     }
+    nodes.extend(moved.renamed.values());
     announce(
         state,
         &source,

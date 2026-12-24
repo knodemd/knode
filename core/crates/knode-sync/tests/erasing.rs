@@ -81,6 +81,7 @@ fn a_device_that_joins_never_gets_what_was_erased() {
     }
 }
 
+/// A device that has the note already is no newcomer: what it has, and what others wrote in it
 /// meanwhile, goes to Recently Deleted.
 #[test]
 fn a_copy_of_before_joining_is_kept() {
@@ -124,6 +125,91 @@ fn space_of(dir: &Path, phrase: &str, name: &str, title: &str) -> Device {
     device
 }
 
+/// A project moved away, its remains erased, and moved back: it comes back on every device, under
+/// new ids, and the move can be undone.
+#[test]
+fn a_project_comes_back_where_it_was_erased() {
+    for undo in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let phrase = phrase();
+        let mut home = space_of(dir.path(), &phrase, "home", "Home");
+        let mut work = space_of(dir.path(), &phrase, "work", "Work");
+        let mut home2 = joins(dir.path(), &home, "home2");
+        let project = NewNode {
+            kind: "project".into(),
+            ..NewNode::note("Project", "P")
+        };
+        let project = home.space.create_node(project, &ada()).unwrap().id;
+        let note = home.note("Note", "IMPORTANT");
+        let index = home.note("Index", &format!("See [[{note}]]"));
+        for part in [note, index] {
+            home.space.link(&part, &project, "part-of", &ada()).unwrap();
+        }
+        home.space
+            .attach(&note, "a.txt", &b"FILE"[..], &ada())
+            .unwrap();
+        settle(&mut home, &mut home2);
+        home.space
+            .move_project(&project, &mut work.space, &ada())
+            .unwrap();
+        for id in [project, note, index] {
+            home.space.purge(&id, &ada()).unwrap();
+        }
+        settle(&mut home, &mut home2);
+
+        let back = work
+            .space
+            .move_project(&project, &mut home.space, &ada())
+            .unwrap();
+        assert_eq!(back.renamed.len(), 3);
+        settle(&mut home, &mut home2);
+        assert_eq!((texts(&home).len(), texts(&work).len()), (3, 0));
+        assert_eq!(texts(&home), texts(&home2));
+        for device in [&home, &home2] {
+            let conn = raw(&device.space);
+            let new: String = conn
+                .query_row("SELECT id FROM nodes WHERE title = 'Note'", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_ne!(new, note.to_string());
+            let new = NodeId::parse(&new).unwrap();
+            assert_eq!(device.space.attachments(&new).unwrap().len(), 1);
+            // The index names it by its id, and still does.
+            let kinds: Vec<_> = device.space.backlinks(&new).unwrap();
+            assert!(kinds.iter().any(|l| l.kind == "mentions"), "{kinds:?}");
+            let parts = "SELECT count(*) FROM links WHERE kind = 'part-of'";
+            assert_eq!(count(&device.space, parts), 2);
+        }
+        if undo {
+            work.space
+                .undo_move(back.from_change, &mut home.space, &ada())
+                .unwrap();
+            settle(&mut home, &mut home2);
+            assert_eq!((texts(&home).len(), texts(&home2).len()), (0, 0));
+            assert_eq!(
+                work.space.get_node(&note).unwrap().unwrap().body,
+                "IMPORTANT"
+            );
+            assert_eq!(work.space.attachments(&note).unwrap().len(), 1);
+        } else {
+            // Away again, and back again, as if nothing had ever been erased.
+            let id = "SELECT id FROM nodes WHERE kind = 'project'";
+            let id: String = raw(&home.space).query_row(id, [], |r| r.get(0)).unwrap();
+            let id = NodeId::parse(&id).unwrap();
+            home.space
+                .move_project(&id, &mut work.space, &ada())
+                .unwrap();
+            work.space
+                .move_project(&id, &mut home.space, &ada())
+                .unwrap();
+            settle(&mut home, &mut home2);
+            assert_eq!((texts(&home).len(), texts(&home2).len()), (3, 3));
+        }
+    }
+}
+
+/// Deleted, sync stopped before that was sent, and brought back while it is off. The next deletion
 /// is about everything the first one had seen too.
 #[test]
 fn a_note_deleted_and_brought_back_while_off_can_be_deleted_again() {
