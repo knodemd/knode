@@ -677,6 +677,13 @@ impl Transport for FolderTransport {
         Ok(page)
     }
 
+    fn last_of_each(&self, space: &str) -> TransportResult<Option<Vec<(String, u64)>>> {
+        let last = |(device, files): (String, Files)| Some((device, *files.keys().next_back()?));
+        Ok(Some(
+            self.updates(space)?.into_iter().filter_map(last).collect(),
+        ))
+    }
+
     fn cursor_of(&self, applied: &[(String, u64)]) -> Option<String> {
         Some(write_cursor(&applied.iter().cloned().collect()))
     }

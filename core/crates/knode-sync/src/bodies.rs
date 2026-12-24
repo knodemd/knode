@@ -1,6 +1,6 @@
 //! Node bodies as Loro documents, for the replicated state of a space.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 use base64::Engine as _;
@@ -27,6 +27,47 @@ pub struct LoroBodies {
     ends: HashMap<u64, i32>,
     /// What is being merged, for the next run if this one ends in the middle.
     trying: Trying,
+    /// The mark of the peers this person writes with.
+    mine: Option<u32>,
+    /// Whose peers may not go on in what is merged now.
+    others: Others,
+    /// Why some texts were left out since this was last asked.
+    left_out: Vec<String>,
+}
+
+/// The first half of the Loro peers an account writes with. The second half is random. So whose a
+/// peer is can be told wherever its operations come from, also from a snapshot.
+pub(crate) fn mark_of(account: &str) -> u32 {
+    let hash = Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
+    u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]])
+}
+
+/// The marks of everyone but whoever signed some changes.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Others(Vec<u32>);
+
+impl Others {
+    /// `accounts` is everyone who was ever in the space, in the order they came. If two have one
+    /// mark it is of the first: nobody can make an account to have that of someone else.
+    pub fn than<'a>(signer: &str, accounts: impl IntoIterator<Item = &'a str>) -> Others {
+        let mut owners = BTreeMap::new();
+        for account in accounts {
+            owners.entry(mark_of(account)).or_insert(account);
+        }
+        owners.retain(|_, account| *account != signer);
+        Others(owners.into_keys().collect())
+    }
+
+    /// Whether a peer is of one of them.
+    fn have(&self, peer: u64) -> bool {
+        self.0.contains(&((peer >> 32) as u32))
+    }
+}
+
+/// How far each peer goes in some changes or in a document.
+fn ends_of(bytes: &[u8]) -> knode_format::Result<VersionVector> {
+    let meta = LoroDoc::decode_import_blob_meta(bytes, false).map_err(invalid)?;
+    Ok(meta.partial_end_vv)
 }
 
 fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
@@ -34,6 +75,83 @@ fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
 }
 
 impl LoroBodies {
+    /// For what a person writes: nobody else can go on with their peers.
+    pub(crate) fn of(account: &str) -> LoroBodies {
+        LoroBodies {
+            mine: Some(mark_of(account)),
+            ..LoroBodies::default()
+        }
+    }
+
+    /// Changes merged from now on wait while they have operations of these people that are not
+    /// here: those come from them. If someone else could bring them, what their author wrote under
+    /// the same names later would be taken for known, and nobody would see it.
+    pub(crate) fn refuse(&mut self, others: Others) {
+        self.others = others;
+    }
+
+    /// Why some texts were left out since this was last asked.
+    pub(crate) fn take_left_out(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.left_out)
+    }
+
+    /// A peer nothing in the document was written with, nor in another one in this run.
+    fn new_peer(&self, before: &VersionVector) -> Option<u64> {
+        let mark = u64::from(self.mine?) << 32;
+        loop {
+            let random = ulid::Ulid::generate().random() as u32;
+            let peer = mark | u64::from(random);
+            if peer != u64::MAX && before.get(&peer).is_none() && !self.ends.contains_key(&peer) {
+                return Some(peer);
+            }
+        }
+    }
+
+    /// Adds to `known` how far each peer goes in some changes, but not those of `others`.
+    pub(crate) fn note_ends(known: &mut VersionVector, changes: &[u8], others: &Others) {
+        let ends = gate::guarded(|| ends_of(changes)).unwrap_or_default();
+        for (peer, end) in ends.iter().filter(|(peer, _)| !others.have(**peer)) {
+            if known.get(peer).is_none_or(|had| had < end) {
+                known.insert(*peer, *end);
+            }
+        }
+    }
+
+    /// The document with only what is `known`, when it has more of `others`; without any text,
+    /// when nothing of it is known.
+    pub(crate) fn only_known(
+        &self,
+        doc: &[u8],
+        known: &VersionVector,
+        others: &Others,
+    ) -> knode_format::Result<Option<Option<Vec<u8>>>> {
+        guarded(|| {
+            let ends = ends_of(doc)?;
+            let known_of = |peer: &u64| known.get(peer).copied().unwrap_or(0);
+            if !ends
+                .iter()
+                .any(|(peer, end)| others.have(*peer) && known_of(peer) < *end)
+            {
+                return Ok(None);
+            }
+            let spans: Vec<_> = ends
+                .iter()
+                .map(|(peer, end)| IdSpan::new(*peer, 0, known_of(peer).min(*end)))
+                .filter(|span| span.counter.end > 0)
+                .collect();
+            if spans.is_empty() {
+                return Ok(Some(None));
+            }
+            let part = self
+                .load(Some(doc))?
+                .export(ExportMode::updates_in_range(spans))
+                .map_err(invalid)?;
+            let whole = self.load(Some(&part))?;
+            let whole = whole.export(ExportMode::Snapshot).map_err(invalid)?;
+            Ok(Some(Some(whole)))
+        })
+    }
+
     /// Notes in this file what is being merged, so an update that ends the program is not merged
     /// again as soon as it starts. Reads what the last run left there.
     pub(crate) fn note_in(&mut self, file: PathBuf) {
@@ -185,9 +303,10 @@ impl LoroBodies {
         let mine = before
             .iter()
             .find(|(peer, end)| self.ends.get(peer) == Some(end));
+        let peer = mine.map(|(peer, _)| *peer);
         // Without one, the document goes on with the random peer it was loaded with.
-        if let Some((peer, _)) = mine {
-            doc.set_peer_id(*peer).map_err(invalid)?;
+        if let Some(peer) = peer.or_else(|| self.new_peer(&before)) {
+            doc.set_peer_id(peer).map_err(invalid)?;
         }
         set_text(&body, text).map_err(invalid)?;
         doc.commit();
@@ -258,16 +377,32 @@ impl Bodies for LoroBodies {
             // As one that builds on changes that are not here: it stays, and others go on.
             Turn::Later => return Ok(None),
             Turn::Never => {
-                return Err(invalid(
-                    "the program ended each time it merged these changes",
-                ));
+                let why = "Knode ended each time it merged a change to a text: it is left out here";
+                self.left_out.push(why.into());
+                return Err(invalid(why));
             }
         }
+        // One Knode does not make is left out by every device. Any other may be honest.
+        let mut honest = false;
         let merged = guarded(|| {
             let changes = gate::checked(changes).map_err(invalid)?;
+            honest = true;
+            if !self.others.0.is_empty() {
+                let known = doc.map(ends_of).transpose()?.unwrap_or_default();
+                let new = |(peer, end): (&u64, &i32)| {
+                    self.others.have(*peer) && known.get(peer).is_none_or(|had| had < end)
+                };
+                if ends_of(&changes)?.iter().any(new) {
+                    return Ok(None);
+                }
+            }
             self.merge_checked(doc, &changes)
         });
         self.trying.end(&name);
+        if let (true, Err(e)) = (honest, &merged) {
+            self.left_out
+                .push(format!("a change to a text could not be merged here: {e}"));
+        }
         merged
     }
 

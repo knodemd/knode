@@ -867,3 +867,31 @@ fn an_update_the_program_ended_with_waits_for_another_turn() {
     assert!(doc(&mut phone));
     assert!(!list.exists());
 }
+
+/// One that is left out because the program ended each time is told, once.
+#[test]
+fn a_text_that_is_given_up_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let (person, [mut mac, mut phone, mut laptop]) = three(dir.path());
+    phone.write("Before", "So that it notes something.");
+    phone.sync();
+    let data = LoroBodies::default().start("n", "An honest text.").unwrap();
+    let hash = Sha256::digest(&data);
+    let name: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+    let mut all = fs::read_dir(dir.path().join("phone")).unwrap();
+    let trying = all.find_map(|f| {
+        let path = f.unwrap().path();
+        path.extension()
+            .is_some_and(|e| e == "trying")
+            .then_some(path)
+    });
+    let list = trying.unwrap().with_extension("ended");
+    fs::write(&list, format!("{name} 3 1\n")).unwrap();
+    laptop.send(&person, &Ulid::generate().to_string(), data);
+    laptop.sync();
+    let report = phone.sync();
+    assert_eq!((report.waiting, report.refused.len()), (0, 1));
+    assert!(report.refused[0].reason.contains("left out"));
+    assert!(phone.sync().refused.is_empty(), "only once");
+    assert!(mac.sync().refused.is_empty());
+}

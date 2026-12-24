@@ -76,6 +76,8 @@ mod keys {
     pub const NO_PURGE: &str = "no_purge";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
+    /// Before the name of a device a snapshot covers, the last update of it that was applied itself.
+    pub const PROVEN: &str = "proven:";
     /// The id this device had, while sync stops only to start again.
     pub const WAS: &str = "was";
     /// What the engine knows of the entries of the log that lost, which outlives sync.

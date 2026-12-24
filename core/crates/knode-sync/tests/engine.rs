@@ -4,10 +4,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use knode_format::replica::{Entity, Op};
 use knode_format::{
     FileRename, LinkKindSpec, NewNode, Node, NodeId, NodeUpdate, Properties, Provenance, Space,
 };
-use knode_sync::keys::{Header, Person, SpaceKey};
+use knode_sync::keys::{Header, Person, SpaceKey, SpaceKeys};
 use knode_sync::log::{Entry, Log, LogError, Position};
 use knode_sync::{
     Engine, FolderTransport, Page, RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate,
@@ -1110,4 +1111,62 @@ fn a_reference_to_another_space_travels_in_the_text() {
         assert_eq!(device.space.search("take", 5).unwrap().len(), 1);
         assert!(device.space.search("knode", 5).unwrap().is_empty());
     }
+}
+
+/// In a folder the snapshot of an editor may be all that is left of an update, so it is read. What
+/// it says it has of someone goes no further than what the folder has.
+#[test]
+fn an_editor_hides_no_update_of_a_folder() {
+    let world = World::new();
+    let carrier = world.carrier();
+    let (mut mac, grace) = (world.first("Ada"), Person::generate());
+    mac.members(&carrier, &[member(&grace, Role::Editor)]);
+    mac.note("First", "x");
+    let mut phone = world.join("Ada 2");
+    round(&carrier, &mut [&mut mac, &mut phone]);
+
+    let id = mac.space.manifest().id.clone();
+    let theirs = mac.space.sync_device().unwrap().unwrap();
+    let mut update = phone.space.sync_snapshot().unwrap();
+    for (device, seq) in &mut update.covers {
+        if update.devices[*device as usize] == theirs {
+            *seq += 1_000_000;
+        }
+    }
+    let only = Op::Field {
+        entity: Entity::Setting,
+        id: knode_format::setting_keys::SPACE_ICON.into(),
+        field: "v".into(),
+        value: Some(r#"["leaf",1,["person","Grace","",""]]"#.into()),
+        clock: 1,
+        device: 0,
+    };
+    update.groups[0].ops.push(only);
+    let covers = update.covers.iter().map(|(device, seq)| {
+        let name = &update.devices[*device as usize];
+        (name.split_once('.').unwrap().1.to_owned(), *seq)
+    });
+    let cursor = carrier.cursor_of(&covers.collect::<Vec<_>>()).unwrap();
+    let mut plain = (cursor.len() as u32).to_be_bytes().to_vec();
+    plain.extend_from_slice(cursor.as_bytes());
+    plain.extend_from_slice(&update.encode().unwrap());
+    let log = world.log(&id);
+    let mut keys = SpaceKeys::default();
+    keys.insert(1, world.key(1));
+    let plain = log.head().before(&plain);
+    let sealed = SealedSnapshot {
+        account: grace.account_id(),
+        cursor,
+        bytes: keys.seal_snapshot(&id, &grace, &plain).unwrap(),
+    };
+    let device = ulid::Ulid::generate().to_string();
+    carrier.put_snapshot(&id, &device, 1, &sealed).unwrap();
+    phone.sync(&carrier);
+    let icon = phone.space.setting(knode_format::setting_keys::SPACE_ICON);
+    assert_eq!(icon.unwrap().as_deref(), Some("leaf"), "it was read");
+
+    let note = mac.note("After", "WRITTEN AFTER");
+    mac.sync(&carrier);
+    phone.sync(&carrier);
+    assert_eq!(phone.body(&note).as_deref(), Some("WRITTEN AFTER"));
 }

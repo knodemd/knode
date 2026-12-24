@@ -797,6 +797,17 @@ impl Log {
             .map_or(0, |(at, ..)| *at)
     }
 
+    /// Everyone who was ever in the space, in the order they came, some more than once.
+    pub(crate) fn everyone(&self) -> impl Iterator<Item = &str> {
+        self.roles.iter().map(|(_, who, _)| who.as_str())
+    }
+
+    /// Whether someone was ever an owner or an admin. Every device with the log says the same.
+    pub(crate) fn ever_admin(&self, account: &str) -> bool {
+        let mut roles = self.roles.iter();
+        roles.any(|(_, who, role)| who == account && *role >= Some(Role::Admin))
+    }
+
     /// How often someone could write no more.
     pub fn ends(&self) -> u64 {
         self.ended.len() as u64

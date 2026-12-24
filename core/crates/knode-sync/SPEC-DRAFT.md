@@ -51,7 +51,9 @@ A device id belongs to one living copy of a package, not to its bytes. Its name 
   numbers again what it had not sent.
 - Where no note can tell, as with a cloned computer, the carrier does. A device that finds, under
   its own id, an update or a snapshot past the last one it sent, a different update with a number
-  of its own, or an `after` it never sent, takes a new id and sends its whole state again.
+  of its own, or an `after` it never sent, takes a new id and sends its whole state again. What
+  someone else says in a snapshot or an `after` counts only if the server has that update too: else
+  anyone could make it start again as often as they like.
 
 ### 1.2 What a space had before sync
 
@@ -94,6 +96,9 @@ Deleted as above, with what others wrote.
 In what arrives together, the updates with a purge are applied last, after everything else that can be: what
 others wrote in the node before they knew may be nowhere but in the carrier.
 
+What an update that waits says of a node that was erased is taken out of it, on each device, and so is what one that
+arrives later says. The update keeps its number, so what follows it goes on.
+
 A project that moves to a space where some of its nodes were erased for good gets new ids for those, made
 from the old ones as for an import, and the bodies that name them by id name the new ones. The `project.move`
 change says which in `renamed`, by the id each had in the space it left.
@@ -109,6 +114,14 @@ edit of the document it had, so what others wrote meanwhile and what this person
 
 A Loro peer writes in one document, in one line: a document that does not end where the peer left it gets
 another peer. So no two operations have one name.
+
+The first 32 bits of a peer are those of SHA-256 of `"knode-peer-v1\0"` and the account that writes with it; the
+rest are random. So whose an operation is can be told from its name, also in a snapshot. If two accounts of a
+space have the same 32 bits, they are of the one that came first. An update of someone who was never an owner or
+an admin waits while it has operations of another member that are not here: those come from their author. If anyone
+could bring them, they could take the names the author is about to use, and what the author wrote would be taken for
+known, on some devices and not on others. An owner or an admin may bring them, to give back what a server lost.
+The peer of a text of before sync (1.2) and those of older versions are of nobody: nothing honest goes on with them.
 
 ### What does not travel
 
@@ -149,7 +162,8 @@ An update is version byte `1` and a [postcard](https://postcard.jamesmunns.com) 
 - `devices`: the ids that the rest names by their index.
 - `after`: `(device, seq)` its author had applied. It waits until they are here, and also while a
   text in it builds on edits that are not.
-- `covers`: `(device, seq)` whose content it has whole, in snapshots. Ignored in an update.
+- `covers`: `(device, seq)` whose content it has whole, in snapshots. Ignored in an update. Nothing
+  proves it, so an update it names that arrives after all is applied, not dropped.
 - `groups`: a change of the log (its name, action, subject, author, date) with its operations:
   a value, a member of a set, or Loro changes of a body.
 
@@ -263,10 +277,18 @@ applies it, also when nothing later of that device is left. A new device starts 
 there are and goes on from their cursor. Only what is inside the signed bytes is believed. An editor makes no
 snapshot of a state with purges, which nobody would take from them: an owner or an admin does.
 
-A server keeps every update. So what a snapshot of an editor covers is not believed there, unless it is of the
-person's own account: its content is merged, and the updates are read as well. One that leaves something out hides it from nobody.
-A snapshot of an owner or an admin is believed, and so is any after the server was put back from a backup
-(4.1), when it may be the only place left with what was lost.
+A server keeps every update, and what it loses comes back as updates (4.1). So there a device does not read a
+snapshot of an editor at all, unless it is of the person's own account, also after the server was put back from a
+backup. One could have something no update has, and be replaced by one without it: whatever a colleague wrote
+on top would wait for ever everywhere else. A snapshot of an owner or an admin is believed.
+
+In a shared folder updates go away under a snapshot, so one of an editor is read there. What it covers of a
+device goes no further than the last update of it in the folder.
+
+An update that waits does not stop snapshots. While there is one, or one that was refused, the cursor of a snapshot is
+the last one up to which everything was applied, so whoever starts from it reads the rest and has the same waiting.
+Once all of it has waited for two days it is the newest cursor: every honest update had what it builds on long before. Not while the
+device lacks a key or cannot read some update of a newer version.
 
 A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
 another: a new one never covers less. If the carrier does not take a snapshot, the updates go on and it
@@ -356,11 +378,14 @@ file is offered again.
 Its protocol is `PROTOCOL.md` in the repository of the server. Each space of each device is a device
 there, signed in by the key of the person. When the server was put back from a backup, which a new
 `restored_at` or a last update older than the one sent shows, every device gives back the entries of
-the log, the updates, the files and a snapshot that the server lost. What a device no longer has as
-updates it owes as a snapshot: it writes down which `(device, seq)` are missing there, and makes
-snapshots, each after merging the one of the server, until one covers them. After a restore every
-new snapshot is read too, because it may bring what no update brings any more. So the order in which
-devices come back changes nothing. Whoever made a space brings it
+the log, the updates and the files that the server lost. It reads every update there is and compares. If the server lacks one
+this device had applied, of any device, it goes on under a new id and sends its whole state as updates: a snapshot
+would last only until somebody puts another in its place. From then on it does not say that it had the updates that were
+lost, so nothing it writes waits for them. Of what an editor sends that way, the text other people wrote and the server
+does not have goes as written by the editor: nobody else can vouch for it, and if its author comes back too, a
+note may have that text twice. An owner or an admin sends it as it was. A reader sends nothing.
+A server can say at any time that it was put back: a device believes it once an hour at most, and all it
+gets is the same content again. The order in which devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
 
 An owner can delete a space from a server for good. The server answers `space_deleted` to whoever was
@@ -406,9 +431,12 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
   it knows, the devices may stay different and miss what one of the two sent. Each still has its
   own. A copied package, a backup put back and a computer set up from another are always told apart.
 - A snapshot of an owner or an admin with a changed program can leave out content and say that it covers it. A
-  new device then lacks it and does not know. So can one of an editor after the server came back from a backup.
-- A member can send updates that wait for something that never comes. They stop no other update, but the
-  devices say that something is waiting, and make no new snapshot meanwhile.
+  new device then lacks it and does not know. They can also write under the Loro peer of someone else (1.3).
+- A member can send updates that wait for something that never comes. They stop no other update and no
+  snapshot, but the devices say that something is waiting.
+- A member with a changed program can write two different texts under one of their own Loro peers, from two
+  devices. Which one a device keeps depends on which came first, and what others write on top may wait on some.
+- A text that ended the program each of the three times it was merged is left out on that device. The round says so.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.
 

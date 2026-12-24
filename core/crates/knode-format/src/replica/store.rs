@@ -2,7 +2,8 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Replica, keys};
+use super::state::{PURGE, is_purged};
+use super::{Entity, Op, Replica, Update, keys};
 use crate::{Error, Result, Space};
 
 /// A sealed update of this device, ready to send as it is.
@@ -92,6 +93,61 @@ pub(super) fn applied(conn: &Connection) -> Result<Vec<(String, u64)>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// A waiting update without what it says of nodes erased for good, or `None` when it says nothing
+/// of them. It keeps its number, so what follows it does not wait for ever. One this version
+/// cannot read stays as it is.
+fn without_erased(
+    payload: &[u8],
+    erased: &dyn Fn(&str) -> Result<bool>,
+) -> Result<Option<Vec<u8>>> {
+    let Ok(mut update) = Update::decode(payload) else {
+        return Ok(None);
+    };
+    let mut found = false;
+    for group in &mut update.groups {
+        let mut ops = Vec::new();
+        for op in std::mem::take(&mut group.ops) {
+            let gone = match &op {
+                Op::Field { field, .. } if field == PURGE => false,
+                Op::Field { entity, id, .. } | Op::Member { entity, id, .. } => {
+                    matches!(entity, Entity::Node | Entity::Link) && erased(id)?
+                }
+                Op::Body { node, .. } => erased(node)?,
+            };
+            found |= gone;
+            if !gone {
+                ops.push(op);
+            }
+        }
+        group.ops = ops;
+        if erased(&group.subject)? && group.detail != "{}" {
+            group.detail = "{}".into();
+            found = true;
+        }
+    }
+    found.then(|| update.encode()).transpose()
+}
+
+/// Takes what waiting updates say of a node that was erased for good out of them.
+pub(super) fn forget_waiting(conn: &Connection, id: &str) -> Result<()> {
+    let rows: Vec<(i64, Vec<u8>)> = {
+        let mut stmt = conn.prepare_cached(
+            "SELECT rowid, payload FROM sync_inbox WHERE instr(payload, CAST(?1 AS BLOB)) > 0",
+        )?;
+        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (row, payload) in rows {
+        if let Some(clean) = without_erased(&payload, &|other| Ok(other == id))? {
+            conn.execute(
+                "UPDATE sync_inbox SET payload = ?2 WHERE rowid = ?1",
+                params![row, clean],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 impl Space {
     /// A value the sync engine keeps in the space.
     pub fn sync_value(&self, key: &str) -> Result<Option<String>> {
@@ -131,6 +187,18 @@ impl Space {
             [],
             |row| Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64)),
         )?)
+    }
+
+    /// Whether this version can read every waiting update.
+    pub fn sync_waiting_is_read(&self) -> Result<bool> {
+        let mut stmt = self.conn.prepare("SELECT payload FROM sync_inbox")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            if Update::decode(row.get_ref(0)?.as_blob().unwrap_or_default()).is_err() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// How many updates of each device wait for one that has not arrived.
@@ -224,9 +292,14 @@ impl Replica<'_> {
     /// Asks for every update again. Applying one twice changes nothing.
     pub fn forget_applied(&mut self) -> Result<()> {
         self.tx.execute(
+            "DELETE FROM sync_state WHERE substr(key, 1, length(?1)) = ?1",
+            [keys::PROVEN],
+        )?;
+        self.tx.execute(
             "UPDATE sync_devices SET applied = 0 WHERE device <> ?1",
             [&self.device],
         )?;
+        self.tx.execute("DELETE FROM sync_inbox", [])?;
         Ok(())
     }
 
@@ -250,6 +323,86 @@ impl Replica<'_> {
         self.tx.execute(
             "DELETE FROM sync_inbox WHERE device = ?1 AND seq <= ?2",
             params![device, seq as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Notes that a snapshot says it has everything of a device up to `seq`. Nothing proves it, so
+    /// an update that comes after all is applied too.
+    pub(super) fn cover(&mut self, device: &str, seq: u64) -> Result<()> {
+        let had = self.applied_of(device)?;
+        if seq <= had {
+            return Ok(());
+        }
+        let key = format!("{}{device}", keys::PROVEN);
+        if get(&self.tx, &key)?.is_none() {
+            set(&self.tx, &key, Some(&had.to_string()))?;
+        }
+        let row = self.device_row(device)?;
+        self.tx.execute(
+            "UPDATE sync_devices SET applied = ?2 WHERE id = ?1",
+            params![row, seq as i64],
+        )?;
+        Ok(())
+    }
+
+    /// The last update of a device that was applied itself: what comes later is not known only
+    /// because a snapshot said so.
+    pub fn proven_of(&self, device: &str) -> Result<u64> {
+        let proven = get(&self.tx, &format!("{}{device}", keys::PROVEN))?;
+        match proven.and_then(|seq| seq.parse().ok()) {
+            Some(seq) => Ok(seq),
+            None => self.applied_of(device),
+        }
+    }
+
+    /// Notes that the update `seq` of a device was applied itself.
+    pub fn prove(&mut self, device: &str, seq: u64) -> Result<()> {
+        let applied = self.applied_of(device)?;
+        let key = format!("{}{device}", keys::PROVEN);
+        if seq >= applied {
+            set(&self.tx, &key, None)?;
+        } else if self.proven_of(device)? < seq {
+            set(&self.tx, &key, Some(&seq.to_string()))?;
+        }
+        self.set_applied(device, seq)
+    }
+
+    /// Goes back to the first `seq` updates of a device: the carrier lost the rest, so nobody is
+    /// told to wait for them.
+    pub fn lower_applied(&mut self, device: &str, seq: u64) -> Result<()> {
+        set(&self.tx, &format!("{}{device}", keys::PROVEN), None)?;
+        self.tx.execute(
+            "UPDATE sync_devices SET applied = min(applied, ?2) WHERE device = ?1",
+            params![device, seq as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Puts another document, or none, in the place of one of a node. The text of the node stays,
+    /// and what the document does not have of it is captured as written here.
+    pub fn replace_doc(
+        &mut self,
+        node: &str,
+        clock: u64,
+        device: &str,
+        doc: Option<&[u8]>,
+    ) -> Result<()> {
+        let row = self.device_row(device)?;
+        let place = "node_id = ?1 AND clock = ?2 AND device = ?3";
+        match doc {
+            Some(doc) => self.tx.execute(
+                &format!("UPDATE sync_docs SET doc = ?4 WHERE {place}"),
+                params![node, clock as i64, row, doc],
+            )?,
+            None => self.tx.execute(
+                &format!("DELETE FROM sync_docs WHERE {place}"),
+                params![node, clock as i64, row],
+            )?,
+        };
+        self.tx.execute(
+            "INSERT OR IGNORE INTO sync_dirty (entity, id) VALUES ('node', ?1)",
+            [node],
         )?;
         Ok(())
     }
@@ -330,9 +483,11 @@ impl Replica<'_> {
 
     /// Keeps an update until the ones before it arrive.
     pub fn wait(&mut self, waiting: &Waiting) -> Result<()> {
+        let clean = without_erased(&waiting.payload, &|id| is_purged(&self.tx, id))?;
+        let payload = clean.as_ref().unwrap_or(&waiting.payload);
         self.tx.execute(
             "INSERT OR IGNORE INTO sync_inbox (device, seq, payload) VALUES (?1, ?2, ?3)",
-            params![waiting.device, waiting.seq as i64, waiting.payload],
+            params![waiting.device, waiting.seq as i64, payload],
         )?;
         Ok(())
     }

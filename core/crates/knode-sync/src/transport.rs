@@ -393,6 +393,12 @@ pub trait Transport: Send + Sync {
         None
     }
 
+    /// The last update it has itself of each device, whatever its snapshots say, or `None` when it
+    /// cannot tell without giving them all.
+    fn last_of_each(&self, _space: &str) -> TransportResult<Option<Vec<(String, u64)>>> {
+        Ok(None)
+    }
+
     /// Names the place its files are in, for a carrier that may go on in an empty one: with another
     /// name, every file is offered to it again.
     fn files_in(&self) -> TransportResult<Option<String>> {
