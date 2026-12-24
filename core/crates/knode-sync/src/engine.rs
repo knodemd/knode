@@ -932,8 +932,46 @@ impl Engine {
                 self.send_everything(space)?;
                 self.round(space, transport)
             }
+            Err(SyncError::Log(LogError::Changed)) if self.take_theirs(space, transport)? => {
+                self.round(space, transport)
+            }
             done => done,
         }
+    }
+
+    /// Two devices of one person made the same entry of the log while they could not see each
+    /// other: the first one, by adding the same space, or a later one, by changing its key. The
+    /// carrier kept that of the other device, so what this one sent since is under a key nobody
+    /// has. It starts again from the log of the carrier and merges what it has, as a space both
+    /// already had. Returns whether that was it.
+    ///
+    /// Only for a space nobody else was ever in: every entry is signed by this person, so a
+    /// carrier can choose between two they made and never let anyone in.
+    fn take_theirs(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<bool> {
+        if transport.teams().is_some() {
+            return Ok(false);
+        }
+        let id = space.manifest().id.clone();
+        let Some(remote) = transport.spaces()?.into_iter().find(|s| s.id == id) else {
+            return Ok(false);
+        };
+        let theirs = match self.first_trust(&remote, transport) {
+            Ok(trust) => trust.log,
+            Err(e) if e.is_temporary() => return Err(e),
+            Err(_) => return Ok(false),
+        };
+        let ours = self.trust(space)?.log;
+        let (one, other) = (ours.entries(), theirs.entries());
+        let forked = !one.starts_with(other) && !other.starts_with(one);
+        if !forked || !ours.is_only_of(&self.person) || !theirs.is_only_of(&self.person) {
+            return Ok(false);
+        }
+        let mut checked = self.checked.lock().unwrap_or_else(|e| e.into_inner());
+        checked.remove(&id);
+        drop(checked);
+        space.disable_sync()?;
+        self.set_up(space, transport)?;
+        Ok(true)
     }
 
     /// Goes on as a new device and queues the whole state as its first updates: whatever became
@@ -1039,6 +1077,11 @@ impl Engine {
 
         self.capture_base(space, &trust)?;
         self.capture_all(space, &trust)?;
+        if transport.teams().is_none() {
+            // The program that fills a folder may have replaced the log since the round began, and
+            // what is queued would be under a key nobody has.
+            self.refresh(space, transport, &mut report)?;
+        }
         self.send(space, transport, &id, &trust, &mut report)?;
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         report.waiting = space.sync_waiting()?.1;

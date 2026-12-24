@@ -774,6 +774,12 @@ impl Log {
         self.role_at(&person.account_id(), 1) == Some(Role::Owner)
     }
 
+    /// Whether nobody but this person was ever in the space or waited to be let in.
+    pub(crate) fn is_only_of(&self, person: &Person) -> bool {
+        let me = person.account_id();
+        self.joins.is_empty() && self.joined.is_empty() && self.signers.keys().all(|who| *who == me)
+    }
+
     /// The epoch new content is encrypted with.
     pub fn epoch(&self) -> u32 {
         self.epochs.len() as u32

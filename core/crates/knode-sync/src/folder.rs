@@ -9,11 +9,20 @@
 //! spaces/<space id>/updates/<device>/     one file per update, <number>-<start of its SHA-256>
 //! spaces/<space id>/snapshots/<device>    everything up to a point, by the device that made it
 //! spaces/<space id>/blobs/<ab>/<id>       encrypted files
+//! spaces/<space id>/blobs/<ab>/<id>.away  the file is not here, and the other program has it
+//! spaces/<space id>/blobs/<ab>/<id>.want  someone here asks for a file that is away
 //! ```
 //!
 //! Another program may bring the files late, in any order, half written, or rename one of two with
 //! the same name. The hash in the name of an update tells a whole one, by whatever name, and
 //! keeps two different ones apart.
+//!
+//! So that a big file is not on a device twice for good, a program that mirrors the folder
+//! somewhere else, such as the Knode apps with iCloud, may take one out once it has it: it writes
+//! the empty `.away` first and removes the file after. Reading a file that is away writes the empty
+//! `.want` and answers that it is not here yet. The program puts the file back whole, and reading
+//! it removes `.want`: from then on it may leave again. Programs that know nothing of this never
+//! see either name.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -36,6 +45,9 @@ use crate::transport::{
 /// How long update files stay after a snapshot covers them, so a device that was away for a few
 /// days still gets every version and not only the last one.
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The endings of the marks beside a file that is away: see the head of this module.
+const AWAY: &str = "away";
+const WANT: &str = "want";
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// How much is read at a time, unless a single update is bigger.
 const PAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -519,7 +531,8 @@ impl Transport for FolderTransport {
     }
 
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool> {
-        Ok(self.blob_file(space, id)?.is_file())
+        let file = self.blob_file(space, id)?;
+        Ok(file.is_file() || file.with_extension(AWAY).is_file())
     }
 
     fn put_blob(&self, space: &str, id: &str, bytes: &[u8]) -> TransportResult<()> {
@@ -527,7 +540,15 @@ impl Transport for FolderTransport {
     }
 
     fn get_blob(&self, space: &str, id: &str) -> TransportResult<Option<Vec<u8>>> {
-        read(&self.blob_file(space, id)?)
+        let file = self.blob_file(space, id)?;
+        let want = file.with_extension(WANT);
+        let bytes = read(&file)?;
+        if bytes.is_some() {
+            let _ = fs::remove_file(want);
+        } else if file.with_extension(AWAY).is_file() && !want.exists() {
+            write(&want, b"")?;
+        }
+        Ok(bytes)
     }
 
     fn put_snapshot(
