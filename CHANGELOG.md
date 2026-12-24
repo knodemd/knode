@@ -42,6 +42,12 @@ belongs to, newest first.
 
 #### Added
 
+- **Use Knode from claude.ai, Claude on your phone and ChatGPT**: `knode remote setup`, or
+  **Settings > Remote access** in the Mac app, gives your Knode an address on the internet with
+  Tailscale Funnel or a proxy of yours. It is off until you turn it on, and the connection is
+  encrypted up to your computer, with no server of Knode in the middle. You approve each agent by
+  typing the code its page shows, choose its spaces and whether it may write, and revoke it at any
+  time. It works while your computer is on.
 - **A project lists the conversations held in its folder**: each captured conversation is part of
   the project of the nearest project folder, those captured before included. One you take out of a
   project stays out.

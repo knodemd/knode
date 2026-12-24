@@ -44,7 +44,7 @@ use serde_json::{Value, json};
 use api::{Approve, Connected, Deny, Find, PlanFor, Revoke, Status, TurnOn};
 use clients::{App, Fetcher, WebFetcher};
 use config::{Funnel, Settings, public_origin};
-use door::{Connection, Door};
+use door::{Connection, Door, Pending};
 use limits::Limiter;
 use tailscale::{Plan, Readiness};
 
@@ -117,6 +117,13 @@ fn failed(message: impl Into<String>) -> RpcError {
 
 fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
+}
+
+fn no_request() -> RpcError {
+    invalid(
+        "No request shows that code now. A code lasts ten minutes: look at the browser again, \
+         or start again from the agent.",
+    )
 }
 
 fn io_error(e: io::Error) -> RpcError {
@@ -225,6 +232,12 @@ impl Shared {
         }
     }
 
+    fn find(&self, p: &Find) -> Result<Pending, RpcError> {
+        secret::read_code(&p.code)
+            .and_then(|code| lock(&self.door).find(&code, self.now()))
+            .ok_or_else(no_request)
+    }
+
     /// Lets a request in: makes its agent, with a new key and the grants the person chose.
     fn approve(&self, p: Approve) -> Result<Connected, RpcError> {
         if p.spaces.is_empty() {
@@ -235,12 +248,6 @@ impl Shared {
                 return Err(invalid("a level is read or write"));
             }
         }
-        let no_request = || {
-            invalid(
-                "no request shows that code now; look at the browser again, or start again \
-                 from the agent",
-            )
-        };
         let code = secret::read_code(&p.code).ok_or_else(no_request)?;
         let taken = lock(&self.door).take(&code, self.now());
         let (request, asked) = taken.ok_or_else(no_request)?;
@@ -639,13 +646,7 @@ impl RemoteAccess for Remote {
                 let shared = self.shared()?;
                 write(lock(&shared.door).pending(shared.now()))
             }
-            api::FIND => {
-                let shared = self.shared()?;
-                let p: Find = read(params)?;
-                let found = secret::read_code(&p.code)
-                    .and_then(|code| lock(&shared.door).find(&code, shared.now()));
-                write(found)
-            }
+            api::FIND => write(self.shared()?.find(&read(params)?)?),
             api::APPROVE => write(self.shared()?.approve(read(params)?)?),
             api::DENY => {
                 let shared = self.shared()?;
@@ -653,7 +654,7 @@ impl RemoteAccess for Remote {
                 if !lock(&shared.door).deny(&p.request) {
                     return Err(invalid("that request is not waiting any more"));
                 }
-                Ok(Value::Null)
+                Ok(json!({}))
             }
             api::CONNECTIONS => {
                 let shared = self.shared()?;
@@ -668,7 +669,7 @@ impl RemoteAccess for Remote {
             }
             api::REVOKE => {
                 self.shared()?.revoke(&read(params)?)?;
-                Ok(Value::Null)
+                Ok(json!({}))
             }
             _ => Err(RpcError::new(
                 codes::METHOD_NOT_FOUND,

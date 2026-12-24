@@ -895,6 +895,75 @@ limit in bytes (the space setting `storage.warn_at`; 10 GB when absent, `0` neve
 it, imports ask first and the Photos library adds nothing new. Removing an attachment to make
 room is `attachment.remove`, which can be undone.
 
+## Remote access
+
+Agents that do not run on this computer (claude.ai, Claude on a phone, ChatGPT, any remote MCP
+client) reach the service over HTTP. It is off until the person sets it up. `knode service run`
+has it; a service started without it answers `method_not_found` to `remote.*`.
+
+### Over HTTP
+
+The service listens on `127.0.0.1` only (port 47821 unless changed). The person publishes that
+port with Tailscale Funnel or another `https` proxy, which must keep the `Host` header.
+
+| Path | What it is |
+| --- | --- |
+| `POST /mcp` | The tools of `knode mcp`, over Streamable HTTP. Protocol 2026-07-28, and earlier ones that start with `initialize`. No sessions and no streams for either: `GET` and `DELETE` answer 405. |
+| `GET /.well-known/oauth-protected-resource` (also with `/mcp`) | Protected resource metadata (RFC 9728). |
+| `GET /.well-known/oauth-authorization-server` | Authorization server metadata (RFC 8414). |
+| `GET /authorize`, `GET /authorize/wait` | The page with the code. No scripts, no forms; it cannot be framed. |
+| `POST /register` | Dynamic client registration (RFC 7591), for programs without a metadata document. |
+| `POST /token` | `authorization_code` and `refresh_token`. |
+| `POST /revoke` | Revocation (RFC 7009). A refresh token ends the connection. |
+
+- **Who may ask.** `Host` must be the public address. `Origin`, when sent, must be it too, or
+  `https://claude.ai`, `https://claude.com` or `https://chatgpt.com`; no CORS header is ever sent.
+  Without a valid token `/mcp` answers 401 before it reads the body.
+- **Programs.** `client_id` is the `https` address of a client metadata document, or an id from
+  `/register`. Documents are read from public addresses only, over `https`, without following
+  redirects, up to 32 KB and 5 seconds, and are kept between 1 minute and 1 hour. Redirect
+  addresses match exactly; only the port of an `http` address on `localhost`, `127.0.0.1` or
+  `[::1]` may differ.
+- **Sign-in.** PKCE with S256 and public clients only. `resource`, when sent, must be the address
+  of `/mcp`. Every answer to the program has `iss`. The scope is `knode`: what an agent may do is
+  chosen by the person, space by space.
+- **Approval.** The page shows a code of six characters for ten minutes, to the browser that
+  started the request and no other. The person types it in Knode. Knode never shows the code, so
+  a request the person did not start cannot be approved by accident.
+- **Tokens.** An authorization code lasts 1 minute, an access token 30 minutes, a refresh token 60
+  days without use. A refresh token works once. A code or refresh token used twice ends the
+  connection. Only the SHA-256 of each is kept, in `remote-connections.json` (mode `0600`).
+- **Each connection is an agent**, of kind `remote`, with its own key in the credential store,
+  grants and name in the history. Its requests go through this protocol with that key, so they are
+  checked like those of any agent, and `agents.revoke` puts it out at once.
+- **Not for an agent elsewhere:** `attach_file` with `path`, and `setup_guide`, answer with an
+  error, because they use the files and the terminal of this computer.
+- **Limits.** 128 open connections; 16 agent requests at once, 4 for each connection; 240 a minute
+  for each connection; 8 MB for a request to `/mcp` and 16 KB for the others; 10 seconds for the
+  headers, 9 for a sign-in request and 120 for a tool. Sign-in requests are limited by the last
+  address in `X-Forwarded-For`; 40 may wait at once, 5 from one address.
+- **Logs.** Nothing about requests, programs, tokens or notes is logged. Reads and refused calls
+  are in the access log, as for any agent.
+
+### Methods
+
+All `remote.*` methods are for people only.
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `remote.status` | | `{ "enabled", "listening", "port", "address", "tailscale", "problem", "waiting" }`. `address` is what an agent is given, or `null` before it is set up. |
+| `remote.plan` | `port`? | What Tailscale would do, changing nothing: `{ "readiness", "advice", "program", "public_url", "https_port", "command" }`. `readiness` is `ready`, `not_installed`, `not_running`, `too_old` (before 1.98.9) or `no_free_port`; `advice` says what to do when it is not `ready`. |
+| `remote.turn_on` | `port`?, and `tailscale` (the `public_url` of the plan the person agreed to) or `public_url` (of their own proxy) or neither (as before) | The status. Listens first, then runs `tailscale funnel --bg --https=<port>`. Fails, changing nothing, when Tailscale would publish another address. |
+| `remote.turn_off` | | The status. Stops listening and takes away the public port the service set up, if it still leads only to Knode. Connections are kept. |
+| `remote.requests` | | The requests waiting, newest first: `[{ "id", "name", "site", "returns_to", "returns_to_this_computer", "created_at", "expires_at" }]`. `site` is the host of the metadata document, or `null` when nothing backs the name. The code is never here. |
+| `remote.find` | `code` | The request that shows the code, as above. An error when none does. |
+| `remote.approve` | `code`, `spaces` (`[{ "space", "level" }]`, `read` or `write`, at least one), `by` | The connection. Makes the agent, its key and its grants, or nothing if any of it fails. |
+| `remote.deny` | `request` | `{}` |
+| `remote.connections` | | `[{ "id", "agent", "name", "site", "returns_to", "created_at", "last_used_at", "finished", "spaces" }]`, newest first. |
+| `remote.revoke` | `connection` (its id or agent), `by` | `{}`. Its tokens and key stop working at once. |
+
+The settings are in `remote.json`: `enabled`, `port`, `public_url` and what was set up in Tailscale.
+
 ## Search
 
 `search` finds nodes by words (full-text search), by meaning, or both ranked together with

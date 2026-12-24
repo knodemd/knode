@@ -16,15 +16,16 @@ pub const TURN_ON: &str = "remote.turn_on";
 pub const TURN_OFF: &str = "remote.turn_off";
 /// `remote.requests`: the [`crate::door::Pending`] requests, newest first, without their codes.
 pub const REQUESTS: &str = "remote.requests";
-/// `remote.find`: the [`crate::door::Pending`] request that shows a code, from [`Find`].
+/// `remote.find`: the [`crate::door::Pending`] request that shows a code, from [`Find`]. An
+/// error when none does.
 pub const FIND: &str = "remote.find";
 /// `remote.approve`: [`Approve`] to [`Connected`].
 pub const APPROVE: &str = "remote.approve";
-/// `remote.deny`: [`Deny`] to nothing.
+/// `remote.deny`: [`Deny`] to `{}`.
 pub const DENY: &str = "remote.deny";
 /// `remote.connections`: a list of [`Connected`], newest first.
 pub const CONNECTIONS: &str = "remote.connections";
-/// `remote.revoke`: [`Revoke`] to nothing.
+/// `remote.revoke`: [`Revoke`] to `{}`.
 pub const REVOKE: &str = "remote.revoke";
 
 /// How remote access is now.

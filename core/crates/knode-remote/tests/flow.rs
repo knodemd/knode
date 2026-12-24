@@ -248,7 +248,7 @@ fn a_stranger_gets_nothing_from_a_request() {
     }
     // Knowing that a request waits is not enough to approve it.
     let error = f.approve("AAA-AAA", &[("Work", "read")]).unwrap_err();
-    assert!(error.contains("no request shows that code"), "{error}");
+    assert!(error.contains("No request shows that code"), "{error}");
     f.approve(&browser.code, &[("Work", "read")]).unwrap();
     assert_eq!(f.get(&browser.wait, &[]).status, 410);
     // Approved once, and answered once.

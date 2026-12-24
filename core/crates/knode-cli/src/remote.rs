@@ -89,7 +89,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             yes,
         } => approve(paths, &client, &code, &read, &write, yes),
         Action::Deny { request } => {
-            let found: Option<Pending> = ask(&client, api::FIND, json!({ "code": request }))?;
+            let found: Result<Pending> = ask(&client, api::FIND, json!({ "code": request }));
             let id = found.map_or(request, |found| found.id);
             ask::<Value>(&client, api::DENY, json!({ "request": id }))?;
             println!("Refused. Nothing was shared.");
@@ -288,13 +288,7 @@ fn approve(
     write: &[String],
     yes: bool,
 ) -> Result<()> {
-    let found: Option<Pending> = ask(client, api::FIND, json!({ "code": code }))?;
-    let Some(request) = found else {
-        bail!(
-            "no request shows that code now. A code lasts ten minutes; look at the browser \
-             again, or start again from the agent"
-        );
-    };
+    let request: Pending = ask(client, api::FIND, json!({ "code": code }))?;
     println!(
         "{} asks to use your Knode.",
         who(&request.name, request.site.as_deref(), &request.returns_to)
