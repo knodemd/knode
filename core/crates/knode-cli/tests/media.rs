@@ -48,3 +48,31 @@ fn photo_location_is_turned_off_per_space() {
         "{out}"
     );
 }
+
+#[test]
+fn storage_shows_the_sizes_and_large_imports_ask_first() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    let folder = sb.path("notes");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("plan.md"), "Ship it").unwrap();
+    // A file no reader takes, that only counts for the size.
+    let big = fs::File::create(folder.join("video.bin")).unwrap();
+    big.set_len(2 * 1024 * 1024 * 1024).unwrap();
+    let out = sb.ok(&["spaces", "storage", "work", "--warn-at", "1"]);
+    assert!(out.contains("Imports ask first past 1 GB"), "{out}");
+    let folder = folder.to_str().unwrap();
+    let err = sb.fails(&["import", folder]);
+    assert!(
+        err.contains("--yes") && err.contains("limit of 1 GB"),
+        "{err}"
+    );
+    assert!(!sb.ok(&["search", "Ship"]).contains("plan"));
+    fs::remove_file(sb.path("notes").join("video.bin")).unwrap();
+    sb.ok(&["import", folder]);
+
+    let out = sb.ok(&["spaces", "storage", "work", "--json"]);
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(json["limits"]["warn_at"], 1024 * 1024 * 1024);
+    assert!(json["kinds"]["notes"].as_u64().unwrap() > 0);
+}

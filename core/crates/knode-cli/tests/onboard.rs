@@ -208,3 +208,67 @@ fn applies_into_the_space_an_agent_is_connected_to_once() {
     ]);
     assert!(err.contains("cannot be used with"), "{err}");
 }
+
+#[test]
+fn several_unrelated_folders_come_into_one_space() {
+    let sb = Sandbox::new();
+    let (notes, app) = (sb.path("Notes"), sb.path("code/app"));
+    fs::create_dir_all(&notes).unwrap();
+    fs::create_dir_all(&app).unwrap();
+    fs::write(notes.join("Trip.md"), "Pack light").unwrap();
+    fs::write(app.join("README.md"), "The app").unwrap();
+    let plan = sb.ok(&[
+        "onboard",
+        "analyze",
+        "--mode",
+        "vault",
+        "--source",
+        notes.to_str().unwrap(),
+        "--source",
+        app.to_str().unwrap(),
+    ]);
+    let read: Value = serde_json::from_str(&plan).unwrap();
+    assert_eq!(read["version"], 2, "{plan}");
+    assert_eq!(read["mounts"].as_object().unwrap().len(), 2, "{plan}");
+    let file = sb.path("plan.json");
+    fs::write(&file, &plan).unwrap();
+
+    // Where the conversations of each project go today: only the app's folder has a space.
+    sb.ok(&["init", "Work"]);
+    let real = fs::canonicalize(&app).unwrap();
+    sb.ok(&["folders", "add", real.to_str().unwrap()]);
+    let raw = sb.ok(&["onboard", "destinations", "--plan", file.to_str().unwrap()]);
+    let destinations: Value = serde_json::from_str(&raw).unwrap();
+    let of = |folder: &str| {
+        let mut all = destinations.as_array().unwrap().iter();
+        all.find(|d| d["folder"].as_str().unwrap().ends_with(folder))
+            .unwrap_or_else(|| panic!("{folder}: {raw}"))["mapped"]
+            .clone()
+    };
+    assert_eq!(of("Notes"), serde_json::json!([]));
+    assert_eq!(of("code/app")[0]["space_name"], "Work");
+
+    let target = sb.path("Both.knode");
+    let raw = sb.ok(&[
+        "onboard",
+        "apply",
+        "--plan",
+        file.to_str().unwrap(),
+        "--destination",
+        target.to_str().unwrap(),
+        "--name",
+        "Both",
+    ]);
+    let receipt: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(receipt["plan"]["mounts"], read["mounts"]);
+    let space = target.to_str().unwrap();
+    assert!(
+        sb.ok(&["--space", space, "search", "Pack"])
+            .contains("Trip")
+    );
+    assert!(!sb.ok(&["--space", space, "search", "app"]).is_empty());
+    assert_eq!(
+        fs::read_to_string(notes.join("Trip.md")).unwrap(),
+        "Pack light"
+    );
+}

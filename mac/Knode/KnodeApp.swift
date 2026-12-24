@@ -17,6 +17,8 @@ struct KnodeApp: App {
     @State private var connectSources: SourcesModel
     @State private var recording: RecordingController
     @State private var recordings: RecordingsProcessor
+    @State private var speechModels: SpeechModelStore
+    @State private var languages: (own: [Locale], others: [Locale]) = ([], [])
     /// Runs the calendar source for the spaces it is connected to, for the life of the app.
     @MainActor private static var calendarSyncer: CalendarSyncer?
     /// Runs the Photos library source for the spaces it is connected to, for the life of the app.
@@ -44,11 +46,14 @@ struct KnodeApp: App {
         // recorded here and those that connectors bring in, such as voice memos.
         let recordings = RecordingsProcessor(
             store: store,
-            transcriber: SpeechAnalyzerTranscriber(),
+            transcriber: DeviceTranscriber(),
             summarizer: FoundationModelsSummarizer(),
             spaceURLs: { [model] in model.recordingSpaceURLs }
         )
         _recordings = State(initialValue: recordings)
+        // The optional model for the languages Apple's recognition does not know.
+        let speechModels = SpeechModelStore()
+        _speechModels = State(initialValue: speechModels)
         // Photos are read, and audio and video added by hand transcribed, on this Mac too.
         let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs })
         _photos = State(initialValue: photos)
@@ -145,6 +150,7 @@ struct KnodeApp: App {
                 .environment(media)
                 .environment(recording)
                 .environment(connectSources)
+                .task { languages = await DeviceTranscriber.languages() }
                 .task {
                     // Once the knode command is installed on the first run: Connect your agents,
                     // unless Get started is open, which shows the same step.
@@ -174,7 +180,7 @@ struct KnodeApp: App {
         .defaultSize(width: 1200, height: 760)
         .commands {
             SpaceCommands(model: model, media: media)
-            RecordingCommands(controller: recording, model: model, processor: recordings)
+            RecordingCommands(controller: recording, model: model, processor: recordings, languages: languages)
             #if DEBUG
             DesignGalleryCommands()
             #endif
@@ -195,6 +201,8 @@ struct KnodeApp: App {
                 .environment(searchIndex)
                 .environment(sources)
                 .environment(service)
+                .environment(recordings)
+                .environment(speechModels)
         }
         .windowResizability(.contentSize)
 
@@ -276,6 +284,8 @@ struct RecordingCommands: Commands {
     let controller: RecordingController
     let model: AppModel
     let processor: RecordingsProcessor
+    /// The languages to choose from: the person's own, then the others.
+    var languages: (own: [Locale], others: [Locale]) = ([], [])
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -317,6 +327,25 @@ struct RecordingCommands: Commands {
                 }
             }
             .disabled(!Self.isRecording(model.editor?.kind))
+            Menu("Transcribe Again In") {
+                ForEach(languages.own, id: \.identifier, content: transcribeButton)
+                Divider()
+                ForEach(languages.others, id: \.identifier, content: transcribeButton)
+            }
+            .disabled(!Self.isRecording(model.editor?.kind))
+
+            Button(processor.isPaused ? "Resume Transcribing" : "Pause Transcribing") {
+                processor.isPaused ? processor.resume() : processor.pause()
+            }
+        }
+    }
+
+    private func transcribeButton(_ language: Locale) -> some View {
+        Button(DeviceTranscriber.name(of: language)) {
+            guard let editor = model.editor else { return }
+            Task {
+                do { try await processor.transcribeAgain(editor.nodeID, in: editor.spaceID, language: language) } catch { NSSound.beep() }
+            }
         }
     }
 

@@ -68,6 +68,7 @@ mod discover;
 mod exports;
 mod filter;
 mod gemini;
+pub mod keep;
 pub mod media;
 mod model;
 mod opencode;

@@ -93,7 +93,7 @@ pub(crate) fn blob_file(package: &Path, hash: &str) -> PathBuf {
 /// Makes a file name fit for an attachment: trimmed, the characters that file systems and
 /// `[[links]]` use (`/ \ [ ] | #`) replaced by `-`, control characters dropped, and at most 255
 /// characters, keeping the extension.
-fn clean_name(name: &str) -> Result<String> {
+pub(crate) fn clean_name(name: &str) -> Result<String> {
     let cleaned: String = name
         .chars()
         .filter(|c| !c.is_control())
@@ -183,8 +183,8 @@ fn media_type(head: &[u8], name: &str) -> String {
 }
 
 /// A blob written to `blobs/`, before its row.
-struct Stored {
-    hash: String,
+pub(crate) struct Stored {
+    pub(crate) hash: String,
     size: u64,
     media_type: String,
 }
@@ -192,7 +192,7 @@ struct Stored {
 /// Writes bytes to `blobs/`: to a temporary file, hashed while written and flushed to disk, then
 /// renamed to its place, or deleted if the place is taken. Refuses more than
 /// [`MAX_ATTACHMENT_SIZE`] bytes.
-fn store(
+pub(crate) fn store(
     package: &Path,
     ids: &mut ulid::Generator,
     mut reader: impl Read,
@@ -250,7 +250,12 @@ fn store(
 }
 
 /// Adds the row of a blob whose file was just written, if it is new.
-fn insert_blob(tx: &Transaction<'_>, stored: &Stored, prov: i64, now: Timestamp) -> Result<()> {
+pub(crate) fn insert_blob(
+    tx: &Transaction<'_>,
+    stored: &Stored,
+    prov: i64,
+    now: Timestamp,
+) -> Result<()> {
     tx.execute(
         "INSERT OR IGNORE INTO blobs (hash, size, media_type, created_at, created_by)
          VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -305,7 +310,7 @@ fn read_attachment(conn: &Connection, node: &NodeId, name: &str) -> Result<Optio
     .pop())
 }
 
-fn name_taken(conn: &Connection, node: &NodeId, name: &str) -> Result<Option<String>> {
+pub(crate) fn name_taken(conn: &Connection, node: &NodeId, name: &str) -> Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT hash FROM attachments WHERE node_id = ?1 AND name = ?2",
@@ -313,6 +318,26 @@ fn name_taken(conn: &Connection, node: &NodeId, name: &str) -> Result<Option<Str
             |row| row.get(0),
         )
         .optional()?)
+}
+
+/// The name a file gets in a node: `name`, or with ` 2`, ` 3`... when other content has it; and
+/// whether the node has this content under that name already.
+pub(crate) fn next_name(
+    conn: &Connection,
+    node: &NodeId,
+    name: &str,
+    hash: &str,
+) -> Result<(String, bool)> {
+    let mut chosen = name.to_string();
+    let mut n = 2;
+    while let Some(taken) = name_taken(conn, node, &chosen)? {
+        if taken == hash {
+            return Ok((chosen, true));
+        }
+        chosen = fit(name, &format!(" {n}"));
+        n += 1;
+    }
+    Ok((chosen, false))
 }
 
 /// The names of a node's attachments: `[[links]]` whose destination is one of them point at the
@@ -323,9 +348,12 @@ pub(crate) fn attachment_names(conn: &Connection, node: &NodeId) -> Result<BTree
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Whether a blob is used: an attachment of any node names it, or a body or a version names it
-/// as `knode:blob/<hash>`.
+/// Whether a blob is used: an attachment of any node names it, a discarded file that can be put
+/// back does, or a body or a version names it as `knode:blob/<hash>`.
 fn blob_used(conn: &Connection, hash: &str) -> Result<bool> {
+    if crate::discard::names_blob(conn, hash)? {
+        return Ok(true);
+    }
     let reference = format!("knode:blob/{hash}");
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM attachments WHERE hash = ?1)
@@ -338,7 +366,7 @@ fn blob_used(conn: &Connection, hash: &str) -> Result<bool> {
 
 /// Deletes the rows of the blobs in `hashes` that are no longer used, and returns those hashes,
 /// whose files are removed once the transaction commits.
-fn drop_unused(tx: &Transaction<'_>, hashes: BTreeSet<String>) -> Result<Vec<String>> {
+pub(crate) fn drop_unused(tx: &Transaction<'_>, hashes: BTreeSet<String>) -> Result<Vec<String>> {
     let mut dropped = Vec::new();
     for hash in hashes {
         if !blob_used(tx, &hash)? {
@@ -361,14 +389,19 @@ pub(crate) fn remove_blob_files(package: &Path, hashes: &[String]) {
     }
 }
 
-/// Deletes the attachments of a purged node and the rows of the blobs no longer used, as part of
-/// its purge. Returns the hashes whose files go once the purge commits.
+/// Deletes the attachments and the discarded files of a purged node, and the rows of the blobs no
+/// longer used, as part of its purge. Returns the hashes whose files go once the purge commits.
 pub(crate) fn purge_node_attachments(tx: &Transaction<'_>, id: &NodeId) -> Result<Vec<String>> {
-    let hashes: BTreeSet<String> = {
+    let mut hashes: BTreeSet<String> = {
         let mut stmt = tx.prepare("SELECT DISTINCT hash FROM attachments WHERE node_id = ?1")?;
         let rows = stmt.query_map([id.to_string()], |row| row.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
+    for file in crate::discard::of_node(tx, id)? {
+        hashes.insert(file.hash);
+        hashes.extend(file.copy);
+    }
+    crate::discard::put(tx, id, &[])?;
     tx.execute(
         "DELETE FROM attachments WHERE node_id = ?1",
         [id.to_string()],
@@ -465,16 +498,11 @@ impl Space {
         let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         insert_blob(&tx, &stored, prov, now)?;
-        let mut chosen = name.clone();
-        let mut n = 2;
-        while let Some(hash) = name_taken(&tx, node, &chosen)? {
-            if hash == stored.hash {
-                drop(tx);
-                return read_attachment(&self.conn, node, &chosen)?
-                    .ok_or_else(|| Error::Invalid("the attachment could not be read".into()));
-            }
-            chosen = fit(&name, &format!(" {n}"));
-            n += 1;
+        let (chosen, there) = next_name(&tx, node, &name, &stored.hash)?;
+        if there {
+            drop(tx);
+            return read_attachment(&self.conn, node, &chosen)?
+                .ok_or_else(|| Error::Invalid("the attachment could not be read".into()));
         }
         add_attachment(&tx, node, &chosen, &stored.hash, prov, now)?;
         let detail = serde_json::json!({ "name": chosen, "hash": stored.hash }).to_string();
@@ -643,12 +671,23 @@ impl Space {
     /// Removes every blob nothing uses, files and rows, and returns their hashes. Only a person
     /// can purge: any other provenance fails with [`Error::PersonOnly`].
     ///
-    /// A blob is used while an attachment of any node, deleted ones included, names it, or a
-    /// body or a version in the history has `knode:blob/<hash>`. Files in `blobs/` with no row
+    /// A blob is used while an attachment of any node, deleted ones included, names it, a
+    /// discarded file can still be put back ([`discarded`](Self::discarded)), or a body or a
+    /// version in the history has `knode:blob/<hash>`. Files in `blobs/` with no row
     /// and no such reference go too, as do temporary files a crash left more than a day ago.
     /// Recorded as a `blobs.purge` change; purging nothing records nothing. Rows are deleted in
     /// one transaction and the files after it commits.
     pub fn purge_blobs(&mut self, by: &Provenance) -> Result<Vec<String>> {
+        self.purge_unused(by, false)
+    }
+
+    /// Like [`purge_blobs`](Self::purge_blobs), and the files a person discarded go too, though
+    /// they could still be put back. Only a person can.
+    pub fn free_discarded(&mut self, by: &Provenance) -> Result<Vec<String>> {
+        self.purge_unused(by, true)
+    }
+
+    fn purge_unused(&mut self, by: &Provenance, discarded: bool) -> Result<Vec<String>> {
         if by.kind != ActorKind::Person {
             return Err(Error::PersonOnly("purge the files of a space".into()));
         }
@@ -663,6 +702,12 @@ impl Space {
         };
         let now = Timestamp::now();
         let tx = self.conn.transaction()?;
+        if discarded {
+            tx.execute(
+                "DELETE FROM settings WHERE substr(key, 1, length(?1)) = ?1",
+                [crate::discard::SETTING_PREFIX],
+            )?;
+        }
         let mut purged = drop_unused(&tx, rows.clone())?;
         for hash in files.difference(&rows) {
             if !blob_used(&tx, hash)? {
@@ -671,6 +716,7 @@ impl Space {
         }
         purged.sort();
         if purged.is_empty() {
+            tx.commit()?;
             return Ok(purged);
         }
         let prov = provenance_id(&tx, by)?;

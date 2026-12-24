@@ -95,6 +95,12 @@ struct Transcript: Hashable, Sendable, Codable {
     /// The BCP 47 identifier of the language it was transcribed in, such as `es-ES`.
     var locale: String
     var segments: [TranscriptSegment]
+    /// What heard it.
+    var engine: RecordingEngine = .speech
+
+    enum CodingKeys: String, CodingKey {
+        case locale, segments
+    }
 
     var text: String {
         segments.map { segment in

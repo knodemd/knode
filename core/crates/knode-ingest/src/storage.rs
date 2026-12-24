@@ -160,6 +160,46 @@ pub fn check(space: &Space, size: u64) -> Result<Check> {
     })
 }
 
+/// The bytes of a file, or of a folder without its hidden files: at most what importing it adds.
+pub fn size_of(path: &std::path::Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    std::fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| size_of(&entry.path()))
+        .sum()
+}
+
+/// A size as people read it, in the units of [`DEFAULT_WARN_AT`]: `820 KB`, `1.4 GB`.
+pub fn human(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1023.95 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let text = if value < 10.0 {
+        format!("{value:.1}")
+    } else {
+        format!("{value:.0}")
+    };
+    format!("{} {}", text.trim_end_matches(".0"), UNITS[unit])
+}
+
 /// How much room the space takes and what fills it, with its `top` largest files.
 pub fn summary(space: &Space, top: usize) -> Result<Summary> {
     let usage = space.disk_usage()?;
@@ -283,6 +323,22 @@ mod tests {
         assert_eq!(s.limits.max_file, MAX_ATTACHMENT_SIZE);
         assert_eq!(s.limits.warn_at, DEFAULT_WARN_AT);
         assert!(!s.over);
+    }
+
+    #[test]
+    fn sizes_of_files_and_folders_as_people_read_them() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("notes")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+        std::fs::write(dir.path().join("notes/a.md"), [0u8; 300]).unwrap();
+        std::fs::write(dir.path().join("b.png"), [0u8; 200]).unwrap();
+        std::fs::write(dir.path().join(".git/pack"), [0u8; 9000]).unwrap();
+        assert_eq!(size_of(dir.path()), 500);
+        assert_eq!(size_of(&dir.path().join("none")), 0);
+        assert_eq!(human(512), "512 bytes");
+        assert_eq!(human(1536), "1.5 KB");
+        assert_eq!(human(1024 * 1024), "1 MB");
+        assert_eq!(human(DEFAULT_WARN_AT), "10 GB");
     }
 
     #[test]

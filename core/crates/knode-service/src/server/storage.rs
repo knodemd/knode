@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 
-use knode_format::Provenance;
-use knode_ingest::storage;
+use knode_format::{NodeId, Provenance, Timestamp};
+use knode_ingest::{keep, storage};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::{State, lock_ignoring_poison, params, to_value};
-use crate::protocol::{RpcError, codes, methods};
+use crate::protocol::{ChangeKind, RpcError, codes, methods};
 use crate::spaces::SpaceEventKind;
 
 /// The most largest files `storage.summary` lists.
@@ -40,12 +40,55 @@ struct ConfigureParams {
     by: Provenance,
 }
 
+#[derive(Debug, Deserialize)]
+struct FilesParams {
+    space: PathBuf,
+    /// Only those this source, agent or person added.
+    #[serde(default)]
+    source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct KeepParams {
+    space: PathBuf,
+    node: NodeId,
+    /// The file's name in the node.
+    name: String,
+    /// The file the person chose about: another under that name by now is left alone.
+    #[serde(default)]
+    hash: Option<String>,
+    keep: keep::Keep,
+    /// The smaller copy, made by the app.
+    #[serde(default)]
+    copy: Option<PathBuf>,
+    by: Provenance,
+}
+
+#[derive(Debug, Deserialize)]
+struct RestoreParams {
+    space: PathBuf,
+    node: NodeId,
+    name: String,
+    /// Which one, when several files of that name were discarded.
+    #[serde(default)]
+    hash: Option<String>,
+    by: Provenance,
+}
+
+#[derive(Debug, Deserialize)]
+struct FreeParams {
+    space: PathBuf,
+    by: Provenance,
+}
+
 pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, RpcError> {
     match method {
         methods::STORAGE_SUMMARY => {
             let p: SummaryParams = params(method, raw)?;
             let space = state.space(&p.space)?;
-            let space = lock_ignoring_poison(&space);
+            let mut space = lock_ignoring_poison(&space);
+            // Files discarded too long ago to be put back go now, so the sizes are true.
+            space.free_expired(Timestamp::now(), &Provenance::system())?;
             let top = p.top.unwrap_or(storage::DEFAULT_TOP).min(MAX_TOP);
             to_value(storage::summary(&space, top)?)
         }
@@ -67,6 +110,41 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 });
             }
             to_value(after)
+        }
+        methods::STORAGE_FILES => {
+            let p: FilesParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let space = lock_ignoring_poison(&space);
+            to_value(keep::files(&space, p.source.as_deref())?)
+        }
+        methods::STORAGE_KEEP => {
+            let p: KeepParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let mut space = lock_ignoring_poison(&space);
+            let (hash, copy) = (p.hash.as_deref(), p.copy.as_deref());
+            let freed = keep::keep(&mut space, &p.node, &p.name, hash, p.keep, copy, &p.by)?;
+            state.notify(&space, p.node, ChangeKind::Update);
+            to_value(freed)
+        }
+        methods::STORAGE_RESTORE => {
+            let p: RestoreParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let mut space = lock_ignoring_poison(&space);
+            keep::restore(&mut space, &p.node, &p.name, p.hash.as_deref(), &p.by)?;
+            state.notify(&space, p.node, ChangeKind::Update);
+            to_value(true)
+        }
+        methods::STORAGE_DISCARDED => {
+            let p: FilesParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let space = lock_ignoring_poison(&space);
+            to_value(keep::discarded(&space)?)
+        }
+        methods::STORAGE_FREE => {
+            let p: FreeParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let mut space = lock_ignoring_poison(&space);
+            to_value(keep::free(&mut space, &p.by)?)
         }
         _ => Err(RpcError::new(
             codes::METHOD_NOT_FOUND,

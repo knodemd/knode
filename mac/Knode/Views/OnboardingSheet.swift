@@ -7,33 +7,6 @@ private struct ReviewRow: Identifiable {
     var index: Int
     var id: String { "\(section):\(index)" }
 }
-private struct ImportGroup: Codable, Equatable, Identifiable {
-    var id: String
-    var name: String
-}
-private struct ImportDocument: Codable, Equatable, Identifiable {
-    var path: String
-    var title: String
-    var project: String
-    var include: Bool
-    var digest: String
-    /// The repository inside the source that tracks this document, when it starts unchecked for that reason.
-    var repository: String?
-    var id: String { path }
-}
-private struct ImportSourceFile: Codable, Equatable {
-    var path: String
-    var digest: String
-}
-private struct ImportPlan: Codable, Equatable {
-    var version = 1
-    var mode = "vault"
-    var source: String?
-    var groups: [ImportGroup] = []
-    var documents: [ImportDocument] = []
-    var files: [ImportSourceFile] = []
-    var warnings: [String] = []
-}
 /// The conversations onboarding would bring in, listed before anything is written.
 private struct SessionsPreview: Decodable {
     var projects: [String: [Session]]
@@ -68,7 +41,12 @@ private struct ImportResult: Decodable {
 
 struct OnboardingSheet: View {
     private let existing: URL?
-    init(existing: URL? = nil) { self.existing = existing }
+    init(existing: URL? = nil) {
+        self.existing = existing
+        _checks = State(initialValue: AgentChecks { arguments in
+            try await KnodeCommand.withShellPath().run(arguments)
+        })
+    }
     @Environment(AppModel.self) private var model
     @State private var step = 0
     /// Whether an agent does the import, the default, or the person does it in this sheet.
@@ -76,7 +54,10 @@ struct OnboardingSheet: View {
     @State private var agentPrompt: String?
     @State private var copied = false
     @State private var mode = "vault"
-    @State private var source: URL?
+    /// The folders to bring in, all into the one new space.
+    @State private var sources: [URL] = []
+    /// Where the folder of each project already goes, for the plan as it is now.
+    @State private var destinations: [ProjectDestination] = []
     /// The suggested name before a source is chosen, and for an empty start.
     static let defaultName = "Imported memory"
     @State private var name = OnboardingSheet.defaultName
@@ -93,8 +74,10 @@ struct OnboardingSheet: View {
     @State private var sessionsPreview: SessionsPreview?
     @State private var connected = false
     @State private var workingFolder: URL?
-    @State private var instructionPreview: String?
-    @State private var instructionsInstalled = false
+    @State private var instructions: InstructionsPreview?
+    @State private var instructionsAgent = ConnectableAgent.codex
+    /// Whether Codex reaches the new space, checked after connecting it.
+    @State private var checks: AgentChecks
     @State private var archive: URL?
     @State private var confirmArchive = false
     @State private var recoveryNote: String?
@@ -145,7 +128,7 @@ struct OnboardingSheet: View {
                     let text = try await command.run(["onboard", "inspect", "--target", existing.path(percentEncoded: false)])
                     let loaded = try JSONDecoder().decode(ImportResult.self, from: Data(text.utf8))
                     result = loaded; plan = loaded.plan; mode = loaded.plan.mode
-                    if let path = loaded.plan.source { source = URL(filePath: path) }
+                    sources = loaded.plan.folders
                     step = 2
                 }
             }
@@ -172,13 +155,7 @@ struct OnboardingSheet: View {
             KDivider()
             Text("Or bring your notes in from an agent session you already have open").font(KFont.ui(13, .semibold))
             KExplanation("Your agent reads a guide that comes with Knode, looks at your folders and asks you only what needs your judgment: which notes are yours, which stay with their code, which projects keep their files. Then it imports them, connects itself and moves your instruction files to Knode, showing you each change first. Your files are never changed: Knode imports a copy.")
-            HStack {
-                Text(source?.path(percentEncoded: false) ?? "No folder chosen: your agent will ask").font(KFont.mono(12)).lineLimit(2)
-                Spacer()
-                KButton("Choose folder", icon: .folder) {
-                    source = SpacePanels.chooseFolder(title: "Where are your notes?", message: "Read only: your agent imports a copy into a separate space.")
-                }
-            }
+            SourceFoldersField(sources: $sources, empty: "No folder chosen: your agent will ask.", title: "Where are your notes?", message: "Read only: your agent imports a copy into a separate space.")
             Text("Paste this into Claude Code, Codex or any agent that can run commands on this Mac:").font(KFont.ui(13))
             ScrollView {
                 Text(agentPrompt ?? "…").font(KFont.mono(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -196,11 +173,9 @@ struct OnboardingSheet: View {
                 .disabled(agentPrompt == nil)
             }
         }
-        .task(id: source) {
+        .task(id: sources) {
             copied = false
-            var args = ["onboard", "prompt"]
-            if let source { args += ["--source", source.path(percentEncoded: false)] }
-            agentPrompt = try? await command.run(args).trimmingCharacters(in: .whitespacesAndNewlines)
+            agentPrompt = try? await command.run(["onboard", "prompt"] + ImportPlan.arguments(for: sources)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -214,14 +189,8 @@ struct OnboardingSheet: View {
             }
             .pickerStyle(.segmented)
             if mode != "empty" {
-                KExplanation(mode == "vault" ? "Choose your vault or notes folder. Folder names suggest projects; you can rename, merge, exclude or reassign notes before importing." : "Choose a project folder. Markdown documentation and agent instruction files provide its starting context. Code, build rules and your repository stay in place.")
-                HStack {
-                    Text(source?.path(percentEncoded: false) ?? "No folder selected").font(KFont.mono(12)).lineLimit(2)
-                    Spacer()
-                    KButton("Choose folder", icon: .folder) {
-                        source = SpacePanels.chooseFolder(title: "Choose your source", message: "Read only: Knode will import a copy into a separate space.")
-                    }
-                }
+                KExplanation(mode == "vault" ? "Choose your vault or notes folder, and add more if your notes are in several places. Folder names suggest projects; you can rename, merge, exclude or reassign notes before importing." : "Choose one or more project folders. Markdown documentation and agent instruction files provide its starting context. Code, build rules and your repository stay in place.")
+                SourceFoldersField(sources: $sources, empty: "No folder selected.", title: "Choose your source", message: "Read only: Knode will import a copy into a separate space.")
             }
             if let recoveryNote { KExplanation(recoveryNote) }
             if let archive {
@@ -232,7 +201,7 @@ struct OnboardingSheet: View {
                 KButton("Not now") { model.sheet = nil }
                 Spacer()
                 KButton("Analyze locally", icon: .search, kind: .primary) { Task { await analyze() } }
-                    .disabled(mode != "empty" && source == nil)
+                    .disabled(mode != "empty" && sources.isEmpty)
             }
         }
     }
@@ -256,6 +225,10 @@ struct OnboardingSheet: View {
                     }
                     KButton("Add project", icon: .add, size: .small) { plan.groups.append(ImportGroup(id: UUID().uuidString, name: "New project")) }
                     Divider()
+                    if !destinations.isEmpty {
+                        ProjectDestinationsView(destinations: destinations, spaceName: name)
+                        Divider()
+                    }
                     if !trackedRepositories.isEmpty {
                         repositoryDocuments
                         Divider()
@@ -303,6 +276,12 @@ struct OnboardingSheet: View {
             // The projects kept decide which conversations come: list them again.
             sessionsPreview = nil
             if bringsSessions { Task { await previewSessions() } }
+        }
+        .task(id: plan) {
+            // Not on every key typed in a project's name.
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            await loadDestinations()
         }
     }
 
@@ -412,16 +391,22 @@ struct OnboardingSheet: View {
                 Divider()
                 KExplanation("Optional: connect Codex to this copy with read/write access. This replaces its Knode MCP connection and saves a private recovery snapshot. Other MCP servers and existing space grants remain unchanged. No content is sent to a model by this tutorial. Content Codex retrieves later goes to its model provider.")
                 KButton(connected ? "Codex connected" : "Connect Codex", icon: .link) { Task { await connectCodex() } }.disabled(connected)
-                KExplanation("Optional project rules: choose a working repository separately from your source vault. Preview before installing; only that selected instruction file is edited and a numbered backup is kept. Your source vault cannot be chosen here. For a project import, choosing the source repository is an explicit instruction-file edit, with a backup.")
+                AgentCheckView(result: checks.results["codex"])
+                KExplanation("Optional: add Knode's memory instructions to a working folder. You see the exact text first. Only that file is edited, with a numbered backup, and it does not connect the agent or give it access. In a notes import, a folder you brought in cannot be chosen, so your source stays unchanged.")
                 HStack {
+                    KSegmented(selection: $instructionsAgent, options: InstructionsPreview.agents.map { KOption($0, $0.title) })
+                        .disabled(busy)
                     KButton("Choose working folder", icon: .folder, size: .small) { Task { await previewInstructions() } }
-                    if workingFolder != nil, instructionPreview != nil {
-                        KButton(instructionsInstalled ? "Instructions installed" : "Install previewed instructions", size: .small) { Task { await installInstructions() } }.disabled(instructionsInstalled)
+                    if let instructions, workingFolder != nil {
+                        KButton(instructions.applied ? "Instructions installed" : "Install this text", size: .small) { Task { await installInstructions() } }
+                            .disabled(instructions.applied || instructions.upToDate)
                     }
                 }
-                if let instructionPreview {
-                    ScrollView { Text(instructionPreview).font(KFont.mono(10)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(height: 90)
+                .onChange(of: instructionsAgent) { _, _ in
+                    guard let workingFolder else { return }
+                    Task { await loadInstructions(for: workingFolder) }
                 }
+                if let instructions { InstructionsPreviewView(preview: instructions) }
                 KExplanation("After connecting, start a fresh Codex session. Ask: ‘Find my project context in Knode. Tell me what is documented, what is unverified and what we should do next.’ Save a small checkpoint, then retrieve it from another session. Claude can be connected later.")
                 HStack {
                     KButton("Archive copy and start again", kind: .destructive, size: .small) { confirmArchive = true }
@@ -446,12 +431,11 @@ struct OnboardingSheet: View {
     }
     private func analyze() async {
         await perform {
-            var args = ["onboard", "analyze", "--mode", mode]
-            if mode != "empty", let source { args += ["--source", source.path(percentEncoded: false)] }
-            let text = try await command.run(args)
+            let text = try await command.run(["onboard", "analyze", "--mode", mode] + (mode == "empty" ? [] : ImportPlan.arguments(for: sources)))
             plan = try JSONDecoder().decode(ImportPlan.self, from: Data(text.utf8))
-            // Name the new space after its source, unless the person already typed a name.
-            if name == Self.defaultName, mode != "empty", let source { name = source.lastPathComponent }
+            // Name the new space after its source, unless the person already typed a name or
+            // there are several.
+            if name == Self.defaultName, mode != "empty", sources.count == 1, let source = sources.first { name = source.lastPathComponent }
             acknowledged = false; step = 1
         }
     }
@@ -461,6 +445,15 @@ struct OnboardingSheet: View {
         defer { try? FileManager.default.removeItem(at: file) }
         try JSONEncoder().encode(plan).write(to: file, options: .atomic)
         return try await body(file)
+    }
+    /// A `knode` that cannot say leaves them out: nothing of the import depends on it.
+    private func loadDestinations() async {
+        guard mode != "empty", !plan.groups.isEmpty else { destinations = []; return }
+        let text = try? await withPlanFile { file in
+            try await command.run(["onboard", "destinations", "--plan", file.path(percentEncoded: false)])
+        }
+        guard !Task.isCancelled else { return }
+        destinations = text.flatMap { try? JSONDecoder().decode([ProjectDestination].self, from: Data($0.utf8)) } ?? []
     }
     private func previewSessions() async {
         await perform {
@@ -494,22 +487,25 @@ struct OnboardingSheet: View {
     private func connectCodex() async {
         guard let result else { return }
         await perform { try await command.run(["onboard", "connect-codex", "--target", result.destination]); connected = true }
+        if connected { await checks.check("codex", space: URL(filePath: result.destination, directoryHint: .isDirectory)) }
     }
     private func previewInstructions() async {
         guard let folder = SpacePanels.chooseFolder(title: "Choose working repository", message: "Preview instructions for a working repository. Installing is a separate file edit with a backup; a source vault cannot be selected.") else { return }
+        await loadInstructions(for: folder)
+    }
+    private func loadInstructions(for folder: URL) async {
+        instructions = nil
         await perform {
-            if mode == "vault", let source = plan.source {
-                let root = URL(filePath: source).resolvingSymlinksInPath().pathComponents
-                let chosen = folder.resolvingSymlinksInPath().pathComponents
-                guard !chosen.starts(with: root) else { throw NSError(domain: "Knode", code: 1, userInfo: [NSLocalizedDescriptionKey: "Choose a separate working folder so the source stays unchanged."]) }
-            }
-            instructionPreview = try await command.run(["instructions", "codex", "--project", folder.path(percentEncoded: false)])
-            workingFolder = folder; instructionsInstalled = false
+            guard mode != "vault" || !plan.reads(folder) else { throw NSError(domain: "Knode", code: 1, userInfo: [NSLocalizedDescriptionKey: "Choose a separate working folder so the source stays unchanged."]) }
+            instructions = try InstructionsPreview.decode(await command.run(InstructionsPreview.arguments(agent: instructionsAgent, project: folder, apply: false)))
+            workingFolder = folder
         }
     }
     private func installInstructions() async {
         guard let workingFolder else { return }
-        await perform { try await command.run(["instructions", "codex", "--project", workingFolder.path(percentEncoded: false), "--apply"]); instructionsInstalled = true }
+        await perform {
+            instructions = try InstructionsPreview.decode(await command.run(InstructionsPreview.arguments(agent: instructionsAgent, project: workingFolder, apply: true)))
+        }
     }
     private func archiveCopy() async {
         guard let result else { return }

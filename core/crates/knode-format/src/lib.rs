@@ -52,6 +52,7 @@
 mod access;
 mod attachments;
 mod chunking;
+mod discard;
 mod embeddings;
 mod error;
 mod graph;
@@ -74,6 +75,7 @@ pub use chunking::{
     CHUNK_MAX_CHARS, CHUNK_OVERLAP_CHARS, CHUNKING, TextChunk, chunk_blocks, chunk_markdown,
     chunk_node_text, embedding_text,
 };
+pub use discard::{Discarded, FileRename, KEEP_DAYS, Rename};
 pub use embeddings::{
     ChunkVector, DEFAULT_HYBRID_RESULTS, EmbeddingModel, EmbeddingModelSpec, HYBRID_LIST_SIZE,
     HybridHit, HybridResults, NEAREST_CHUNKS, RRF_K, SearchMode, StaleNode, TRANSCRIPT_KINDS,

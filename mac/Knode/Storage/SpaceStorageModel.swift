@@ -19,26 +19,37 @@ final class SpaceStorageModel {
 
     @ObservationIgnored private let storage: any SpaceStorage
     @ObservationIgnored private let attachments: (any AttachmentStore)?
+    @ObservationIgnored private let media: (any SpaceMediaStore)?
     @ObservationIgnored private let showNode: @MainActor (Node.ID) async -> Void
 
     init(
         space: Space.ID, storage: any SpaceStorage, attachments: (any AttachmentStore)?,
+        media: (any SpaceMediaStore)? = nil,
         show: @escaping @MainActor (Node.ID) async -> Void = { _ in }
     ) {
         spaceID = space
         self.storage = storage
         self.attachments = attachments
+        self.media = media
         showNode = show
     }
 
     /// Whether the largest files can be removed here.
     var canRemove: Bool { attachments != nil }
 
+    /// Whether what the space keeps of its media can be chosen here.
+    var canChooseMedia: Bool { media != nil }
+
+    /// Choosing what the space keeps of its photos, videos and audio; the sizes follow.
+    func mediaModel() -> SpaceMediaModel? {
+        media.map { SpaceMediaModel(space: spaceID, store: $0) { [weak self] in await self?.load() } }
+    }
+
     /// The kinds, largest first, without the empty ones.
     var kinds: [(name: String, size: Int64)] {
         guard let k = summary?.kinds else { return [] }
         return [("Notes", k.notes), ("Photos", k.photos), ("Videos", k.videos), ("Audio", k.audio),
-                ("Other files", k.other), ("Deleted, freed by a purge", k.deleted)]
+                ("Other files", k.other), ("Not used by any note", k.deleted)]
             .filter { $0.1 > 0 }
             .sorted { $0.1 > $1.1 }
     }
