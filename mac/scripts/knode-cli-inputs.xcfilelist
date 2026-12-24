@@ -50,6 +50,7 @@ $(SRCROOT)/../core/crates/knode-format/src/lib.rs
 $(SRCROOT)/../core/crates/knode-format/src/links.rs
 $(SRCROOT)/../core/crates/knode-format/src/loro.rs
 $(SRCROOT)/../core/crates/knode-format/src/manifest.rs
+$(SRCROOT)/../core/crates/knode-format/src/merge.rs
 $(SRCROOT)/../core/crates/knode-format/src/moving.rs
 $(SRCROOT)/../core/crates/knode-format/src/projects.rs
 $(SRCROOT)/../core/crates/knode-format/src/schema.rs

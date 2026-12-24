@@ -10,6 +10,7 @@ $(SRCROOT)/../core/crates/knode-ffi/src/attachments.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/bin/uniffi-bindgen.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/calendar.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/lib.rs
+$(SRCROOT)/../core/crates/knode-ffi/src/library.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/maps.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/maps_tests.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/photos.rs
@@ -32,6 +33,7 @@ $(SRCROOT)/../core/crates/knode-format/src/lib.rs
 $(SRCROOT)/../core/crates/knode-format/src/links.rs
 $(SRCROOT)/../core/crates/knode-format/src/loro.rs
 $(SRCROOT)/../core/crates/knode-format/src/manifest.rs
+$(SRCROOT)/../core/crates/knode-format/src/merge.rs
 $(SRCROOT)/../core/crates/knode-format/src/moving.rs
 $(SRCROOT)/../core/crates/knode-format/src/projects.rs
 $(SRCROOT)/../core/crates/knode-format/src/schema.rs

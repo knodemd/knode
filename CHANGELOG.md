@@ -10,6 +10,23 @@ No version is released yet. Everything below is on `main`, so the first release 
 It is grouped by the version of the [roadmap](https://knode.md/handbook/roadmap) each change
 belongs to, newest first.
 
+### v0.5 - Sync and iPhone (in progress)
+
+#### Added
+
+- **Knode for iPhone and iPad**: read, search and write your spaces with a native app on the same
+  core as the Mac. Notes read with their links, backlinks, photos, audio, video and PDFs; tasks are
+  ticked with a tap; writing saves itself. Tags, projects, the history of every note and Recently
+  Deleted, with Undo. A sidebar and keyboard shortcuts on iPad. In English and Spanish.
+- **Save into Knode from any iPhone or iPad app** with Share: text, links, photos, audio, video and
+  files, into the space and project you choose, with the app closed.
+- **Record voice notes and meetings on the iPhone**, turned into text on the device. It asks you to
+  tell everyone first, shows a red bar while it records, and goes on with the screen locked.
+- **Nothing you write on the iPhone is lost**: when a note can't be saved, Knode says so, keeps the
+  text and tries again. What reaches a note while you type in it, such as a transcript, stays too.
+
+Sync is not in yet: a space stays on the device it was made on.
+
 ### v0.4 - Capture life (in progress)
 
 #### Fixed

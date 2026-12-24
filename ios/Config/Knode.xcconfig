@@ -1,0 +1,6 @@
+// The settings of every target. Signing is each developer's: copy Local.example.xcconfig to
+// Local.xcconfig, which git ignores, and set your team there. Never commit a team id.
+KNODE_BUNDLE_ID = md.knode.Knode
+KNODE_APP_GROUP = group.md.knode
+
+#include? "Local.xcconfig"

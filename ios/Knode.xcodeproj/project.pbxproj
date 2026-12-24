@@ -1,0 +1,1266 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0532647E5AAD118BD5C2137A /* DemoNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB759D8863A50F0C2AADF58D /* DemoNotes.swift */; };
+		0CC7DA43F4EE9AAC9F3B32CB /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45D4A149F5524CD1A0807F86 /* StoreTests.swift */; };
+		0DB20D411383100E4F3D4A60 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */; };
+		111C5B059266BFA8E0812253 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91BB3D075CD1BFCCC06331A /* RootView.swift */; };
+		153C596DE16F33DA97554C9B /* Summarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */; };
+		15CD7FB932F0D40BF68D0063 /* GeistMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */; };
+		17D138480613F49AA96354B5 /* Geist-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5BD26471553B9D017F82BB54 /* Geist-Regular.ttf */; };
+		210BF6DFDB04EB1FD8DC35FB /* SpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE79189A6F29DBC157BD38E /* SpaceStore.swift */; };
+		212BE6A6C684DCCA751F82C1 /* RecordingNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC33401430395C53EEDB989B /* RecordingNotices.swift */; };
+		220F5B6A05A5E2FCE7858BF7 /* NoteListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 552B9F61F91EDCAE55989BEC /* NoteListView.swift */; };
+		23EB758A81AC3D0EEA956C60 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9DBF33A298960032FA59EBAE /* Localizable.xcstrings */; };
+		2B09495D485F35F919A5AF75 /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E25D076D48B548993941E5F /* MarkdownTextView.swift */; };
+		2BC077139587472273DCF982 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7DD5D825F78ACA50FA68040A /* AppIcon.icon */; };
+		2D1FE918A108E9FEFB8585A4 /* KnodeBrand in Frameworks */ = {isa = PBXBuildFile; productRef = C8D3CED394C2C147A19C3431 /* KnodeBrand */; };
+		2F5CD23FDEB279B0ECCD4343 /* Saver.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0D9F41949C3F21327EE023 /* Saver.swift */; };
+		332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */; };
+		35A0B93E7837EAD305DA9E24 /* KIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */; };
+		36055CFC3CA0916BCE11299F /* KnodeShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C05BC5C78465BF9529A800FB /* KnodeShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		3710FD05A71A0F139088CB2A /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B971112839296C6D47FDC489 /* Components.swift */; };
+		39D8E8A2A88373E8285C83BA /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 509ADE2F0F18A47A7B7079BE /* ShareViewController.swift */; };
+		3BEDC1B200B9A67DF83A8A84 /* SpaceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402D5727792C1C727EC59F6F /* SpaceLibrary.swift */; };
+		3D856E950E40547AB41521AA /* UnsavedNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D5D79B8644D0F71DED72F3 /* UnsavedNotes.swift */; };
+		4998A0CBA963E005BA073344 /* libKnodeCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 629294654D2A167C069EEF94 /* libKnodeCore.a */; };
+		4ACB25240EB3A17884846552 /* FoundationModelsSummarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D500D634625F72451EB56295 /* FoundationModelsSummarizer.swift */; };
+		4E3364AEB87283EAC6C649E1 /* PhotoDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9269EBF76B79686E5609292B /* PhotoDrafts.swift */; };
+		50E54D9E4FCF745D2DE6EF5A /* Theme.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3841980BFBC4E1C6C23908E5 /* Theme.xcassets */; };
+		51671F3CD48AB5721367620C /* SpaceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402D5727792C1C727EC59F6F /* SpaceLibrary.swift */; };
+		51F82F9CE8F59193A4CECC6B /* Vocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */; };
+		57B2F227C90E3AE8DE52D2DC /* Geist-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5B581DC28919D88E075136AD /* Geist-Medium.ttf */; };
+		611CE12FE8DF904924D8B4B3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EAFF9730697E7E86A9161DF /* Theme.swift */; };
+		61404CEAF04E981E08AC2C29 /* DebugLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2530772FCED2BE8ED2041420 /* DebugLibrary.swift */; };
+		6554A35374D06CD580BFFD5A /* Thumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E040C8E52F2838D6B9912B /* Thumbnail.swift */; };
+		6F9EEF1FB308998115B2E87C /* Geist-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */; };
+		7356D121D5FEF797E68C6FCE /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 042C66B8F27D645382500874 /* RecordView.swift */; };
+		74C5814C1B9252E73796154A /* KnodeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE2093D55756B2CB89D0263E /* KnodeApp.swift */; };
+		763AB80993688F5E36470242 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D987999307757547FF1FEE2 /* PrivacyInfo.xcprivacy */; };
+		76B8E07308EF44A01FF88EF2 /* SpaceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */; };
+		80DB99AF9229F20BC44BEFE4 /* Geist-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */; };
+		8225FA64061F87C4DB20B31C /* Geist-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5B581DC28919D88E075136AD /* Geist-Medium.ttf */; };
+		8B8A95EAF126063B3336D39B /* CoreTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C38AC1B24FD6C5962754D /* CoreTypes.swift */; };
+		8BFFBD9A48F4C1BFCE7ABA25 /* SpaceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */; };
+		8D0A27C0EF035DD4DE5CEADF /* KIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */; };
+		8E506846E2E56E4F4D4EEE8E /* ShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */; };
+		912A5B5D11385F464B797131 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77AE283B28AAC20EDEA8D874 /* AppModel.swift */; };
+		95E25DE67F91EE17082B0506 /* RecordingModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5DB16CCFB0D460F4B32A940 /* RecordingModel.swift */; };
+		98B00E179CCAFC06CE1A17D1 /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65FE9025EE236D917F081880 /* SidebarView.swift */; };
+		991E203FEEEFBFC014541597 /* CoreTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C38AC1B24FD6C5962754D /* CoreTypes.swift */; };
+		9955B6CB7ED0C7CAC9CDD395 /* FailureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 340C85B58F5B26323DA32D63 /* FailureTests.swift */; };
+		99CBE830ED7867D55B9B9D45 /* PhotoDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9269EBF76B79686E5609292B /* PhotoDrafts.swift */; };
+		9A1EC95BB69C7ECE253CE145 /* SaverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF265585A06D71873BBE0E32 /* SaverTests.swift */; };
+		9DF773157B695F9598AC5236 /* MarkdownBlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A5AF2638775F2B4184F2EAC /* MarkdownBlock.swift */; };
+		9EA21D48A4F0C59A59D128BD /* NoteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EEEAFF84606031C4A8706D9 /* NoteScreen.swift */; };
+		A01DA3A9BFD445DE2BE51EB5 /* MeetingTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */; };
+		A28316B2BB43C79B7D6F4BC2 /* NoteModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */; };
+		A2E92C3E2062C4608B98EA3B /* ExpiringActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6597C4299C75B9A769E9EB8B /* ExpiringActivity.swift */; };
+		A337E2336134B2A999F04091 /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C06DED09FB33D61256D56CC /* MarkdownView.swift */; };
+		A82CE8D8A073ED8005E822E2 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 468649EC2EED11EE0AE574E7 /* SettingsView.swift */; };
+		A87DB78C83FD3976EFF32836 /* PhotoReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */; };
+		AE2D7081A26466DB1ED518A4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D987999307757547FF1FEE2 /* PrivacyInfo.xcprivacy */; };
+		B175E7EB887C76FFDF62360F /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EAFF9730697E7E86A9161DF /* Theme.swift */; };
+		B3818CFEA923224F7F4E56C5 /* KnodeCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BAC4197CE15CF9B7F4529DB /* KnodeCore.swift */; };
+		B508A4A63B6EA920D42D2E9D /* GeistMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */; };
+		BA46C809308FA2CC6AD8CB9A /* ShareForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = F313C6B51124252935C4C53E /* ShareForm.swift */; };
+		BD6722FCF95504F1965A3C0F /* PhotoReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */; };
+		C32BECB75321B95C67828664 /* Geist-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */; };
+		C71A8CF369B4A028E474B19B /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1905A6A4D7B0210618C9B6DE /* ModelTests.swift */; };
+		CC5FF89C20BF88E8D0DD6784 /* Geist-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */; };
+		CEBFB11E5F929A7F4A1B07CC /* Thumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E040C8E52F2838D6B9912B /* Thumbnail.swift */; };
+		CEFADFD00FD50BC5A7D28D33 /* KnodeBrand in Frameworks */ = {isa = PBXBuildFile; productRef = 5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */; };
+		D4318A23CF1A10A90B5A342B /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */; };
+		DB13BCAB33AE634D7EDC23B7 /* SyncStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98ABB41895240E97751642B0 /* SyncStatus.swift */; };
+		E0A9768893A504D2FFA17D3F /* Transcriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F1269CF814F7C455B497ED /* Transcriber.swift */; };
+		E1CE915710A3A3DE1FF4A88D /* Saver.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0D9F41949C3F21327EE023 /* Saver.swift */; };
+		E8614B23865DF10714A3454F /* libKnodeCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 629294654D2A167C069EEF94 /* libKnodeCore.a */; };
+		EA4941CB3CACE10536DD9338 /* SpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE79189A6F29DBC157BD38E /* SpaceStore.swift */; };
+		EA997C8E70E396A815B721DB /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B971112839296C6D47FDC489 /* Components.swift */; };
+		EC582C679861306B8C57AA70 /* Geist-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5BD26471553B9D017F82BB54 /* Geist-Regular.ttf */; };
+		ED9AC1BAD262D23B25D2A4F0 /* MarkdownSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */; };
+		F3E1565595E5950F649E7EF7 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F5375E8FE0964270EB37A936 /* Localizable.xcstrings */; };
+		F467DA86B3BE5A2D9DF54233 /* NoteEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */; };
+		F73A1D983ADD7556B430D0CB /* MainPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3221D73E40BCD4908483DAE3 /* MainPathTests.swift */; };
+		FD52D91AE248AE5A787BF6EC /* EditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2FB9D5AB76495EB60E6B62F8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 778FFC6DA636488F963D493D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3258EA555C58D8612C5FE378;
+			remoteInfo = KnodeCore;
+		};
+		330135282FE9BE4C9D755DEB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 778FFC6DA636488F963D493D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 95A8661D22178656057D6562;
+			remoteInfo = Knode;
+		};
+		4B3419241EB387375C606EC1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 778FFC6DA636488F963D493D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 95A8661D22178656057D6562;
+			remoteInfo = Knode;
+		};
+		4DABADB2E61F887C8FFBE7DE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 778FFC6DA636488F963D493D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3258EA555C58D8612C5FE378;
+			remoteInfo = KnodeCore;
+		};
+		AD9AD5EED1BF5CD7B091E2FD /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 778FFC6DA636488F963D493D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C47AEFADBBD3E1A3846412C6;
+			remoteInfo = KnodeShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D518F3766D285FFF35361BE4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				36055CFC3CA0916BCE11299F /* KnodeShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		042C66B8F27D645382500874 /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
+		09E629B5044A79B230C0928B /* KnodeUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KnodeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Geist-Bold.ttf"; path = "../brand/04 Typography/Geist/ttf/Geist-Bold.ttf"; sourceTree = "<group>"; };
+		0F4F01FEC8A78BA73E5D02F0 /* KnodeTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = KnodeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1905A6A4D7B0210618C9B6DE /* ModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelTests.swift; sourceTree = "<group>"; };
+		1D987999307757547FF1FEE2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTests.swift; sourceTree = "<group>"; };
+		2530772FCED2BE8ED2041420 /* DebugLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLibrary.swift; sourceTree = "<group>"; };
+		2A5AF2638775F2B4184F2EAC /* MarkdownBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownBlock.swift; path = ../mac/Knode/Markdown/MarkdownBlock.swift; sourceTree = "<group>"; };
+		2BAC4197CE15CF9B7F4529DB /* KnodeCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KnodeCore.swift; path = build/KnodeCore/KnodeCore.swift; sourceTree = "<group>"; };
+		2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteModel.swift; sourceTree = "<group>"; };
+		2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoReader.swift; path = ../mac/Knode/Media/PhotoReader.swift; sourceTree = "<group>"; };
+		2EEEAFF84606031C4A8706D9 /* NoteScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteScreen.swift; sourceTree = "<group>"; };
+		31D5D79B8644D0F71DED72F3 /* UnsavedNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsavedNotes.swift; sourceTree = "<group>"; };
+		3221D73E40BCD4908483DAE3 /* MainPathTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainPathTests.swift; sourceTree = "<group>"; };
+		340C85B58F5B26323DA32D63 /* FailureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FailureTests.swift; sourceTree = "<group>"; };
+		3841980BFBC4E1C6C23908E5 /* Theme.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Theme.xcassets; sourceTree = "<group>"; };
+		3C06DED09FB33D61256D56CC /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
+		3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownSyntax.swift; path = ../mac/Knode/Editor/MarkdownSyntax.swift; sourceTree = "<group>"; };
+		402D5727792C1C727EC59F6F /* SpaceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLibrary.swift; sourceTree = "<group>"; };
+		45D4A149F5524CD1A0807F86 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
+		468649EC2EED11EE0AE574E7 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		509ADE2F0F18A47A7B7079BE /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		552B9F61F91EDCAE55989BEC /* NoteListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteListView.swift; sourceTree = "<group>"; };
+		5B581DC28919D88E075136AD /* Geist-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Geist-Medium.ttf"; path = "../brand/04 Typography/Geist/ttf/Geist-Medium.ttf"; sourceTree = "<group>"; };
+		5BD26471553B9D017F82BB54 /* Geist-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Geist-Regular.ttf"; path = "../brand/04 Typography/Geist/ttf/Geist-Regular.ttf"; sourceTree = "<group>"; };
+		629294654D2A167C069EEF94 /* libKnodeCore.a */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = archive.ar; path = libKnodeCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		6597C4299C75B9A769E9EB8B /* ExpiringActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpiringActivity.swift; sourceTree = "<group>"; };
+		65FE9025EE236D917F081880 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		6EAFF9730697E7E86A9161DF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Vocabulary.swift; path = ../mac/Knode/Recordings/Vocabulary.swift; sourceTree = "<group>"; };
+		77AE283B28AAC20EDEA8D874 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Knode.xcconfig; sourceTree = "<group>"; };
+		7DD5D825F78ACA50FA68040A /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; name = AppIcon.icon; path = "../../brand/07 App Icon/macOS/AppIcon.icon"; sourceTree = "<group>"; };
+		86E040C8E52F2838D6B9912B /* Thumbnail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Thumbnail.swift; sourceTree = "<group>"; };
+		8AE79189A6F29DBC157BD38E /* SpaceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceStore.swift; sourceTree = "<group>"; };
+		8E25D076D48B548993941E5F /* MarkdownTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownTextView.swift; sourceTree = "<group>"; };
+		9269EBF76B79686E5609292B /* PhotoDrafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoDrafts.swift; sourceTree = "<group>"; };
+		98ABB41895240E97751642B0 /* SyncStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncStatus.swift; sourceTree = "<group>"; };
+		9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "GeistMono-Regular.ttf"; path = "../brand/04 Typography/Geist Mono/ttf/GeistMono-Regular.ttf"; sourceTree = "<group>"; };
+		9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditor.swift; sourceTree = "<group>"; };
+		9DBF33A298960032FA59EBAE /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEngine.swift; sourceTree = "<group>"; };
+		A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingTypes.swift; path = ../mac/Knode/Recordings/MeetingTypes.swift; sourceTree = "<group>"; };
+		A91BB3D075CD1BFCCC06331A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		AB759D8863A50F0C2AADF58D /* DemoNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoNotes.swift; sourceTree = "<group>"; };
+		AE6E4A2F4819EE2F22C0756B /* KnodeBrand */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KnodeBrand; path = "../brand/12 Code/swift/KnodeBrand"; sourceTree = SOURCE_ROOT; };
+		B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentView.swift; sourceTree = "<group>"; };
+		B971112839296C6D47FDC489 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		B97C38AC1B24FD6C5962754D /* CoreTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreTypes.swift; sourceTree = "<group>"; };
+		BF265585A06D71873BBE0E32 /* SaverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaverTests.swift; sourceTree = "<group>"; };
+		C05BC5C78465BF9529A800FB /* KnodeShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KnodeShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Summarizer.swift; path = ../mac/Knode/Recordings/Summarizer.swift; sourceTree = "<group>"; };
+		C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		CE2093D55756B2CB89D0263E /* KnodeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnodeApp.swift; sourceTree = "<group>"; };
+		D1EAFF9DAC325C9B0B21945F /* Knode.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Knode.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KIcon.swift; path = ../mac/Knode/DesignSystem/KIcon.swift; sourceTree = "<group>"; };
+		D500D634625F72451EB56295 /* FoundationModelsSummarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FoundationModelsSummarizer.swift; path = ../mac/Knode/Recordings/FoundationModelsSummarizer.swift; sourceTree = "<group>"; };
+		D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Geist-SemiBold.ttf"; path = "../brand/04 Typography/Geist/ttf/Geist-SemiBold.ttf"; sourceTree = "<group>"; };
+		E5DB16CCFB0D460F4B32A940 /* RecordingModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingModel.swift; sourceTree = "<group>"; };
+		E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceGate.swift; sourceTree = "<group>"; };
+		EC33401430395C53EEDB989B /* RecordingNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingNotices.swift; sourceTree = "<group>"; };
+		F313C6B51124252935C4C53E /* ShareForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareForm.swift; sourceTree = "<group>"; };
+		F5375E8FE0964270EB37A936 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		F6F1269CF814F7C455B497ED /* Transcriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Transcriber.swift; path = ../mac/Knode/Recordings/Transcriber.swift; sourceTree = "<group>"; };
+		FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTests.swift; sourceTree = "<group>"; };
+		FC0D9F41949C3F21327EE023 /* Saver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Saver.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3E79938F245BD411D0EE4B99 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CEFADFD00FD50BC5A7D28D33 /* KnodeBrand in Frameworks */,
+				E8614B23865DF10714A3454F /* libKnodeCore.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7AD0960466D7D7D47FD1C725 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D1FE918A108E9FEFB8585A4 /* KnodeBrand in Frameworks */,
+				4998A0CBA963E005BA073344 /* libKnodeCore.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		18AE388243060D6216AC3556 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				1D987999307757547FF1FEE2 /* PrivacyInfo.xcprivacy */,
+				C9CACF8BD3BF432BCF752285 /* Core */,
+				BA1523C654CF0D75F73038B9 /* Design */,
+				DB243705FE8AB78CE1477407 /* Media */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		19F9597DC9798FD9DA8F0963 /* KnodeShare */ = {
+			isa = PBXGroup;
+			children = (
+				6597C4299C75B9A769E9EB8B /* ExpiringActivity.swift */,
+				F313C6B51124252935C4C53E /* ShareForm.swift */,
+				509ADE2F0F18A47A7B7079BE /* ShareViewController.swift */,
+				8C65986127E1AD42F58C2BBC /* Resources */,
+			);
+			path = KnodeShare;
+			sourceTree = "<group>";
+		};
+		1F90DC93E392F80E85D9BBCC /* Fonts */ = {
+			isa = PBXGroup;
+			children = (
+				0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */,
+				5B581DC28919D88E075136AD /* Geist-Medium.ttf */,
+				5BD26471553B9D017F82BB54 /* Geist-Regular.ttf */,
+				D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */,
+				9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */,
+			);
+			name = Fonts;
+			sourceTree = "<group>";
+		};
+		1FB485321E329A147C37C4FF /* App */ = {
+			isa = PBXGroup;
+			children = (
+				77AE283B28AAC20EDEA8D874 /* AppModel.swift */,
+				2530772FCED2BE8ED2041420 /* DebugLibrary.swift */,
+				AB759D8863A50F0C2AADF58D /* DemoNotes.swift */,
+				CE2093D55756B2CB89D0263E /* KnodeApp.swift */,
+				31D5D79B8644D0F71DED72F3 /* UnsavedNotes.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		29E99834E244CC6A3B3792C5 = {
+			isa = PBXGroup;
+			children = (
+				5B18C61DA283586459BE31C4 /* Config */,
+				1F90DC93E392F80E85D9BBCC /* Fonts */,
+				517368205B09C19C197E1FC1 /* FromMac */,
+				728F5149D953E20288E38B18 /* Knode */,
+				D82D2E95A830F5FCDF3CDE7F /* KnodeCore */,
+				19F9597DC9798FD9DA8F0963 /* KnodeShare */,
+				A5E23F349B3EFF883D816035 /* KnodeTests */,
+				7462F1C3E133FC7531F8A118 /* KnodeUITests */,
+				529B43B6A0B8A4634D220332 /* Packages */,
+				18AE388243060D6216AC3556 /* Shared */,
+				C3B0F0A21AFE436BAA2F274F /* Theme */,
+				6869DCD595CA0ABEB945C1CA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		517368205B09C19C197E1FC1 /* FromMac */ = {
+			isa = PBXGroup;
+			children = (
+				D500D634625F72451EB56295 /* FoundationModelsSummarizer.swift */,
+				D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */,
+				2A5AF2638775F2B4184F2EAC /* MarkdownBlock.swift */,
+				3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */,
+				A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */,
+				2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */,
+				C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */,
+				F6F1269CF814F7C455B497ED /* Transcriber.swift */,
+				6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */,
+			);
+			name = FromMac;
+			sourceTree = "<group>";
+		};
+		529B43B6A0B8A4634D220332 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				AE6E4A2F4819EE2F22C0756B /* KnodeBrand */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		5A9EC62E57A231B237475B00 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */,
+				3C06DED09FB33D61256D56CC /* MarkdownView.swift */,
+				552B9F61F91EDCAE55989BEC /* NoteListView.swift */,
+				2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */,
+				2EEEAFF84606031C4A8706D9 /* NoteScreen.swift */,
+				A91BB3D075CD1BFCCC06331A /* RootView.swift */,
+				468649EC2EED11EE0AE574E7 /* SettingsView.swift */,
+				65FE9025EE236D917F081880 /* SidebarView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		5B18C61DA283586459BE31C4 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		6110C7479BC65FDBBC78D3C5 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */,
+				F5375E8FE0964270EB37A936 /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		6869DCD595CA0ABEB945C1CA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D1EAFF9DAC325C9B0B21945F /* Knode.app */,
+				C05BC5C78465BF9529A800FB /* KnodeShare.appex */,
+				0F4F01FEC8A78BA73E5D02F0 /* KnodeTests.xctest */,
+				09E629B5044A79B230C0928B /* KnodeUITests.xctest */,
+				629294654D2A167C069EEF94 /* libKnodeCore.a */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		728F5149D953E20288E38B18 /* Knode */ = {
+			isa = PBXGroup;
+			children = (
+				1FB485321E329A147C37C4FF /* App */,
+				9BC6D90434B243ACD5237460 /* Editor */,
+				F7D16E79EAF171B5B5E030F5 /* Recordings */,
+				6110C7479BC65FDBBC78D3C5 /* Resources */,
+				D4CDB200C4DFCAD8AB7DFB2E /* Sync */,
+				5A9EC62E57A231B237475B00 /* Views */,
+			);
+			path = Knode;
+			sourceTree = "<group>";
+		};
+		7462F1C3E133FC7531F8A118 /* KnodeUITests */ = {
+			isa = PBXGroup;
+			children = (
+				3221D73E40BCD4908483DAE3 /* MainPathTests.swift */,
+				1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */,
+			);
+			path = KnodeUITests;
+			sourceTree = "<group>";
+		};
+		8C65986127E1AD42F58C2BBC /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				9DBF33A298960032FA59EBAE /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		9BC6D90434B243ACD5237460 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				8E25D076D48B548993941E5F /* MarkdownTextView.swift */,
+				9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */,
+			);
+			path = Editor;
+			sourceTree = "<group>";
+		};
+		A5E23F349B3EFF883D816035 /* KnodeTests */ = {
+			isa = PBXGroup;
+			children = (
+				FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */,
+				340C85B58F5B26323DA32D63 /* FailureTests.swift */,
+				1905A6A4D7B0210618C9B6DE /* ModelTests.swift */,
+				BF265585A06D71873BBE0E32 /* SaverTests.swift */,
+				45D4A149F5524CD1A0807F86 /* StoreTests.swift */,
+			);
+			path = KnodeTests;
+			sourceTree = "<group>";
+		};
+		BA1523C654CF0D75F73038B9 /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				B971112839296C6D47FDC489 /* Components.swift */,
+			);
+			path = Design;
+			sourceTree = "<group>";
+		};
+		C3B0F0A21AFE436BAA2F274F /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				7DD5D825F78ACA50FA68040A /* AppIcon.icon */,
+				6EAFF9730697E7E86A9161DF /* Theme.swift */,
+				3841980BFBC4E1C6C23908E5 /* Theme.xcassets */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		C9CACF8BD3BF432BCF752285 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				B97C38AC1B24FD6C5962754D /* CoreTypes.swift */,
+				E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */,
+				402D5727792C1C727EC59F6F /* SpaceLibrary.swift */,
+				8AE79189A6F29DBC157BD38E /* SpaceStore.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		D4CDB200C4DFCAD8AB7DFB2E /* Sync */ = {
+			isa = PBXGroup;
+			children = (
+				98ABB41895240E97751642B0 /* SyncStatus.swift */,
+			);
+			path = Sync;
+			sourceTree = "<group>";
+		};
+		D82D2E95A830F5FCDF3CDE7F /* KnodeCore */ = {
+			isa = PBXGroup;
+			children = (
+				2BAC4197CE15CF9B7F4529DB /* KnodeCore.swift */,
+			);
+			name = KnodeCore;
+			sourceTree = "<group>";
+		};
+		DB243705FE8AB78CE1477407 /* Media */ = {
+			isa = PBXGroup;
+			children = (
+				9269EBF76B79686E5609292B /* PhotoDrafts.swift */,
+				FC0D9F41949C3F21327EE023 /* Saver.swift */,
+				86E040C8E52F2838D6B9912B /* Thumbnail.swift */,
+			);
+			path = Media;
+			sourceTree = "<group>";
+		};
+		F7D16E79EAF171B5B5E030F5 /* Recordings */ = {
+			isa = PBXGroup;
+			children = (
+				A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */,
+				E5DB16CCFB0D460F4B32A940 /* RecordingModel.swift */,
+				EC33401430395C53EEDB989B /* RecordingNotices.swift */,
+				042C66B8F27D645382500874 /* RecordView.swift */,
+			);
+			path = Recordings;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3258EA555C58D8612C5FE378 /* KnodeCore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2334C988335EDF1B0D69121C /* Build configuration list for PBXNativeTarget "KnodeCore" */;
+			buildPhases = (
+				1C3D0411478C52473153DBCB /* Build Knode Core */,
+				0294C0D2DFA3F7E8F6FC4132 /* Sources */,
+				DC7F3732D2A9A58C24D1CDC5 /* Copy Swift Objective-C Interface Header */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KnodeCore;
+			packageProductDependencies = (
+			);
+			productName = KnodeCore;
+			productReference = 629294654D2A167C069EEF94 /* libKnodeCore.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		70B2CD96FD0E7DB48E22C589 /* KnodeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BFE12942716CD7502067C8D2 /* Build configuration list for PBXNativeTarget "KnodeTests" */;
+			buildPhases = (
+				176C38DFD81675776E30A405 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A9C3D44202AE2A7964191ADC /* PBXTargetDependency */,
+			);
+			name = KnodeTests;
+			packageProductDependencies = (
+			);
+			productName = KnodeTests;
+			productReference = 0F4F01FEC8A78BA73E5D02F0 /* KnodeTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		95A8661D22178656057D6562 /* Knode */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F44BD577CC7AF60F87BD9D1E /* Build configuration list for PBXNativeTarget "Knode" */;
+			buildPhases = (
+				8340D0F44146AF2466ACD28C /* Sources */,
+				FFE2EDFE52E8047C6335954C /* Resources */,
+				3E79938F245BD411D0EE4B99 /* Frameworks */,
+				D518F3766D285FFF35361BE4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5B76216972BDA42B9BCE782A /* PBXTargetDependency */,
+				243B753E42AAFCD0D963EB0E /* PBXTargetDependency */,
+			);
+			name = Knode;
+			packageProductDependencies = (
+				5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */,
+			);
+			productName = Knode;
+			productReference = D1EAFF9DAC325C9B0B21945F /* Knode.app */;
+			productType = "com.apple.product-type.application";
+		};
+		9906EB90C5BEACF6D3B2BDDE /* KnodeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3B927029DA7CFAC80787B407 /* Build configuration list for PBXNativeTarget "KnodeUITests" */;
+			buildPhases = (
+				A2F582F04F61B69EE061B460 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				666B04FD23058D0DE6A00CCE /* PBXTargetDependency */,
+			);
+			name = KnodeUITests;
+			packageProductDependencies = (
+			);
+			productName = KnodeUITests;
+			productReference = 09E629B5044A79B230C0928B /* KnodeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		C47AEFADBBD3E1A3846412C6 /* KnodeShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6F6CE4142A611020D518D7F3 /* Build configuration list for PBXNativeTarget "KnodeShare" */;
+			buildPhases = (
+				4478A35389208A8243C45B11 /* Sources */,
+				963EE4AD9D9A307815A9CAB3 /* Resources */,
+				7AD0960466D7D7D47FD1C725 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1931D4CF38A7E79BC730FA60 /* PBXTargetDependency */,
+			);
+			name = KnodeShare;
+			packageProductDependencies = (
+				C8D3CED394C2C147A19C3431 /* KnodeBrand */,
+			);
+			productName = KnodeShare;
+			productReference = C05BC5C78465BF9529A800FB /* KnodeShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		778FFC6DA636488F963D493D /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					3258EA555C58D8612C5FE378 = {
+						ProvisioningStyle = Automatic;
+					};
+					70B2CD96FD0E7DB48E22C589 = {
+						ProvisioningStyle = Automatic;
+					};
+					95A8661D22178656057D6562 = {
+						ProvisioningStyle = Automatic;
+					};
+					9906EB90C5BEACF6D3B2BDDE = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = 95A8661D22178656057D6562;
+					};
+					C47AEFADBBD3E1A3846412C6 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 711731B5925F2CB93747651B /* Build configuration list for PBXProject "Knode" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				es,
+			);
+			mainGroup = 29E99834E244CC6A3B3792C5;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				3088911C93D126F42B2D62C4 /* XCLocalSwiftPackageReference "../brand/12 Code/swift/KnodeBrand" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6869DCD595CA0ABEB945C1CA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				95A8661D22178656057D6562 /* Knode */,
+				C47AEFADBBD3E1A3846412C6 /* KnodeShare */,
+				3258EA555C58D8612C5FE378 /* KnodeCore */,
+				70B2CD96FD0E7DB48E22C589 /* KnodeTests */,
+				9906EB90C5BEACF6D3B2BDDE /* KnodeUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		963EE4AD9D9A307815A9CAB3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6F9EEF1FB308998115B2E87C /* Geist-Bold.ttf in Resources */,
+				57B2F227C90E3AE8DE52D2DC /* Geist-Medium.ttf in Resources */,
+				17D138480613F49AA96354B5 /* Geist-Regular.ttf in Resources */,
+				CC5FF89C20BF88E8D0DD6784 /* Geist-SemiBold.ttf in Resources */,
+				B508A4A63B6EA920D42D2E9D /* GeistMono-Regular.ttf in Resources */,
+				23EB758A81AC3D0EEA956C60 /* Localizable.xcstrings in Resources */,
+				763AB80993688F5E36470242 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FFE2EDFE52E8047C6335954C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2BC077139587472273DCF982 /* AppIcon.icon in Resources */,
+				C32BECB75321B95C67828664 /* Geist-Bold.ttf in Resources */,
+				8225FA64061F87C4DB20B31C /* Geist-Medium.ttf in Resources */,
+				EC582C679861306B8C57AA70 /* Geist-Regular.ttf in Resources */,
+				80DB99AF9229F20BC44BEFE4 /* Geist-SemiBold.ttf in Resources */,
+				15CD7FB932F0D40BF68D0063 /* GeistMono-Regular.ttf in Resources */,
+				0DB20D411383100E4F3D4A60 /* InfoPlist.xcstrings in Resources */,
+				F3E1565595E5950F649E7EF7 /* Localizable.xcstrings in Resources */,
+				AE2D7081A26466DB1ED518A4 /* PrivacyInfo.xcprivacy in Resources */,
+				50E54D9E4FCF745D2DE6EF5A /* Theme.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		1C3D0411478C52473153DBCB /* Build Knode Core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Knode Core";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64/libknode_ffi.a",
+				"$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64/Headers/KnodeCoreFFI/KnodeCoreFFI.h",
+				"$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator/libknode_ffi.a",
+				"$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator/Headers/KnodeCoreFFI/KnodeCoreFFI.h",
+				"$(SRCROOT)/build/KnodeCore/KnodeCore.swift",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "\"$SRCROOT/scripts/build-xcframework.sh\" \"$SRCROOT/build/KnodeCore\"\n";
+		};
+		DC7F3732D2A9A58C24D1CDC5 /* Copy Swift Objective-C Interface Header */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(DERIVED_SOURCES_DIR)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			name = "Copy Swift Objective-C Interface Header";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/include/$(PRODUCT_MODULE_NAME)/$(SWIFT_OBJC_INTERFACE_HEADER_NAME)",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "ditto \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0294C0D2DFA3F7E8F6FC4132 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B3818CFEA923224F7F4E56C5 /* KnodeCore.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		176C38DFD81675776E30A405 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FD52D91AE248AE5A787BF6EC /* EditorTests.swift in Sources */,
+				9955B6CB7ED0C7CAC9CDD395 /* FailureTests.swift in Sources */,
+				C71A8CF369B4A028E474B19B /* ModelTests.swift in Sources */,
+				9A1EC95BB69C7ECE253CE145 /* SaverTests.swift in Sources */,
+				0CC7DA43F4EE9AAC9F3B32CB /* StoreTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4478A35389208A8243C45B11 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EA997C8E70E396A815B721DB /* Components.swift in Sources */,
+				991E203FEEEFBFC014541597 /* CoreTypes.swift in Sources */,
+				A2E92C3E2062C4608B98EA3B /* ExpiringActivity.swift in Sources */,
+				35A0B93E7837EAD305DA9E24 /* KIcon.swift in Sources */,
+				4E3364AEB87283EAC6C649E1 /* PhotoDrafts.swift in Sources */,
+				BD6722FCF95504F1965A3C0F /* PhotoReader.swift in Sources */,
+				E1CE915710A3A3DE1FF4A88D /* Saver.swift in Sources */,
+				BA46C809308FA2CC6AD8CB9A /* ShareForm.swift in Sources */,
+				39D8E8A2A88373E8285C83BA /* ShareViewController.swift in Sources */,
+				76B8E07308EF44A01FF88EF2 /* SpaceGate.swift in Sources */,
+				51671F3CD48AB5721367620C /* SpaceLibrary.swift in Sources */,
+				210BF6DFDB04EB1FD8DC35FB /* SpaceStore.swift in Sources */,
+				B175E7EB887C76FFDF62360F /* Theme.swift in Sources */,
+				6554A35374D06CD580BFFD5A /* Thumbnail.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8340D0F44146AF2466ACD28C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				912A5B5D11385F464B797131 /* AppModel.swift in Sources */,
+				D4318A23CF1A10A90B5A342B /* AttachmentView.swift in Sources */,
+				3710FD05A71A0F139088CB2A /* Components.swift in Sources */,
+				8B8A95EAF126063B3336D39B /* CoreTypes.swift in Sources */,
+				61404CEAF04E981E08AC2C29 /* DebugLibrary.swift in Sources */,
+				0532647E5AAD118BD5C2137A /* DemoNotes.swift in Sources */,
+				4ACB25240EB3A17884846552 /* FoundationModelsSummarizer.swift in Sources */,
+				8D0A27C0EF035DD4DE5CEADF /* KIcon.swift in Sources */,
+				74C5814C1B9252E73796154A /* KnodeApp.swift in Sources */,
+				9DF773157B695F9598AC5236 /* MarkdownBlock.swift in Sources */,
+				ED9AC1BAD262D23B25D2A4F0 /* MarkdownSyntax.swift in Sources */,
+				2B09495D485F35F919A5AF75 /* MarkdownTextView.swift in Sources */,
+				A337E2336134B2A999F04091 /* MarkdownView.swift in Sources */,
+				A01DA3A9BFD445DE2BE51EB5 /* MeetingTypes.swift in Sources */,
+				F467DA86B3BE5A2D9DF54233 /* NoteEditor.swift in Sources */,
+				220F5B6A05A5E2FCE7858BF7 /* NoteListView.swift in Sources */,
+				A28316B2BB43C79B7D6F4BC2 /* NoteModel.swift in Sources */,
+				9EA21D48A4F0C59A59D128BD /* NoteScreen.swift in Sources */,
+				99CBE830ED7867D55B9B9D45 /* PhotoDrafts.swift in Sources */,
+				A87DB78C83FD3976EFF32836 /* PhotoReader.swift in Sources */,
+				7356D121D5FEF797E68C6FCE /* RecordView.swift in Sources */,
+				332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */,
+				95E25DE67F91EE17082B0506 /* RecordingModel.swift in Sources */,
+				212BE6A6C684DCCA751F82C1 /* RecordingNotices.swift in Sources */,
+				111C5B059266BFA8E0812253 /* RootView.swift in Sources */,
+				2F5CD23FDEB279B0ECCD4343 /* Saver.swift in Sources */,
+				A82CE8D8A073ED8005E822E2 /* SettingsView.swift in Sources */,
+				98B00E179CCAFC06CE1A17D1 /* SidebarView.swift in Sources */,
+				8BFFBD9A48F4C1BFCE7ABA25 /* SpaceGate.swift in Sources */,
+				3BEDC1B200B9A67DF83A8A84 /* SpaceLibrary.swift in Sources */,
+				EA4941CB3CACE10536DD9338 /* SpaceStore.swift in Sources */,
+				153C596DE16F33DA97554C9B /* Summarizer.swift in Sources */,
+				DB13BCAB33AE634D7EDC23B7 /* SyncStatus.swift in Sources */,
+				611CE12FE8DF904924D8B4B3 /* Theme.swift in Sources */,
+				CEBFB11E5F929A7F4A1B07CC /* Thumbnail.swift in Sources */,
+				E0A9768893A504D2FFA17D3F /* Transcriber.swift in Sources */,
+				3D856E950E40547AB41521AA /* UnsavedNotes.swift in Sources */,
+				51F82F9CE8F59193A4CECC6B /* Vocabulary.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A2F582F04F61B69EE061B460 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F73A1D983ADD7556B430D0CB /* MainPathTests.swift in Sources */,
+				8E506846E2E56E4F4D4EEE8E /* ShareTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1931D4CF38A7E79BC730FA60 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3258EA555C58D8612C5FE378 /* KnodeCore */;
+			targetProxy = 4DABADB2E61F887C8FFBE7DE /* PBXContainerItemProxy */;
+		};
+		243B753E42AAFCD0D963EB0E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C47AEFADBBD3E1A3846412C6 /* KnodeShare */;
+			targetProxy = AD9AD5EED1BF5CD7B091E2FD /* PBXContainerItemProxy */;
+		};
+		5B76216972BDA42B9BCE782A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3258EA555C58D8612C5FE378 /* KnodeCore */;
+			targetProxy = 2FB9D5AB76495EB60E6B62F8 /* PBXContainerItemProxy */;
+		};
+		666B04FD23058D0DE6A00CCE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 95A8661D22178656057D6562 /* Knode */;
+			targetProxy = 330135282FE9BE4C9D755DEB /* PBXContainerItemProxy */;
+		};
+		A9C3D44202AE2A7964191ADC /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 95A8661D22178656057D6562 /* Knode */;
+			targetProxy = 4B3419241EB387375C606EC1 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		099B26572B5622CDE1459ECD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Knode/Knode.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Knode/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID)";
+				PRODUCT_NAME = Knode;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0F9A9F23EA9668BEA2F94E40 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = KnodeShare/KnodeShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KnodeShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID).Share";
+				PRODUCT_NAME = KnodeShare;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3524235ADD182CB7C0DCDB0E /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				"KNODE_CORE_SLICE[sdk=iphoneos*]" = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64";
+				"KNODE_CORE_SLICE[sdk=iphonesimulator*]" = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(KNODE_CORE_SLICE)/Headers";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		45D6D0FC350DB6476F6FDBEE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeUITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Knode;
+			};
+			name = Release;
+		};
+		4E845DB615E742E49C204000 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Knode.app/Knode";
+			};
+			name = Release;
+		};
+		4ED174C4D11609136F02DB4F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeCore;
+				PRODUCT_NAME = KnodeCore;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		553D2DA1AC2E822E3780D81E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeCore;
+				PRODUCT_NAME = KnodeCore;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6C4D9B57BA516DFE5FEB4F8B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = x86_64;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				"KNODE_CORE_SLICE[sdk=iphoneos*]" = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64";
+				"KNODE_CORE_SLICE[sdk=iphonesimulator*]" = "$(SRCROOT)/build/KnodeCore/KnodeCore.xcframework/ios-arm64-simulator";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_INCLUDE_PATHS = "$(inherited) $(KNODE_CORE_SLICE)/Headers";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		801850061E6F8073B43A21F1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Knode/Knode.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Knode/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID)";
+				PRODUCT_NAME = Knode;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		88810346843D6D1B17210C4B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = KnodeShare/KnodeShare.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KnodeShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID).Share";
+				PRODUCT_NAME = KnodeShare;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		BA7A246465DAFD9C69ECE74D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeUITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Knode;
+			};
+			name = Debug;
+		};
+		E64BECD2F35C79F32273EAD1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = md.knode.KnodeTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Knode.app/Knode";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2334C988335EDF1B0D69121C /* Build configuration list for PBXNativeTarget "KnodeCore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				553D2DA1AC2E822E3780D81E /* Debug */,
+				4ED174C4D11609136F02DB4F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3B927029DA7CFAC80787B407 /* Build configuration list for PBXNativeTarget "KnodeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BA7A246465DAFD9C69ECE74D /* Debug */,
+				45D6D0FC350DB6476F6FDBEE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6F6CE4142A611020D518D7F3 /* Build configuration list for PBXNativeTarget "KnodeShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0F9A9F23EA9668BEA2F94E40 /* Debug */,
+				88810346843D6D1B17210C4B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		711731B5925F2CB93747651B /* Build configuration list for PBXProject "Knode" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6C4D9B57BA516DFE5FEB4F8B /* Debug */,
+				3524235ADD182CB7C0DCDB0E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BFE12942716CD7502067C8D2 /* Build configuration list for PBXNativeTarget "KnodeTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E64BECD2F35C79F32273EAD1 /* Debug */,
+				4E845DB615E742E49C204000 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F44BD577CC7AF60F87BD9D1E /* Build configuration list for PBXNativeTarget "Knode" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				099B26572B5622CDE1459ECD /* Debug */,
+				801850061E6F8073B43A21F1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		3088911C93D126F42B2D62C4 /* XCLocalSwiftPackageReference "../brand/12 Code/swift/KnodeBrand" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../brand/12 Code/swift/KnodeBrand";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnodeBrand;
+		};
+		C8D3CED394C2C147A19C3431 /* KnodeBrand */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnodeBrand;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 778FFC6DA636488F963D493D /* Project object */;
+}

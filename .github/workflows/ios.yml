@@ -1,0 +1,88 @@
+name: ios
+
+# Builds the core for iPhone and iPad and runs the tests of the app over it on a simulator. Only for
+# what the app is made of: a macOS runner costs ten times a Linux one. The tests that drive other
+# apps (KnodeUITests) are too fragile for a shared runner, so they are run by hand before a release.
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "ios/**"
+      - "core/**"
+      - "brand"
+      # The files the app takes from the Mac app (FromMac in ios/project.yml).
+      - "mac/Knode/DesignSystem/KIcon.swift"
+      - "mac/Knode/Media/PhotoReader.swift"
+      - "mac/Knode/Markdown/MarkdownBlock.swift"
+      - "mac/Knode/Editor/MarkdownSyntax.swift"
+      - "mac/Knode/Recordings/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Build and test on a simulator
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Choose Xcode
+        run: |
+          xcode="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$xcode" ]; then
+            echo "::error::This runner has no Xcode 27, which ios/ needs"
+            exit 1
+          fi
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default stable
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core -> ../ios/build/cargo
+
+      - name: Make a simulator
+        run: |
+          runtime="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and .platform == "iOS")] | last | .identifier')"
+          device="$(xcrun simctl create knode-tests com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          xcrun simctl bootstatus "$device" -b
+          echo "DEVICE=$device" >> "$GITHUB_ENV"
+
+      # A runner has no microphone to record from.
+      - name: Test
+        working-directory: ios
+        run: |
+          xcodebuild test -project Knode.xcodeproj -scheme Knode -destination "id=$DEVICE" \
+            -derivedDataPath build/DerivedData -only-testing:KnodeTests \
+            '-skip-testing:KnodeTests/FailureTests/aRecordingGoesOnWhenTheAudioSessionIsTaken()'
+
+      # Without a team it is not signed; it shows that the app and the extension build for devices.
+      - name: Build for devices
+        working-directory: ios
+        run: |
+          xcodebuild build -project Knode.xcodeproj -scheme Knode -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO
+          for bundle in Knode.app Knode.app/PlugIns/KnodeShare.appex; do
+            test -f "build/DerivedData/Build/Products/Release-iphoneos/$bundle/PrivacyInfo.xcprivacy"
+          done
