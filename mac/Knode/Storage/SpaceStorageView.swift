@@ -23,6 +23,12 @@ struct SpaceStorageSection: View {
                         Text(StorageText.size(kind.size)).font(KFont.ui(12)).foregroundStyle(theme.muted).monospacedDigit()
                     }
                 }
+                if model.canChooseMedia {
+                    KHairline()
+                    KSettingRow("Photos, videos and audio", detail: "Keep the originals, smaller copies, or only the text read in them. What you do not keep can be put back for 30 days.") {
+                        KButton("Choose…", icon: .image, size: .small) { overlays?.keepingMedia = model.mediaModel() }
+                    }
+                }
                 if !summary.sources.isEmpty {
                     KHairline()
                     KSettingRow("Added by", detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", ")) { EmptyView() }
@@ -59,7 +65,7 @@ struct SpaceStorageSection: View {
     private func confirmRemove(_ file: StorageFile) {
         overlays?.confirmation = KConfirmation(
             title: "Remove \(file.name)?",
-            message: "\(file.title) keeps its text, such as what was read or transcribed. The file leaves the space at the next purge, and Undo in the history brings it back until then.",
+            message: "\(file.title) keeps its text, such as what was read or transcribed. Undo in the history brings the file back until you free the room.",
             confirmTitle: "Remove file",
             isDestructive: true
         ) { [model] in Task { await model.remove(file) } }

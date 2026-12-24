@@ -449,6 +449,30 @@ fn overlapping_project_folders_are_shown_with_their_spaces() {
     fs::create_dir_all(&docs).unwrap();
     let (site, docs) = (site.to_str().unwrap(), docs.to_str().unwrap());
     sb.ok(&["--space", "work", "folders", "add", site]);
+
+    // Before adding a folder, what it would overlap; nothing is added.
+    let adding = |space: &str, folder: &str| -> Value {
+        let args = ["--space", space, "folders", "overlaps", "--adding", folder];
+        serde_json::from_str(&sb.ok(&[&args[..], &["--json"]].concat())).unwrap()
+    };
+    let same = adding("personal", site);
+    assert_eq!(same[0]["kind"], "same", "{same}");
+    assert_eq!(same[0]["inner"]["space_name"], "work");
+    let nested = adding("personal", docs);
+    assert_eq!(nested[0]["kind"], "nested", "{nested}");
+    assert_eq!(nested[0]["outer"]["space_name"], "work");
+    assert_eq!(adding("work", site), serde_json::json!([]));
+    // And without capturing its conversations.
+    let args = [
+        "--space", "personal", "folders", "overlaps", "--adding", site,
+    ];
+    let both = sb.ok(&args);
+    assert!(both.contains("captured into both"), "{both}");
+    let one = sb.ok(&[&args[..], &["--no-capture"]].concat());
+    assert!(one.contains("captured into \"work\" only"), "{one}");
+    let listed = sb.ok(&["--space", "personal", "folders", "list"]);
+    assert!(!listed.contains("code/site"), "{listed}");
+
     let out = sb.run(&["--space", "personal", "folders", "add", docs]);
     assert!(out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);

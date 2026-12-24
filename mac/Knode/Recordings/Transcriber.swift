@@ -11,6 +11,8 @@ enum TranscriptionError: Error, LocalizedError, Equatable {
     case unsupportedLocale(String)
     case assetsUnavailable(String)
     case unreadableAudio(String)
+    /// Apple's recognition does not know the language, and the model that does is not on this Mac.
+    case needsModel(String)
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +24,8 @@ enum TranscriptionError: Error, LocalizedError, Equatable {
             "The speech model for this language could not be installed: \(reason)."
         case .unreadableAudio(let reason):
             "The audio could not be read: \(reason)."
+        case .needsModel(let language):
+            "Apple's speech recognition does not know \(language). Download the Whisper model in Settings > Recordings, then retry."
         }
     }
 }
@@ -176,22 +180,37 @@ enum TranscriptionLocale {
     }
 }
 
-/// Transcription with `SpeechAnalyzer` and `SpeechTranscriber` (macOS 26), which runs on the
-/// device and installs the language's model through `AssetInventory` the first time.
+/// Transcription with `SpeechAnalyzer` (macOS 26), which runs on the device and installs the
+/// language's model through `AssetInventory` the first time. `SpeechTranscriber` reads long
+/// recordings best but knows few languages and ignores the person's own words;
+/// `DictationTranscriber` knows many more languages and listens for those words. So a language the
+/// first does not know goes to the second, and when the person listed words both listen, and the
+/// words the second heard are put into the text of the first (`Vocabulary`).
 struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
     var preferredLanguages: @Sendable () -> [String] = { Locale.preferredLanguages }
+    /// Names and jargon to listen for.
+    var words: @Sendable () -> [String] = { [] }
     /// Where audio the speech analyzer cannot read as it is gets decoded first.
     var scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Decoding", directoryHint: .isDirectory)
 
+    /// Every locale Apple's recognition knows on this Mac, those of `SpeechTranscriber` first.
+    static func supportedLocales() async -> [Locale] {
+        let speech = SpeechTranscriber.isAvailable ? await SpeechTranscriber.supportedLocales : []
+        let languages = Set(speech.compactMap { $0.language.languageCode?.identifier })
+        return speech + (await DictationTranscriber.supportedLocales).filter { locale in
+            !languages.contains(locale.language.languageCode?.identifier ?? "")
+        }
+    }
+
     func resolveLocale(_ preferred: Locale?) async throws -> Locale {
-        guard SpeechTranscriber.isAvailable else { throw TranscriptionError.unavailable }
+        let supported = await Self.supportedLocales()
+        guard !supported.isEmpty else { throw TranscriptionError.unavailable }
         if let preferred {
-            guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: preferred) else {
+            guard let match = TranscriptionLocale.bestMatch(preferred: [preferred.identifier(.bcp47)], supported: supported) else {
                 throw TranscriptionError.unsupportedLocale(preferred.identifier(.bcp47))
             }
-            return supported
+            return match
         }
-        let supported = await SpeechTranscriber.supportedLocales
         if let match = TranscriptionLocale.bestMatch(preferred: preferredLanguages(), supported: supported) {
             return match
         }
@@ -200,8 +219,7 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
     }
 
     func candidateLocales() async throws -> [Locale] {
-        guard SpeechTranscriber.isAvailable else { throw TranscriptionError.unavailable }
-        let found = TranscriptionLocale.candidates(preferred: preferredLanguages(), supported: await SpeechTranscriber.supportedLocales)
+        let found = TranscriptionLocale.candidates(preferred: preferredLanguages(), supported: await Self.supportedLocales())
         return found.isEmpty ? [try await resolveLocale(nil)] : Array(found.prefix(3))
     }
 
@@ -231,8 +249,18 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
     }
 
     func segments(of url: URL, locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws -> [TranscriptSegment] {
-        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
-        try await Self.installAssets(for: transcriber)
+        let words = Array(words().prefix(Vocabulary.limit))
+        let identifier = locale.identifier(.bcp47)
+        let speechKnows = SpeechTranscriber.isAvailable
+            ? await SpeechTranscriber.supportedLocales.contains { $0.identifier(.bcp47) == identifier } : false
+        let dictationKnows = await DictationTranscriber.supportedLocales.contains { $0.identifier(.bcp47) == identifier }
+        let speech = speechKnows
+            ? SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange]) : nil
+        let dictation = dictationKnows && (speech == nil || !words.isEmpty)
+            ? DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation], reportingOptions: [], attributeOptions: [.audioTimeRange]) : nil
+        let modules: [any SpeechModule] = [speech as (any SpeechModule)?, dictation].compactMap { $0 }
+        guard !modules.isEmpty else { throw TranscriptionError.unsupportedLocale(identifier) }
+        try await Self.installAssets(for: modules)
 
         let opened = try await AudioReading.open(url, scratch: scratch)
         defer { opened.removeTemporary() }
@@ -240,65 +268,69 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
         let total = Double(file.length) / file.processingFormat.sampleRate
         guard total > 0 else { return [] }
 
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let collector = Task {
-            var segments: [TranscriptSegment] = []
-            for try await result in transcriber.results {
-                let sentences = Self.sentences(of: result)
-                segments += sentences
-                if let end = sentences.last?.endMs { progress(min(Double(end) / 1000 / total, 0.99)) }
+        let analyzer = SpeechAnalyzer(modules: modules)
+        if !words.isEmpty {
+            let context = AnalysisContext()
+            context.contextualStrings[.general] = words
+            try await analyzer.setContext(context)
+        }
+        let report: @Sendable ([HeardWord]) -> Void = { heard in
+            if let end = heard.last?.endMs { progress(min(Double(end) / 1000 / total, 0.99)) }
+        }
+        // The first engine there is reports the progress; both see the same audio.
+        let dictationReports = speech == nil
+        let spoken = Task {
+            var heard: [[HeardWord]] = []
+            guard let speech else { return heard }
+            for try await result in speech.results {
+                heard.append(Self.words(of: result.text, range: result.range))
+                report(heard.last ?? [])
             }
-            return segments
+            return heard
+        }
+        let dictated = Task {
+            var heard: [[HeardWord]] = []
+            guard let dictation else { return heard }
+            for try await result in dictation.results {
+                heard.append(Self.words(of: result.text, range: result.range))
+                if dictationReports { report(heard.last ?? []) }
+            }
+            return heard
         }
         do {
             try await withTaskCancellationHandler {
                 try await analyzer.start(inputAudioFile: file, finishAfterFile: true)
-                _ = try await collector.value
+                _ = try await spoken.value
+                _ = try await dictated.value
             } onCancel: {
-                collector.cancel()
+                spoken.cancel()
+                dictated.cancel()
                 Task { await analyzer.cancelAndFinishNow() }
             }
         } catch {
-            collector.cancel()
+            spoken.cancel()
+            dictated.cancel()
             await analyzer.cancelAndFinishNow()
             throw Task.isCancelled ? CancellationError() : error
         }
         try Task.checkCancellation()
         progress(1)
-        return try await collector.value.sorted { $0.startMs < $1.startMs }
+        let extra = try await dictated.value
+        guard speech != nil else { return extra.flatMap(HeardWord.sentences).sorted { $0.startMs < $1.startMs } }
+        let listener = Vocabulary.heard(words, in: extra.flatMap { $0 })
+        return try await spoken.value
+            .map { Vocabulary.correct($0, with: listener) }
+            .flatMap(HeardWord.sentences)
+            .sorted { $0.startMs < $1.startMs }
     }
 
-    /// A result cut into sentences, each timed by its words' audio time ranges; a sentence whose
-    /// words carry none takes the result's own range.
-    private static func sentences(of result: SpeechTranscriber.Result) -> [TranscriptSegment] {
-        var segments: [TranscriptSegment] = []
-        var text = ""
-        var start: CMTime?
-        var end: CMTime?
-        func flush() {
-            let sentence = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !sentence.isEmpty {
-                let from = milliseconds(start ?? result.range.start)
-                let to = milliseconds(end ?? result.range.end)
-                segments.append(TranscriptSegment(startMs: from, endMs: max(to, from), speaker: nil, text: sentence))
-            }
-            text = ""
-            start = nil
-            end = nil
+    /// The words of a result with their times; one without a time of its own takes the result's.
+    private static func words(of text: AttributedString, range: CMTimeRange) -> [HeardWord] {
+        text.runs.map { run in
+            let time = run.audioTimeRange ?? range
+            let start = milliseconds(time.start)
+            return HeardWord(text: String(text[run.range].characters), startMs: start, endMs: max(milliseconds(time.end), start))
         }
-        for run in result.text.runs {
-            let piece = String(result.text[run.range].characters)
-            text += piece
-            if let range = run.audioTimeRange {
-                if start.map({ range.start < $0 }) ?? true { start = range.start }
-                if end.map({ range.end > $0 }) ?? true { end = range.end }
-            }
-            if let last = piece.trimmingCharacters(in: .whitespacesAndNewlines).last, ".?!…".contains(last) {
-                flush()
-            }
-        }
-        flush()
-        return segments
     }
 
     private static func milliseconds(_ time: CMTime) -> Int {
@@ -306,9 +338,9 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
         return Int((time.seconds * 1000).rounded())
     }
 
-    private static func installAssets(for transcriber: SpeechTranscriber) async throws {
+    private static func installAssets(for modules: [any SpeechModule]) async throws {
         do {
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            if let request = try await AssetInventory.assetInstallationRequest(supporting: modules) {
                 try await request.downloadAndInstall()
             }
         } catch {

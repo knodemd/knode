@@ -85,6 +85,15 @@ struct RecordingMenuSection: View {
                 .padding(.horizontal, KSpace.x1)
                 .kTooltip(job.title)
             }
+            if processor.isPaused {
+                HStack(spacing: KSpace.x2) {
+                    KIcon(.pause, size: .xs, color: theme.muted)
+                    Text(RecordingStatusText.paused).font(KFont.ui(12)).foregroundStyle(theme.muted).lineLimit(1)
+                    Spacer(minLength: KSpace.x2)
+                    KButton("Resume", size: .small) { processor.resume() }
+                }
+                .padding(.horizontal, KSpace.x1)
+            }
             ForEach(processor.failures) { failure in
                 RecordingFailureRow(failure: failure, processor: processor)
             }
@@ -105,7 +114,7 @@ struct RecordingMenuSection: View {
 }
 
 /// A recording whose transcript or minutes failed, with Retry.
-private struct RecordingFailureRow: View {
+struct RecordingFailureRow: View {
     let failure: RecordingsProcessor.Failure
     let processor: RecordingsProcessor
     @State private var retrying = false
@@ -247,6 +256,8 @@ enum RecordingStatusText {
         let summary = parts.joined(separator: ", ")
         return item.error.map { "\(summary). \($0)" } ?? summary
     }
+
+    static let paused = "Transcription is paused"
 
     static func job(_ job: RecordingsProcessor.Job) -> String {
         switch job.step {

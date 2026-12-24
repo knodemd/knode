@@ -216,6 +216,7 @@ final class KOverlays {
     /// What to show once the Connect sheet of a source closes, such as Connect your things again.
     var afterConnectingSource: (@MainActor () -> Void)?
     var addingProject: PendingProject?
+    var keepingMedia: SpaceMediaModel?
 }
 
 extension EnvironmentValues {
@@ -244,6 +245,9 @@ extension View {
             }
             .kSheet(item: $overlays.addingProject, width: 540) { project in
                 AddProjectSheet(project: project) { overlays.addingProject = nil }
+            }
+            .kSheet(item: $overlays.keepingMedia, width: 600) { model in
+                SpaceMediaSheet(model: model, close: { overlays.keepingMedia = nil }, confirm: { overlays.confirmation = $0 })
             }
             .kConfirm($overlays.confirmation)
             .kPromptHost()

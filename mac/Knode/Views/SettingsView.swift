@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The sections of the settings window, in the order of its sidebar.
 enum SettingsTab: String, CaseIterable, Hashable {
-    case sources, spaces, agents, search, general
+    case sources, spaces, agents, recordings, search, general
 
     /// The section the settings window shows, kept between openings; the main window and the
     /// menu bar panel set it to open the window on a section.
@@ -33,6 +33,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .agents: "Agents and access"
         case .sources: "Sources"
         case .spaces: "Spaces"
+        case .recordings: "Recordings"
         case .search: "Search"
         case .general: "General"
         }
@@ -44,6 +45,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .agents: "Which agents reach your spaces, and what each one may do."
         case .sources: "Mail, chats, calendars and other apps that bring things into a space."
         case .spaces: "Where your spaces are, and what each one keeps."
+        case .recordings: "Transcripts, made on this Mac."
         case .search: "Search by meaning, on this Mac."
         case .general: "Knode Service, the space for agents, and the knode command."
         }
@@ -54,6 +56,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .agents: .private
         case .sources: .import
         case .spaces: .folder
+        case .recordings: .chat
         case .search: .search
         case .general: .settings
         }
@@ -73,6 +76,8 @@ struct SettingsView: View {
 private struct SettingsWindow: View {
     @Binding var tab: SettingsTab
     @State private var overlays = KOverlays()
+    @Environment(RecordingsProcessor.self) private var recordings
+    @Environment(SpeechModelStore.self) private var speechModels
     @Environment(\.kTheme) private var theme
 
     var body: some View {
@@ -103,6 +108,7 @@ private struct SettingsWindow: View {
                     case .agents: AgentsSettingsView()
                     case .sources: SourcesSettingsView()
                     case .spaces: SpacesSettingsView()
+                    case .recordings: TranscriptionSettingsView(processor: recordings, models: speechModels)
                     case .search: SearchSettingsView()
                     case .general: GeneralSettingsView()
                     }

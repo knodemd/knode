@@ -230,6 +230,12 @@ jobs:
             echo "$details" | grep -Eq '^CodeDirectory .*flags=.*runtime' \
               || { echo "::error::$code is not signed with the hardened runtime"; exit 1; }
           done
+          # Libraries need no hardened runtime of their own.
+          whisper="$(codesign -dv --verbose=4 "$app/Contents/Frameworks/whisper.framework" 2>&1)"
+          for line in '^Authority=Developer ID Application:' '^Timestamp='; do
+            echo "$whisper" | grep -q "$line" \
+              || { echo "::error::whisper.framework has no line $line: sign it with Developer ID and a timestamp"; exit 1; }
+          done
 
       - name: Check the app's knode embeds the service clients
         env:

@@ -4,6 +4,7 @@ use clap::Subcommand;
 use knode_config::{Config, Paths};
 use knode_format::{GrantLevel, NodeId, Space, kinds, link_kinds, property_keys};
 use knode_ingest::{Agent, CaptureError, Conversation, Destinations};
+use knode_service::spaces::{MappedFolder, project_destinations};
 use knode_vault::onboarding::{self, Mode, Plan};
 use serde::Serialize;
 use std::cell::RefCell;
@@ -14,19 +15,21 @@ use std::path::{Path, PathBuf};
 pub enum Action {
     /// Print the step-by-step guide an agent follows to bring your notes into Knode.
     Guide {
-        /// The folder the notes are in, written into the guide's commands.
+        /// The folder the notes are in, written into the guide's commands. Repeat for several.
         #[arg(long)]
-        source: Option<PathBuf>,
+        source: Vec<PathBuf>,
     },
     /// Print the short prompt to paste into an agent: it asks the agent to follow the guide.
     Prompt {
+        /// The folder the notes are in. Repeat for several.
         #[arg(long)]
-        source: Option<PathBuf>,
+        source: Vec<PathBuf>,
     },
-    /// Analyze a source folder without changing it; print a reviewable JSON proposal.
+    /// Analyze source folders without changing them; print a reviewable JSON proposal.
     Analyze {
+        /// The folder to bring in. Repeat for several separate folders into one space.
         #[arg(long)]
-        source: Option<PathBuf>,
+        source: Vec<PathBuf>,
         /// vault, project or empty.
         #[arg(long, value_parser=["vault","project","empty"])]
         mode: String,
@@ -68,6 +71,14 @@ pub enum Action {
         #[arg(long, requires = "target")]
         apply: bool,
     },
+    /// List the folder of each project of a plan and the spaces that already have it as a
+    /// project folder, or hold it inside one. Nothing is changed: conversations held there keep
+    /// going where they go now.
+    Destinations {
+        /// A reviewed plan, before it is applied.
+        #[arg(long)]
+        plan: PathBuf,
+    },
     /// Resolve a native note link through the core (ids, titles, imported paths and headings).
     ResolveLink {
         #[arg(long)]
@@ -96,12 +107,10 @@ pub enum Action {
 pub fn run(paths: &Paths, action: Action) -> Result<()> {
     match action {
         Action::Guide { source } => {
-            let source = source.map(|s| crate::absolute(&s)).transpose()?;
-            print!("{}", onboarding::agent_guide(source.as_deref()));
+            print!("{}", onboarding::agent_guide(&absolute(source)?));
         }
         Action::Prompt { source } => {
-            let source = source.map(|s| crate::absolute(&s)).transpose()?;
-            println!("{}", onboarding::agent_prompt(source.as_deref()));
+            println!("{}", onboarding::agent_prompt(&absolute(source)?));
         }
         Action::Analyze { source, mode } => {
             let mode = match mode.as_str() {
@@ -111,7 +120,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             };
             println!(
                 "{}",
-                serde_json::to_string(&onboarding::analyze(source.as_deref(), mode)?)?
+                serde_json::to_string(&onboarding::analyze_folders(&source, mode)?)?
             );
         }
         Action::Apply {
@@ -156,6 +165,13 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 }
             }
             println!("{}", serde_json::to_string(&out)?);
+        }
+        Action::Destinations { plan } => {
+            let plan: Plan = serde_json::from_slice(&std::fs::read(plan)?)?;
+            println!(
+                "{}",
+                serde_json::to_string(&plan_destinations(paths, &plan)?)?
+            );
         }
         Action::Sessions {
             plan,
@@ -335,6 +351,10 @@ struct ConnectionRecovery {
     before: Option<String>,
     after: Option<String>,
 }
+fn absolute(folders: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    folders.iter().map(|f| crate::absolute(f)).collect()
+}
+
 fn read_optional(path: &std::path::Path) -> Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -401,18 +421,14 @@ fn project_folders(
     plan: &Plan,
     contexts: Option<&BTreeMap<String, String>>,
 ) -> Vec<(PathBuf, Option<String>)> {
-    let Some(source) = &plan.source else {
-        return Vec::new();
-    };
     let mut folders: Vec<(PathBuf, Option<String>)> = plan
         .groups
         .iter()
         .filter(|g| g.id != "shared")
-        .map(|g| {
-            let folder = if g.id == "project" {
-                source.clone()
-            } else {
-                source.join(&g.id)
+        .filter_map(|g| {
+            let folder = match (g.id.as_str(), &plan.source) {
+                ("project", Some(source)) => source.clone(),
+                _ => plan.locate(&g.id)?,
             };
             // The same trim as `onboarding::apply`, which keys `contexts` by it.
             let name = g.name.trim().to_owned();
@@ -422,11 +438,38 @@ fn project_folders(
                     .iter()
                     .any(|d| d.include && d.project == g.id)
                 && contexts.is_none_or(|c| c.contains_key(&name));
-            (folder, kept.then_some(name))
+            Some((folder, kept.then_some(name)))
         })
         .collect();
     folders.sort_by_key(|(folder, _)| std::cmp::Reverse(folder.components().count()));
     folders
+}
+
+/// The folder of a project of a plan, and where the conversations held in it go today.
+#[derive(Debug, Serialize)]
+struct PlanDestination {
+    project: String,
+    folder: PathBuf,
+    /// The project folders nearest to it, one per space: none when no space has it, several
+    /// when its conversations go to more than one.
+    mapped: Vec<MappedFolder>,
+}
+
+fn plan_destinations(paths: &Paths, plan: &Plan) -> Result<Vec<PlanDestination>> {
+    let client = crate::service::client();
+    let spaces = crate::spaces::routed_spaces(paths, client.as_ref(), None)?;
+    let mut found: Vec<PlanDestination> = project_folders(plan, None)
+        .into_iter()
+        .filter_map(|(folder, project)| {
+            Some(PlanDestination {
+                project: project?,
+                mapped: project_destinations(&spaces, &folder),
+                folder,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| (&a.project, &a.folder).cmp(&(&b.project, &b.folder)));
+    Ok(found)
 }
 
 /// The project a conversation joins: that of the nearest project folder it was held in.
