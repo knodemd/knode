@@ -130,16 +130,22 @@ signs everything before the signature.
 | Kind | Body | Who |
 |---|---|---|
 | 1 create | `sign key 32, box key 32, commit 32` | Its actor is the owner. Only the first entry |
-| 2 join | `sign key 32, box key 32, root 32` | Whoever accepts an invitation. It gives nothing by itself |
-| 3 member | `lp(account), role u8, sign key 32, box key 32` | Owners and admins. Only owners make or change an admin |
-| 4 remove | `lp(account)` | Owners and admins, or whoever leaves |
+| 2 join | `sign key 32, box key 32, root 32, invitation id 32, proof 32` | Whoever accepts an invitation. It gives nothing by itself |
+| 3 member | `lp(account), role u8, sign key 32, box key 32, last` | Owners and admins. Only owners make or change an admin |
+| 4 remove | `lp(account), last` | Owners and admins, or whoever leaves |
 | 5 epoch | `epoch u32, commit 32` | Owners and admins. The one before plus one |
 
 - Roles are 1 reader, 2 editor, 3 admin, 4 owner. Only an owner makes, changes or removes an
   admin or an owner; an admin does the rest. The last owner stays. Nobody's keys change.
+- `last` is `count u16`, and for each device `lp(device), seq u64`: the last update each device of that person
+  has in the space, by the signatures of the updates and not by what the carrier says. Only an entry that
+  ends someone's right to write has any. Later updates of theirs are refused, whatever position they carry,
+  and so are the snapshots of whoever may not write any more. Up to 1000 devices, in order, each once.
 - `commit` is SHA-256 of `"knode-key-commit-v1", lp(space), epoch u32, key`. A key that does not
-  match it is not used.
-- An entry has 512 bytes at most, an account is the 26 characters of an account id, and a box key
+  match it is not used. The log is checked and kept without its keys: one that is missing or wrong holds
+  back only what is locked with it, and the device says which it is and who made it. What is written
+  meanwhile waits on the device. Any change an owner or an admin makes then brings a new key too.
+- An entry has 40,000 bytes at most, an account is the 26 characters of an account id, and a box key
   of small order, with which every secret would be the same, is refused.
 - `root` is the hash of entry 1. It comes in the invitation, out of sight of the carrier.
 - A device believes a log whose first entry its person signed, or that has a `join` its person
@@ -169,16 +175,30 @@ there are and goes on from their cursor. Only what is inside the signed bytes is
 
 A link is `https://<server>/i/<code>#<root>.<secret>`. What follows the `#` never goes to the server.
 
+`code` is 20 random bytes, `secret` 32, both made by the device that invites. The server gets only the hash
+of the code.
+
 ```text
 invitation id = SHA-256(code)
-secret = HMAC-SHA256(key of the epoch in use, "knode-invite-v1" | lp(space) | invitation id | role u8)
-proof  = HMAC-SHA256(secret, "knode-invite-proof-v1" | lp(account) | box key 32)
+proof         = HMAC-SHA256(secret, "knode-invite-proof-v1" | lp(account) | box key 32)
+record key    = HKDF-SHA256(secret of the account, "knode-record-key-v1")
 ```
 
-The guest checks that entry 1 of the log has the hash `root` and adds `join`, and the server keeps the
-proof. A device of an owner or an admin computes the same secret from its key and lets the guest in, with the
-role of the invitation, only if the proof is good. Without one, a person decides. A new key ends
-the proofs made with the old one.
+Whoever invites keeps a record: the secret, the role, when the invitation was made and ends, and the last
+entry of the log then. Its device keeps it, and the server too, sealed with the record key and bound to
+`"knode-invite-record-v1" | lp(space) | invitation id`, for the other devices of the same person.
+
+The guest checks that entry 1 of the log has the hash `root` and adds a `join` with the invitation id and the
+proof. A device lets the guest in by itself, with the role in the record, only if:
+
+- it has a record of its own person for that invitation, and the proof is good for the secret in it;
+- by its own clock, the invitation was made and is not over, and it does not know that it was cancelled;
+- its person could make such an invitation then, and in every entry since;
+- no other join, of any time, has a good proof for the same invitation.
+
+In any other case a person decides, after comparing the code of the account: the first 16 letters of its id,
+in groups of four. The names come from the server, so the code is also shown before making an admin and
+passing the space on, and a device says when an account it knew has another name.
 
 ### 3.6 Links to one note
 
@@ -226,9 +246,11 @@ not up to date.
 ## 5. What a carrier can still do
 
 Keep anything back or lose it, from everyone or from one device; see sizes, times, device ids, who
-is in the space, and when. A server also chooses the names it shows for people, and may let someone
-use an invitation that was cancelled or has expired, if they have its link. It cannot read content,
-change it, put in a person without a link, or choose a key.
+is in the space, and when. A server also chooses the names it shows for people, and can hide from the
+other devices of whoever made an invitation that it was cancelled, until it ends. It can keep a key back, so
+that its maker seems to blame. With someone who was taken out it can give a new device another text for the
+updates that person had made. It cannot read content, change it, put in a person without a link, choose a key
+or a role, or keep the owners from taking someone out. `SECURITY.md` of the server has the whole list.
 
 ## 6. What can still go wrong
 
@@ -249,5 +271,6 @@ change it, put in a person without a link, or choose a key.
 - Text that was purged stays, encrypted, in the updates of the carrier until they are dropped.
 - A title changed on one device while another writes a new `[[old title]]` leaves that link
   unresolved.
-- Someone who could write and now cannot might sign an update with an older position. Only the
-  carrier refusing their updates prevents it.
+- Whoever leaves by themselves says their own last numbers.
+- A name or a file is not signed: with the help of the carrier, anyone with the key can make one. A file that
+  is not the one a note names is not used, and is not replaced by itself.
