@@ -306,7 +306,7 @@ struct InviteView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var role = Role.editor
     @State private var days = 7
-    @State private var made: NewTeamInvite?
+    @State var made: NewTeamInvite?
     @State private var copied = false
     @State private var problem: SyncProblem?
     @State private var addsServer = false

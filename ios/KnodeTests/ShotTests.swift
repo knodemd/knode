@@ -1,0 +1,149 @@
+import KnodeCloudMirrorTesting
+import KnodeCore
+import SwiftUI
+import Testing
+@testable import Knode
+
+/// Pictures of every screen of sync, to look at them: `TEST_RUNNER_KNODE_SHOTS=<folder>`, with
+/// `-testLanguage es` for Spanish. They check nothing.
+@MainActor
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["KNODE_SHOTS"] != nil))
+struct ShotTests {
+    private let folder = URL(filePath: ProcessInfo.processInfo.environment["KNODE_SHOTS"] ?? "/tmp", directoryHint: .isDirectory)
+    private let language = Locale.current.language.languageCode?.identifier ?? "en"
+
+    private func shoot(_ name: String, _ app: AppModel, styles: [UIUserInterfaceStyle] = [.light, .dark], size: DynamicTypeSize = .large, _ view: some SwiftUI.View) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for style in styles {
+            let window = UIWindow(windowScene: scene)
+            window.overrideUserInterfaceStyle = style
+            window.rootViewController = UIHostingController(rootView: view.environment(app).knodeStyle().dynamicTypeSize(size))
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .seconds(1.2))
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let small = image.preparingThumbnail(of: CGSize(width: image.size.width * 1.5, height: image.size.height * 1.5)) ?? image
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try small.pngData()?.write(to: folder.appending(path: "\(name)-\(language)-\(style == .dark ? "dark" : "light").png"))
+            window.isHidden = true
+        }
+    }
+
+    private static let people = [
+        TeamPerson(account: "me", name: "Ada", code: "abcd-efgh-ijkl-mnop", knownAs: nil, role: "owner", waiting: false, you: true),
+        TeamPerson(account: "grace", name: "Grace", code: "q2wr-t5yu-i7op-as3d", knownAs: nil, role: "editor", waiting: false, you: false),
+        TeamPerson(account: "alan", name: "Alan", code: "zx4c-vb6n-m2qw-er7t", knownAs: nil, role: "reader", waiting: false, you: false),
+        TeamPerson(account: "joan", name: "Joan", code: "p3lk-j4hg-f5ds-a6mn", knownAs: "Grace", role: "editor", waiting: true, you: false),
+    ]
+
+    @Test func screens() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let fake = FakeSync()
+        var services = SyncServices.fake(fake)
+        services.readLink = { link in
+            guard link.contains("#") else { throw KnodeError.Sync(code: "bad_link", message: "") }
+            return TeamInviteLink(server: link.contains("other") ? "https://other.example.com" : "https://notes.example.com", code: "abc")
+        }
+        let shared = MemorySecrets()
+        services.sharedPhrase = shared
+        let cloud = MemoryCloud()
+        let store = MemoryStore(cloud)
+        services.mirror = SyncServices.iCloud(cloud, store: store, shared: shared).mirror
+        var bare = services
+        bare.sharedPhrase = nil
+        let none = try TestLibrary()
+        none.library.settings.welcomed = true
+        let empty = try await AppModel.start(library: none.library, services: bare)
+        try await shoot("01-sync-off", empty, SyncView())
+        try await shoot("02-space-off", empty, NavigationStack { SpaceSyncScreen(space: empty.space) })
+        try await shoot("03-invite-needs-server", empty, NavigationStack { InviteView(space: empty.space) })
+        try await shoot("04-server-setup", empty, ServerSetupView())
+
+        let app = try await AppModel.start(library: test.library, services: services)
+        try await DemoNotes.fill(app)
+        app.reloadSpaces()
+        _ = await app.createSpace(named: "Recipes", icon: "📚")
+        let recipes = app.space
+        await app.open(try #require(app.spaces.first { $0.name == "Garden" }))
+        let garden = app.space
+        _ = try await app.store.create(title: "Plums", body: "Pick them in July, before the birds do.")
+        try await shoot("05-icloud-intro", app, ICloudIntro(space: garden))
+        try await app.sync.setUpICloud()
+        await app.sync.becomeActive()
+        try await app.sync.turnOn(recipes.id, through: #require(app.sync.iCloud))
+        try await app.sync.setUpServer("notes.example.com", name: "Ada")
+        try await app.sync.turnOn(garden.id, through: app.sync.servers[0])
+        let server = app.sync.servers[0]
+        fake.set {
+            $0.people = Self.people
+            $0.report = FakeSync.report(missingFiles: 2, peopleWaiting: 1)
+            $0.invites = [TeamInvite(id: "i1", role: "reader", createdBy: "me", expiresAt: Int64(Date().timeIntervalSince1970) + 500_000)]
+            $0.devices = [SyncDevice(id: "d1", name: "iPhone", createdAt: 1, lastSeenAt: 1, current: true), SyncDevice(id: "d2", name: "Old iPad", createdAt: 1, lastSeenAt: Int64(Date().timeIntervalSince1970) - 900_000, current: false)]
+            $0.links = [NoteLink(id: "l1", createdAt: 1, expiresAt: Int64(Date().timeIntervalSince1970) + 90_000), NoteLink(id: "l2", createdAt: 1, expiresAt: nil)]
+            $0.spaces = [
+                CarriedSpace(id: garden.id, name: "Garden", role: "owner", waiting: false, refused: false),
+                CarriedSpace(id: "S1", name: "Engine club", role: "editor", waiting: false, refused: false),
+                CarriedSpace(id: "S2", name: "", role: "", waiting: true, refused: false), CarriedSpace(id: "S3", name: "", role: "", waiting: false, refused: true),
+            ]
+        }
+        await app.sync.refresh(server.id)
+        await app.sync.sync(garden.id)
+        try await shoot("06-sync-on", app, SyncView())
+        try await shoot("06-sync-on-large-text", app, styles: [.light], size: .accessibility2, SyncView())
+        try await shoot("07-space-on-server", app, NavigationStack { SpaceSyncScreen(space: garden) })
+        try await shoot("08-space-on-icloud", app, NavigationStack { SpaceSyncScreen(space: recipes) })
+        try await shoot("09-invite-from-icloud", app, NavigationStack { InviteView(space: recipes) })
+        try await shoot("10-people", app, NavigationStack { PeopleScreen(space: garden) })
+        try await shoot("11-person", app, NavigationStack { PersonScreen(space: garden, person: Self.people[1], mine: .owner, people: Self.people) })
+        try await shoot("12-person-waiting", app, NavigationStack { PersonScreen(space: garden, person: Self.people[3], mine: .owner, people: Self.people) })
+        try await shoot("13-compare", app, CompareView(person: Self.people[3]) {})
+        try await shoot("14-invite", app, NavigationStack { InviteView(space: garden) })
+        let made = try await app.sync.invite(to: garden.id, as: .editor, days: 7)
+        try await shoot("15-invite-link", app, NavigationStack { InviteView(space: garden, made: made) })
+        try await shoot("16-phrase", app, PhraseView())
+        try await shoot("16-phrase-first", app, NavigationStack { PhraseForm(isFirst: true) {} })
+        try await shoot("17-server", app, NavigationStack { CarrierScreen(carrier: server) })
+        try await shoot("18-icloud", app, NavigationStack { CarrierScreen(carrier: app.sync.iCloud!) })
+        try await shoot("19-note-links", app, NavigationStack { NoteLinksScreen(carrier: server) })
+        let note = try #require(try await app.store.recent().first?.node)
+        try await shoot("20-new-link", app, NewLinkView(note: try await app.store.node(note.id)))
+        try await shoot("21-invitation-paste", app, OpenInvitationView())
+        try await shoot("22-invitation-known", app, NavigationStack { OpenInvitationForm(invitation: .known(FakeSync.invited)) })
+        try await shoot("23-invitation-new-server", app, NavigationStack { OpenInvitationForm(invitation: .newServer(name: "other.example.com", address: "https://other.example.com")) })
+        try await shoot("24-invitation-accepted", app, NavigationStack { OpenInvitationForm(isAccepted: true) })
+        try await shoot("25-notes-someone-waits", app, RootView())
+
+        let change = try #require(try await app.store.lastChange(of: note.id))
+        fake.set { $0.authors = [ChangeAuthor(change: change, account: "grace", name: "Grace", you: false)] }
+        let model = NoteModel(route: .note(note.id), app: app)
+        await model.load()
+        try await shoot("26-history", app, HistoryView(note: model))
+        app.route = .note(note.id)
+        try await shoot("27-note-by-someone", app, RootView())
+        app.route = nil
+
+        fake.set { $0.report = FakeSync.report(refused: ["a change with a wrong signature"], keptNotes: ["Plums (Ada)"], keysMissing: [MissingSpaceKey(epoch: 3, madeBy: "grace")]) }
+        await app.sync.sync(garden.id)
+        try await shoot("30-space-incomplete", app, NavigationStack { SpaceSyncScreen(space: garden) })
+        fake.set { $0.report = FakeSync.report(role: "reader", keptHere: 3) }
+        await app.sync.sync(garden.id)
+        try await shoot("31-read-only", app, RootView())
+        fake.set { $0.fails["people"] = .SyncOffline(message: ""); $0.fails["sync"] = .SyncOffline(message: ""); $0.fails["listen"] = .SyncOffline(message: "") }
+        await app.sync.sync(garden.id)
+        try await shoot("32-offline", app, NavigationStack { SpaceSyncScreen(space: garden) })
+        try await shoot("33-people-offline", app, NavigationStack { PeopleScreen(space: garden) })
+        fake.set { $0.fails = ["sync": .Sync(code: "signed_out", message: ""), "listen": .Sync(code: "signed_out", message: ""), "spaces": .Sync(code: "signed_out", message: ""), "devices": .Sync(code: "signed_out", message: "")] }
+        await app.sync.sync(garden.id)
+        try await shoot("34-signed-out", app, SyncView())
+        try await shoot("35-server-signed-out", app, NavigationStack { CarrierScreen(carrier: server) })
+        fake.set { $0.fails = [:] }
+        await app.sync.tryAgain(garden.id)
+        fake.set { $0.fails = ["sync": .Sync(code: "space_deleted", message: "")] }
+        await app.sync.sync(garden.id)
+        try await shoot("36-over", app, RootView())
+        try await shoot("37-space-over", app, NavigationStack { SpaceSyncScreen(space: garden) })
+        await store.signIn("Grace", MemoryCloud())
+        await eventually { app.sync.iCloudAsks }
+        try await shoot("38-other-icloud", app, NavigationStack { CarrierScreen(carrier: app.sync.iCloud!) })
+    }
+}

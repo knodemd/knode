@@ -41,6 +41,9 @@
         }
       }
     },
+    "“%@” is on this device now" : {
+
+    },
     "“%@” is saved now" : {
       "localizations" : {
         "es" : {
@@ -50,6 +53,12 @@
           }
         }
       }
+    },
+    "“%@” on all your devices" : {
+
+    },
+    "%@ (you)" : {
+
     },
     "%@ brought back an earlier version" : {
       "localizations" : {
@@ -77,6 +86,16 @@
         }
       }
     },
+    "%@ by %@, of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ by %2$@, of %3$@"
+          }
+        }
+      }
+    },
     "%@ by you" : {
       "localizations" : {
         "es" : {
@@ -97,6 +116,16 @@
         }
       }
     },
+    "%@ could not be read as an image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer %@ como imagen."
+          }
+        }
+      }
+    },
     "%@ deleted it" : {
       "localizations" : {
         "es" : {
@@ -106,6 +135,9 @@
           }
         }
       }
+    },
+    "%@ invites you to a space" : {
+
     },
     "%@ wrote it" : {
       "localizations" : {
@@ -117,7 +149,24 @@
         }
       }
     },
+    "%@, of %@," : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, of %2$@,"
+          }
+        }
+      }
+    },
+    "%lld attached files are not on this device. Each one comes when you open its note." : {
+
+    },
+    "%lld changes stayed on this device, because you can only read this space now." : {
+
+    },
     "%lld changes wait on this device until there is a connection." : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "variations" : {
@@ -156,6 +205,9 @@
           }
         }
       }
+    },
+    "%lld days" : {
+
     },
     "%lld notes not saved yet. Your text is kept here." : {
       "localizations" : {
@@ -197,6 +249,30 @@
         }
       }
     },
+    "%lld texts were written in a space you can only read now." : {
+
+    },
+    "%lld things could not be used:" : {
+
+    },
+    "%lld waiting" : {
+
+    },
+    "24 words" : {
+
+    },
+    "A key of this space has not arrived, and what is locked with it waits. Ask the people in the space to open Knode." : {
+
+    },
+    "A Knode server is a computer that you or someone you trust runs. It carries your notes between devices and people, and can't read them." : {
+
+    },
+    "A link that is stopped shows nothing any more." : {
+
+    },
+    "A note shared from another device" : {
+
+    },
     "A recording is going into this space. Stop it first." : {
       "localizations" : {
         "es" : {
@@ -206,6 +282,21 @@
           }
         }
       }
+    },
+    "A space always has an owner. Make someone else its owner before you leave." : {
+
+    },
+    "A space stays on this device until you choose it below. What leaves is encrypted here first: only you, and the people you invite, can read it." : {
+
+    },
+    "Accept" : {
+
+    },
+    "Accepted an invitation and waits to be let in." : {
+
+    },
+    "Accepted. Now they let you in" : {
+
     },
     "Add" : {
       "localizations" : {
@@ -238,6 +329,12 @@
         }
       }
     },
+    "Address of the server" : {
+
+    },
+    "Admin" : {
+
+    },
     "All Notes" : {
       "localizations" : {
         "es" : {
@@ -247,6 +344,15 @@
           }
         }
       }
+    },
+    "An invitation" : {
+
+    },
+    "An owner deleted this space on the server" : {
+
+    },
+    "An owner deleted this space on the server, for everyone. Your copy stays on this device." : {
+
     },
     "Another app took the microphone. What you recorded is safe." : {
       "localizations" : {
@@ -268,6 +374,21 @@
         }
       }
     },
+    "Anyone with this link can read it" : {
+
+    },
+    "Apple can't read them" : {
+
+    },
+    "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
+
+    },
+    "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept." : {
+
+    },
+    "Apple's speech recognition does not know %@. Download the Whisper model in Settings > Recordings, then retry." : {
+
+    },
     "Ask everyone first" : {
       "localizations" : {
         "es" : {
@@ -277,6 +398,9 @@
           }
         }
       }
+    },
+    "Ask them for the code they see in Knode, in Sync and people, by phone or face to face. Is it the same?" : {
+
     },
     "Attach" : {
       "localizations" : {
@@ -318,6 +442,9 @@
         }
       }
     },
+    "Bring “%@” here" : {
+
+    },
     "Bring Back" : {
       "localizations" : {
         "es" : {
@@ -327,6 +454,15 @@
           }
         }
       }
+    },
+    "Bring here" : {
+
+    },
+    "Can edit" : {
+
+    },
+    "Can read" : {
+
     },
     "Cancel" : {
       "localizations" : {
@@ -338,6 +474,18 @@
         }
       }
     },
+    "Cancel it" : {
+
+    },
+    "Change the key" : {
+
+    },
+    "Change the key?" : {
+
+    },
+    "Change the key…" : {
+
+    },
     "Close" : {
       "localizations" : {
         "es" : {
@@ -347,6 +495,15 @@
           }
         }
       }
+    },
+    "Code (optional)" : {
+
+    },
+    "Come in to a space of someone else" : {
+
+    },
+    "Connect" : {
+
     },
     "Continue" : {
       "localizations" : {
@@ -358,6 +515,18 @@
         }
       }
     },
+    "Copied" : {
+
+    },
+    "Copied for two minutes" : {
+
+    },
+    "Copied. Paste it in a note of another space." : {
+
+    },
+    "Copy" : {
+
+    },
     "Copy Link" : {
       "localizations" : {
         "es" : {
@@ -367,6 +536,15 @@
           }
         }
       }
+    },
+    "Copy the link" : {
+
+    },
+    "Copy the notes of this device to iCloud" : {
+
+    },
+    "Core Media error %@" : {
+
     },
     "Create" : {
       "localizations" : {
@@ -388,6 +566,9 @@
         }
       }
     },
+    "Delete “%@” from the server?" : {
+
+    },
     "Delete “%@”?" : {
       "localizations" : {
         "es" : {
@@ -397,6 +578,18 @@
           }
         }
       }
+    },
+    "Delete for everyone" : {
+
+    },
+    "Delete from the server…" : {
+
+    },
+    "Delete my account" : {
+
+    },
+    "Delete my account…" : {
+
     },
     "Delete Space" : {
       "localizations" : {
@@ -428,6 +621,9 @@
         }
       }
     },
+    "Delete your account on %@?" : {
+
+    },
     "Deleted “%@”" : {
       "localizations" : {
         "es" : {
@@ -447,6 +643,9 @@
           }
         }
       }
+    },
+    "Deletes it from this device only. It stays on your other devices and with the people in it." : {
+
     },
     "Discard" : {
       "localizations" : {
@@ -478,6 +677,15 @@
         }
       }
     },
+    "Does everything, also delete the space for everyone." : {
+
+    },
+    "Don't let in" : {
+
+    },
+    "Don't let in…" : {
+
+    },
     "Done" : {
       "localizations" : {
         "es" : {
@@ -498,7 +706,20 @@
         }
       }
     },
+    "Edits, and decides who comes in as an editor or a reader." : {
+
+    },
+    "Ends" : {
+
+    },
+    "Ends %@" : {
+
+    },
+    "Everything here is also on your other devices, as of %@." : {
+
+    },
     "Everything was the same on your devices %@." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -507,6 +728,9 @@
           }
         }
       }
+    },
+    "Everything you wrote was sent. What others write arrives when there is a connection." : {
+
     },
     "File" : {
       "localizations" : {
@@ -548,6 +772,9 @@
         }
       }
     },
+    "Here, turn it on through a server. Then do the same on the other devices." : {
+
+    },
     "Hide" : {
       "localizations" : {
         "es" : {
@@ -578,6 +805,15 @@
         }
       }
     },
+    "How notes travel" : {
+
+    },
+    "https://…" : {
+
+    },
+    "I have kept them" : {
+
+    },
     "I Understand" : {
       "localizations" : {
         "es" : {
@@ -588,12 +824,46 @@
         }
       }
     },
+    "I use Knode elsewhere" : {
+
+    },
+    "I'm new" : {
+
+    },
+    "iCloud" : {
+
+    },
+    "iCloud is for your own devices. A Knode server is a computer that you or someone you trust runs, and it is the way to share a space with other people." : {
+
+    },
+    "iCloud is not in this version of Knode. A Knode server does the same." : {
+
+    },
+    "iCloud is only for your own devices. To share “%@”, move it to a Knode server by hand:" : {
+
+    },
+    "iCloud Keychain doesn't answer. Turn it on in the Settings app, under your name, and try again" : {
+
+    },
     "Icon" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Icono"
+          }
+        }
+      }
+    },
+    "If they ask for your code, it is this one:" : {
+
+    },
+    "In person" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En persona"
           }
         }
       }
@@ -618,6 +888,51 @@
         }
       }
     },
+    "Invitation" : {
+
+    },
+    "Invitations nobody has used" : {
+
+    },
+    "Invite someone" : {
+
+    },
+    "Invite someone…" : {
+
+    },
+    "Is it really %@?" : {
+
+    },
+    "It carries your notes and can't read them" : {
+
+    },
+    "It happens by itself when a device of an owner or an admin is on. The space then shows in Sync and people, to bring it here." : {
+
+    },
+    "It is 24 words, kept in your iCloud Keychain so your next device types nothing. Keep them somewhere else too if you could lose every device. You find them in Sync and people." : {
+
+    },
+    "It is a computer that you or someone you trust runs. It carries the notes of “%@” between you, and can't read them." : {
+
+    },
+    "It is not shown again, so copy it or send it now. You can stop it in Links to notes." : {
+
+    },
+    "It is not, or I can't ask" : {
+
+    },
+    "It is the same" : {
+
+    },
+    "It keeps the notes it has. If it was stolen, whoever unlocks it could come back: make a new account and move your spaces to it." : {
+
+    },
+    "It lets in one person, once. It is not shown again, so send it now." : {
+
+    },
+    "It stops syncing for everyone, for good. Each person keeps the copy they have. Type its name to go on." : {
+
+    },
     "It was deleted. You can bring it back from Recently Deleted." : {
       "localizations" : {
         "es" : {
@@ -628,6 +943,15 @@
         }
       }
     },
+    "Its notes and files go to your iCloud" : {
+
+    },
+    "Its notes are kept on this device and in its backups, and go nowhere else." : {
+
+    },
+    "Its notes stay on this device and everywhere else. What changes from now on stays where it is written." : {
+
+    },
     "Its sound is not kept anywhere else." : {
       "localizations" : {
         "es" : {
@@ -637,6 +961,18 @@
           }
         }
       }
+    },
+    "Its spaces stay here and stop syncing." : {
+
+    },
+    "Its spaces stay here and stop syncing. This device also forgets your recovery phrase, and you need it to come back: keep it first." : {
+
+    },
+    "Keep my copy" : {
+
+    },
+    "Keep your recovery phrase" : {
+
     },
     "Knode can't open" : {
       "localizations" : {
@@ -657,6 +993,12 @@
           }
         }
       }
+    },
+    "Knode could not check that they had your link, so you decide." : {
+
+    },
+    "Knode knows of changes that are not here yet. They come by themselves when the device that made them is on." : {
+
     },
     "Knode mark" : {
       "localizations" : {
@@ -688,6 +1030,27 @@
         }
       }
     },
+    "Knode server" : {
+
+    },
+    "Leave" : {
+
+    },
+    "Leave “%@”?" : {
+
+    },
+    "Leave this space…" : {
+
+    },
+    "Let in…" : {
+
+    },
+    "Link for anyone" : {
+
+    },
+    "Link of the invitation" : {
+
+    },
     "Link to a note" : {
       "localizations" : {
         "es" : {
@@ -718,6 +1081,9 @@
         }
       }
     },
+    "Links to notes" : {
+
+    },
     "List" : {
       "localizations" : {
         "es" : {
@@ -727,6 +1093,21 @@
           }
         }
       }
+    },
+    "Looking for the spaces of your other devices…" : {
+
+    },
+    "Make %@ the owner…" : {
+
+    },
+    "Make a link for anyone…" : {
+
+    },
+    "Make one from the menu of a note in a shared space, and anyone with it can read that note." : {
+
+    },
+    "Make the link" : {
+
     },
     "Marks it as done" : {
       "localizations" : {
@@ -778,6 +1159,9 @@
         }
       }
     },
+    "Minutes cannot be written on this Mac: %@. The transcript is kept." : {
+
+    },
     "More" : {
       "localizations" : {
         "es" : {
@@ -797,6 +1181,9 @@
           }
         }
       }
+    },
+    "Name of the space" : {
+
     },
     "New Note" : {
       "localizations" : {
@@ -838,6 +1225,9 @@
         }
       }
     },
+    "No links" : {
+
+    },
     "No notes yet" : {
       "localizations" : {
         "es" : {
@@ -848,6 +1238,12 @@
         }
       }
     },
+    "Nobody has let you in yet. It happens by itself when a device of an owner or an admin is on." : {
+
+    },
+    "Nobody is signed in to iCloud on this device. Sign in in the Settings app." : {
+
+    },
     "None" : {
       "localizations" : {
         "es" : {
@@ -857,6 +1253,12 @@
           }
         }
       }
+    },
+    "Not in this version" : {
+
+    },
+    "Not now" : {
+
     },
     "Not on this device" : {
       "localizations" : {
@@ -878,6 +1280,9 @@
         }
       }
     },
+    "Not synced any more" : {
+
+    },
     "Notes in Markdown, linked to each other, saved by themselves." : {
       "localizations" : {
         "es" : {
@@ -887,6 +1292,9 @@
           }
         }
       }
+    },
+    "Notes that anyone with their link can read." : {
+
     },
     "Notes you delete wait here, and you can bring them back." : {
       "localizations" : {
@@ -908,6 +1316,9 @@
         }
       }
     },
+    "notes.example.com" : {
+
+    },
     "Nothing deleted" : {
       "localizations" : {
         "es" : {
@@ -917,6 +1328,9 @@
           }
         }
       }
+    },
+    "Nothing here yet" : {
+
     },
     "Nothing is ever recorded unless you start it, and a red bar shows for as long as it records." : {
       "localizations" : {
@@ -958,6 +1372,15 @@
         }
       }
     },
+    "On every device, turn off iCloud for this space. Its notes stay." : {
+
+    },
+    "On every device, wait until this space is up to date and its files are there." : {
+
+    },
+    "On its way to this device…" : {
+
+    },
     "On this device only" : {
       "localizations" : {
         "es" : {
@@ -967,6 +1390,18 @@
           }
         }
       }
+    },
+    "On your other device: Sync and people, then See your recovery phrase." : {
+
+    },
+    "On your other devices" : {
+
+    },
+    "On your other devices, through %@" : {
+
+    },
+    "On your other devices, through iCloud" : {
+
     },
     "One memory for you and your AI" : {
       "localizations" : {
@@ -988,6 +1423,12 @@
         }
       }
     },
+    "Only an owner can do this." : {
+
+    },
+    "Only the spaces that go through iCloud are copied. If this is not your iCloud account, sign in to yours in the Settings app instead." : {
+
+    },
     "Open" : {
       "localizations" : {
         "es" : {
@@ -997,6 +1438,12 @@
           }
         }
       }
+    },
+    "Open an invitation" : {
+
+    },
+    "Open an invitation…" : {
+
     },
     "Open now" : {
       "localizations" : {
@@ -1028,6 +1475,12 @@
         }
       }
     },
+    "Owner" : {
+
+    },
+    "Paste the whole link they sent you. Nothing happens until you accept." : {
+
+    },
     "Pause" : {
       "localizations" : {
         "es" : {
@@ -1047,6 +1500,15 @@
           }
         }
       }
+    },
+    "People" : {
+
+    },
+    "People share a space through a Knode server" : {
+
+    },
+    "People share a space through a Knode server, and this one doesn't go through one." : {
+
     },
     "Personal" : {
       "comment" : "The name of the first space",
@@ -1128,6 +1590,12 @@
           }
         }
       }
+    },
+    "Reads everything and changes nothing." : {
+
+    },
+    "Reads, writes and deletes notes." : {
+
     },
     "Recent" : {
       "localizations" : {
@@ -1291,6 +1759,9 @@
         }
       }
     },
+    "Say no to %@?" : {
+
+    },
     "Search" : {
       "localizations" : {
         "es" : {
@@ -1301,7 +1772,23 @@
         }
       }
     },
+    "See the recovery phrase first" : {
+
+    },
+    "See who" : {
+
+    },
+    "See why" : {
+
+    },
+    "See your recovery phrase" : {
+
+    },
+    "Send this link to one person" : {
+
+    },
     "Sending and receiving changes, encrypted from end to end." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1310,6 +1797,12 @@
           }
         }
       }
+    },
+    "Sending and receiving what changed." : {
+
+    },
+    "Set up a server…" : {
+
     },
     "Settings" : {
       "localizations" : {
@@ -1361,6 +1854,18 @@
         }
       }
     },
+    "Share…" : {
+
+    },
+    "Show the words" : {
+
+    },
+    "Sign out" : {
+
+    },
+    "Sign out “%@”?" : {
+
+    },
     "Size on this device" : {
       "localizations" : {
         "es" : {
@@ -1370,6 +1875,39 @@
           }
         }
       }
+    },
+    "Some servers ask for one. Whoever runs the server has it." : {
+
+    },
+    "Someone deleted for good notes you had changed. Your text is in new notes, only on this device: %@." : {
+
+    },
+    "someone in the space" : {
+
+    },
+    "Someone in the space" : {
+
+    },
+    "Someone invites you to a space" : {
+
+    },
+    "Someone sent you a link to a space of theirs." : {
+
+    },
+    "Someone waits to be let in" : {
+
+    },
+    "Someone who lets you in a space may ask for it, to be sure that you are you. It is no secret." : {
+
+    },
+    "Someone with no name yet" : {
+
+    },
+    "Something in this space can't travel. Everything else does." : {
+
+    },
+    "Something is still to arrive" : {
+
     },
     "Something went wrong" : {
       "localizations" : {
@@ -1421,6 +1959,12 @@
         }
       }
     },
+    "Spaces on this device" : {
+
+    },
+    "Speech recognition on the device is not available on this Mac." : {
+
+    },
     "Start" : {
       "localizations" : {
         "es" : {
@@ -1441,6 +1985,9 @@
         }
       }
     },
+    "Stop" : {
+
+    },
     "Stop and save" : {
       "localizations" : {
         "es" : {
@@ -1450,6 +1997,24 @@
           }
         }
       }
+    },
+    "Stop syncing" : {
+
+    },
+    "Stop syncing “%@” here?" : {
+
+    },
+    "Stop using iCloud here?" : {
+
+    },
+    "Stop using iCloud here…" : {
+
+    },
+    "Stop using this server here?" : {
+
+    },
+    "Stop using this server here…" : {
+
     },
     "Switches space and opens the settings" : {
       "localizations" : {
@@ -1462,6 +2027,7 @@
       }
     },
     "Sync" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1470,6 +2036,12 @@
           }
         }
       }
+    },
+    "Sync and people" : {
+
+    },
+    "Sync couldn't do this. Try again later." : {
+
     },
     "Sync needs you" : {
       "localizations" : {
@@ -1481,7 +2053,11 @@
         }
       }
     },
+    "Sync now" : {
+
+    },
     "Sync Now" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1490,6 +2066,9 @@
           }
         }
       }
+    },
+    "Sync through %@" : {
+
     },
     "Syncing" : {
       "localizations" : {
@@ -1510,6 +2089,15 @@
           }
         }
       }
+    },
+    "Take %@ out?" : {
+
+    },
+    "Take out" : {
+
+    },
+    "Take out of the space…" : {
+
     },
     "Take Photo" : {
       "localizations" : {
@@ -1541,6 +2129,33 @@
         }
       }
     },
+    "That is not the name of the space. Nothing was deleted." : {
+
+    },
+    "the audio cannot be decoded" : {
+
+    },
+    "The audio could not be read: %@." : {
+
+    },
+    "The code or the invitation was used, was cancelled or has ended. Ask for another." : {
+
+    },
+    "the file has no audio" : {
+
+    },
+    "The invitation is on this server, and you don't use it yet. Accepting opens an account there for you. The server carries notes and can't read them. Go on only if you trust who sent you the link." : {
+
+    },
+    "The Keychain of this device doesn't answer (%lld)" : {
+
+    },
+    "The link and the server don't agree. Don't accept it, and ask for another." : {
+
+    },
+    "The link works for" : {
+
+    },
     "The microphone is in use by another app. Try again in a moment." : {
       "localizations" : {
         "es" : {
@@ -1550,6 +2165,9 @@
           }
         }
       }
+    },
+    "The new owner is not asked, and you stay as an admin." : {
+
     },
     "The note had been deleted. Your text is in a new one." : {
       "localizations" : {
@@ -1561,6 +2179,15 @@
         }
       }
     },
+    "The people in the space see it." : {
+
+    },
+    "The people in this space read what you write in it." : {
+
+    },
+    "The people you share a space with see it." : {
+
+    },
     "The recording stopped, because the microphone or the storage failed. What was recorded until then is saved." : {
       "localizations" : {
         "es" : {
@@ -1570,6 +2197,18 @@
           }
         }
       }
+    },
+    "The server doesn't know this recovery phrase. Check the address and the phrase." : {
+
+    },
+    "The server goes by another address. Ask whoever runs it for the right one." : {
+
+    },
+    "The server says that they were invited to this role: %@." : {
+
+    },
+    "The server shows another history of this space. Sync has stopped to keep your notes safe. Ask whoever runs the server." : {
+
     },
     "The space couldn't be read or saved: %@" : {
       "localizations" : {
@@ -1581,6 +2220,21 @@
         }
       }
     },
+    "The spaces only you are in are deleted there, and you leave those of other people. Every copy on your devices stays. This can't be undone." : {
+
+    },
+    "The speech model for this language could not be installed: %@." : {
+
+    },
+    "The transcript is empty, so there is nothing to write minutes from." : {
+
+    },
+    "Their code" : {
+
+    },
+    "them" : {
+
+    },
     "There is already a space called “%@”." : {
       "localizations" : {
         "es" : {
@@ -1590,6 +2244,15 @@
           }
         }
       }
+    },
+    "There is no connection. What you write is kept here and sent later." : {
+
+    },
+    "There is no note called “%@”" : {
+
+    },
+    "There is no room left on the server. Tell whoever runs it." : {
+
     },
     "There is nothing here Knode can save." : {
       "extractionState" : "stale",
@@ -1602,6 +2265,12 @@
         }
       }
     },
+    "These 24 words open your notes on a new device. Nobody can give them to you again: not Knode, and not whoever runs a server. Keep them where you keep important papers or in your password manager." : {
+
+    },
+    "These are not the words of a recovery phrase. Check each one and their order." : {
+
+    },
     "These are the newest %lld. Search finds the others." : {
       "localizations" : {
         "es" : {
@@ -1612,6 +2281,30 @@
         }
       }
     },
+    "They accepted an invitation to this space." : {
+
+    },
+    "They are encrypted on this device before they leave it." : {
+
+    },
+    "They come down on each device where you turn this space on. Your other spaces stay where they are." : {
+
+    },
+    "They come in when this device, or the one of another owner or admin, is on. If you change your mind, cancel it in People." : {
+
+    },
+    "They get nothing, and see that you said no. Another invitation lets them try again." : {
+
+    },
+    "They keep the notes they already have. What is written from now on doesn't reach them." : {
+
+    },
+    "They said no. Another invitation lets you try again." : {
+
+    },
+    "They see the same one in their Knode, in Sync and people. If it is another, someone is taking their place." : {
+
+    },
     "This can't be undone." : {
       "localizations" : {
         "es" : {
@@ -1621,6 +2314,12 @@
           }
         }
       }
+    },
+    "This device" : {
+
+    },
+    "This device already uses that server." : {
+
     },
     "This device couldn't read the photo." : {
       "localizations" : {
@@ -1641,6 +2340,24 @@
           }
         }
       }
+    },
+    "This device is signed in to another iCloud account now. Knode has stopped, so your notes don't go there unless you say so" : {
+
+    },
+    "This device was signed out of the server. Stop using the server here and set it up again with your recovery phrase." : {
+
+    },
+    "This is not the address of a server. It looks like https://notes.example.com." : {
+
+    },
+    "This is not the whole link of an invitation. Copy all of it and paste it again." : {
+
+    },
+    "This is too long to send." : {
+
+    },
+    "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept." : {
+
     },
     "This note changed again afterwards. Undoing would also undo those later changes." : {
       "localizations" : {
@@ -1672,6 +2389,18 @@
         }
       }
     },
+    "This person is not there any more." : {
+
+    },
+    "This server asks for a code. Whoever runs it can give you one." : {
+
+    },
+    "This space already syncs in another way, and a space has only one." : {
+
+    },
+    "This space goes through your iCloud" : {
+
+    },
     "This space was made by a newer version of Knode. Update the app to open it." : {
       "localizations" : {
         "es" : {
@@ -1692,7 +2421,11 @@
         }
       }
     },
+    "This version of Knode has no iCloud." : {
+
+    },
     "Through" : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1712,6 +2445,9 @@
         }
       }
     },
+    "To leave, make someone else the owner first." : {
+
+    },
     "Today" : {
       "localizations" : {
         "es" : {
@@ -1722,6 +2458,12 @@
         }
       }
     },
+    "Transcription on the device does not support %@." : {
+
+    },
+    "Try again" : {
+
+    },
     "Try Again" : {
       "localizations" : {
         "es" : {
@@ -1731,6 +2473,15 @@
           }
         }
       }
+    },
+    "Turn it on for this space on each device where you want it." : {
+
+    },
+    "Turn on" : {
+
+    },
+    "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept." : {
+
     },
     "Type the title of a note to link it" : {
       "localizations" : {
@@ -1752,6 +2503,9 @@
         }
       }
     },
+    "Until I stop it" : {
+
+    },
     "Untitled" : {
       "localizations" : {
         "es" : {
@@ -1771,6 +2525,18 @@
           }
         }
       }
+    },
+    "Use %@" : {
+
+    },
+    "Use a Knode server…" : {
+
+    },
+    "Use another server…" : {
+
+    },
+    "Used %@" : {
+
     },
     "Version" : {
       "localizations" : {
@@ -1802,6 +2568,39 @@
         }
       }
     },
+    "Waiting" : {
+
+    },
+    "Waiting for its turn" : {
+
+    },
+    "Waiting for someone to let you in" : {
+
+    },
+    "Waiting to be let in" : {
+
+    },
+    "Was called %@ before." : {
+
+    },
+    "What is written from now on is locked with a new key that everyone in the space gets. What is held back still waits for the old one." : {
+
+    },
+    "What Knode had in iCloud was deleted. Your notes are still on this device. Knode has stopped until you say what to do" : {
+
+    },
+    "What others write reaches you. To write in it too, ask someone who owns it." : {
+
+    },
+    "What the people of this space write shows here." : {
+
+    },
+    "What they may do" : {
+
+    },
+    "What to do" : {
+
+    },
     "What to record" : {
       "localizations" : {
         "es" : {
@@ -1821,6 +2620,21 @@
           }
         }
       }
+    },
+    "What you wrote waits on this device and is sent when there is a connection." : {
+
+    },
+    "Who you are there" : {
+
+    },
+    "Whoever has the link reads the title and the text as they are now, without its files and without Knode. What you change later doesn't reach them." : {
+
+    },
+    "Whoever reads them can open all your notes. Look around you first." : {
+
+    },
+    "Works until you stop it" : {
+
     },
     "Write a note, record a thought, or save something from another app with Share." : {
       "localizations" : {
@@ -1892,6 +2706,15 @@
         }
       }
     },
+    "You are in this space already." : {
+
+    },
+    "You are not in this space any more" : {
+
+    },
+    "You are not in this space any more. Your copy stays on this device." : {
+
+    },
     "You brought back an earlier version" : {
       "localizations" : {
         "es" : {
@@ -1901,6 +2724,18 @@
           }
         }
       }
+    },
+    "You can only read this space" : {
+
+    },
+    "You can only read this space now, so “%@” can't be saved in it. Your text is kept on this device: copy it from the bar at the top." : {
+
+    },
+    "You can only read this space." : {
+
+    },
+    "You can only read this space. Ask someone who owns it to let you edit." : {
+
     },
     "You can play it when the recording ends." : {
       "localizations" : {
@@ -1922,6 +2757,9 @@
         }
       }
     },
+    "You come in when a device of an owner or an admin is on. If they ask for your code, it is %@." : {
+
+    },
     "You deleted it" : {
       "localizations" : {
         "es" : {
@@ -1932,6 +2770,18 @@
         }
       }
     },
+    "You have not kept it yet. Without it, nobody can open your notes if you lose your devices." : {
+
+    },
+    "You own spaces with other people. Pass each one on, or delete it from the server, and try again." : {
+
+    },
+    "You own this space already." : {
+
+    },
+    "You see the name of the space once you are in." : {
+
+    },
     "You wrote it" : {
       "localizations" : {
         "es" : {
@@ -1941,6 +2791,24 @@
           }
         }
       }
+    },
+    "Your code" : {
+
+    },
+    "Your copy stays here, and it is yours to change. It doesn't sync any more." : {
+
+    },
+    "Your copy stays on this device and stops syncing. To come back you need another invitation." : {
+
+    },
+    "Your devices already use another recovery phrase, and one phrase opens everything. Stop syncing here and set it up again with that one." : {
+
+    },
+    "Your devices there" : {
+
+    },
+    "Your iCloud storage is full, so some notes wait here." : {
+
     },
     "Your memory starts here" : {
       "localizations" : {
@@ -1962,7 +2830,32 @@
         }
       }
     },
+    "Your name there" : {
+
+    },
+    "Your notes are safe on this device." : {
+
+    },
+    "Your notes go between your devices through your iCloud, and Apple can't read them" : {
+
+    },
+    "Your notes on all your devices" : {
+
+    },
+    "Your recovery phrase" : {
+
+    },
+    "Your recovery phrase opens them" : {
+
+    },
+    "Your role" : {
+
+    },
+    "Your role in this space doesn't allow this." : {
+
+    },
     "Your spaces are kept on this device and in its backups. They don't reach your other devices yet." : {
+      "extractionState" : "stale",
       "localizations" : {
         "es" : {
           "stringUnit" : {
@@ -1972,25 +2865,8 @@
         }
       }
     },
-    "%@ could not be read as an image." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha podido leer %@ como imagen."
-          }
-        }
-      }
-    },
-    "In person" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En persona"
-          }
-        }
-      }
+    "Your spaces stay on this device either way." : {
+
     }
   },
   "version" : "1.0"

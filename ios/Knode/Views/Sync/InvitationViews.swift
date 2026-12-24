@@ -16,10 +16,10 @@ struct OpenInvitationView: View {
 struct OpenInvitationForm: View {
     @Environment(AppModel.self) private var model
     @State private var link = ""
-    @State private var invitation: SyncCenter.Invitation?
+    @State var invitation: SyncCenter.Invitation?
     @State private var name = ""
     @State private var problem: SyncProblem?
-    @State private var isAccepted = false
+    @State var isAccepted = false
     @State private var showsPhrase = false
 
     private var sync: SyncCenter { model.sync }

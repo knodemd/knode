@@ -11,6 +11,16 @@
         }
       }
     },
+    "%@ could not be read as an image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer %@ como imagen."
+          }
+        }
+      }
+    },
     "%lld of %lld items couldn't be read, and will not be saved." : {
       "localizations" : {
         "en" : {
@@ -234,15 +244,11 @@
         }
       }
     },
-    "%@ could not be read as an image." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha podido leer %@ como imagen."
-          }
-        }
-      }
+    "You can only read the spaces on this device. Make one of your own in Knode to save here." : {
+
+    },
+    "You can only read this space. Ask someone who owns it to let you edit." : {
+
     }
   },
   "version" : "1.0"
