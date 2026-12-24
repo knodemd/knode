@@ -30,26 +30,26 @@ enum SettingsTab: String, CaseIterable, Hashable {
 
     var title: String {
         switch self {
-        case .agents: "Agents and access"
-        case .remote: "Remote access"
-        case .sources: "Sources"
-        case .spaces: "Spaces"
-        case .recordings: "Recordings"
-        case .search: "Search"
-        case .general: "General"
+        case .agents: String(localized: "Agents and access")
+        case .remote: String(localized: "Remote access")
+        case .sources: String(localized: "Sources")
+        case .spaces: String(localized: "Spaces")
+        case .recordings: String(localized: "Recordings")
+        case .search: String(localized: "settings.search", defaultValue: "Search", comment: "Title of the settings of search, a noun")
+        case .general: String(localized: "General")
         }
     }
 
     /// One line under the title of the section.
     var subtitle: String {
         switch self {
-        case .agents: "Which agents reach your spaces, and what each one may do."
-        case .remote: "Claude on your phone, claude.ai and ChatGPT, with your permission."
-        case .sources: "Mail, chats, calendars and other apps that bring things into a space."
-        case .spaces: "Where your spaces are, and what each one keeps."
-        case .recordings: "Transcripts, made on this Mac."
-        case .search: "Search by meaning, on this Mac."
-        case .general: "Knode Service, the space for agents, and the knode command."
+        case .agents: String(localized: "Which agents reach your spaces, and what each one may do.")
+        case .remote: String(localized: "Claude on your phone, claude.ai and ChatGPT, with your permission.")
+        case .sources: String(localized: "Mail, chats, calendars and other apps that bring things into a space.")
+        case .spaces: String(localized: "Where your spaces are, and what each one keeps.")
+        case .recordings: String(localized: "Transcripts, made on this Mac.")
+        case .search: String(localized: "Search by meaning, on this Mac.")
+        case .general: String(localized: "Knode Service, the space for agents, and the knode command.")
         }
     }
 
@@ -144,7 +144,7 @@ private struct SettingsSidebar: View {
                 .frame(height: WindowChrome.barHeight)
                 .contentShape(Rectangle())
                 .gesture(WindowDragGesture())
-            KSectionLabel("Settings")
+            KSectionLabel(String(localized: "Settings"))
                 .padding(.horizontal, KSpace.x5)
                 .padding(.bottom, KSpace.x2)
             VStack(spacing: 2) {
@@ -179,35 +179,35 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         KSettingsPane {
-            KSettingsSection("Knode Service") {
-                KSettingRow("Knode Service", detail: serviceDetail) {
+            KSettingsSection(String(localized: "Knode Service")) {
+                KSettingRow(String(localized: "Knode Service"), detail: serviceDetail) {
                     ServiceStatusChip(state: monitor.state)
                     if monitor.isRunning {
-                        KButton("Stop", icon: .stop, size: .small) { Task { await monitor.stopService() } }
+                        KButton(String(localized: "Stop"), icon: .stop, size: .small) { Task { await monitor.stopService() } }
                             .disabled(monitor.isBusy)
                     } else {
-                        KButton("Start", icon: .play, kind: .primary, size: .small) { Task { await monitor.startService() } }
+                        KButton(String(localized: "Start"), icon: .play, kind: .primary, size: .small) { Task { await monitor.startService() } }
                             .disabled(monitor.isBusy)
                     }
                 }
                 KHairline()
-                KSettingToggle("Start at login", detail: "Knode Service starts when you log in, so agents can reach your spaces before you open the app.",
+                KSettingToggle(String(localized: "Start at login"), detail: String(localized: "Knode Service starts when you log in, so agents can reach your spaces before you open the app."),
                                isOn: Binding(get: { monitor.runsAtLogin }, set: { on in Task { await monitor.setRunsAtLogin(on) } }))
                     .disabled(monitor.isBusy)
                 if let error = monitor.errorMessage { KErrorText(error) }
             }
 
-            KSettingsSection("Agents and capture") {
-                KSettingRow("Space for agents", detail: "Agents and capture write here, unless a folder of another space sends a conversation there.") {
+            KSettingsSection(String(localized: "Agents and capture")) {
+                KSettingRow(String(localized: "Space for agents"), detail: String(localized: "Agents and capture write here, unless a folder of another space sends a conversation there.")) {
                     DefaultSpaceDropdown()
                         .frame(width: 210)
                 }
             }
 
-            KSettingsSection("Command line tool") {
-                KSettingRow("The knode command", detail: "With it, Claude Code, Codex and your terminal can use Knode.") {
-                    KButton("Uninstall", icon: .delete, kind: .ghost, size: .small) { Task { await installer.uninstall() } }
-                    KButton("Install", icon: .terminal, size: .small) { Task { await installer.install() } }
+            KSettingsSection(String(localized: "Command line tool")) {
+                KSettingRow(String(localized: "The knode command"), detail: String(localized: "With it, Claude Code, Codex and your terminal can use Knode.")) {
+                    KButton(String(localized: "Uninstall"), icon: .delete, kind: .ghost, size: .small) { Task { await installer.uninstall() } }
+                    KButton(String(localized: "Install"), icon: .terminal, size: .small) { Task { await installer.install() } }
                 }
             }
 
@@ -223,8 +223,8 @@ struct GeneralSettingsView: View {
 
     private var serviceDetail: String {
         switch monitor.state {
-        case .checking: "Checking whether it runs."
-        case .stopped: "Agents reach your spaces through it. It is not running."
+        case .checking: String(localized: "Checking whether it runs.")
+        case .stopped: String(localized: "Agents reach your spaces through it. It is not running.")
         case .running(let status): ServiceMenu.summary(of: status).prefix(1).uppercased() + ServiceMenu.summary(of: status).dropFirst() + "."
         }
     }
@@ -233,7 +233,7 @@ struct GeneralSettingsView: View {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "0"
         let build = info?["CFBundleVersion"] as? String
-        return build.map { "Version \(short) (\($0))" } ?? "Version \(short)"
+        return build.map { String(localized: "Version \(short) (\($0))") } ?? String(localized: "Version \(short)")
     }
 }
 
@@ -246,7 +246,7 @@ struct DefaultSpaceDropdown: View {
         let current = spaces.first { $0.isDefault }?.url
         KDropdown(
             selection: Binding(get: { current }, set: { model.setDefaultSpace($0) }),
-            options: [KOption<URL?>(nil, "None")] + spaces.map { item in KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name) },
+            options: [KOption<URL?>(nil, String(localized: "None"))] + spaces.map { item in KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name) },
             size: .small
         )
         .onAppear { model.reloadDefaultSpace() }
@@ -259,9 +259,9 @@ struct ServiceStatusChip: View {
 
     var body: some View {
         switch state {
-        case .checking: KChip("Checking")
-        case .stopped: KChip("Stopped")
-        case .running: KChip("Running", icon: .done, kind: .accent)
+        case .checking: KChip(String(localized: "Checking"))
+        case .stopped: KChip(String(localized: "Stopped"))
+        case .running: KChip(String(localized: "Running"), icon: .done, kind: .accent)
         }
     }
 }

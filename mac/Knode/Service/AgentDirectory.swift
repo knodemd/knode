@@ -9,18 +9,18 @@ public enum GrantLevel: String, CaseIterable, Identifiable, Sendable, Decodable 
 
     public var title: String {
         switch self {
-        case .none: "No Access"
-        case .read: "Read"
-        case .write: "Read and Write"
+        case .none: String(localized: "No Access")
+        case .read: String(localized: "Read")
+        case .write: String(localized: "Read and Write")
         }
     }
 
     /// What the level means, in a sentence.
     public var explanation: String {
         switch self {
-        case .none: "The space is invisible to it."
-        case .read: "It can read and search the space, but not change it."
-        case .write: "It can read, write and undo its own changes."
+        case .none: String(localized: "The space is invisible to it.")
+        case .read: String(localized: "It can read and search the space, but not change it.")
+        case .write: String(localized: "It can read, write and undo its own changes.")
         }
     }
 }

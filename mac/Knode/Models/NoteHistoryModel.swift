@@ -13,8 +13,8 @@ final class NoteHistoryModel {
 
         var title: String {
             switch self {
-            case .changes: "Changes"
-            case .sideBySide: "Side by Side"
+            case .changes: String(localized: "Changes")
+            case .sideBySide: String(localized: "Side by Side")
             }
         }
     }
@@ -89,7 +89,7 @@ final class NoteHistoryModel {
     func undoMove() async {
         guard let move, !isUndoingMove, let store = store as? any ProjectMovingStore else { return }
         guard let origin = spaceURL(move.from.id) else {
-            errorMessage = "Knode does not know where \(move.from.name) is. Add it to the sidebar, then undo again."
+            errorMessage = String(localized: "Knode does not know where \(move.from.name) is. Add it to the sidebar, then undo again.")
             return
         }
         isUndoingMove = true

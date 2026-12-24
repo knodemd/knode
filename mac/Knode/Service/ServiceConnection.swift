@@ -24,11 +24,11 @@ public enum ServiceError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .unavailable: "Knode Service is not running."
-        case .disconnected: "Knode Service stopped."
+        case .unavailable: String(localized: "Knode Service is not running.")
+        case .disconnected: String(localized: "Knode Service stopped.")
         case .remote(let code, _, _, _) where code == Self.methodNotFound: SpaceStoreError.serviceOutdated.errorDescription
-        case .remote(_, _, let message, _): message.prefix(1).uppercased() + message.dropFirst() + "."
-        case .badResponse(let message): "Knode Service sent an answer the app can't read: \(message)."
+        case .remote(_, let kind, let message, _): CoreText.error(kind: kind, message: message)
+        case .badResponse(let message): String(localized: "Knode Service sent an answer the app can't read: \(message).")
         }
     }
 }

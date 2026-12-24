@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use knode_format::{HybridHit, SearchMode, Space, rrf_score};
+use knode_format::{HybridHit, Notice, SearchMode, Space, rrf_score};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -29,6 +29,9 @@ pub struct SearchResults {
     /// are not indexed yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The same with a key, for apps in other languages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<Notice>,
 }
 
 /// How Knode Service indexes spaces to search them by meaning.
@@ -68,6 +71,9 @@ pub struct IndexStatus {
     /// Why indexing is paused, such as `on battery`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<String>,
+    /// The same with a key, for apps in other languages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused_notice: Option<Notice>,
     /// Each open space.
     #[serde(default)]
     pub spaces: Vec<SpaceIndex>,
@@ -215,6 +221,7 @@ impl Index {
                 error: None,
             },
             paused: None,
+            paused_notice: None,
             spaces: Vec::new(),
         }
     }
@@ -244,12 +251,18 @@ impl Index {
             return engine.query_vector(space, query);
         }
         Meaning::Unavailable(if cfg!(semantic) {
-            "Search by meaning is not running in this Knode Service, so this search was by words."
-                .into()
+            Notice::new(
+                "search.words.not_running",
+                [],
+                "Search by meaning is not running in this Knode Service, so this search was by words.",
+            )
         } else {
-            "This build of Knode searches by words only: search by meaning is not available on \
-             this platform yet."
-                .into()
+            Notice::new(
+                "search.words.unavailable",
+                [],
+                "This build of Knode searches by words only: search by meaning is not available on \
+                 this platform yet.",
+            )
         })
     }
 }
@@ -260,7 +273,7 @@ pub(crate) enum Meaning {
     #[cfg_attr(not(semantic), allow(dead_code))]
     Vector(Vec<f32>, u64),
     /// Why meaning cannot be used for this search.
-    Unavailable(String),
+    Unavailable(Notice),
 }
 
 /// `search`: words, meaning or both. Without `mode` it answers the bare list of hits that
@@ -280,27 +293,36 @@ pub(crate) fn search(state: &State, raw: Value) -> Result<Value, RpcError> {
     let results = match meaning {
         Some(Meaning::Vector(vector, waiting)) => {
             let found = space.hybrid_search(&p.query, Some(&vector), requested, limit)?;
-            let note = (waiting > 0).then(|| {
-                format!(
-                    "{} not indexed yet, so {} found by words only.",
-                    count(waiting, "note is", "notes are"),
-                    if waiting == 1 { "it is" } else { "they are" }
+            let notice = (waiting > 0).then(|| {
+                Notice::new(
+                    "search.words.waiting",
+                    [waiting.to_string()],
+                    format!(
+                        "{} not indexed yet, so {} found by words only.",
+                        count(waiting, "note is", "notes are"),
+                        if waiting == 1 { "it is" } else { "they are" }
+                    ),
                 )
             });
             SearchResults {
                 mode: found.mode,
                 hits: found.hits,
-                note,
+                note: notice.as_ref().map(|n| n.message.clone()),
+                notice,
             }
         }
-        other => SearchResults {
-            mode: SearchMode::Words,
-            hits: by_words(&space, &p.query, limit)?,
-            note: match other {
+        other => {
+            let notice = match other {
                 Some(Meaning::Unavailable(why)) => Some(why),
                 _ => None,
-            },
-        },
+            };
+            SearchResults {
+                mode: SearchMode::Words,
+                hits: by_words(&space, &p.query, limit)?,
+                note: notice.as_ref().map(|n| n.message.clone()),
+                notice,
+            }
+        }
     };
     if p.mode.is_some() {
         to_value(results)

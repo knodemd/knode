@@ -89,8 +89,8 @@ enum PhotoExportError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .inCloud: "its original is only in iCloud"
-        case .noOriginal: "it has no original to export"
+        case .inCloud: String(localized: "its original is only in iCloud")
+        case .noOriginal: String(localized: "it has no original to export")
         case .failed(let message): message
         }
     }
@@ -146,7 +146,7 @@ final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
             collections.enumerateObjects { collection, _, _ in
                 // Smart albums only where the person keeps something: favourites, videos, screenshots...
                 if type == .smartAlbum, PHAsset.fetchAssets(in: collection, options: nil).count == 0 { return }
-                out.append(PhotoAlbum(id: collection.localIdentifier, name: collection.localizedTitle ?? "Untitled"))
+                out.append(PhotoAlbum(id: collection.localIdentifier, name: collection.localizedTitle ?? String(localized: "Untitled")))
             }
         }
         return out.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -233,7 +233,7 @@ final class PhotoKitLibrary: PhotoLibrary, @unchecked Sendable {
         options.isNetworkAccessAllowed = allowNetwork
         guard FileManager.default.createFile(atPath: output.path(percentEncoded: false), contents: nil),
               let handle = try? FileHandle(forWritingTo: output)
-        else { throw PhotoExportError.failed("cannot write \(name)") }
+        else { throw PhotoExportError.failed(String(localized: "cannot write \(name)")) }
         // Written and hashed as the bytes come, so the original is read once.
         let writer = ExportWriter(handle: handle)
         do {

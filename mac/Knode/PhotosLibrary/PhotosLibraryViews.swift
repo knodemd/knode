@@ -17,8 +17,8 @@ struct PhotosLibraryOptionsRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSettingToggle("Download from iCloud",
-                           detail: "Off: a photo or video kept only in iCloud waits until this Mac has its original. On: Knode downloads it.",
+            KSettingToggle(String(localized: "Download from iCloud"),
+                           detail: String(localized: "Off: a photo or video kept only in iCloud waits until this Mac has its original. On: Knode downloads it."),
                            isOn: Binding(get: { icloud }, set: { on in
                                let before = icloud
                                icloud = on

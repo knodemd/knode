@@ -59,10 +59,11 @@ final class CommandLineToolInstaller {
         let other = destination.flatMap(CommandLineTool.app(containing:))?.path(percentEncoded: false)
         let key = other ?? destination?.path(percentEncoded: false) ?? link.path(percentEncoded: false)
         guard defaults.string(forKey: Self.keptStaleLinkKey) != key else { return }
-        let elsewhere = other.map { "another copy of Knode, at \($0)" } ?? "a copy of Knode that is no longer there"
-        let message = "\(link.path(percentEncoded: false)) runs the knode command inside \(elsewhere). "
-            + "Claude Code, Codex and your terminal use that one until it points to this copy."
-        if await prompts.ask("Use this copy of Knode for the knode command?", message, confirm: "Use This Copy", cancel: "Keep It") {
+        let file = link.path(percentEncoded: false)
+        let elsewhere = other.map { String(localized: "\(file) runs the knode command inside another copy of Knode, at \($0).") }
+            ?? String(localized: "\(file) runs the knode command inside a copy of Knode that is no longer there.")
+        let message = elsewhere + " " + String(localized: "Claude Code, Codex and your terminal use that one until it points to this copy.")
+        if await prompts.ask(String(localized: "Use this copy of Knode for the knode command?"), message, confirm: String(localized: "Use This Copy"), cancel: String(localized: "Keep It")) {
             if await install(), firstRun { readyOnThisFirstRun() }
         } else {
             defaults.set(key, forKey: Self.keptStaleLinkKey)
@@ -101,9 +102,9 @@ final class CommandLineToolInstaller {
         isOffering = true
         defer { isOffering = false; defaults.set(true, forKey: Self.offeredKey) }
         guard case .link = tool.installPlan() else { readyOnThisFirstRun(); return }
-        let message = "With the knode command, Claude Code, Codex and your terminal can use Knode. "
-            + "You can also install it later from the Knode menu."
-        if await prompts.ask("Install the knode command?", message, confirm: "Install", cancel: "Not Now"), await install() { readyOnThisFirstRun() }
+        let message = String(localized: "With the knode command, Claude Code, Codex and your terminal can use Knode.")
+            + " " + String(localized: "You can also install it later from the Knode menu.")
+        if await prompts.ask(String(localized: "Install the knode command?"), message, confirm: String(localized: "Install"), cancel: String(localized: "Not Now")), await install() { readyOnThisFirstRun() }
     }
 
     // MARK: Install and uninstall
@@ -114,22 +115,21 @@ final class CommandLineToolInstaller {
     func install() async -> Bool {
         switch tool.installPlan() {
         case .alreadyInstalled(let link):
-            await inform("The knode command is installed", "\(link.path(percentEncoded: false)) runs the knode command inside Knode.")
+            await inform(String(localized: "The knode command is installed"), String(localized: "\(link.path(percentEncoded: false)) runs the knode command inside Knode."))
             return true
         case .useExisting(let url, let homebrew):
-            let how = homebrew ? "with Homebrew" : "already"
-            await inform("The knode command is installed \(how)", "Knode uses \(url.path(percentEncoded: false)) and installs nothing.")
+            await inform(homebrew ? String(localized: "The knode command is installed with Homebrew") : String(localized: "The knode command is installed already"), String(localized: "Knode uses \(url.path(percentEncoded: false)) and installs nothing."))
             return true
         case .link(let link, let needsAdministrator):
             do {
                 try makeLink(at: link, needsAdministrator: needsAdministrator)
                 defaults.set(link.path(percentEncoded: false), forKey: Self.installedLinkKey)
-                await inform("The knode command is installed", "Open a new terminal window and run knode --help.")
+                await inform(String(localized: "The knode command is installed"), String(localized: "Open a new terminal window and run knode --help."))
                 return true
             } catch CommandLineToolError.cancelled {
                 return false
             } catch {
-                await fail("The knode command could not be installed", error, link: link)
+                await fail(String(localized: "The knode command could not be installed"), error, link: link)
                 return false
             }
         }
@@ -140,7 +140,7 @@ final class CommandLineToolInstaller {
         switch tool.uninstallPlan(installedLink: installedLink) {
         case .nothing:
             defaults.removeObject(forKey: Self.installedLinkKey)
-            await inform("Nothing to uninstall", "Knode did not install the knode command, so it leaves it as it is.")
+            await inform(String(localized: "Nothing to uninstall"), String(localized: "Knode did not install the knode command, so it leaves it as it is."))
         case .remove(let link, let needsAdministrator):
             do {
                 if needsAdministrator {
@@ -149,11 +149,11 @@ final class CommandLineToolInstaller {
                     try tool.fileSystem.removeItem(at: link)
                 }
                 defaults.removeObject(forKey: Self.installedLinkKey)
-                await inform("The knode command is uninstalled", "\(link.path(percentEncoded: false)) was removed.")
+                await inform(String(localized: "The knode command is uninstalled"), String(localized: "\(link.path(percentEncoded: false)) was removed."))
             } catch CommandLineToolError.cancelled {
                 return
             } catch {
-                await fail("The knode command could not be uninstalled", error, link: nil)
+                await fail(String(localized: "The knode command could not be uninstalled"), error, link: nil)
             }
         }
     }
@@ -178,7 +178,7 @@ final class CommandLineToolInstaller {
         guard let error else { return }
         // -128: the person cancelled the password dialog.
         if (error[NSAppleScript.errorNumber] as? Int) == -128 { throw CommandLineToolError.cancelled }
-        throw CommandLineToolError.failed(error[NSAppleScript.errorMessage] as? String ?? "unknown error")
+        throw CommandLineToolError.failed(error[NSAppleScript.errorMessage] as? String ?? String(localized: "unknown error"))
     }
 
     // MARK: Messages
@@ -190,7 +190,7 @@ final class CommandLineToolInstaller {
     private func fail(_ title: String, _ error: any Error, link: URL?) async {
         var message = error.localizedDescription
         if let link {
-            message += "\n\nTo install it yourself, run in Terminal:\nsudo ln -sf \(Self.quoted(tool.bundledBinary)) \(Self.quoted(link))"
+            message += "\n\n" + String(localized: "To install it yourself, run in Terminal:") + "\nsudo ln -sf \(Self.quoted(tool.bundledBinary)) \(Self.quoted(link))"
         }
         await prompts.tell(title, message)
     }
@@ -214,7 +214,7 @@ enum CommandLineToolError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .cancelled: "Cancelled."
+        case .cancelled: String(localized: "Cancelled.")
         case .failed(let message): message
         }
     }
@@ -259,14 +259,12 @@ final class ApplicationMover {
         let destination = URL(filePath: "/Applications").appending(path: bundle.lastPathComponent)
         let replaces = manager.fileExists(atPath: destination.path(percentEncoded: false))
         var message = location == .diskImage || location == .translocated
-            ? "Knode is running from its disk image. In Applications it stays when the image is ejected, "
-                + "and the knode command your agents use keeps working."
-            : "Knode is running from \(bundle.deletingLastPathComponent().path(percentEncoded: false)). "
-                + "In Applications it stays put, and the knode command your agents use keeps working."
+            ? String(localized: "Knode is running from its disk image. In Applications it stays when the image is ejected, and the knode command your agents use keeps working.")
+            : String(localized: "Knode is running from \(bundle.deletingLastPathComponent().path(percentEncoded: false)). In Applications it stays put, and the knode command your agents use keeps working.")
         if replaces {
             message += "\n\n" + Self.replacementNote(existing: Self.version(of: destination), this: Self.version(of: bundle))
         }
-        guard await prompts.ask("Move Knode to the Applications folder?", message, confirm: "Move to Applications", cancel: "Do Not Move") else {
+        guard await prompts.ask(String(localized: "Move Knode to the Applications folder?"), message, confirm: String(localized: "Move to Applications"), cancel: String(localized: "Do Not Move")) else {
             defaults.set(path, forKey: Self.keptLocationKey)
             return false
         }
@@ -280,7 +278,7 @@ final class ApplicationMover {
                 try manager.copyItem(at: bundle, to: destination)
             }
         } catch {
-            await prompts.tell("Knode could not be moved", "\(error.localizedDescription)\n\nDrag Knode to the Applications folder in Finder, then open it from there.")
+            await prompts.tell(String(localized: "Knode could not be moved"), error.localizedDescription + "\n\n" + String(localized: "Drag Knode to the Applications folder in Finder, then open it from there."))
             return false
         }
         NSWorkspace.shared.openApplication(at: destination, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
@@ -296,9 +294,8 @@ final class ApplicationMover {
 
     /// What the alert says when a copy of Knode in Applications is about to go to the Trash.
     nonisolated static func replacementNote(existing: String?, this: String?) -> String {
-        let copy = existing.map { "The copy of Knode already in Applications (version \($0))" }
-            ?? "The copy of Knode already in Applications"
-        let replacement = this.map { " and replaced by this one (version \($0))" } ?? " and replaced by this one"
-        return copy + " will be moved to the Trash" + replacement + "."
+        let copy = existing.map { String(localized: "The copy of Knode already in Applications (version \($0)) will be moved to the Trash") }
+            ?? String(localized: "The copy of Knode already in Applications will be moved to the Trash")
+        return this.map { String(localized: "\(copy) and replaced by this one (version \($0)).") } ?? String(localized: "\(copy) and replaced by this one.")
     }
 }

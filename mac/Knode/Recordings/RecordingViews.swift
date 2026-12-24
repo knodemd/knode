@@ -11,15 +11,15 @@ enum RecordingText {
 
     static func title(of mode: RecordingMode) -> String {
         switch mode {
-        case .online: "Record Meeting"
-        case .inPerson: "Record In Person"
+        case .online: String(localized: "Record Meeting")
+        case .inPerson: String(localized: "Record In Person")
         }
     }
 
     static func explanation(of mode: RecordingMode) -> String {
         switch mode {
-        case .online: "Records the sound of this Mac (everyone on the call) and your microphone (you), as two tracks."
-        case .inPerson: "Records your microphone: everyone in the room."
+        case .online: String(localized: "Records the sound of this Mac (everyone on the call) and your microphone (you), as two tracks.")
+        case .inPerson: String(localized: "Records your microphone: everyone in the room.")
         }
     }
 }
@@ -34,18 +34,18 @@ struct RecordingMenuSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Meetings")
+            KSectionLabel(String(localized: "Meetings"))
             switch controller.phase {
             case .recording:
                 HStack(spacing: KSpace.x2) {
                     RecordingDot(paused: controller.isPaused)
-                    Text(controller.isPaused ? "Paused" : "Recording").font(KFont.ui(13, .semibold))
+                    Text(controller.isPaused ? String(localized: "Paused") : String(localized: "Recording")).font(KFont.ui(13, .semibold))
                     Text(RecordingText.elapsed(controller.elapsedSeconds)).font(KFont.mono(12)).foregroundStyle(theme.muted)
                     Spacer(minLength: KSpace.x2)
-                    KIconButton(controller.isPaused ? .forward : .hide, title: controller.isPaused ? "Resume" : "Pause", size: .small) {
+                    KIconButton(controller.isPaused ? .forward : .hide, title: controller.isPaused ? String(localized: "Resume") : String(localized: "Pause"), size: .small) {
                         controller.isPaused ? controller.resume() : controller.pause()
                     }
-                    KButton("Stop", icon: .done, kind: .primary, size: .small) {
+                    KButton(String(localized: "Stop"), icon: .done, kind: .primary, size: .small) {
                         controller.stop()
                         show()
                     }
@@ -90,7 +90,7 @@ struct RecordingMenuSection: View {
                     KIcon(.pause, size: .xs, color: theme.muted)
                     Text(RecordingStatusText.paused).font(KFont.ui(12)).foregroundStyle(theme.muted).lineLimit(1)
                     Spacer(minLength: KSpace.x2)
-                    KButton("Resume", size: .small) { processor.resume() }
+                    KButton(String(localized: "Resume"), size: .small) { processor.resume() }
                 }
                 .padding(.horizontal, KSpace.x1)
             }
@@ -130,7 +130,7 @@ struct RecordingFailureRow: View {
                     Text(RecordingStatusText.failure(failure)).font(KFont.ui(11)).foregroundStyle(theme.muted).lineLimit(2)
                 }
                 Spacer(minLength: KSpace.x2)
-                KButton("Retry", size: .small) { retry() }
+                KButton(String(localized: "Retry"), size: .small) { retry() }
                     .disabled(retrying)
             }
             if let error { KErrorText(error) }
@@ -176,18 +176,18 @@ private struct UnsavedRecordingRow: View {
                 HStack(spacing: KSpace.x2) {
                     Text("Delete its audio for good?").font(KFont.ui(11)).foregroundStyle(theme.danger)
                     Spacer(minLength: KSpace.x2)
-                    KButton("Cancel", size: .small) { confirmingDelete = false }
-                    KButton("Delete", kind: .destructive, size: .small) { delete() }
+                    KButton(String(localized: "Cancel"), size: .small) { confirmingDelete = false }
+                    KButton(String(localized: "Delete"), kind: .destructive, size: .small) { delete() }
                 }
             } else {
                 HStack(spacing: KSpace.x2) {
                     Spacer(minLength: 0)
-                    KButton("Save Again", size: .small) { saveAgain() }
+                    KButton(String(localized: "Save Again"), size: .small) { saveAgain() }
                         .disabled(controller.resaving.contains(item.id))
-                    KButton("Show in Finder", size: .small) {
+                    KButton(String(localized: "Show in Finder"), size: .small) {
                         NSWorkspace.shared.activateFileViewerSelecting([item.folder])
                     }
-                    KButton("Delete", kind: .destructive, size: .small) { confirmingDelete = true }
+                    KButton(String(localized: "Delete"), kind: .destructive, size: .small) { confirmingDelete = true }
                         .disabled(controller.resaving.contains(item.id))
                 }
             }
@@ -228,9 +228,9 @@ struct RecordingDot: View {
 enum RecordingStatusText {
     static func processing(_ phase: RecordingController.Phase) -> String {
         switch phase {
-        case .saving: "Saving the recording"
-        case .transcribing(let progress): "Transcribing on this Mac, \(Int(progress * 100))%"
-        case .summarising(let progress): "Writing the minutes on this Mac, \(Int(progress * 100))%"
+        case .saving: String(localized: "Saving the recording")
+        case .transcribing(let progress): String(localized: "Transcribing on this Mac, \(Int(progress * 100))%")
+        case .summarising(let progress): String(localized: "Writing the minutes on this Mac, \(Int(progress * 100))%")
         default: ""
         }
     }
@@ -240,7 +240,7 @@ enum RecordingStatusText {
     @MainActor static func live(_ controller: RecordingController) -> String? {
         if let notice = controller.notice { return notice }
         if controller.isNearLimit {
-            return "This recording stops by itself in about \(controller.minutesToLimit) min, at the longest a space keeps in one file. It is saved, and you can start a new one."
+            return String(localized: "This recording stops by itself in about \(controller.minutesToLimit) min, at the longest a space keeps in one file. It is saved, and you can start a new one.")
         }
         return nil
     }
@@ -257,19 +257,19 @@ enum RecordingStatusText {
         return item.error.map { "\(summary). \($0)" } ?? summary
     }
 
-    static let paused = "Transcription is paused"
+    static let paused = String(localized: "Transcription is paused")
 
     static func job(_ job: RecordingsProcessor.Job) -> String {
         switch job.step {
-        case .transcribing: "Transcribing \(job.title), \(Int(job.progress * 100))%"
-        case .summarising: "Writing minutes for \(job.title), \(Int(job.progress * 100))%"
+        case .transcribing: String(localized: "Transcribing \(job.title), \(Int(job.progress * 100))%")
+        case .summarising: String(localized: "Writing minutes for \(job.title), \(Int(job.progress * 100))%")
         }
     }
 
     static func failure(_ failure: RecordingsProcessor.Failure) -> String {
         switch failure.stage {
-        case .transcript: "Transcript failed: \(failure.message)"
-        case .summary: "Minutes failed: \(failure.message)"
+        case .transcript: String(localized: "Transcript failed: \(failure.message)")
+        case .summary: String(localized: "Minutes failed: \(failure.message)")
         }
     }
 }
@@ -285,7 +285,7 @@ struct RecordingWindow: View {
         KSheetSurface(width: 440) {
             switch controller.phase {
             case .idle:
-                KSheetTitle(kicker: "Meetings", title: "Nothing is being recorded", message: "Start one from the Record menu, or with Record in the Knode window.", close: close)
+                KSheetTitle(kicker: String(localized: "Meetings"), title: String(localized: "Nothing is being recorded"), message: String(localized: "Start one from the Record menu, or with Record in the Knode window."), close: close)
             case .consentNeeded(let mode):
                 RecordingConsentView(mode: mode)
             case .choosingTarget(let mode):
@@ -296,21 +296,21 @@ struct RecordingWindow: View {
                 RecordingProcessingView()
             case .done(let note):
                 if controller.continuation != nil {
-                    KSheetTitle(kicker: "Meetings", title: "Recording saved", message: note, close: close)
+                    KSheetTitle(kicker: String(localized: "Meetings"), title: String(localized: "Recording saved"), message: note, close: close)
                     HStack {
                         Spacer()
-                        KButton("Done") { close() }
-                        KButton("Record Again", icon: .add, kind: .primary) { Task { await controller.recordAgain() } }
+                        KButton(String(localized: "Done")) { close() }
+                        KButton(String(localized: "Record Again"), icon: .add, kind: .primary) { Task { await controller.recordAgain() } }
                     }
                 } else {
-                    KSheetTitle(kicker: "Meetings", title: "Recording saved", message: "The full transcript is kept, and the minutes sit next to it.", close: close)
-                    if let note { KBanner(.warning, title: "No minutes", message: note) }
-                    HStack { Spacer(); KButton("Done", kind: .primary) { close() } }
+                    KSheetTitle(kicker: String(localized: "Meetings"), title: String(localized: "Recording saved"), message: String(localized: "The full transcript is kept, and the minutes sit next to it."), close: close)
+                    if let note { KBanner(.warning, title: String(localized: "No minutes"), message: note) }
+                    HStack { Spacer(); KButton(String(localized: "Done"), kind: .primary) { close() } }
                 }
             case .failed(let message):
-                KSheetTitle(kicker: "Meetings", title: "The recording failed", close: close)
+                KSheetTitle(kicker: String(localized: "Meetings"), title: String(localized: "The recording failed"), close: close)
                 KErrorText(message)
-                HStack { Spacer(); KButton("Close", kind: .primary) { close() } }
+                HStack { Spacer(); KButton(String(localized: "Close"), kind: .primary) { close() } }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -329,16 +329,16 @@ private struct RecordingConsentView: View {
     @Environment(RecordingController.self) private var controller
 
     var body: some View {
-        KSheetTitle(kicker: "Before you record", title: "Ask everyone first", message: nil, close: controller.cancelRequest)
+        KSheetTitle(kicker: String(localized: "Before you record"), title: String(localized: "Ask everyone first"), message: nil, close: controller.cancelRequest)
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation("Knode records meetings on this Mac, transcribes them and writes their minutes on this Mac. Nothing is sent anywhere.", size: 13)
-            KExplanation("In some places the law requires every participant to agree before a conversation is recorded. You are responsible for asking them.", size: 13)
-            KExplanation("Nothing is ever recorded unless you start it for that meeting, and a red dot shows in the menu bar for as long as it records.", size: 13)
+            KExplanation(String(localized: "Knode records meetings on this Mac, transcribes them and writes their minutes on this Mac. Nothing is sent anywhere."), size: 13)
+            KExplanation(String(localized: "In some places the law requires every participant to agree before a conversation is recorded. You are responsible for asking them."), size: 13)
+            KExplanation(String(localized: "Nothing is ever recorded unless you start it for that meeting, and a red dot shows in the menu bar for as long as it records."), size: 13)
         }
         HStack {
             Spacer()
-            KButton("Cancel") { controller.cancelRequest() }
-            KButton("I Understand", kind: .primary) { controller.acknowledgeConsent() }
+            KButton(String(localized: "Cancel")) { controller.cancelRequest() }
+            KButton(String(localized: "I Understand"), kind: .primary) { controller.acknowledgeConsent() }
         }
     }
 }
@@ -362,24 +362,24 @@ private struct RecordingTargetView: View {
     }
 
     var body: some View {
-        KSheetTitle(kicker: "Meetings", title: RecordingText.title(of: mode), message: RecordingText.explanation(of: mode), close: controller.cancelRequest)
+        KSheetTitle(kicker: String(localized: "Meetings"), title: RecordingText.title(of: mode), message: RecordingText.explanation(of: mode), close: controller.cancelRequest)
         if spaces.isEmpty {
-            KExplanation("Create or open a space first: the recording goes into one.")
+            KExplanation(String(localized: "Create or open a space first: the recording goes into one."))
         } else {
             VStack(alignment: .leading, spacing: KSpace.x3) {
-                KSettingRow("Space") {
+                KSettingRow(String(localized: "Space")) {
                     KDropdown(selection: $space, options: spaces.map { item in KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name) })
                         .frame(width: 220)
                 }
-                KSettingRow("Project", detail: "Optional") {
-                    KDropdown(selection: $project, options: [KOption(nil, "None")] + projects.map { KOption(Optional($0.id), $0.title) })
+                KSettingRow(String(localized: "Project"), detail: String(localized: "Optional")) {
+                    KDropdown(selection: $project, options: [KOption(nil, String(localized: "None"))] + projects.map { KOption(Optional($0.id), $0.title) })
                         .frame(width: 220)
                 }
                 RecordingEventRow(space: space, event: $event)
                 VStack(alignment: .leading, spacing: KSpace.x1) {
-                    KToggle("Write minutes", isOn: Binding(get: { minutes }, set: { setMinutes($0) }))
+                    KToggle(String(localized: "Write minutes"), isOn: Binding(get: { minutes }, set: { setMinutes($0) }))
                         .disabled(!minutesLoaded)
-                    KExplanation("For every recording in this space. The full transcript is always kept.", size: 12)
+                    KExplanation(String(localized: "For every recording in this space. The full transcript is always kept."), size: 12)
                     if let minutesError { KErrorText(minutesError) }
                 }
             }
@@ -387,8 +387,8 @@ private struct RecordingTargetView: View {
         }
         HStack {
             Spacer()
-            KButton("Cancel") { controller.cancelRequest() }
-            KButton("Start Recording", icon: .add, kind: .primary) { start() }
+            KButton(String(localized: "Cancel")) { controller.cancelRequest() }
+            KButton(String(localized: "Start Recording"), icon: .add, kind: .primary) { start() }
                 .disabled(space == nil || starting)
         }
         .task {
@@ -445,7 +445,7 @@ private struct RecordingNoticeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Notice for the meeting chat")
+            KSectionLabel(String(localized: "Notice for the meeting chat"))
             HStack(alignment: .top, spacing: KSpace.x2) {
                 Text(RecordingController.notice)
                     .font(KFont.ui(12))
@@ -453,7 +453,7 @@ private struct RecordingNoticeView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: KSpace.x2)
-                KIconButton(copied ? .done : .copy, title: copied ? "Copied" : "Copy Notice", size: .small) {
+                KIconButton(copied ? .done : .copy, title: copied ? String(localized: "Copied") : String(localized: "Copy Notice"), size: .small) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(RecordingController.notice, forType: .string)
                     copied = true
@@ -476,7 +476,7 @@ private struct RecordingLiveView: View {
         HStack(spacing: KSpace.x3) {
             RecordingDot(paused: controller.isPaused)
             VStack(alignment: .leading, spacing: 2) {
-                Text(controller.isPaused ? "Paused" : "Recording").font(KFont.ui(17, .semibold))
+                Text(controller.isPaused ? String(localized: "Paused") : String(localized: "Recording")).font(KFont.ui(17, .semibold))
                 Text([target.spaceName, target.projectTitle].compactMap { $0 }.joined(separator: " / ")).font(KFont.ui(12)).foregroundStyle(theme.muted)
             }
             Spacer()
@@ -489,16 +489,16 @@ private struct RecordingLiveView: View {
         if let notice = controller.notice {
             KBanner(.info, title: notice)
         } else if controller.isNearLimit, let line = RecordingStatusText.live(controller) {
-            KBanner(.warning, title: "Close to the limit", message: line)
+            KBanner(.warning, title: String(localized: "Close to the limit"), message: line)
         }
         RecordingNoticeView()
         HStack {
-            KButton("Discard", kind: .destructive) { controller.discard() }
+            KButton(String(localized: "Discard"), kind: .destructive) { controller.discard() }
             Spacer()
-            KButton(controller.isPaused ? "Resume" : "Pause") {
+            KButton(controller.isPaused ? String(localized: "Resume") : String(localized: "Pause")) {
                 controller.isPaused ? controller.resume() : controller.pause()
             }
-            KButton("Stop", icon: .done, kind: .primary) { controller.stop() }
+            KButton(String(localized: "Stop"), icon: .done, kind: .primary) { controller.stop() }
         }
     }
 }
@@ -507,16 +507,16 @@ private struct RecordingProcessingView: View {
     @Environment(RecordingController.self) private var controller
 
     var body: some View {
-        KSheetHeader(kicker: "Meetings", title: "Saving the meeting", message: "Everything runs on this Mac. You can close this window; it goes on in the background.")
+        KSheetHeader(kicker: String(localized: "Meetings"), title: String(localized: "Saving the meeting"), message: String(localized: "Everything runs on this Mac. You can close this window; it goes on in the background."))
         VStack(alignment: .leading, spacing: KSpace.x2) {
             KExplanation(RecordingStatusText.processing(controller.phase), size: 13)
             KProgress(value: progress)
         }
         HStack {
             Spacer()
-            KButton("Cancel") { controller.cancelProcessing() }
+            KButton(String(localized: "Cancel")) { controller.cancelProcessing() }
                 .disabled(!controller.canCancelProcessing)
-                .kTooltip(controller.isSaving ? "Saving cannot be interrupted" : nil)
+                .kTooltip(controller.isSaving ? String(localized: "Saving cannot be interrupted") : nil)
         }
     }
 

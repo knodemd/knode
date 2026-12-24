@@ -170,7 +170,7 @@ final class CanvasModel {
             }
         }
         selection = Set(nodes.map(\.id))
-        await commit(nodes.count == 1 ? "Add Note" : "Add Notes", from: before)
+        await commit(nodes.count == 1 ? String(localized: "Add Note") : String(localized: "Add Notes"), from: before)
         await reloadEdges()
     }
 
@@ -182,7 +182,7 @@ final class CanvasModel {
         items.removeAll { ids.contains($0.id) }
         selection.subtract(ids)
         edges.removeAll { ids.contains($0.from) || ids.contains($0.to) }
-        await commit("Remove from Canvas", from: before)
+        await commit(String(localized: "Remove from Canvas"), from: before)
     }
 
     // MARK: Moving and resizing
@@ -215,7 +215,7 @@ final class CanvasModel {
                 items[index].position.z = z
             }
         }
-        await commit(ids.count == 1 ? "Move Note" : "Move Notes", from: before)
+        await commit(ids.count == 1 ? String(localized: "Move Note") : String(localized: "Move Notes"), from: before)
     }
 
     /// Resizes a note's box, from its size when the drag began, keeping its top-left corner.
@@ -233,7 +233,7 @@ final class CanvasModel {
     func endResize() async {
         guard let before = dragStart else { return }
         dragStart = nil
-        await commit("Resize Note", from: before)
+        await commit(String(localized: "Resize Note"), from: before)
     }
 
     /// Shows only the title of a note, or its content again.
@@ -241,13 +241,13 @@ final class CanvasModel {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         items[index].position.collapsed.toggle()
-        await commit(items[index].position.collapsed ? "Collapse Note" : "Expand Note", from: before)
+        await commit(items[index].position.collapsed ? String(localized: "Collapse Note") : String(localized: "Expand Note"), from: before)
     }
 
     // MARK: Groups
 
     /// Adds a group around the selected notes, or at the centre of the screen.
-    func addGroup(label: String = "Group") async {
+    func addGroup(label: String = String(localized: "Group")) async {
         guard let view else { return }
         let chosen = items.filter { selection.contains($0.id) }
         let box: CGRect = chosen.isEmpty
@@ -260,7 +260,7 @@ final class CanvasModel {
             for index in items.indices where selection.contains(items[index].id) {
                 items[index].position.groupID = group.id
             }
-            await commit("Add Group", from: before)
+            await commit(String(localized: "Add Group"), from: before)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -289,7 +289,7 @@ final class CanvasModel {
         groups[index].y = origin.y - origin.height / 2 + height / 2
     }
 
-    func endGroupDrag(_ name: String = "Move Group") async {
+    func endGroupDrag(_ name: String = String(localized: "Move Group")) async {
         guard let before = dragStart else { return }
         dragStart = nil
         await commit(name, from: before)
@@ -299,14 +299,14 @@ final class CanvasModel {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         groups[index].label = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        await commit("Rename Group", from: before)
+        await commit(String(localized: "Rename Group"), from: before)
     }
 
     func toggleGroupCollapsed(_ id: ViewGroupInfo.ID) async {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         groups[index].collapsed.toggle()
-        await commit(groups[index].collapsed ? "Collapse Group" : "Expand Group", from: before)
+        await commit(groups[index].collapsed ? String(localized: "Collapse Group") : String(localized: "Expand Group"), from: before)
     }
 
     /// Removes a group; its notes stay on the board.
@@ -316,7 +316,7 @@ final class CanvasModel {
         for index in items.indices where items[index].position.groupID == id {
             items[index].position.groupID = nil
         }
-        await commit("Remove Group", from: before)
+        await commit(String(localized: "Remove Group"), from: before)
     }
 
     // MARK: Links

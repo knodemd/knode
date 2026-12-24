@@ -178,7 +178,7 @@ struct KSheetTitle: View {
     var body: some View {
         HStack(alignment: .top, spacing: KSpace.x3) {
             KSheetHeader(kicker: kicker, title: title, message: message)
-            KIconButton(.close, title: "Close", size: .small, action: close)
+            KIconButton(.close, title: String(localized: "Close"), size: .small, action: close)
                 .keyboardShortcut(.cancelAction)
         }
     }

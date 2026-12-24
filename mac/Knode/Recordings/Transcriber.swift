@@ -17,15 +17,15 @@ enum TranscriptionError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unavailable:
-            "Speech recognition on the device is not available on this Mac."
+            String(localized: "Speech recognition on the device is not available on this Mac.")
         case .unsupportedLocale(let locale):
-            "Transcription on the device does not support \(locale)."
+            String(localized: "Transcription on the device does not support \(locale).")
         case .assetsUnavailable(let reason):
-            "The speech model for this language could not be installed: \(reason)."
+            String(localized: "The speech model for this language could not be installed: \(reason).")
         case .unreadableAudio(let reason):
-            "The audio could not be read: \(reason)."
+            String(localized: "The audio could not be read: \(reason).")
         case .needsModel(let language):
-            "Apple's speech recognition does not know \(language). Download the Whisper model in Settings > Recordings, then retry."
+            String(localized: "Apple's speech recognition does not know \(language). Download the Whisper model in Settings > Recordings, then retry.")
         }
     }
 }
@@ -407,7 +407,7 @@ enum AudioReading {
     private static func read(_ url: URL, to output: URL) async throws {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
-            throw TranscriptionError.unreadableAudio("the file has no audio")
+            throw TranscriptionError.unreadableAudio(String(localized: "the file has no audio"))
         }
         let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000, channels: 1, interleaved: false)!
         let reader = try AVAssetReader(asset: asset)
@@ -420,10 +420,10 @@ enum AudioReading {
             AVLinearPCMIsBigEndianKey: false,
             AVLinearPCMIsNonInterleaved: false,
         ])
-        guard reader.canAdd(trackOutput) else { throw TranscriptionError.unreadableAudio("the audio cannot be decoded") }
+        guard reader.canAdd(trackOutput) else { throw TranscriptionError.unreadableAudio(String(localized: "the audio cannot be decoded")) }
         reader.add(trackOutput)
         guard reader.startReading() else {
-            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? "the audio cannot be decoded")
+            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? String(localized: "the audio cannot be decoded"))
         }
         let file = try AVAudioFile(forWriting: output, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
         defer { file.close() }
@@ -433,11 +433,11 @@ enum AudioReading {
             guard frames > 0, let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)) else { continue }
             buffer.frameLength = AVAudioFrameCount(frames)
             let status = CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(frames), into: buffer.mutableAudioBufferList)
-            guard status == noErr else { throw TranscriptionError.unreadableAudio("Core Media error \(status)") }
+            guard status == noErr else { throw TranscriptionError.unreadableAudio(String(localized: "Core Media error \(String(status))")) }
             try file.write(from: buffer)
         }
         if reader.status == .failed {
-            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? "the audio cannot be decoded")
+            throw TranscriptionError.unreadableAudio(reader.error?.localizedDescription ?? String(localized: "the audio cannot be decoded"))
         }
     }
 }

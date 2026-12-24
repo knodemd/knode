@@ -166,7 +166,12 @@ public struct FolderOverlap: Decodable, Hashable, Sendable {
     public var kind: String
     public var outer: Folder
     public var inner: Folder
-    public var message: String
+    var message: String
+    /// The same with a key, from a core that has one.
+    var notice: CoreNotice?
+
+    /// What it means for capture, in a sentence.
+    var text: String { notice?.text ?? message }
 
     /// Whether the folder `id` of the space at `space` is one of the two.
     func involves(folder id: String, inSpace space: URL) -> Bool {

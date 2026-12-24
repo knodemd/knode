@@ -12,8 +12,8 @@ struct NoteLinksPanel: View {
         VStack(spacing: 0) {
             KScrollView {
                 VStack(alignment: .leading, spacing: KSpace.x6) {
-                    section("Links", count: links.outgoing.count, empty: "This note links to nothing yet.", groups: links.outgoingByLabel)
-                    section("Backlinks", count: links.backlinks.count, empty: "No note links here yet.", groups: links.backlinksByLabel)
+                    section(String(localized: "Links"), count: links.outgoing.count, empty: String(localized: "This note links to nothing yet."), groups: links.outgoingByLabel)
+                    section(String(localized: "Backlinks"), count: links.backlinks.count, empty: String(localized: "No note links here yet."), groups: links.backlinksByLabel)
                 }
                 .padding(KSpace.x4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -27,7 +27,7 @@ struct NoteLinksPanel: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(KButtonStyle(kind: .secondary))
-                .kTooltip("Link this note to another, saying how they relate")
+                .kTooltip(String(localized: "Link this note to another, saying how they relate"))
                 .kPopover(isPresented: $isAdding, edge: .leading) {
                     AddLinkCard(links: links, notes: model.nodes.filter { $0.id != links.nodeID }) { isAdding = false }
                 }
@@ -95,7 +95,7 @@ private struct LinkGroupRows: View {
                 KRow(action: { Task { await model.openNode(link.nodeID) } }) {
                     KIcon(link.outgoing ? .forward : .back, size: .xs,
                           color: link.kind == LinkKindInfo.mentions ? theme.muted : theme.indigo)
-                    Text(link.title.isEmpty ? "Untitled" : link.title)
+                    Text(link.title.isEmpty ? String(localized: "Untitled") : link.title)
                         .font(KFont.ui(13))
                         .foregroundStyle(theme.fg)
                         .lineLimit(1)
@@ -103,10 +103,10 @@ private struct LinkGroupRows: View {
                 }
                 .kTooltip(help(link))
                 .kContextMenu {
-                    var entries: [KMenuEntry] = [.action("Open", icon: .note) { Task { await model.openNode(link.nodeID) } }]
+                    var entries: [KMenuEntry] = [.action(String(localized: "Open"), icon: .note) { Task { await model.openNode(link.nodeID) } }]
                     if links.canRemove(link) {
                         entries.append(.divider)
-                        entries.append(.action("Remove link", icon: .delete, isDestructive: true) { Task { await links.remove(link) } })
+                        entries.append(.action(String(localized: "Remove link"), icon: .delete, isDestructive: true) { Task { await links.remove(link) } })
                     }
                     return entries
                 }
@@ -115,8 +115,8 @@ private struct LinkGroupRows: View {
     }
 
     private func help(_ link: NodeLinkInfo) -> String {
-        let made = link.kind == LinkKindInfo.mentions ? "From a [[link]] in the text" : "Linked by \(link.author.name)"
-        return "\(made). Kind: \(link.kind)"
+        let made = link.kind == LinkKindInfo.mentions ? String(localized: "From a [[link]] in the text") : String(localized: "Linked by \(link.author.name)")
+        return String(localized: "\(made). Kind: \(link.label)")
     }
 }
 
@@ -139,22 +139,22 @@ struct AddLinkCard: View {
     }
 
     private var problem: String? {
-        if target == nil { return "Choose the note to link to." }
+        if target == nil { return String(localized: "Choose the note to link to.") }
         return isNewKind ? draft.problem(existing: links.kinds) : nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x4) {
-            KSheetHeader(kicker: "Links", title: "Add link")
+            KSheetHeader(kicker: String(localized: "Links"), title: String(localized: "Add link"))
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                KSectionLabel("To")
-                KSearchField(placeholder: "Search notes", text: $query, size: .small)
+                KSectionLabel(String(localized: "To"))
+                KSearchField(placeholder: String(localized: "Search notes"), text: $query, size: .small)
                 KScrollView {
                     LazyVStack(alignment: .leading, spacing: 1) {
                         ForEach(shown) { note in
                             KRow(isSelected: target == note.id, action: { target = note.id }) {
                                 NodeGlyphView(kind: note.kind)
-                                Text(note.title.isEmpty ? "Untitled" : note.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
+                                Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.ui(13)).foregroundStyle(theme.fg).lineLimit(1)
                             }
                         }
                     }
@@ -162,8 +162,8 @@ struct AddLinkCard: View {
                 .frame(height: 168)
             }
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                KSectionLabel("How they relate")
-                KSegmented(selection: $isNewKind, options: [KOption(false, "Existing kind"), KOption(true, "New kind")])
+                KSectionLabel(String(localized: "How they relate"))
+                KSegmented(selection: $isNewKind, options: [KOption(false, String(localized: "Existing kind")), KOption(true, String(localized: "New kind"))])
                 if isNewKind {
                     NewLinkKindForm(draft: $draft)
                 } else {
@@ -186,7 +186,7 @@ struct AddLinkCard: View {
             }
             HStack(spacing: KSpace.x2) {
                 Spacer()
-                KButton("Cancel", kind: .ghost, size: .small, action: close)
+                KButton(String(localized: "Cancel"), kind: .ghost, size: .small, action: close)
                 Button { Task { await save() } } label: {
                     HStack(spacing: 6) {
                         KIcon(.link, size: .sm)
@@ -221,16 +221,16 @@ struct NewLinkKindForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            field("Label") { KTextField("depends on", text: $draft.label, size: .small) }
-            field("Reads") {
-                KSegmented(selection: $draft.direction, options: [KOption(LinkDirection.directed, "One way"), KOption(LinkDirection.symmetric, "Both ways")])
+            field(String(localized: "Label")) { KTextField(String(localized: "depends on"), text: $draft.label, size: .small) }
+            field(String(localized: "Reads")) {
+                KSegmented(selection: $draft.direction, options: [KOption(LinkDirection.directed, String(localized: "One way")), KOption(LinkDirection.symmetric, String(localized: "Both ways"))])
             }
             if draft.direction == .directed {
-                field("Inverse") { KTextField("needed by", text: $draft.inverseLabel, size: .small) }
+                field(String(localized: "Inverse")) { KTextField(String(localized: "needed by"), text: $draft.inverseLabel, size: .small) }
             }
             let suggested = LinkKindInfo.name(fromLabel: draft.label)
-            field("Name") { KTextField(suggested.isEmpty ? "depends-on" : suggested, text: $draft.name, mono: true, size: .small) }
-            field("Meaning") { KTextField("Optional, for people and agents", text: $draft.description, size: .small) }
+            field(String(localized: "Name")) { KTextField(suggested.isEmpty ? "depends-on" : suggested, text: $draft.name, mono: true, size: .small) }
+            field(String(localized: "Meaning")) { KTextField(String(localized: "Optional, for people and agents"), text: $draft.description, size: .small) }
         }
     }
 

@@ -53,6 +53,7 @@ $(SRCROOT)/../core/crates/knode-format/src/manifest.rs
 $(SRCROOT)/../core/crates/knode-format/src/merge.rs
 $(SRCROOT)/../core/crates/knode-format/src/moving.rs
 $(SRCROOT)/../core/crates/knode-format/src/nearest.rs
+$(SRCROOT)/../core/crates/knode-format/src/notice.rs
 $(SRCROOT)/../core/crates/knode-format/src/projects.rs
 $(SRCROOT)/../core/crates/knode-format/src/schema.rs
 $(SRCROOT)/../core/crates/knode-format/src/space.rs

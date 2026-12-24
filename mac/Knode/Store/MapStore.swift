@@ -78,10 +78,10 @@ public struct LinkKindInfo: Identifiable, Hashable, Sendable {
 
     public init(kind: String, label: String, inverseLabel: String = "", direction: LinkDirection = .directed, description: String = "", builtIn: Bool = false) {
         self.kind = kind
-        self.label = label
-        self.inverseLabel = inverseLabel
+        self.label = builtIn ? CoreText.text("link.\(kind)", fallback: label) : label
+        self.inverseLabel = builtIn && !inverseLabel.isEmpty ? CoreText.text("link.\(kind).inverse", fallback: inverseLabel) : inverseLabel
         self.direction = direction
-        self.description = description
+        self.description = builtIn ? CoreText.text("link.\(kind).description", fallback: description) : description
         self.builtIn = builtIn
     }
 
@@ -150,7 +150,7 @@ public struct NodeLinkInfo: Identifiable, Hashable, Sendable {
         self.outgoing = outgoing
         self.nodeID = nodeID
         self.title = title
-        self.label = label
+        self.label = CoreText.linkLabel(kind, outgoing: outgoing, direction: direction, fallback: label)
         self.direction = direction
         self.createdAt = createdAt
         self.author = author
@@ -436,4 +436,7 @@ public enum NodeKind {
     /// A project other nodes are part of.
     public static let project = "project"
     public static let canvas = "canvas"
+
+    /// The kind for people. A kind the app does not know shows its own name.
+    static func title(_ kind: String) -> String { CoreText.text("kind.\(kind)", fallback: kind.capitalized) }
 }

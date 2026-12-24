@@ -17,11 +17,11 @@ struct GraphScreen: View {
                 if graph.nodes.isEmpty, !graph.isLoading {
                     KEmptyState(
                         icon: .map,
-                        title: graph.filter.isEmpty ? "No notes yet" : "Nothing matches",
-                        message: graph.filter.isEmpty ? "Notes and their links appear here." : "No note passes every filter."
+                        title: graph.filter.isEmpty ? String(localized: "No notes yet") : String(localized: "Nothing matches"),
+                        message: graph.filter.isEmpty ? String(localized: "Notes and their links appear here.") : String(localized: "No note passes every filter.")
                     ) {
                         if !graph.filter.isEmpty {
-                            KButton("Clear filters", icon: .close) { graph.filter = GraphFilter() }
+                            KButton(String(localized: "Clear filters"), icon: .close) { graph.filter = GraphFilter() }
                         }
                     }
                     .allowsHitTesting(!graph.filter.isEmpty)
@@ -41,7 +41,7 @@ struct GraphScreen: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                KIconButton(.focus, title: graph.followsAgents ? "Stop following agents" : "Follow what agents read", isActive: graph.followsAgents) {
+                KIconButton(.focus, title: graph.followsAgents ? String(localized: "Stop following agents") : String(localized: "Follow what agents read"), isActive: graph.followsAgents) {
                     graph.followsAgents.toggle()
                 }
                 .padding(KSpace.x3)
@@ -56,7 +56,7 @@ struct GraphScreen: View {
             }
             .overlay(alignment: .top) {
                 if let error = graph.errorMessage {
-                    KBanner(.error, title: "Something went wrong", message: error, onClose: { graph.errorMessage = nil })
+                    KBanner(.error, title: String(localized: "Something went wrong"), message: error, onClose: { graph.errorMessage = nil })
                         .frame(maxWidth: 520)
                         .padding(KSpace.x3)
                 }
@@ -100,20 +100,20 @@ private struct GraphViewNameSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(
-                kicker: "Graph view",
-                title: kind == .new ? "Save view" : "Rename view",
-                message: kind == .new ? "Saves the filter, where every note is and what is on screen." : nil
+                kicker: String(localized: "Graph view"),
+                title: kind == .new ? String(localized: "Save view") : String(localized: "Rename view"),
+                message: kind == .new ? String(localized: "Saves the filter, where every note is and what is on screen.") : nil
             )
-            KTextField("Name", text: $name) { if !isEmpty { save() } }
+            KTextField(String(localized: "Name"), text: $name) { if !isEmpty { save() } }
             HStack(spacing: KSpace.x2) {
                 Spacer()
-                KButton("Cancel", kind: .secondary, action: cancel)
+                KButton(String(localized: "Cancel"), kind: .secondary, action: cancel)
                 Button {
                     save()
                 } label: {
                     HStack(spacing: KSpace.x2) {
                         KIcon(kind == .new ? .save : .edit, size: .sm)
-                        Text(kind == .new ? "Save" : "Rename")
+                        Text(kind == .new ? String(localized: "Save") : String(localized: "Rename"))
                     }
                 }
                 .buttonStyle(KButtonStyle(kind: .primary))
@@ -132,9 +132,9 @@ struct MapZoomControls: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            KIconButton(.zoomIn, title: "Zoom in", size: .small, action: zoomIn)
-            KIconButton(.zoomOut, title: "Zoom out", size: .small, action: zoomOut)
-            KIconButton(.expand, title: "Fit everything", size: .small, action: fit)
+            KIconButton(.zoomIn, title: String(localized: "Zoom in"), size: .small, action: zoomIn)
+            KIconButton(.zoomOut, title: String(localized: "Zoom out"), size: .small, action: zoomOut)
+            KIconButton(.expand, title: String(localized: "Fit everything"), size: .small, action: fit)
         }
         .padding(3)
         .mapChrome(radius: KRadius.row)
@@ -377,17 +377,17 @@ struct GraphBar: View {
         HStack(spacing: KSpace.x2) {
             viewsMenu
             filterButton
-            KButton("Projects", icon: .folder, kind: showsProjects ? .secondary : .ghost, size: .small) {
+            KButton(String(localized: "Projects"), icon: .folder, kind: showsProjects ? .secondary : .ghost, size: .small) {
                 graph.filter = showsProjects ? GraphFilter() : Self.projectsOnly
             }
-            .kTooltip(showsProjects ? "Show every note again" : "Show only projects and how they relate")
+            .kTooltip(showsProjects ? String(localized: "Show every note again") : String(localized: "Show only projects and how they relate"))
             if !graph.filter.isEmpty {
-                KButton("Clear", icon: .close, kind: .ghost, size: .small) { graph.filter = GraphFilter() }
-                    .kTooltip("Show every note again")
+                KButton(String(localized: "Clear"), icon: .close, kind: .ghost, size: .small) { graph.filter = GraphFilter() }
+                    .kTooltip(String(localized: "Show every note again"))
             }
             Spacer(minLength: KSpace.x2)
             if graph.isLoading { KSpinner(size: 12) }
-            Text("\(graph.nodes.count.formatted()) notes  \(graph.edges.count.formatted()) links")
+            Text(verbatim: String(localized: "\(graph.nodes.count) notes") + "  " + String(localized: "\(graph.edges.count) links"))
                 .kLineStyle(10)
                 .foregroundStyle(theme.muted)
                 .monospacedDigit()
@@ -406,20 +406,20 @@ struct GraphBar: View {
         KMenuButton(style: .secondary, entries: viewEntries) {
             HStack(spacing: 6) {
                 KIcon(.grid, size: .xs)
-                Text(graph.currentView?.name ?? "Whole space")
+                Text(graph.currentView?.name ?? String(localized: "Whole space"))
                 KIcon(.down, size: .xs, color: theme.muted)
             }
         }
         .fixedSize()
-        .kTooltip("Saved graph views")
+        .kTooltip(String(localized: "Saved graph views"))
     }
 
     private func viewEntries() -> [KMenuEntry] {
         var entries: [KMenuEntry] = [
-            .action("Whole space", icon: .map, isChecked: graph.currentView == nil) { Task { await graph.select(nil) } }
+            .action(String(localized: "Whole space"), icon: .map, isChecked: graph.currentView == nil) { Task { await graph.select(nil) } }
         ]
         if !graph.views.isEmpty {
-            entries.append(.section("Saved views"))
+            entries.append(.section(String(localized: "Saved views")))
             for view in graph.views {
                 entries.append(.action(view.name, icon: .grid, isChecked: graph.currentView?.id == view.id) {
                     Task { await graph.select(view) }
@@ -427,19 +427,19 @@ struct GraphBar: View {
             }
         }
         entries.append(.divider)
-        entries.append(.action("Save as new view", icon: .add) {
+        entries.append(.action(String(localized: "Save as new view"), icon: .add) {
             viewName = ""
             naming = .new
         })
         if let current = graph.currentView {
-            entries.append(.action("Save filter to \u{201C}\(current.name)\u{201D}", icon: .save, isEnabled: graph.hasUnsavedFilter) {
+            entries.append(.action(String(localized: "Save filter to \u{201C}\(current.name)\u{201D}"), icon: .save, isEnabled: graph.hasUnsavedFilter) {
                 Task { await graph.updateCurrentView() }
             })
-            entries.append(.action("Rename \u{201C}\(current.name)\u{201D}", icon: .edit) {
+            entries.append(.action(String(localized: "Rename \u{201C}\(current.name)\u{201D}"), icon: .edit) {
                 viewName = current.name
                 naming = .rename
             })
-            entries.append(.action("Delete \u{201C}\(current.name)\u{201D}", icon: .delete, isDestructive: true) {
+            entries.append(.action(String(localized: "Delete \u{201C}\(current.name)\u{201D}"), icon: .delete, isDestructive: true) {
                 Task { await graph.delete(current) }
             })
         }
@@ -462,7 +462,7 @@ struct GraphBar: View {
         }
         .buttonStyle(KButtonStyle(kind: .secondary, size: .small))
         .fixedSize()
-        .kTooltip("Show only some kinds, tags, people, agents, dates or links")
+        .kTooltip(String(localized: "Show only some kinds, tags, people, agents, dates or links"))
         .kPopover(isPresented: $isFiltering) {
             GraphFilterPanel(graph: graph)
         }
@@ -474,22 +474,22 @@ struct GraphFilterPanel: View {
     @Bindable var graph: GraphModel
     @Environment(\.kTheme) private var theme
 
-    private static let periods: [(days: Int?, title: String)] = [(nil, "Any time"), (1, "Today"), (7, "7 days"), (30, "30 days"), (365, "Year")]
+    private static let periods: [(days: Int?, title: String)] = [(nil, String(localized: "Any time")), (1, String(localized: "Today")), (7, String(localized: "7 days")), (30, String(localized: "30 days")), (365, String(localized: "Year"))]
 
     var body: some View {
         let rows = graph.facets.kinds.count + graph.linkKinds.count + graph.facets.tags.count + graph.facets.actors.count
         KScrollView {
             VStack(alignment: .leading, spacing: KSpace.x4) {
-                section("Kinds") {
+                section(String(localized: "Kinds")) {
                     ForEach(graph.facets.kinds, id: \.self) { kind in
-                        check(kind.capitalized, on: graph.isOn(kind, in: \.nodeKinds)) {
+                        check(NodeKind.title(kind), on: graph.isOn(kind, in: \.nodeKinds)) {
                             graph.toggle(kind, in: \.nodeKinds)
                         } leading: {
                             NodeGlyphView(kind: kind)
                         }
                     }
                 }
-                section("Links") {
+                section(String(localized: "Links")) {
                     ForEach(graph.linkKinds) { kind in
                         check(kind.label, on: graph.isOn(kind.kind, in: \.linkKinds)) {
                             graph.toggle(kind.kind, in: \.linkKinds)
@@ -501,24 +501,24 @@ struct GraphFilterPanel: View {
                     }
                 }
                 if !graph.facets.tags.isEmpty {
-                    section("Tags") {
+                    section(String(localized: "Tags")) {
                         ForEach(graph.facets.tags, id: \.self) { tag in
                             check(tag, on: graph.isOn(tag, in: \.tags)) { graph.toggle(tag, in: \.tags) } leading: { EmptyView() }
                         }
                     }
                 }
                 if !graph.facets.actors.isEmpty {
-                    section("People and agents") {
+                    section(String(localized: "People and agents")) {
                         ForEach(graph.facets.actors, id: \.self) { actor in
                             check(actor, on: graph.isOn(actor, in: \.actors)) { graph.toggle(actor, in: \.actors) } leading: { EmptyView() }
                         }
                     }
                 }
-                section("Changed") {
+                section(String(localized: "Changed")) {
                     periods
                 }
                 Rectangle().fill(theme.line).frame(height: 1)
-                KButton("Clear filters", icon: .close, kind: .ghost, size: .small) { graph.filter = GraphFilter() }
+                KButton(String(localized: "Clear filters"), icon: .close, kind: .ghost, size: .small) { graph.filter = GraphFilter() }
                     .disabled(graph.filter.isEmpty)
             }
             .padding(KSpace.x1)
@@ -614,11 +614,11 @@ struct GraphFinder: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x1) {
-            KSearchField(placeholder: "Find a note", text: $graph.searchText, size: .small, focus: $focused) {
+            KSearchField(placeholder: String(localized: "Find a note"), text: $graph.searchText, size: .small, focus: $focused) {
                 graph.focusFirstMatch()
             }
             .frame(width: 240)
-            .kTooltip(focused ? nil : "Type to find a note on the graph; Return centres it")
+            .kTooltip(focused ? nil : String(localized: "Type to find a note on the graph; Return centres it"))
             if focused, !graph.matches.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(graph.matches) { node in
@@ -646,11 +646,11 @@ struct GraphLegend: View {
         let kinds = graph.facets.kinds.filter { kind in graph.nodes.contains { $0.kind == kind } }
         if !kinds.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                KSectionLabel("Legend").padding(.bottom, 2)
+                KSectionLabel(String(localized: "Legend")).padding(.bottom, 2)
                 ForEach(kinds, id: \.self) { kind in
                     HStack(spacing: KSpace.x2) {
                         NodeGlyphView(kind: kind)
-                        Text(kind.capitalized)
+                        Text(NodeKind.title(kind))
                     }
                 }
                 HStack(spacing: KSpace.x2) {
@@ -690,8 +690,9 @@ private struct AgentReadingLine: View {
     }
 
     private var description: String {
-        guard !reading.titles.isEmpty else { return "is reading" }
+        guard !reading.titles.isEmpty else { return String(localized: "is reading") }
         let more = reading.count - reading.titles.count
-        return "is reading " + reading.titles.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
+        let titles = reading.titles.joined(separator: ", ")
+        return more > 0 ? String(localized: "is reading \(titles) and \(more) more") : String(localized: "is reading \(titles)")
     }
 }

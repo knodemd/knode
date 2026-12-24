@@ -138,7 +138,7 @@ struct KTextField: View {
 
 /// A search field: the search icon, a clear button once there is text, and a key hint before.
 struct KSearchField: View {
-    var placeholder = "Search"
+    var placeholder = String(localized: "Search")
     @Binding var text: String
     var hint: [KKey] = []
     var size: KControlSize = .regular
@@ -316,11 +316,11 @@ enum KKey: Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .command: "Command"
-        case .shift: "Shift"
-        case .option: "Option"
-        case .control: "Control"
-        case .return: "Return"
+        case .command: String(localized: "Command")
+        case .shift: String(localized: "Shift")
+        case .option: String(localized: "Option")
+        case .control: String(localized: "Control")
+        case .return: String(localized: "Return")
         case .escape: "Esc"
         case .char(let c): c.uppercased()
         }

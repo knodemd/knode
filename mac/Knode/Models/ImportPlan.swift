@@ -33,6 +33,11 @@ struct ImportPlan: Codable, Equatable {
     var documents: [ImportDocument] = []
     var files: [ImportSourceFile] = []
     var warnings: [String] = []
+    /// The warnings with keys, from a core that has them.
+    var notices: [CoreNotice]?
+
+    /// The warnings in the app's language.
+    var warningTexts: [String] { notices.map { $0.map(\.text) } ?? warnings }
 
     /// The folders the plan reads.
     var folders: [URL] {
@@ -87,13 +92,13 @@ struct ProjectDestination: Decodable, Equatable, Identifiable {
 
     /// Where its conversations go, in a sentence.
     var text: String {
-        let names = mapped.map { "\u{201C}\($0.spaceName)\u{201D}" }.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        let names = mapped.map { String(localized: "\u{201C}\($0.spaceName)\u{201D}") }.formatted(.list(type: .and))
         switch mapped.count {
-        case 0: return "Not a project folder of any space."
+        case 0: return String(localized: "Not a project folder of any space.")
         case 1 where !(mapped[0].capture && mapped[0].spaceCapture ?? true):
-            return "Already in \(names) through \(mapped[0].path), with capture off."
-        case 1: return "Already in \(names) through \(mapped[0].path). New conversations keep going there."
-        default: return "Already in \(names). New conversations go to each of them where capture is on."
+            return String(localized: "Already in \(names) through \(mapped[0].path), with capture off.")
+        case 1: return String(localized: "Already in \(names) through \(mapped[0].path). New conversations keep going there.")
+        default: return String(localized: "Already in \(names). New conversations go to each of them where capture is on.")
         }
     }
 }
@@ -130,11 +135,14 @@ struct InstructionsPreview: Decodable, Equatable {
     /// What installing does to the file, in a sentence.
     var change: String {
         let name = URL(filePath: file).lastPathComponent
-        if applied { return "Installed in \(name)." + (backup.map { " The file as it was: \(URL(filePath: $0).lastPathComponent)." } ?? "") }
-        if upToDate { return "\(name) already has these instructions." }
-        if !exists { return "Creates \(name) with this text and nothing else." }
+        if applied {
+            guard let backup else { return String(localized: "Installed in \(name).") }
+            return String(localized: "Installed in \(name). The file as it was: \(URL(filePath: backup).lastPathComponent).")
+        }
+        if upToDate { return String(localized: "\(name) already has these instructions.") }
+        if !exists { return String(localized: "Creates \(name) with this text and nothing else.") }
         return current.contains("knode:workflow:start")
-            ? "Replaces the text Knode wrote in \(name) before. The rest of the file stays as it is."
-            : "Adds this text at the end of \(name). The \(current.split(separator: "\n", omittingEmptySubsequences: false).count) lines it has stay as they are."
+            ? String(localized: "Replaces the text Knode wrote in \(name) before. The rest of the file stays as it is.")
+            : String(localized: "Adds this text at the end of \(name). The \(current.split(separator: "\n", omittingEmptySubsequences: false).count) lines it has stay as they are.")
     }
 }

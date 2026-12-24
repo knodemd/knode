@@ -86,10 +86,10 @@ enum StorageText {
     /// Who added files, for people: a source id becomes its name.
     static func actor(_ actor: String) -> String {
         switch actor {
-        case "photos-library": "Photos library"
-        case "voice-memos": "Voice Memos"
-        case "recorder": "Meetings"
-        case "photos": "Photos"
+        case "photos-library": String(localized: "Photos library")
+        case "voice-memos": String(localized: "Voice Memos")
+        case "recorder": String(localized: "Meetings")
+        case "photos": String(localized: "Photos")
         default: actor
         }
     }
@@ -178,7 +178,7 @@ extension RoutingSpaceStore: SpaceStorage {
     private func storage<T: Sendable>(_ space: Space.ID, _ work: (any SpaceStorage) async throws -> T) async throws -> T {
         try await route(space) { store in
             guard let store = store as? any SpaceStorage else {
-                throw SpaceStoreError.unsupported("this space cannot say how much room it takes")
+                throw SpaceStoreError.unsupported(String(localized: "this space cannot say how much room it takes"))
             }
             return try await work(store)
         }

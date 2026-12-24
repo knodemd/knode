@@ -13,9 +13,9 @@ struct TranscriptionSettingsView: View {
 
     var body: some View {
         KSettingsPane {
-            KSettingsSection("Transcription") {
-                KSettingRow(processor.isPaused ? "Paused" : processor.current == nil ? "Nothing to transcribe now" : "Working", detail: workDetail) {
-                    KButton(processor.isPaused ? "Resume" : "Pause", icon: processor.isPaused ? .play : .pause, size: .small) {
+            KSettingsSection(String(localized: "Transcription")) {
+                KSettingRow(processor.isPaused ? String(localized: "Paused") : processor.current == nil ? String(localized: "Nothing to transcribe now") : String(localized: "Working"), detail: workDetail) {
+                    KButton(processor.isPaused ? String(localized: "Resume") : String(localized: "Pause"), icon: processor.isPaused ? .play : .pause, size: .small) {
                         processor.isPaused ? processor.resume() : processor.pause()
                     }
                 }
@@ -26,8 +26,8 @@ struct TranscriptionSettingsView: View {
                 }
             }
 
-            KSettingsSection("Your words") {
-                KExplanation("Names, companies and jargon that come up in your recordings, one a line. Speech recognition listens for them from the next recording on.")
+            KSettingsSection(String(localized: "Your words")) {
+                KExplanation(String(localized: "Names, companies and jargon that come up in your recordings, one a line. Speech recognition listens for them from the next recording on."))
                 TextEditor(text: $words)
                     .font(KFont.ui(13))
                     .foregroundStyle(theme.fg)
@@ -40,11 +40,11 @@ struct TranscriptionSettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous)
                         .strokeBorder(editing ? theme.indigo : theme.line, lineWidth: editing ? 1.5 : 1))
                     .accessibilityLabel("Your words")
-                KExplanation("They stay on this Mac. The first \(Vocabulary.limit) are used.")
+                KExplanation(String(localized: "They stay on this Mac. The first \(Vocabulary.limit) are used."))
             }
 
-            KSettingsSection("More languages") {
-                KSettingRow("\(models.model.name) model", detail: modelDetail) { modelActions }
+            KSettingsSection(String(localized: "More languages")) {
+                KSettingRow(String(localized: "\(models.model.name) model"), detail: modelDetail) { modelActions }
                 if case .downloading(let value) = models.state { KProgress(value: value) }
                 if models.state == .checking { KProgress() }
                 if case .failed(let message) = models.state { KErrorText(message) }
@@ -56,32 +56,32 @@ struct TranscriptionSettingsView: View {
     }
 
     private var workDetail: String {
-        if processor.isPaused { return "Recordings wait. What was under way starts again when you resume." }
+        if processor.isPaused { return String(localized: "Recordings wait. What was under way starts again when you resume.") }
         if let job = processor.current { return RecordingStatusText.job(job) }
-        return "Recordings are transcribed on this Mac, one at a time. Nothing is sent anywhere."
+        return String(localized: "Recordings are transcribed on this Mac, one at a time. Nothing is sent anywhere.")
     }
 
     private var size: String { models.model.size.formatted(.byteCount(style: .file)) }
 
     private var modelDetail: String {
         switch models.state {
-        case .ready: "On this Mac, \(size). Used for languages Apple's speech recognition does not know."
-        case .downloading(let value): "Downloading \(size) from huggingface.co, \(Int(value * 100))%"
-        case .checking: "Checking the download"
-        default: "Apple's speech recognition covers most languages. For the others, such as Basque, Galician or Bulgarian, download this model: \(size), once, from huggingface.co. Your audio never leaves this Mac."
+        case .ready: String(localized: "On this Mac, \(size). Used for languages Apple's speech recognition does not know.")
+        case .downloading(let value): String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%")
+        case .checking: String(localized: "Checking the download")
+        default: String(localized: "Apple's speech recognition covers most languages. For the others, such as Basque, Galician or Bulgarian, download this model: \(size), once, from huggingface.co. Your audio never leaves this Mac.")
         }
     }
 
     @ViewBuilder private var modelActions: some View {
         switch models.state {
         case .ready:
-            KButton("Remove", icon: .delete, kind: .ghost, size: .small) {
+            KButton(String(localized: "Remove"), icon: .delete, kind: .ghost, size: .small) {
                 do { try models.remove(); error = nil } catch { self.error = error.localizedDescription }
             }
         case .downloading, .checking:
-            KButton("Cancel", size: .small) { models.cancel() }
+            KButton(String(localized: "Cancel"), size: .small) { models.cancel() }
         case .missing, .failed:
-            KButton("Download \(size)", icon: .down, size: .small) { models.download() }
+            KButton(String(localized: "Download \(size)"), icon: .down, size: .small) { models.download() }
         }
     }
 }

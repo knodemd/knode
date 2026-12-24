@@ -26,7 +26,7 @@ struct SourceSignInStep: Identifiable, Equatable, Sendable {
     /// back to Knode, or the person cancels.
     var browserURL: URL?
     /// The title of the button that goes on.
-    var continueTitle = "Continue"
+    var continueTitle = String(localized: "Continue")
 
     /// Whether every field that must be filled in has something in it.
     func isComplete(_ values: [String: String]) -> Bool {
@@ -149,25 +149,25 @@ struct ServiceSourceSignIn: SourceSignIn {
             return try await firstStep(source)
         case .codeSent(let via):
             return SourceSignInStep(
-                id: "code", title: "The code", message: via.map { "Enter the code sent to \($0)." } ?? "Enter the code Telegram sent you.",
-                fields: [.init(id: "code", label: "Code", placeholder: "12345", isCode: true)], continueTitle: "Sign in"
+                id: "code", title: String(localized: "The code"), message: via.map { String(localized: "Enter the code sent to \($0).") } ?? String(localized: "Enter the code Telegram sent you."),
+                fields: [.init(id: "code", label: String(localized: "Code"), placeholder: "12345", isCode: true)], continueTitle: String(localized: "Sign in")
             )
         case .passwordNeeded(let hint):
             let mail = Self.style(of: source) == .mail
             let detail: String = switch (mail, hint) {
-            case (true, let hint?): "The app password for \(hint)."
-            case (true, nil): "The app password of the account."
-            case (false, let hint?) where !hint.isEmpty: "This account has a password too. Its hint: \(hint)."
-            default: "This account has a password too."
+            case (true, let hint?): String(localized: "The app password for \(hint).")
+            case (true, nil): String(localized: "The app password of the account.")
+            case (false, let hint?) where !hint.isEmpty: String(localized: "This account has a password too. Its hint: \(hint).")
+            default: String(localized: "This account has a password too.")
             }
             return SourceSignInStep(
-                id: "password", title: mail ? "App password" : "Password", message: detail,
-                fields: [.init(id: "password", label: mail ? "App password" : "Password", isSecret: true)], continueTitle: "Sign in"
+                id: "password", title: mail ? String(localized: "App password") : String(localized: "Password"), message: detail,
+                fields: [.init(id: "password", label: mail ? String(localized: "App password") : String(localized: "Password"), isSecret: true)], continueTitle: String(localized: "Sign in")
             )
         case .openBrowser(let url):
             return SourceSignInStep(
-                id: "browser", title: "Sign in in your browser",
-                message: "Knode opened the sign-in page in your browser. Sign in there and allow Knode to read. This sheet goes on by itself when the browser comes back to Knode.",
+                id: "browser", title: String(localized: "Sign in in your browser"),
+                message: String(localized: "Knode opened the sign-in page in your browser. Sign in there and allow Knode to read. This sheet goes on by itself when the browser comes back to Knode."),
                 browserURL: url
             )
         }
@@ -183,23 +183,23 @@ struct ServiceSourceSignIn: SourceSignIn {
             return try await step(for: state, source: source)
         case .phone:
             return SourceSignInStep(
-                id: "phone", title: "Your phone number",
-                message: "The phone number of your Telegram account, in international format. Telegram sends you a code.",
-                fields: [.init(id: "account", label: "Phone number", placeholder: "+34 600 000 000", isCode: true)]
+                id: "phone", title: String(localized: "Your phone number"),
+                message: String(localized: "The phone number of your Telegram account, in international format. Telegram sends you a code."),
+                fields: [.init(id: "account", label: String(localized: "Phone number"), placeholder: "+34 600 000 000", isCode: true)]
             )
         case .mail:
             return SourceSignInStep(
-                id: "mail", title: "Your mail account",
-                message: "Use an app password, made in your account's security settings, not your usual password. Knode connects over TLS only.",
+                id: "mail", title: String(localized: "Your mail account"),
+                message: String(localized: "Use an app password, made in your account's security settings, not your usual password. Knode connects over TLS only."),
                 fields: [
-                    .init(id: "address", label: "Address", placeholder: "you@example.com"),
-                    .init(id: "server", label: "IMAP server", placeholder: "Not needed for Gmail, iCloud, Outlook, Yahoo or Fastmail", isCode: true, isOptional: true),
-                    .init(id: "password", label: "App password", isSecret: true),
+                    .init(id: "address", label: String(localized: "Address"), placeholder: "you@example.com"),
+                    .init(id: "server", label: String(localized: "IMAP server"), placeholder: String(localized: "Not needed for Gmail, iCloud, Outlook, Yahoo or Fastmail"), isCode: true, isOptional: true),
+                    .init(id: "password", label: String(localized: "App password"), isSecret: true),
                 ],
-                continueTitle: "Sign in"
+                continueTitle: String(localized: "Sign in")
             )
         case .account:
-            return SourceSignInStep(id: "account", title: "Your account", fields: [.init(id: "account", label: "Account")])
+            return SourceSignInStep(id: "account", title: String(localized: "Your account"), fields: [.init(id: "account", label: String(localized: "Account"))])
         }
     }
 }

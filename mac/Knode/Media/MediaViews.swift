@@ -7,7 +7,7 @@ extension MediaImporter {
     /// list and opens the first node. What was left out is said in the app's error message.
     func addToSelectedSpace(_ urls: [URL], model: AppModel) async {
         guard let space = model.selectedSpace, let spaceURL = space.url else {
-            model.errorMessage = "Open a space first to add photos, recordings or videos to it."
+            model.errorMessage = String(localized: "Open a space first to add photos, recordings or videos to it.")
             return
         }
         if let warning = await largeImportWarning(for: urls, in: space.id), await !Self.confirmLargeImport(warning) { return }
@@ -21,7 +21,7 @@ extension MediaImporter {
 extension MediaImporter {
     /// Asks before an import that takes the space past its soft limit.
     static func confirmLargeImport(_ message: String) async -> Bool {
-        await KPrompts.shared.ask("This space would pass its size limit", message, confirm: "Add Anyway", cancel: "Cancel")
+        await KPrompts.shared.ask(String(localized: "This space would pass its size limit"), message, confirm: String(localized: "Add Anyway"), cancel: String(localized: "Cancel"))
     }
 }
 
@@ -29,18 +29,18 @@ extension MediaImporter {
 @MainActor
 enum MediaPanels {
     static func choosePhotos() -> [URL] {
-        choose(title: "Add Photos", types: [.heic, .heif, .jpeg, .png])
+        choose(title: String(localized: "Add Photos"), types: [.heic, .heif, .jpeg, .png])
     }
 
     static func chooseRecordings() -> [URL] {
-        choose(title: "Add Recordings or Videos", types: [.audio, .movie])
+        choose(title: String(localized: "Add Recordings or Videos"), types: [.audio, .movie])
     }
 
     private static func choose(title: String, types: [UTType]) -> [URL] {
         let panel = NSOpenPanel()
         panel.title = title
-        panel.prompt = "Add"
-        panel.message = "The originals are kept unchanged in the space and read on this Mac. Nothing is uploaded."
+        panel.prompt = String(localized: "Add")
+        panel.message = String(localized: "The originals are kept unchanged in the space and read on this Mac. Nothing is uploaded.")
         panel.allowedContentTypes = types
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -107,7 +107,7 @@ struct PhotosMenuSection: View {
     var body: some View {
         if processor.current != nil || !processor.failures.isEmpty {
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                KSectionLabel("Photos")
+                KSectionLabel(String(localized: "Photos"))
                 if let current = processor.current {
                     HStack(spacing: KSpace.x2) {
                         KSpinner()
@@ -139,7 +139,7 @@ private struct PhotoFailureRow: View {
                     Text(failure.message).font(KFont.ui(11)).foregroundStyle(theme.muted).lineLimit(2)
                 }
                 Spacer(minLength: KSpace.x2)
-                KButton("Retry", size: .small) {
+                KButton(String(localized: "Retry"), size: .small) {
                     retrying = true
                     Task {
                         do {

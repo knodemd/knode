@@ -11,7 +11,7 @@ struct KGlyph: Hashable, Sendable {
         self.title = title
     }
 
-    init(_ icon: KnodeIcon) { self.init(rows: icon.rows, title: icon.title) }
+    init(_ icon: KnodeIcon) { self.init(rows: icon.rows, title: CoreText.text("icon.\(icon.rawValue)", fallback: icon.title)) }
 }
 
 /// Icon sizes that keep every cell on whole pixels at 2x: 1.5, 2, 2.5, 3 and 4 points a cell.

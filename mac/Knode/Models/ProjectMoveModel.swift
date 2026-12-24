@@ -87,17 +87,19 @@ final class ProjectMoveModel {
 
     /// What moves, in sentences.
     static func summary(of preview: ProjectMovePreview) -> [String] {
-        func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
-        var lines = ["\(count(preview.projects.count, "project", "projects")) and \(count(preview.notes, "note", "notes")) move with their history (\(count(preview.versions, "version", "versions")))."]
+        let projects = String(localized: "\(preview.projects.count) projects")
+        let notes = String(localized: "\(preview.notes) notes")
+        let versions = String(localized: "\(preview.versions) versions")
+        var lines = [String(localized: "\(projects) and \(notes) move with their history (\(versions)).")]
         if preview.attachments > 0 {
             let size = ByteCountFormatter.string(fromByteCount: preview.attachmentBytes, countStyle: .file)
-            lines.append("\(count(preview.attachments, "attached file goes", "attached files go")) with them (\(size)).")
+            lines.append(String(localized: "\(preview.attachments) attached files go with them (\(size))."))
         }
         if preview.linksKept > 0 {
-            lines.append("\(count(preview.linksKept, "link", "links")) among them \(preview.linksKept == 1 ? "is" : "are") kept.")
+            lines.append(String(localized: "\(preview.linksKept) links among them are kept."))
         }
         for folder in preview.folders {
-            lines.append("Conversations held in \(folder.path) are captured into \(preview.to.name) from then on.")
+            lines.append(String(localized: "Conversations held in \(folder.path) are captured into \(preview.to.name) from then on."))
         }
         return lines
     }

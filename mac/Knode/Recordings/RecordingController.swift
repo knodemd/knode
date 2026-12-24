@@ -159,9 +159,9 @@ final class RecordingController {
         var target: RecordingTarget
     }
 
-    static let notice = "This meeting is being recorded and transcribed on my device by Knode. The audio and the transcript stay on my computer."
-    static let inputChangedNotice = "The microphone changed. The recording goes on with the new one."
-    static let limitReachedNote = "The recording reached the longest a space keeps in one file and was saved. Start a new recording to go on with the meeting."
+    static let notice = String(localized: "This meeting is being recorded and transcribed on my device by Knode. The audio and the transcript stay on my computer.")
+    static let inputChangedNotice = String(localized: "The microphone changed. The recording goes on with the new one.")
+    static let limitReachedNote = String(localized: "The recording reached the longest a space keeps in one file and was saved. Start a new recording to go on with the meeting.")
 
     private(set) var phase: Phase = .idle
     private(set) var isPaused = false
@@ -527,7 +527,7 @@ final class RecordingController {
         switch outcome {
         case .done(let note): phase = .done(note: note)
         case .failed(let message): phase = .failed(message)
-        case .deferred: phase = .done(note: "The recording is saved. Knode will transcribe it when the space can be written again.")
+        case .deferred: phase = .done(note: String(localized: "The recording is saved. Knode will transcribe it when the space can be written again."))
         }
     }
 }
