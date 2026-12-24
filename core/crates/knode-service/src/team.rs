@@ -72,6 +72,26 @@ pub struct NewTeamInvite {
     pub link: String,
     /// The invitation.
     pub invite: TeamInvite,
+    /// How captured conversations stand, which whoever comes in would read.
+    #[serde(default)]
+    pub capture: InviteCapture,
+    /// The connectors that wrote into the space, paused by this first invitation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paused_sources: Vec<String>,
+}
+
+/// How the conversations with agents stand in a space when someone is invited to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InviteCapture {
+    /// None are captured into it on this device.
+    #[default]
+    Off,
+    /// They were, and that has stopped until the person turns capture on again. The ones already
+    /// there will be read by whoever comes in.
+    Stopped,
+    /// They are, because the person turned that on knowing that other people have the space.
+    On,
 }
 
 impl fmt::Debug for NewTeamInvite {

@@ -176,6 +176,19 @@ pub fn capture_enabled(space: &Space) -> knode_format::Result<bool> {
         .is_none_or(|value| value == "on"))
 }
 
+/// Whether what writes by itself may write into the space on this device: the person can change
+/// it and, when other people have it too, they turned capture on here
+/// ([`Space::capture_among_others`]). Joining a space, or sharing one, never sends anyone what
+/// a person does on their computer.
+pub fn takes_by_itself(space: &Space) -> knode_format::Result<bool> {
+    Ok(!space.is_read_only()? && space.capture_among_others()? != Some(false))
+}
+
+/// Whether captured conversations are written to the space now, on this device.
+pub fn captures_now(space: &Space) -> knode_format::Result<bool> {
+    Ok(capture_enabled(space)? && takes_by_itself(space)? && !capture_waits_for_setup(space)?)
+}
+
 /// The receipt onboarding leaves in a space it set up (`knode_vault::onboarding`).
 const ONBOARDING_RECEIPT: &str = "onboarding.json";
 
@@ -224,6 +237,9 @@ pub fn capture_waits_for_setup(space: &Space) -> knode_format::Result<bool> {
 ///
 /// Turning capture on for a space whose capture was off or waiting for setup also records the
 /// time ([`CAPTURE_SINCE`]): capture starts from now, and earlier conversations stay out.
+///
+/// In a space other people have too, capture is off on each device until its person turns it on
+/// this way ([`takes_by_itself`]).
 ///
 /// Turning `photos.location` off also removes where they were taken from every photo of the
 /// space ([`knode_ingest::photos::forget_locations`]); the attached originals are unchanged.
@@ -281,12 +297,13 @@ pub fn set_setting(
             )));
         }
     };
-    let capturing = |space: &Space| -> knode_format::Result<bool> {
-        Ok(capture_enabled(space)? && !capture_waits_for_setup(space)?)
-    };
-    let started = key == setting_keys::CAPTURE_ENABLED && !capturing(space)?;
-    let changed = space.set_setting(key, value, by)?;
-    if started && capture_enabled(space)? {
+    let started = key == setting_keys::CAPTURE_ENABLED && !captures_now(space)?;
+    let mut changed = space.set_setting(key, value, by)?;
+    if started && value == Some("on") {
+        space.allow_capture_among_others()?;
+    }
+    if started && captures_now(space)? {
+        changed = true;
         let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
         space.set_setting(CAPTURE_SINCE, Some(&now), by)?;
     }

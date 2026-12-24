@@ -99,8 +99,8 @@ pub use sync::{
     CarriedSpace, Carrier, SYNC_FILE, SyncOptions, SyncSetUp, SyncState, SyncStatus, SyncedSpace,
 };
 pub use team::{
-    ChangeAuthor, InviteAccepted, InviteLook, NewNoteLink, NewTeamInvite, NoteLink, SyncDevice,
-    Team, TeamInvite, TeamInvited, TeamPerson,
+    ChangeAuthor, InviteAccepted, InviteCapture, InviteLook, NewNoteLink, NewTeamInvite, NoteLink,
+    SyncDevice, Team, TeamInvite, TeamInvited, TeamPerson,
 };
 
 /// The version of this crate.

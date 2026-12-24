@@ -162,12 +162,17 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             }
             client.sync_bring(&space.id, &to)?;
             let mut config = Config::load(paths)?;
-            if config.default_space.is_none() {
-                config.set_default_space(&to);
-            }
+            // Never the default by itself: other people may have it, and what an agent writes
+            // without saying where goes to the default space.
             config.remember_space(&to);
             config.save(paths)?;
             println!("{} is coming to {}.", space.name, to.display());
+            if config.default_space.is_none() {
+                println!(
+                    "You have no default space: `knode spaces default {}` makes it this one.",
+                    to.display()
+                );
+            }
         }
         Action::Spaces => list(&client)?,
         Action::Remove { target } => {
@@ -325,6 +330,22 @@ fn show(status: &SyncStatus) {
             if count > 0 {
                 println!("  {count} {what}");
             }
+        }
+        if space.left_out > 0 {
+            println!(
+                "  {} things do not travel: another program wrote in them something Knode cannot send",
+                space.left_out
+            );
+        }
+        if let Some(reason) = &space.snapshot_refused {
+            println!("  the server keeps no snapshot: {reason}");
+        }
+        for note in &space.kept_notes {
+            println!(
+                "  \"{}\" was erased by someone who had not seen your last changes: they are in a \
+                 new note, {}, only on this device until you change it",
+                note.title, note.id
+            );
         }
         for refused in &space.refused {
             println!("  refused: {refused}");

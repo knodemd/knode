@@ -10,6 +10,11 @@
 //! receives nothing until it is ([`capture_waits_for_setup`]), and a space whose person turned
 //! capture on receives only the conversations started since ([`capture_since`]).
 //!
+//! A space other people have too receives nothing until the person turns capture on for it on this
+//! device, and then only what starts after; each of its folders that others added, or changed so
+//! it takes more, is asked for apart. Until then, and while the person may only read the space, it
+//! is as if its folders were not there: their conversations go to the default space.
+//!
 //! The machine-wide settings come from `config.toml` in the Knode home: `default_space`,
 //! `spaces`, `capture` (on unless `false`) and `capture_exclude`, which leaves projects out
 //! whatever the spaces say. The file and the folders of the spaces are read again from time to
@@ -29,7 +34,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use knode_format::{ChangeOp, Provenance, Space, folder_kinds};
+use knode_format::{ChangeOp, FolderCapture, Provenance, Space, folder_kinds};
 use knode_ingest::{
     Agent, Capture, CaptureError, CaptureReport, Conversation, Destinations, ProjectFilter,
     WatchOptions, Watcher, discover,
@@ -40,7 +45,7 @@ use crate::protocol::ChangeKind;
 use crate::server::State;
 use crate::spaces::{
     capture_enabled, capture_since, capture_waits_for_setup, excluded, link_conversations, nearest,
-    rule_patterns,
+    rule_patterns, takes_by_itself,
 };
 
 /// The folder in the Knode home where capture keeps its state.
@@ -126,6 +131,9 @@ struct Project {
     path: String,
     capture: bool,
     exclude: Vec<String>,
+    /// In a space other people have: when the person turned it on here. What started before goes
+    /// where it would without this folder.
+    since: Option<DateTime<Utc>>,
 }
 
 /// An `agent` folder of a space, read by capture besides the agents' own folders.
@@ -211,7 +219,11 @@ impl Routes {
         // A new space nobody has set up yet gets nothing until it is (#293). Routes are read
         // again at every poll, so capture starts, and catches up, once it is.
         let waits = capture_waits_for_setup(space)?;
-        let capture = capture_enabled(space)? && !waits;
+        let others = space.capture_among_others()?.is_some();
+        // Off in a shared space means not into it, so its folders do not count either.
+        let here = takes_by_itself(space)? && (!others || capture_enabled(space)?);
+        let capture = capture_enabled(space)? && here && !waits;
+        let since = capture_since(space)?;
         let folders = space.folders()?;
         self.spaces.insert(
             id.to_string(),
@@ -219,21 +231,32 @@ impl Routes {
                 path: space.path().to_path_buf(),
                 capture,
                 waits,
-                since: capture_since(space)?,
+                since,
             },
         );
         for folder in folders {
             match folder.kind.as_str() {
-                folder_kinds::PROJECT => self.projects.push(Project {
-                    space: id.to_string(),
-                    exclude: rule_patterns(&folder.rules, "exclude")
-                        .into_iter()
-                        .map(str::to_string)
-                        .collect(),
-                    path: folder.path,
-                    capture: folder.capture,
-                }),
-                folder_kinds::AGENT if folder.capture => {
+                folder_kinds::PROJECT => {
+                    let turned_on = match space.folder_capture(&folder.id)? {
+                        Some(FolderCapture::Unasked) => continue,
+                        Some(FolderCapture::Since(at)) => DateTime::from_timestamp_millis(at.0),
+                        None => None,
+                    };
+                    if folder.capture && !here {
+                        continue;
+                    }
+                    self.projects.push(Project {
+                        space: id.to_string(),
+                        exclude: rule_patterns(&folder.rules, "exclude")
+                            .into_iter()
+                            .map(str::to_string)
+                            .collect(),
+                        path: folder.path,
+                        capture: folder.capture,
+                        since: turned_on.max(since).filter(|_| others && folder.capture),
+                    });
+                }
+                folder_kinds::AGENT if folder.capture && here => {
                     let agent = folder
                         .rules
                         .get("agent")
@@ -311,7 +334,11 @@ impl Routes {
         };
         if let Some(project) = project.filter(|p| p.is_absolute()) {
             let recorded = record_path(project);
-            let nearest = nearest(&self.projects, |p| &p.path, &recorded);
+            let there = self.projects.iter().filter(|p| {
+                p.since
+                    .is_none_or(|since| started.is_some_and(|at| at >= since))
+            });
+            let nearest = nearest(there, |p| &p.path, &recorded);
             if !nearest.is_empty() {
                 let mut spaces: Vec<String> = Vec::new();
                 for folder in nearest {
@@ -384,6 +411,10 @@ impl Destinations for Router {
             .space(&path)
             .map_err(|e| CaptureError::Space(knode_format::Error::Invalid(e.message)))?;
         let mut space = lock(&space);
+        // It may have been shared, or be only for reading, since the routes were read.
+        if !takes_by_itself(&space)? {
+            self.state.reroute(&space);
+        }
         write(&mut space)
     }
 }

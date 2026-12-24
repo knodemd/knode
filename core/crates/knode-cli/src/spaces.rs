@@ -265,10 +265,18 @@ pub fn run(paths: &Paths, action: Option<SpacesAction>, json: bool) -> Result<()
             };
             set_setting(&path, setting_keys::CAPTURE_ENABLED, Some(value), &by)?;
             match state {
-                Switch::On => println!(
-                    "Agent conversations are captured into {} from now on.",
-                    name_of(&path)
-                ),
+                Switch::On => {
+                    println!(
+                        "Agent conversations are captured into {} from now on.",
+                        name_of(&path)
+                    );
+                    if Space::open(&path)?.capture_among_others()?.is_some() {
+                        println!(
+                            "Other people have this space and read them. A project folder someone \
+                             else added is off until you turn it on."
+                        );
+                    }
+                }
                 Switch::Off => println!(
                     "Agent conversations are no longer captured into {}; those of its projects \
                      are stored nowhere.",

@@ -373,6 +373,14 @@ pub struct SyncReport {
     pub team_changed: bool,
     /// How many people accepted an invitation and wait for someone to let them in.
     pub people_waiting: u64,
+    /// The titles of the notes made here, in this round, of what someone had not seen when they
+    /// erased a note for good. They are only on this device until the person changes them.
+    pub kept_notes: Vec<String>,
+    /// Why the carrier did not take a snapshot. The round was good anyway.
+    pub snapshot_refused: Option<String>,
+    /// Things that do not travel, because another program wrote in them something Knode never
+    /// would.
+    pub left_out: u64,
 }
 
 /// Someone in a space, or who waits to be let in.
@@ -410,6 +418,9 @@ pub struct NewTeamInvite {
     pub link: String,
     /// The invitation.
     pub invite: TeamInvite,
+    /// Whether nobody else had the space until now: capture into it has stopped on this device
+    /// until the person turns it on again. Say so.
+    pub first: bool,
 }
 
 /// Where the link of an invitation goes, without asking anyone.
@@ -755,6 +766,7 @@ impl KnodeSync {
         })?;
         Ok(NewTeamInvite {
             link: made.link,
+            first: made.first,
             invite: invite_record(made.invite),
         })
     }
@@ -988,6 +1000,10 @@ impl KnodeSync {
         drop(shown);
         let report = done.map_err(sync_error)?;
         let (role, people_waiting) = standing.map_err(sync_error)?;
+        let mut kept_notes = Vec::new();
+        for id in &report.kept {
+            kept_notes.extend(other.get_node(id)?.map(|n| n.title));
+        }
         let mut refused: Vec<String> = report.refused.into_iter().map(|r| r.reason).collect();
         refused.extend(report.files_refused.into_iter().map(|(_, reason)| reason));
         Ok(SyncReport {
@@ -1003,6 +1019,9 @@ impl KnodeSync {
             kept_here: report.kept_here,
             team_changed: report.team_changed,
             people_waiting,
+            kept_notes,
+            snapshot_refused: report.snapshot_refused,
+            left_out: report.left_out,
         })
     }
 

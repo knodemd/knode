@@ -28,10 +28,11 @@ use serde::{Deserialize, Serialize};
 use crate::keys::{KeyStore, write_private};
 use crate::protocol::{RpcError, codes};
 use crate::server::{State, last_change, lock_ignoring_poison};
-use crate::spaces::SpaceEventKind;
+use crate::sources::pause_all;
+use crate::spaces::{SpaceEventKind, captures_now};
 use crate::team::{
-    ChangeAuthor, InviteAccepted, InviteLook, NewNoteLink, NewTeamInvite, NoteLink, SyncDevice,
-    Team, TeamInvite, TeamPerson,
+    ChangeAuthor, InviteAccepted, InviteCapture, InviteLook, NewNoteLink, NewTeamInvite, NoteLink,
+    SyncDevice, Team, TeamInvite, TeamPerson,
 };
 
 /// The file in the Knode home that says how this device syncs. It holds no secret.
@@ -47,6 +48,9 @@ const START_OVER: Duration = Duration::from_secs(10 * 60);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 /// How long a change to what syncs waits for a round that a slow carrier holds.
 const TURN_WAIT: Duration = Duration::from_secs(10);
+
+/// How long stopping waits for one.
+const STOP_TURN_WAIT: Duration = Duration::from_millis(500);
 
 /// How Knode Service runs sync.
 #[derive(Clone)]
@@ -181,6 +185,27 @@ pub struct SyncedSpace {
     /// wrong, and files the carrier would not take, with the reason. The first ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+    /// Notes made here of what someone had not seen when they erased a note for good. Nobody else
+    /// gets them until the person changes them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_notes: Vec<KeptNote>,
+    /// Things that do not travel, because another program wrote in them something Knode never
+    /// would, such as a tag with a space.
+    #[serde(default)]
+    pub left_out: u64,
+    /// Why the carrier does not take a snapshot, such as a full disk. Everything is sent and
+    /// received anyway; new devices take longer to start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_refused: Option<String>,
+}
+
+/// A note of [`SyncedSpace::kept_notes`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptNote {
+    /// Its id.
+    pub id: NodeId,
+    /// Its title, that of the note that was erased.
+    pub title: String,
 }
 
 /// How sync is set up on this device: the answer of `sync.status`.
@@ -309,6 +334,9 @@ struct Progress {
     missing: u64,
     missing_files: u64,
     refused: Vec<String>,
+    kept_notes: Vec<KeptNote>,
+    left_out: u64,
+    snapshot_refused: Option<String>,
 }
 
 #[derive(Default)]
@@ -458,6 +486,22 @@ impl SyncRuntime {
         turn.ok_or_else(|| failure("sync is busy with a slow carrier: try again in a moment"))
     }
 
+    /// As [`turn`](Self::turn), for someone who stops syncing: a round that waits for a server that
+    /// does not answer is not waited for. It finds sync off in the space when it goes on, writes
+    /// nothing more and ends; what syncs again takes a whole [`turn`](Self::turn).
+    fn brief_turn(&self) -> Option<MutexGuard<'_, ()>> {
+        let end = Instant::now() + STOP_TURN_WAIT;
+        loop {
+            match self.work.try_lock() {
+                Ok(turn) => return Some(turn),
+                Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+                Err(TryLockError::WouldBlock) if Instant::now() > end => return None,
+                Err(TryLockError::WouldBlock) => self.interrupt.store(true, Ordering::SeqCst),
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn wake(&self, wake: Wake) {
         let _ = lock_ignoring_poison(&self.wake).send(wake);
     }
@@ -585,6 +629,9 @@ impl SyncRuntime {
                     missing: p.missing,
                     missing_files: p.missing_files,
                     refused: p.refused,
+                    kept_notes: p.kept_notes.clone(),
+                    left_out: p.left_out,
+                    snapshot_refused: p.snapshot_refused.clone(),
                 }
             })
             .collect();
@@ -771,6 +818,9 @@ impl SyncRuntime {
                 // What is left of another account, or of a copy of the package.
                 space.disable_sync()?;
                 account.engine()?.set_up(&mut space, &*account.transport)?;
+                if space.capture_among_others()?.is_some() {
+                    pause_all(&mut space)?;
+                }
             }
         }
         self.change_spaces(|spaces| {
@@ -807,7 +857,10 @@ impl SyncRuntime {
             .find(|s| s.id == id)
             .ok_or(TransportError::NotFound)?;
         let name = account.engine()?.look(&remote, &*account.transport)?.name;
-        drop(Space::create_with_id(path, &name, id)?);
+        // One left empty by a try that was cut short is as good as a new one.
+        if !is_left_empty(path, id) {
+            drop(Space::create_with_id(path, &name, id)?);
+        }
         self.add(path).inspect_err(|_| {
             // Made just now, and empty.
             let _ = std::fs::remove_dir_all(path);
@@ -816,7 +869,7 @@ impl SyncRuntime {
 
     /// Stops syncing a space here. Its content stays, here and on the carrier.
     pub(crate) fn remove(&self, path: &Path) -> Result<SyncStatus, RpcError> {
-        let _work = self.turn()?;
+        let _work = self.brief_turn();
         let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let entry = self
             .status()
@@ -835,7 +888,7 @@ impl SyncRuntime {
     /// Stops sync on this device and forgets its secret. Every space keeps its content, here and
     /// on the carrier.
     pub(crate) fn stop(&self) -> Result<(), RpcError> {
-        let _work = self.turn()?;
+        let _work = self.brief_turn();
         let Some(file) = lock_ignoring_poison(&self.inner).file.clone() else {
             return Ok(());
         };
@@ -965,12 +1018,25 @@ impl SyncRuntime {
         expires_in: Option<u64>,
     ) -> Result<NewTeamInvite, RpcError> {
         let role = read_role(role)?;
-        let made = self.on(path, |engine, space, carrier| {
-            engine.invite(space, carrier, role, expires_in)
+        let (made, capture, paused_sources) = self.on(path, |engine, space, carrier| {
+            let before = captures_now(space)?;
+            let made = engine.invite(space, carrier, role, expires_in)?;
+            let capture = match (before, captures_now(space)?) {
+                (_, true) => InviteCapture::On,
+                (true, false) => InviteCapture::Stopped,
+                (false, false) => InviteCapture::Off,
+            };
+            let paused = match made.first {
+                true => pause_all(space)?,
+                false => Vec::new(),
+            };
+            Ok((made, capture, paused))
         })?;
         Ok(NewTeamInvite {
             link: made.link,
             invite: made.invite.into(),
+            capture,
+            paused_sources,
         })
     }
 
@@ -1397,6 +1463,11 @@ fn work(state: &State, runtime: &Arc<SyncRuntime>, woken: &Receiver<Wake>) {
                 return;
             }
             let _work = lock_ignoring_poison(&runtime.work);
+            // Whoever interrupted the last one has had their turn.
+            runtime.interrupt.store(false, Ordering::SeqCst);
+            if runtime.stopping.load(Ordering::SeqCst) {
+                return;
+            }
             // It may have stopped syncing since the list was made.
             if !runtime.status().spaces.iter().any(|s| s.id == entry.id) {
                 continue;
@@ -1470,7 +1541,15 @@ fn one(
     }
     let mark = last_change(&o.space).unwrap_or(0);
     let name = state_name(&entry.path);
+    let alone = o.space.capture_among_others().is_ok_and(|o| o.is_none());
     let done = engine.sync(&mut o.space, &*account.transport);
+    if alone && o.space.capture_among_others().is_ok_and(|o| o.is_some()) {
+        // Someone came in, invited from another device.
+        if let Err(e) = pause_all(&mut o.space) {
+            eprintln!("Knode Service: {}: {e}", entry.path.display());
+        }
+        state.reroute(&o.space);
+    }
     // Even a round that failed may have applied something before.
     announce(state, &entry.path, &o.space, mark, name.as_deref());
     let (to_send, waiting) = o.space.sync_waiting().unwrap_or_default();
@@ -1501,6 +1580,12 @@ fn one(
                     .filter(|p| p.standing == Standing::Waiting)
                     .count() as u64
             });
+            let snapshot_waits = Engine::has_snapshot_refused(&o.space).unwrap_or(false);
+            let kept_notes = o.space.sync_kept().unwrap_or_default();
+            let kept_notes = kept_notes
+                .into_iter()
+                .map(|(id, title)| KeptNote { id, title })
+                .collect();
             runtime.progress(id, |p| {
                 p.error = None;
                 p.error_kind = None;
@@ -1512,6 +1597,12 @@ fn one(
                 p.waiting = waiting;
                 p.missing = report.missing;
                 p.missing_files = missing;
+                p.kept_notes = kept_notes;
+                p.left_out = report.left_out;
+                p.snapshot_refused = report.snapshot_refused.or(p.snapshot_refused.take());
+                if !snapshot_waits {
+                    p.snapshot_refused = None;
+                }
                 // A quiet round does not hide what an earlier one refused until it is tried
                 // again.
                 if !refused.is_empty() || report.received > 0 || !still_refused {
@@ -1546,6 +1637,17 @@ fn one(
             });
         }
     }
+}
+
+/// Whether at `path` there is only what [`SyncRuntime::bring`] makes first: a space with that id
+/// and nothing in it.
+fn is_left_empty(path: &Path, id: &str) -> bool {
+    manifest_id(path).as_deref() == Some(id)
+        && Space::open(path).is_ok_and(|space| {
+            space.sync_device().is_ok_and(|d| d.is_none())
+                && space.recent(1).is_ok_and(|n| n.is_empty())
+                && space.changes(1, None).is_ok_and(|c| c.is_empty())
+        })
 }
 
 fn manifest_id(path: &Path) -> Option<String> {

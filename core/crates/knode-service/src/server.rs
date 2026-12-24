@@ -830,7 +830,7 @@ impl State {
     /// Reads the folders and settings of a space again into the routes, after a client
     /// changed them: capture follows the change before the client hears back. Called with the
     /// space locked.
-    fn reroute(&self, space: &Space) {
+    pub(crate) fn reroute(&self, space: &Space) {
         let mut routes = self.routes();
         self.routes_generation.fetch_add(1, Ordering::SeqCst);
         if let Err(e) = routes.replace(space) {

@@ -731,6 +731,10 @@ pub struct SpaceInfo {
     /// until it is, although its `capture.enabled` is not off.
     #[serde(default)]
     pub waits_for_setup: bool,
+    /// Whether other people have the space and capture is off on this device until its person
+    /// turns it on (`space.settings.set`, `capture.enabled` `on`).
+    #[serde(default)]
+    pub capture_asks: bool,
 }
 
 impl SpaceInfo {
@@ -744,6 +748,7 @@ impl SpaceInfo {
             created_at: manifest.created_at.clone(),
             nodes: space.node_count()?,
             waits_for_setup: crate::spaces::capture_waits_for_setup(space)?,
+            capture_asks: space.capture_among_others()? == Some(false),
         })
     }
 }

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Subcommand, ValueEnum};
 use knode_config::Paths;
 use knode_format::{ChangeId, Timestamp};
-use knode_service::{Client, SYNC_FILE, Team, TeamPerson};
+use knode_service::{Client, InviteCapture, SYNC_FILE, Team, TeamPerson};
 
 use crate::{history, service, sign_in, spaces, sync};
 
@@ -199,7 +199,8 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             }
         }
         Action::Invite { target, role, days } => {
-            let made = client.team_invite(find(&target)?, role.name(), Some(days * DAY))?;
+            let made_in = find(&target)?;
+            let made = client.team_invite(&made_in, role.name(), Some(days * DAY))?;
             println!("{}\n", made.link);
             println!(
                 "Send it only to the person you invite: whoever has it comes in as {}, once, until \
@@ -207,6 +208,25 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 role.name(),
                 date(made.invite.expires_at)
             );
+            let space = made_in.display();
+            match made.capture {
+                InviteCapture::Off => {}
+                InviteCapture::Stopped => println!(
+                    "\nYour conversations with agents were being captured into this space. That has \
+                     stopped on this device; those already there will be read by whoever comes in. \
+                     To go on, also with other people: `knode spaces capture {space} on`."
+                ),
+                InviteCapture::On => println!(
+                    "\nYour conversations with agents are captured into this space, and whoever \
+                     comes in reads them. To stop: `knode spaces capture {space} off`."
+                ),
+            }
+            for source in made.paused_sources {
+                println!(
+                    "{source} wrote into this space and is paused. To go on, also with other \
+                     people: `knode --space {space} sources resume {source}`."
+                );
+            }
         }
         Action::Invites { target } => {
             let invites = client.team_invites(find(&target)?)?;
