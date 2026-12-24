@@ -343,7 +343,13 @@ fn roles_removal_leaving_and_passing_it_on() {
         .unwrap();
     assert!(!format!("{made:?}").contains(&made.link));
     let open = laptop.team(|e, s, t| e.invites(s, t)).unwrap();
-    assert_eq!(open, [made.invite]);
+    // The server counts from its own clock, which may be in the next second.
+    assert_eq!(open.len(), 1);
+    assert_eq!(
+        (open[0].id, open[0].role),
+        (made.invite.id, made.invite.role)
+    );
+    assert!((open[0].expires_at - made.invite.expires_at).abs() <= 2);
     let (open, _) = made.link.rsplit_once('.').unwrap();
     assert!(InviteLink::parse(open).is_err());
     let bare = InviteLink::parse(&format!("{open}.{}", "A".repeat(43))).unwrap();
@@ -483,7 +489,8 @@ fn a_server_put_back_from_a_backup_gets_everything_again() {
     let mut desk = grace.device(dir, &server.url(), "Grace", "grace-desk");
     desk.bring(dir, &id);
     settle(&mut [&mut desk, &mut pad, &mut phone, &mut mac, &mut laptop]);
-    assert!(desk.body(&his).is_some());
+    // Ada may have deleted or changed it by chance since.
+    assert_eq!(desk.body(&his), mac.body(&his));
     let space = desk.space.as_mut().unwrap();
     assert!(
         desk.engine
@@ -507,7 +514,7 @@ fn a_server_put_back_from_a_backup_gets_everything_again() {
     let mut last = grace.device(dir, &server.url(), "Grace", "grace-last");
     last.bring(dir, &id);
     settle(&mut [&mut last, &mut mac, &mut laptop]);
-    assert!(last.body(&his).is_some());
+    assert_eq!(last.body(&his), mac.body(&his));
 }
 
 fn on_json(body: &mut Vec<u8>, change: impl FnOnce(&mut Value)) {

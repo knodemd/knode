@@ -95,6 +95,11 @@ const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
 /// The same for someone who can only read: their texts are right already, and nothing was sent.
 const GIVE_NONE: &str = "none";
+/// The same when the server says too soon that it was put back again: the texts take their new names,
+/// as on the other devices, and what was lost is sent later.
+const GIVE_NAMES: &str = "names";
+/// The last time the server was put back for which that was done.
+const NAMED: &str = "named";
 /// How many people were in the space the last time an admin made a snapshot for the new ones.
 const SNAPSHOT_FOR: &str = "snapshot_for";
 /// How long a change of a text is kept while what it builds on does not come, in seconds.
@@ -1393,13 +1398,15 @@ impl Engine {
         trust: &Trust,
         there: &There,
     ) -> Result<()> {
-        let all = space.sync_value(GIVE_BACK)?.as_deref() == Some(GIVE_ALL);
+        let value = space.sync_value(GIVE_BACK)?;
+        let all = value.as_deref() == Some(GIVE_ALL);
         let reads = self.role(&trust.log)? == Role::Reader;
+        let only_names = reads || value.as_deref() == Some(GIVE_NAMES);
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            if reads {
+            if only_names {
                 with.rename_lost_texts(replica, there, bodies)?;
-                return Ok(replica.set_value(GIVE_BACK, Some(GIVE_NONE))?);
+                return Ok(replica.set_value(GIVE_BACK, reads.then_some(GIVE_NONE))?);
             }
             let old = replica.device().to_owned();
             let sent = replica.last_sent()?;
@@ -1500,6 +1507,11 @@ impl Engine {
             // The cursor is of the server as it was.
             space.set_sync_value(WHOLE, None)?;
             space.set_sync_value(MENDED, Some(&today.to_string()))?;
+        } else if restored && space.sync_value(NAMED)?.as_ref() != Some(&now) {
+            if space.sync_value(GIVE_BACK)?.is_none_or(|v| v == GIVE_NONE) {
+                space.set_sync_value(GIVE_BACK, Some(GIVE_NAMES))?;
+            }
+            space.set_sync_value(NAMED, Some(&now))?;
         }
         if !restored || may {
             space.set_sync_value(RESTORED, Some(&now))?;
