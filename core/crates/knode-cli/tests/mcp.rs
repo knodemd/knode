@@ -609,3 +609,33 @@ fn instructions_do_not_connect_an_agent_or_save_through_the_wrong_space() {
     }
     assert_eq!(std::fs::read_to_string(&agents_md).unwrap(), installed);
 }
+
+#[test]
+fn the_space_is_given_by_its_name_or_its_path() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "home"]);
+    let agent = sb.connect_agent();
+    sb.ok(&["init", "Work notes"]);
+    sb.ok(&["agents", "grant", agent, "Work notes", "write"]);
+    let path = sb.space("Work notes");
+    for (n, space) in ["Work notes", "work notes", path.to_str().unwrap()]
+        .into_iter()
+        .enumerate()
+    {
+        let mut client = Client::start(&sb, &["--agent", agent, "--space", space]);
+        client.initialize("2025-06-18");
+        let title = format!("Note {n}");
+        let result = client.call("write_node", json!({ "title": title }));
+        assert_eq!(result["isError"], false, "{space}: {result}");
+        client.finish();
+        let written = knode_format::Space::open(&path).unwrap();
+        assert_eq!(written.find_by_title(&title).unwrap().len(), 1, "{space}");
+    }
+    // The server still starts for a name nobody has, and says so.
+    let mut client = Client::start(&sb, &["--agent", agent, "--space", "nothing"]);
+    client.initialize("2025-06-18");
+    let result = client.call("write_node", json!({ "title": "Lost" }));
+    assert_eq!(result["isError"], true);
+    assert!(text(&result).contains("no space named"), "{result}");
+    client.finish();
+}

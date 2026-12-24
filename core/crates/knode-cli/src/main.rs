@@ -740,7 +740,8 @@ fn agent_key(paths: &Paths, agent: Option<String>) -> Result<String, String> {
 
 fn mcp(paths: &Paths, flag: Option<&Path>, agent: Option<String>) -> Result<()> {
     let mut given = false;
-    let backend = match resolve(paths, flag) {
+    let resolved = named_space(paths, flag).and_then(|flag| resolve(paths, flag.as_deref()));
+    let backend = match resolved {
         Ok(resolved) => {
             // A space given with --space or KNODE_SPACE is where the agent saves, wherever it
             // works; otherwise the folder it works in chooses (decision 0017).
