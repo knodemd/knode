@@ -185,6 +185,17 @@ impl Space {
         self.write_name(name)
     }
 
+    /// Takes what was erased out of where the database still has it: the words of the search index,
+    /// which keeps some of a deleted note, and the journal, which keeps old pages. While another
+    /// program reads the space the journal stays until the last one closes it.
+    pub(crate) fn clear_erased(&self) {
+        let _ = self
+            .conn
+            .execute("INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')", []);
+        let sql = "PRAGMA wal_checkpoint(TRUNCATE)";
+        let _ = self.conn.query_row(sql, [], |_| Ok(()));
+    }
+
     pub(crate) fn write_name(&mut self, name: &str) -> Result<()> {
         let mut manifest = self.manifest.clone();
         manifest.name = name.to_string();
@@ -983,7 +994,7 @@ pub(crate) fn check_name(what: &str, name: &str) -> Result<String> {
 }
 
 /// Checks a property key: `[a-z][a-z0-9_.-]*`, at most 64 characters.
-fn check_property_key(key: &str) -> Result<()> {
+pub(crate) fn check_property_key(key: &str) -> Result<()> {
     let ok = key.len() <= 64
         && key.starts_with(|c: char| c.is_ascii_lowercase())
         && key

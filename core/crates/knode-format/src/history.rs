@@ -267,6 +267,8 @@ impl Space {
         }
         tx.commit()?;
         remove_blob_files(self.path(), &blobs);
+        let _ = std::fs::remove_dir_all(self.loro_dir(id));
+        self.clear_erased();
         read_change(&self.conn, change)?.ok_or(Error::ChangeNotFound(change))
     }
 
@@ -650,6 +652,12 @@ pub(crate) fn purge_in(
     }
     tx.execute("DELETE FROM history WHERE node_id = ?1", [id.to_string()])?;
     forget_deleted_properties(tx, id)?;
+    // The names of its files.
+    tx.execute(
+        "UPDATE changes SET detail = '{}'
+         WHERE subject = ?1 AND substr(action, 1, 11) = 'attachment.'",
+        [id.to_string()],
+    )?;
     tx.execute(
         "DELETE FROM link_history WHERE source_id = ?1 OR target_id = ?1",
         [id.to_string()],

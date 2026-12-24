@@ -14,7 +14,7 @@ use super::erased::is_of_copy;
 use super::state::{
     LINK_SEPARATOR, PURGE, Shown, file_of, has_life, in_state, in_tables, ulid_of, valid,
 };
-use super::wire::{Held, MAX_CLOCK};
+use super::wire::{Held, LAST_CLOCK, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
 use crate::space::DELETED_PROPERTIES;
 use crate::{ChangeId, ChangeOp, Result, actions};
@@ -958,7 +958,7 @@ impl Replica<'_> {
         let mut docs = self.left_docs(id)?;
         if let Some(first) = docs.first_mut() {
             if let Some((whole, _)) = bodies.edit(Some(&first.bytes), body)? {
-                first.edited = edited.max(first.edited + 1).min(MAX_CLOCK);
+                first.edited = edited.max(first.edited + 1).min(LAST_CLOCK);
                 first.bytes = whole;
             }
             return Ok(docs);

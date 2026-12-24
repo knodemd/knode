@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::state::{PURGE, forget_state};
-use super::wire::{Held, MAX_CLOCK};
+use super::wire::{Held, LAST_CLOCK};
 use super::{Bodies, Entity, Replica, Who, account_of, keys, store};
 use crate::discard::Waited;
 use crate::space::{
@@ -111,7 +111,7 @@ pub(crate) fn note_purge(
     let Some(device) = device else { return Ok(()) };
     let clock = (store::number(conn, keys::CLOCK)? + 1)
         .max((now.0.max(0) as u64) << 16)
-        .min(MAX_CLOCK);
+        .min(LAST_CLOCK);
     store::set(conn, keys::CLOCK, Some(&clock.to_string()))?;
     conn.execute(
         "INSERT OR IGNORE INTO sync_devices (device) VALUES (?1)",
@@ -269,7 +269,8 @@ impl Replica<'_> {
         self.tx.execute(
             "UPDATE changes SET detail = replace(detail, '\"' || ?1 || '\"', '\"' || ?2 || '\"')
              WHERE id IN (SELECT change_id FROM history WHERE node_id = ?2 AND op = 'delete')
-                 AND json_extract(detail, '$.' || ?3) IS NOT NULL",
+                 AND CASE WHEN json_valid(detail)
+                     THEN json_extract(detail, '$.' || ?3) END IS NOT NULL",
             params![id, copy, DELETED_PROPERTIES],
         )?;
         Ok(())

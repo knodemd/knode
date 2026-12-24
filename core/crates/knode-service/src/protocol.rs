@@ -762,7 +762,8 @@ impl SpaceInfo {
             created_at: manifest.created_at.clone(),
             nodes: space.node_count()?,
             waits_for_setup: crate::spaces::capture_waits_for_setup(space)?,
-            capture_asks: space.capture_among_others()? == Some(false),
+            capture_asks: crate::spaces::capture_enabled(space)?
+                && space.capture_among_others()? == Some(false),
         })
     }
 }

@@ -25,7 +25,8 @@ const MIGRATIONS: &[&str] = &[
 /// The schema version this library writes: the `user_version` of an up to date `knode.db`.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-/// Sets the connection options every `knode.db` connection uses.
+/// Sets the connection options every `knode.db` connection uses. What is deleted is written over
+/// with zeros: a note erased for good is not in the file any more.
 pub(crate) fn configure(conn: &Connection) -> Result<()> {
     conn.busy_timeout(BUSY)?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
@@ -36,6 +37,7 @@ pub(crate) fn configure(conn: &Connection) -> Result<()> {
     }
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
+         PRAGMA secure_delete = ON;
          PRAGMA synchronous = NORMAL;",
     )?;
     // Search by meaning is optional: a space opens whether or not sqlite-vec loads.

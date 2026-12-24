@@ -12,9 +12,12 @@ program that does not sync ignores them: triggers, there only while the space sy
 `sync_dirty` every row it changes. An older version of Knode refuses a space of schema version 6, as with every migration.
 
 Every write has a **clock**: `milliseconds since 1970 << 16 | counter`, never lower than any clock
-the device has seen, and at most the year 2200: a device whose clock is past that does not sync, and
-a clock that reaches it stays there. Ties are broken by the name of the device (1.1),
-and then by the value.
+the device has seen. A device whose time is past the year 2200 does not sync, so only counting on from
+a clock someone else wrote goes past `2200`. Past it, an update waits while any of its clocks is more than
+2^24 above every clock the device knows: no honest one is. So whoever writes the highest clock they can
+leaves room above it for ever. A snapshot (3.4) says nothing of what its author had seen, so one of an editor
+is refused with a clock more than 2^40 past the year 2200, and one of an owner or an admin, more than 2^62.
+Ties are broken by the name of the device (1.1), and then by the value.
 
 | Kind of data | Rule |
 |---|---|
@@ -23,7 +26,7 @@ and then by the value.
 | Attachments | A set of (name, SHA-256). Two files of one name are both kept: the first added has the name, and the other gets ` (<8 digits of its hash>)` before the extension |
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
-| Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
+| Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree. In an update of any other account these fields are ignored (below) |
 | Purge | The field `purged` with the value `true`, never taken back: the node is over on every device (1.3). A purge with any other value is not one. Only owners and admins purge once a space has other people; one in an update or a snapshot of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
@@ -31,6 +34,11 @@ the link goes to the oldest node, by creation date and then by id (without sync,
 were made in).
 
 An undo, a restore or moving a project is new writes, and travels like any other.
+
+A value no table would take is left out by every device: an id that is not one, a name that is empty, too
+long or has a NUL, settings or rules that are not a JSON object, a date outside the years 0 to 9999. If a
+table refuses something all the same, only that thing stays out of the tables, and the rest goes on. The
+details of a change that are not a JSON object count as empty.
 
 ### 1.1 Devices
 
@@ -57,7 +65,10 @@ A purge erases on the device where the person does it, and only there. It says n
 over, so nobody has to work out what its author had seen.
 
 1. On that device the node goes at once: its text, its history, its files, its canvas and its words in the
-   search index. What stays is its id, that it was erased, when and by whom.
+   search index. What stays is its id, that it was erased, when and by whom. `knode.db` is written with
+   `secure_delete` on, and its journal is emptied after a purge, or when the last program that reads the space
+   closes it. A backup, a snapshot of the disk or the free blocks of the disk may still have it, and so may
+   a space from before `secure_delete`.
 2. Every other device moves its own copy, whole, to Recently Deleted: the text as it was on screen, edits
    not sent yet, the history, the files and the canvas. The text of each other document of the node that
    differs goes there too, in a node of its own.
@@ -68,7 +79,11 @@ over, so nobody has to work out what its author had seen.
 4. Restoring a copy makes a node, with the id of the copy, that syncs like any new one. The node that
    was erased never comes back.
 5. If the person of the device wrote any version of the node, they are told once.
-6. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
+6. Who may purge is read where the update was in the log (3.3). An admin becomes an editor in two entries,
+   the first of which makes them a reader and says how far each of their devices got. So every device
+   takes the same purges, also one that comes years later. What an admin erased and could not send before that
+   nobody takes: their device takes the purge back and reads the carrier again, and the note is there too.
+7. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
    one of two branches of the log won, or when sync starts again.
 
 A device that joins never gets the text of a node that was erased by then: before it takes any content it
@@ -109,9 +124,10 @@ another peer. So no two operations have one name.
 
 ### Capture in a space with other people
 
-What arrives by sync never turns capture on. When a space has other people, by bringing it or
+What arrives by sync never turns capture on. Once it is turned off, on any device of the person, each of
+their devices asks again: only its person turns it on there, and then it takes what comes after that. When a space has other people, by bringing it or
 because the first one is invited or comes in, capture is off on each device until its person turns
-it on there, for the space and for each folder. A folder that someone else changes so that it would
+it on there, for the space and for each folder. A folder that is changed anywhere else so that it would
 take more is asked for again. Connectors and other sources belong to one device, and are paused there
 when the first person comes in.
 
@@ -120,7 +136,10 @@ when the first person comes in.
 Each entry of the change log that wrote something that travels goes with it, with its author, its
 session, its date and its versions, and is recorded as such on the other devices. Applying it is
 not a change of theirs: it is not sent again. Changes have a number on each device; the name
-every device knows one by is `<device>:<number there>`. A new device that starts from a snapshot
+every device knows one by is `<device>:<number there>`. In an update that device is one of the account that
+signed it; a change that names another gets a name of its signer. The name of the person in a change is only what
+its author says. A snapshot has no changes, but it does say who wrote each thing last, and nothing proves
+that: ask the person whose account signed the snapshot. A new device that starts from a snapshot
 (3.4) has the content but only the versions made after it.
 
 ## 2. Updates
@@ -130,7 +149,7 @@ An update is version byte `1` and a [postcard](https://postcard.jamesmunns.com) 
 - `devices`: the ids that the rest names by their index.
 - `after`: `(device, seq)` its author had applied. It waits until they are here, and also while a
   text in it builds on edits that are not.
-- `covers`: `(device, seq)` whose content it has whole, in snapshots.
+- `covers`: `(device, seq)` whose content it has whole, in snapshots. Ignored in an update.
 - `groups`: a change of the log (its name, action, subject, author, date) with its operations:
   a value, a member of a set, or Loro changes of a body.
 
@@ -221,6 +240,8 @@ signs everything before the signature.
 - An update or a snapshot is taken if, where its author was in the log, they could write and its
   epoch was the one in use. A position past the end of the log means entries are being kept back:
   the update waits, and the device says so.
+- An owner or an admin becomes an editor in one step of two entries: a reader, with `last`, and then an
+  editor. A device that finds an entry that does it alone takes no purge they say is from before.
 - Taking someone out adds `remove` and `epoch` in one step. If someone left by themselves, the next
   device of an owner or an admin adds the `epoch`.
 - A `remove` of someone who waits, with only a `join`, tells them no. They had no key and wrote nothing, so
@@ -241,6 +262,11 @@ contains, and merging it is the same as applying that. A device that is behind i
 applies it, also when nothing later of that device is left. A new device starts from the snapshots
 there are and goes on from their cursor. Only what is inside the signed bytes is believed. An editor makes no
 snapshot of a state with purges, which nobody would take from them: an owner or an admin does.
+
+A server keeps every update. So what a snapshot of an editor covers is not believed there, unless it is of the
+person's own account: its content is merged, and the updates are read as well. One that leaves something out hides it from nobody.
+A snapshot of an owner or an admin is believed, and so is any after the server was put back from a backup
+(4.1), when it may be the only place left with what was lost.
 
 A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
 another: a new one never covers less. If the carrier does not take a snapshot, the updates go on and it
@@ -379,6 +405,10 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
   each other, so those of one are gone when those of the other come, or if one leaves sync before
   it knows, the devices may stay different and miss what one of the two sent. Each still has its
   own. A copied package, a backup put back and a computer set up from another are always told apart.
+- A snapshot of an owner or an admin with a changed program can leave out content and say that it covers it. A
+  new device then lacks it and does not know. So can one of an editor after the server came back from a backup.
+- A member can send updates that wait for something that never comes. They stop no other update, but the
+  devices say that something is waiting, and make no new snapshot meanwhile.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.
 
@@ -386,11 +416,11 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
 
 - The history inside a Loro document is never trimmed: it would need to know that every device,
   also one that has been away for a year, has seen it.
-- Text that was purged stays, encrypted, in the updates and the snapshot of the carrier until they are
-  dropped, and whoever comes into a space gets every key of it. Knode never shows that text, but a changed
-  client of someone who came in after the purge, or of anyone in the space, can read it for as long as the
-  carrier has it. Hiding it from them takes a carrier that drops the updates a snapshot covers, or keys of
-  before that newcomers do not get.
+- What was purged stays, encrypted, in the updates, the snapshot and the files of the carrier, and whoever comes
+  into a space gets every key of it. A server never drops them by itself. Knode never shows that text, but a
+  changed client of someone who came in after the purge, or of anyone who has the key and the bytes, can read
+  it for as long as the carrier has it. Hiding it from them takes a carrier that drops the updates a snapshot
+  covers, or keys of before that newcomers do not get.
 - A title changed on one device while another writes a new `[[old title]]` leaves that link
   unresolved.
 - Whoever leaves by themselves says their own last numbers.

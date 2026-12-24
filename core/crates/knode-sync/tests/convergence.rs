@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use knode_format::replica::{Replica, Update};
+use knode_format::replica::{Replica, Source, Update};
 use knode_format::{
     FolderSpec, GroupSpec, LinkKindSpec, NewNode, NodeId, NodeUpdate, PositionSpec, Properties,
     Provenance, Space,
@@ -450,7 +450,7 @@ fn deliver(devices: &mut [Device], to: usize) {
                         r.capture(bodies)?.is_empty(),
                         "nothing new was written here"
                     );
-                    assert!(r.apply(&update, bodies)?);
+                    assert!(r.apply(&update, Source::Update(&id), bodies)?);
                     r.set_applied(&id, seq)
                 })
                 .unwrap();
@@ -543,7 +543,7 @@ fn run(seed: u64, count: usize, steps: usize) {
     late.space
         .replicate(|r| -> knode_format::Result<_> {
             assert!(r.capture(bodies)?.is_empty());
-            assert!(r.apply(&snapshot, bodies)?);
+            assert!(r.apply(&snapshot, Source::Snapshot, bodies)?);
             assert!(r.capture(bodies)?.is_empty());
             Ok(())
         })

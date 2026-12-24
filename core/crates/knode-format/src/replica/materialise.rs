@@ -6,20 +6,23 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
 use super::state::{
-    LINK_SEPARATOR, Shown, capture_choice, capture_field, file_of, in_state, in_tables,
+    LINK_SEPARATOR, Shown, capture_choice, capture_field, date, file_of, in_state, in_tables,
     shared_view_settings, value_field,
 };
-use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, store};
-use crate::others::{folder_capture, folder_chosen, folder_unasked, has_others};
+use super::wire::{CLOCK_STEP, Held, MAX_CLOCK};
+use super::{
+    Bodies, Entity, Group, Op, Replica, Source, Update, Who, account_of, is_device, keys, store,
+};
+use crate::others::{ask_again, folder_capture, folder_chosen, folder_unasked, has_others};
 use crate::space::{
-    Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
-    insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
+    Content, DELETED_PROPERTIES, Fields, Write, add_change_with_detail, apply_fields, delete_in,
+    insert_link, insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
     resolve_waiting_links, set_tags,
 };
 use crate::types::ChangeOp;
 use crate::{
     ChangeId, Error, FolderCapture, NodeId, Result, Timestamp, actions, link_kinds, property_keys,
+    setting_keys,
 };
 
 /// The row in `changes` for what is being applied, made when something is first written.
@@ -32,19 +35,49 @@ impl Replica<'_> {
     /// Merges an update of another device and writes the result, with history rows by its
     /// authors. Local changes must have been captured first, in the same transaction. Returns
     /// `false`, and changes nothing, when it builds on changes that are not here.
-    pub fn apply(&mut self, update: &Update, bodies: &mut dyn Bodies) -> Result<bool> {
+    ///
+    /// An update says only what its signer may: the choices about capture of their own account, and
+    /// changes under names of their own devices.
+    pub fn apply(
+        &mut self,
+        update: &Update,
+        source: Source<'_>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         if !self.captured {
             return Err(Error::Invalid(
                 "the changes made here must be captured before others are applied".into(),
             ));
         }
+        let signer = match source {
+            Source::Update(device) => Some(device),
+            Source::Snapshot => None,
+        };
+        // No honest device writes a clock so far past all it had seen, so what it saw is to come.
+        let most = self.clock.saturating_add(CLOCK_STEP).max(MAX_CLOCK);
+        if signer.is_some() && update.newest() > most {
+            return Ok(false);
+        }
+        self.signer = signer.map(str::to_owned);
+        let applied = self.apply_from(update, signer, bodies);
+        self.signer = None;
+        applied
+    }
+
+    fn apply_from(
+        &mut self,
+        update: &Update,
+        signer: Option<&str>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<bool> {
         self.tx.execute_batch("SAVEPOINT apply")?;
         let name = (self.name.clone(), self.renamed.clone());
         let purged = (self.purged_blobs.len(), self.purged_nodes.len());
         self.pending = false;
         for group in &update.groups {
             let mut touched = BTreeSet::new();
-            for op in &group.ops {
+            let may = |op: &&Op| signer.is_none_or(|device| may_say(op, account_of(device)));
+            for op in group.ops.iter().filter(may) {
                 touched.extend(self.merge(op, &update.devices, bodies)?);
             }
             if self.pending {
@@ -55,9 +88,11 @@ impl Replica<'_> {
                 self.purged_nodes.truncate(purged.1);
                 return Ok(false);
             }
-            self.materialise(&touched, Some(group), bodies)?;
+            self.materialise(&touched, Some(&head_from(group, signer)), bodies)?;
         }
-        for (device, seq) in &update.covers {
+        // Only a snapshot has the content of the updates of others.
+        let covers = update.covers.iter().filter(|_| signer.is_none());
+        for (device, seq) in covers {
             if let Some(device) = update.devices.get(*device as usize)
                 && *device != self.device
                 && is_device(device)
@@ -70,7 +105,30 @@ impl Replica<'_> {
         Ok(true)
     }
 
+    /// Writes to the tables what the state has of some things. One the tables do not take stays
+    /// only in the state, and counts as left out.
     pub(super) fn materialise(
+        &mut self,
+        touched: &BTreeSet<(Entity, String)>,
+        group: Option<&Group>,
+        bodies: &mut dyn Bodies,
+    ) -> Result<()> {
+        let all = self.attempt(|r| r.materialise_all(touched, group, bodies))?;
+        if all.is_some() {
+            return Ok(());
+        }
+        for thing in touched {
+            let one = BTreeSet::from([thing.clone()]);
+            let done = self.attempt(|r| r.materialise_all(&one, group, bodies))?;
+            if done.is_none() {
+                let key = format!("{}{}:{}", keys::LEFT_OUT, thing.0.as_str(), thing.1);
+                store::set(&self.tx, &key, Some("1"))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn materialise_all(
         &mut self,
         touched: &BTreeSet<(Entity, String)>,
         group: Option<&Group>,
@@ -224,6 +282,13 @@ impl Replica<'_> {
         let now = Timestamp(at);
         let change = add_change_with_detail(&self.tx, now, prov, action, id, None, "{}")?;
         // Whoever it was, it was not written here now.
+        if let Some(signer) = &self.signer {
+            self.tx.execute(
+                "INSERT OR IGNORE INTO sync_changes (uid, change_id) VALUES (?1, ?2)",
+                params![format!("{signer}:state-{change}"), change],
+            )?;
+            return Ok(Write { prov, now, change });
+        }
         self.tx.execute(
             "INSERT OR IGNORE INTO sync_changes (uid, change_id)
              SELECT d.device || ':state-' || ?2, ?2 FROM sync_fields f
@@ -603,6 +668,11 @@ impl Replica<'_> {
             return Ok(());
         }
         self.change(log)?;
+        // Without a value it is on.
+        let on = |value: &Option<String>| value.as_ref().is_none_or(|v| v == "on");
+        if key == setting_keys::CAPTURE_ENABLED && on(&shown) != on(&now) {
+            ask_again(&self.tx)?;
+        }
         match shown {
             Some(value) => self.tx.execute(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -664,8 +734,13 @@ impl Replica<'_> {
                 |capture: &str| held.is_some_and(|h| h.v == capture_choice(capture, &path, &rules));
             // Off as the person said, whatever the folder takes now.
             let off = held.is_some_and(|h| h.v[0] == "off");
-            // With other people in the space, what arrives never turns it on here.
-            let on = is("on") && (!others || was_on);
+            // With other people in the space, what arrives never turns it on here, nor makes it
+            // take more.
+            let same = || {
+                now.text("rules")
+                    .is_some_and(|now| takes_no_more(&now, &rules))
+            };
+            let on = is("on") && (!others || (was_on && same()));
             let unasked = !on && !off;
             let capture = if on { "on" } else { "off" };
             let known = now.alive
@@ -967,6 +1042,61 @@ impl Replica<'_> {
         }
         Ok(())
     }
+}
+
+/// Whether a folder with the rules `then` takes nothing it did not take with the rules `now`.
+fn takes_no_more(now: &str, then: &str) -> bool {
+    let left_out = |rules: &str| -> Value {
+        let rules: Value = serde_json::from_str(rules).unwrap_or_default();
+        rules["exclude"].clone()
+    };
+    let (now, then) = (left_out(now), left_out(then));
+    now == then
+        || match (now.as_array(), then.as_array()) {
+            (Some(now), Some(then)) => now.iter().all(|pattern| then.contains(pattern)),
+            (None, _) => now.is_null(),
+            _ => false,
+        }
+}
+
+/// Whether an account may say this in an update: what a person wants captured, only they say.
+fn may_say(op: &Op, account: &str) -> bool {
+    match op {
+        Op::Field {
+            entity: Entity::Setting | Entity::Folder,
+            field,
+            ..
+        } => match field.split_once(':') {
+            Some(("v" | "capture", whose)) => whose == account,
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+/// What a change says of itself, as far as it is believed: its name is one of its signer, and its
+/// details are a JSON object. A snapshot has the state and no changes.
+fn head_from(group: &Group, signer: Option<&str>) -> Group {
+    let mut head = group.clone_head();
+    let Some(signer) = signer else {
+        head.action.clear();
+        return head;
+    };
+    let named = head.uid.rsplit_once(':').map(|(device, _)| device);
+    if !named.is_some_and(|d| is_device(d) && account_of(d) == account_of(signer)) {
+        head.uid = format!("{signer}:as-{}", head.uid.replace(':', "-"));
+    }
+    head.at = date(head.at);
+    let mut detail: Value = serde_json::from_str(&head.detail).unwrap_or_default();
+    head.detail = match detail.as_object_mut() {
+        Some(object) => {
+            // Each device keeps these itself when it deletes the node.
+            object.remove(DELETED_PROPERTIES);
+            detail.to_string()
+        }
+        None => "{}".into(),
+    };
+    head
 }
 
 /// The last part of a path as links are compared, without `.md`.

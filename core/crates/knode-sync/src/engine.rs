@@ -16,7 +16,10 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use knode_format::replica::{Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Update, Waiting};
+use knode_format::replica::{
+    ADMIN_SNAPSHOT_CLOCK, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, SNAPSHOT_CLOCK, Source,
+    Update, Waiting,
+};
 use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
 
@@ -85,6 +88,8 @@ const GAVE_UP: &str = "gave_up";
 const SNAPSHOT_DUE: &str = "snapshot_due";
 /// The snapshot of the carrier that was looked at last.
 const SNAPSHOT_SEEN: &str = "snapshot_seen";
+/// See [`Purges`].
+const PURGES: &str = "purges";
 /// When a snapshot the carrier refused is tried again.
 const SNAPSHOT_RETRY: &str = "snapshot_retry";
 const SNAPSHOT_WAIT: i64 = 60 * 60;
@@ -1382,7 +1387,15 @@ impl Engine {
         // What was queued before does not count any more, also when this device was away while
         // the person was out, or could only read, and saw none of it.
         if !reads && (changes || known.1 != now.1) {
+            let mut untaken = Vec::new();
+            if role < Role::Admin {
+                // What was erased and not even noted yet too.
+                self.capture_all(space, trust)?;
+                untaken = self.untaken_purges(space, trust)?;
+            }
+            self.take_back_purges(space, trust, &untaken)?;
             self.send_everything(space)?;
+            self.read_again(space, trust, &untaken)?;
         }
         if changes {
             space.set_read_only(reads)?;
@@ -1395,6 +1408,50 @@ impl Engine {
             space.set_sync_value(ENDED, Some(&ended))?;
         }
         Ok(())
+    }
+
+    /// The notes this person erased for good and that nobody took from them, because by then they
+    /// were not an admin any more.
+    fn untaken_purges(&self, space: &Space, trust: &Trust) -> Result<Vec<String>> {
+        let me = self.person.account_id();
+        let taken = |(device, seq, n): &(String, u64, u64)| {
+            trust.log.counts(&me, device, *seq, *n) && trust.log.purges(&me, *n)
+        };
+        let said = purges(space.sync_value(PURGES)?).into_iter();
+        Ok(said
+            .filter(|(_, places)| !places.iter().any(taken))
+            .map(|(node, _)| node)
+            .collect())
+    }
+
+    /// Those notes come back here too, so every device has the same.
+    fn take_back_purges(&mut self, space: &mut Space, trust: &Trust, of: &[String]) -> Result<()> {
+        if of.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, with, bodies| {
+            with.queue_changes(replica, bodies)?;
+            for node in of {
+                replica.take_back_purge(node)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Reads all there is in the carrier again: what was here of those notes is gone.
+    fn read_again(&mut self, space: &mut Space, trust: &Trust, of: &[String]) -> Result<()> {
+        if of.is_empty() {
+            return Ok(());
+        }
+        self.write(space, trust, |replica, _, _| {
+            let mut said = purges(replica.value(PURGES)?);
+            said.retain(|node, _| !of.contains(node));
+            replica.set_value(PURGES, Some(&json!(said).to_string()))?;
+            replica.forget_applied()?;
+            replica.set_value(CURSOR, None)?;
+            replica.set_value(SNAPSHOT_SEEN, None)?;
+            Ok(())
+        })
     }
 
     /// Whether an earlier round refused an update that was not asked for again since.
@@ -1529,7 +1586,7 @@ impl Engine {
                 let Ok(update) = Update::decode(&payload) else {
                     return Ok(false);
                 };
-                let applied = replica.apply(&update, bodies)?;
+                let applied = replica.apply(&update, Source::Update(&device), bodies)?;
                 if applied {
                     replica.set_value(&key, Some("1"))?;
                 }
@@ -1762,12 +1819,29 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         let id = space.manifest().id.clone();
-        let snapshots = transport.snapshots(&id)?;
+        let mut keeps_all = false;
+        if transport.teams().is_some() {
+            let device = space.sync_device()?.unwrap_or_default();
+            let state = transport.state(&id, id_of(&device))?;
+            keeps_all = state.is_some_and(|state| state.restored_at.is_none());
+        }
+        // A server keeps every update. So nobody has to believe that an editor's snapshot has
+        // them all: what is in it is merged, and the updates are read too.
+        let believed = |snapshot: &SealedSnapshot| {
+            snapshot.account == self.person.account_id()
+                || trust.log.held(&snapshot.account, Role::Admin, trust.at().n)
+                || !keeps_all
+        };
+        let snapshots: Vec<_> = transport
+            .snapshots(&id)?
+            .into_iter()
+            .map(|snapshot| (believed(&snapshot), snapshot))
+            .collect();
         if space.sync_value(CURSOR)?.is_none() {
             self.learn_purges(space, transport, trust, &snapshots)?;
         }
-        for snapshot in snapshots {
-            let Some((cursor, update)) = open_snapshot(&id, &snapshot, trust) else {
+        for (believed, snapshot) in snapshots {
+            let Some((cursor, mut update)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
                     seq: 0,
@@ -1795,7 +1869,7 @@ impl Engine {
                 }
                 Ok(new)
             })?;
-            if let Some(before) = owed(space)? {
+            if let Some(before) = owed(space)?.filter(|_| believed) {
                 let has = |(device, seq): (&String, &u64)| {
                     covers.iter().any(|(d, s)| d == device && s >= seq)
                 };
@@ -1805,18 +1879,33 @@ impl Engine {
                 let owed = json!(owed).to_string();
                 space.set_sync_value(SNAPSHOT_DUE, (!all).then_some(owed.as_str()))?;
             }
+            if !believed {
+                update.covers.clear();
+            }
             // In parts, each whole nodes. The last one says what it covers, so one that is not
             // applied to the end is applied again.
+            let mut whole = true;
             for part in split(update).into_iter().filter(|_| new) {
-                self.write(space, trust, |replica, with, bodies| {
+                whole = self.write(space, trust, |replica, with, bodies| {
                     with.queue_changes(replica, bodies)?;
-                    if !replica.apply(&part, bodies)? {
-                        let what = "a snapshot has only part of a text".to_owned();
-                        return Err(knode_format::Error::Invalid(what).into());
-                    }
-                    Ok(())
+                    Ok(replica.apply(&part, Source::Snapshot, bodies)?)
                 })?;
+                if !whole {
+                    break;
+                }
                 report.changed = true;
+            }
+            if !whole {
+                report.refused.push(Refusal {
+                    device: String::new(),
+                    seq: 0,
+                    reason: "a snapshot has only part of a text".into(),
+                });
+                continue;
+            }
+            if !believed {
+                self.drain(space, trust, Erased::Wait, report)?;
+                continue;
             }
             let ids: Vec<_> = covers
                 .iter()
@@ -1840,12 +1929,12 @@ impl Engine {
         space: &mut Space,
         transport: &dyn Transport,
         trust: &Trust,
-        snapshots: &[SealedSnapshot],
+        snapshots: &[(bool, SealedSnapshot)],
     ) -> Result<()> {
         let id = space.manifest().id.clone();
         let mut found = Vec::new();
         let mut cursor = String::new();
-        for snapshot in snapshots {
+        for (believed, snapshot) in snapshots {
             let Some((at, update)) = open_snapshot(&id, snapshot, trust) else {
                 continue;
             };
@@ -1856,17 +1945,21 @@ impl Engine {
                 })
                 .collect();
             let at = transport.cursor_of(&covers).unwrap_or(at);
-            cursor = transport.join_cursors(&cursor, &at);
-            found.extend(only_purges(update));
+            if *believed {
+                cursor = transport.join_cursors(&cursor, &at);
+            }
+            found.extend(only_purges(update).map(|purges| (None, purges)));
         }
         loop {
             self.go_on()?;
             let page = transport.pull(&id, &cursor, PULL_COUNT)?;
             for update in page.updates.iter().chain(&page.variants) {
+                let device = name_of(&update.account, &update.device);
                 if let Ok(payload) = check(&id, update, trust)
                     && let Ok(update) = Update::decode(&payload)
+                    && let Some(purges) = only_purges(update)
                 {
-                    found.extend(only_purges(update));
+                    found.push((Some(device), purges));
                 }
             }
             if !page.more || page.updates.is_empty() || page.cursor == cursor {
@@ -1879,7 +1972,7 @@ impl Engine {
         }
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            for mut update in found {
+            for (device, mut update) in found {
                 for group in &mut update.groups {
                     let mut unknown = Vec::new();
                     for op in std::mem::take(&mut group.ops) {
@@ -1892,7 +1985,8 @@ impl Engine {
                     group.ops = unknown;
                 }
                 update.groups.retain(|group| !group.ops.is_empty());
-                replica.apply(&update, bodies)?;
+                let source = device.as_deref().map_or(Source::Snapshot, Source::Update);
+                replica.apply(&update, source, bodies)?;
             }
             Ok(())
         })
@@ -2022,9 +2116,9 @@ impl Engine {
         }
         let cursor = cursor.as_str();
         let update = space.sync_snapshot()?;
-        if self.role(&trust.log)? < Role::Admin && has_purges(&update) {
-            // Nobody would take the purges from this person, and would miss them: an owner or an
-            // admin makes it.
+        let admin = self.role(&trust.log)? >= Role::Admin;
+        if !admin && has_purges(&update) || update.newest() > snapshot_clock(admin) {
+            // Nobody would take it whole from this person: an owner or an admin makes it.
             return Ok(true);
         }
         let covers: Vec<(String, u64)> = update
@@ -2101,6 +2195,15 @@ fn lost_branch(space: &Space) -> Result<BTreeSet<String>> {
     Ok(text
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default())
+}
+
+/// The notes this person erased for good, with the device, the number and the place in the log of
+/// each update that said so.
+type Purges = BTreeMap<String, Vec<(String, u64, u64)>>;
+
+fn purges(kept: Option<String>) -> Purges {
+    kept.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
 fn owed(space: &Space) -> Result<Option<BTreeMap<String, u64>>> {
@@ -2234,9 +2337,9 @@ fn check(
     {
         return Err("its author was taken out, or could only read, before it was sent".into());
     }
-    match trust.log.role_at(&update.account, at.n) {
-        Some(Role::Owner | Role::Admin) => Ok(payload.to_vec()),
-        _ => Ok(without_purges(payload)),
+    match trust.log.purges(&update.account, at.n) {
+        true => Ok(payload.to_vec()),
+        false => Ok(without_purges(payload)),
     }
 }
 
@@ -2302,10 +2405,23 @@ fn open_snapshot(
     let cursor = String::from_utf8(cursor.to_vec()).ok()?;
     let mut update = Update::decode(update).ok()?;
     // As in an update, only owners and admins erase for good.
-    if !trust.log.held(&snapshot.account, Role::Admin, at.n) {
+    let admin = trust.log.held(&snapshot.account, Role::Admin, at.n);
+    if !admin {
         drop_purges(&mut update);
     }
+    if update.newest() > snapshot_clock(admin) {
+        return None;
+    }
     Some((cursor, update))
+}
+
+/// The highest clock a snapshot may have. Nothing in it says what its author had seen, so past
+/// this one there is always room for what others write.
+fn snapshot_clock(admin: bool) -> u64 {
+    match admin {
+        true => ADMIN_SNAPSHOT_CLOCK,
+        false => SNAPSHOT_CLOCK,
+    }
 }
 
 /// Whether someone could write in the space where they were in its log, with that key.
@@ -2396,6 +2512,7 @@ impl Work<'_> {
             seq,
             epoch,
         };
+        self.note_purges(replica, update, seq)?;
         let plain = self.trust.at().before(&update.encode()?);
         // Without the key in use it waits here, locked for this person only: under an older key
         // whoever was taken out could read it.
@@ -2410,6 +2527,34 @@ impl Work<'_> {
             ct,
             signature,
         })?;
+        Ok(())
+    }
+
+    /// Keeps in which update, and where in the log, this person erased each note for good.
+    fn note_purges(&self, replica: &mut Replica<'_>, update: &Update, seq: u64) -> Result<()> {
+        let me = self.person.account_id();
+        let ours = |device: &u32| {
+            let name = update.devices.get(*device as usize);
+            name.and_then(|name| name.split_once('.'))
+                .is_some_and(|(account, _)| account == me)
+        };
+        let ops = update.groups.iter().flat_map(|g| &g.ops);
+        let found: Vec<&String> = ops
+            .filter(|op| is_purge(op))
+            .filter_map(|op| match op {
+                Op::Field { id, device, .. } if ours(device) => Some(id),
+                _ => None,
+            })
+            .collect();
+        if found.is_empty() {
+            return Ok(());
+        }
+        let mut all = purges(replica.value(PURGES)?);
+        let place = (id_of(replica.device()).to_owned(), seq, self.trust.at().n);
+        for node in found {
+            all.entry(node.clone()).or_default().push(place.clone());
+        }
+        replica.set_value(PURGES, Some(&json!(all).to_string()))?;
         Ok(())
     }
 
@@ -2667,7 +2812,7 @@ fn drain(
                     continue;
                 }
                 // One that builds on changes that are not here waits, whatever the numbers say.
-                if !ready || !replica.apply(&update, bodies)? {
+                if !ready || !replica.apply(&update, Source::Update(&waiting.device), bodies)? {
                     continue;
                 }
                 *count += 1;

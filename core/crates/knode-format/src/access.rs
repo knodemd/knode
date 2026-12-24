@@ -136,6 +136,9 @@ impl Space {
             )?,
             None => tx.execute("DELETE FROM settings WHERE key = ?1", [key])?,
         };
+        if key == setting_keys::CAPTURE_ENABLED && value.is_some_and(|v| v != "on") {
+            crate::others::ask_again(&tx)?;
+        }
         let detail = serde_json::json!({ "value": value }).to_string();
         add_change_with_detail(&tx, now, prov, actions::SETTINGS_SET, key, None, &detail)?;
         tx.commit()?;
