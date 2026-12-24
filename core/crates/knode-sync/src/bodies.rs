@@ -86,13 +86,53 @@ impl Others {
     }
 }
 
-/// The peer of what a server lost of `peer` from `start` on, in the document `name`: the same with
-/// other last bits, so it is of nobody. Loro puts what was written in one place at the same time in
-/// the order of the peers, and what came later counts positions from there: this one has to be
-/// before and after the same peers as the old one, or later changes would fall on other letters.
-fn lost_peer(name: &str, peer: u64, start: i32) -> u64 {
-    let hash = Sha256::digest(format!("knode-lost-v1\0{name}\0{peer}\0{start}").as_bytes());
-    peer & !0xFFF | u64::from(1 + u16::from_be_bytes([hash[0], hash[1]]) % 4094)
+/// Where the loss of each peer starts that some operations are or build on.
+type Losses = BTreeMap<u64, i32>;
+
+/// Operations of one peer in a row that have the same losses behind them.
+struct Run {
+    start: i32,
+    peer: u64,
+    losses: Losses,
+}
+
+/// The peer of what a server lost of `peer`, or that builds on what it lost, in the document `name`:
+/// the same with other last bits, so it is of nobody. Loro puts what was written in one place at the
+/// same time in the order of the peers, and what came later counts positions from there: this one
+/// has to be before and after the same peers as the old one, or later changes would fall on other
+/// letters.
+///
+/// Operations with one name have to be the same everywhere, with what they build on. So the name
+/// comes from every loss behind them: after another backup, where something else is lost, it is
+/// another one.
+fn lost_peer(name: &str, peer: u64, losses: &Losses, runs: &[Run]) -> u64 {
+    let mut text = format!("knode-lost-v1\0{name}\0{peer}");
+    for (peer, start) in losses {
+        text.push_str(&format!("\0{peer}\0{start}"));
+    }
+    let hash = Sha256::digest(text.as_bytes());
+    let mut last = u64::from(u16::from_be_bytes([hash[0], hash[1]]) % 4094);
+    loop {
+        let new = peer & !0xFFF | (last + 1);
+        // Everybody who has a run has the ones before it.
+        if new != peer && runs.iter().all(|run| run.peer != new) {
+            return new;
+        }
+        last = (last + 1) % 4094;
+    }
+}
+
+/// The name an operation has now.
+fn now(runs: &HashMap<u64, Vec<Run>>, id: ID) -> ID {
+    match run_of(runs, id) {
+        Some(run) => ID::new(run.peer, id.counter - run.start),
+        None => id,
+    }
+}
+
+fn run_of(runs: &HashMap<u64, Vec<Run>>, id: ID) -> Option<&Run> {
+    let runs = runs.get(&id.peer)?;
+    runs.iter().rev().find(|run| run.start <= id.counter)
 }
 
 /// How far each peer goes in some changes or in a document.
@@ -210,23 +250,40 @@ impl LoroBodies {
             false => Doc::new(),
         };
         let has = new.oplog_vv();
-        let starts = |peer: u64| has.get(&peer).copied().unwrap_or(0);
-        let id = |id: ID| match owned.have(id.peer) && id.counter >= starts(id.peer) {
-            true => ID::new(
-                lost_peer(name, id.peer, starts(id.peer)),
-                id.counter - starts(id.peer),
-            ),
-            false => id,
-        };
         let mut lost = old
             .export_json_updates_without_peer_compression(&has, &old.oplog_vv())
             .map_err(invalid)?;
+        // Each one after what it builds on.
+        lost.changes.sort_by_key(|c| (c.lamport, c.id.peer));
+        let mut runs: HashMap<u64, Vec<Run>> = HashMap::new();
+        for change in &lost.changes {
+            let ID { peer, counter } = change.id;
+            let before = runs.get(&peer).and_then(|runs| runs.last());
+            let mut losses = before.map(|run| run.losses.clone()).unwrap_or_default();
+            if owned.have(peer) {
+                let start = has.get(&peer).copied().unwrap_or(0);
+                losses.insert(peer, start);
+            }
+            for run in change.deps.iter().filter_map(|dep| run_of(&runs, *dep)) {
+                losses.extend(run.losses.iter().map(|(peer, start)| (*peer, *start)));
+            }
+            if losses.is_empty() || before.is_some_and(|run| run.losses == losses) {
+                continue;
+            }
+            let runs = runs.entry(peer).or_default();
+            let new = lost_peer(name, peer, &losses, runs);
+            runs.push(Run {
+                start: counter,
+                peer: new,
+                losses,
+            });
+        }
         for change in &mut lost.changes {
             let from = change.id.counter;
-            change.id = id(change.id);
+            change.id = now(&runs, change.id);
             let moved = change.id.counter - from;
             for dep in &mut change.deps {
-                *dep = id(*dep);
+                *dep = now(&runs, *dep);
             }
             for mut op in std::mem::take(&mut change.ops) {
                 op.counter += moved;
@@ -234,29 +291,29 @@ impl LoroBodies {
                     change.ops.push(op);
                     continue;
                 };
-                // One that takes out text of both sides of where the loss starts is two.
-                let (count, start) = (len.abs(), starts(start_id.peer));
-                let first = (start - start_id.counter).clamp(0, count);
-                let cut = owned.have(start_id.peer) && first > 0 && first < count;
-                let after = ID::new(start_id.peer, start_id.counter + first);
-                let parts = match (cut, len > 0) {
-                    (false, _) => vec![(pos, len, start_id)],
-                    (true, true) => vec![(pos, first, start_id), (pos, count - first, after)],
+                // One that takes out text of several runs is as many.
+                let end = start_id.counter + len.abs();
+                let starts = runs.get(&start_id.peer).into_iter().flatten();
+                let starts = starts.map(|run| run.start);
+                let mut cuts = vec![start_id.counter];
+                cuts.extend(starts.filter(|at| (start_id.counter + 1..end).contains(at)));
+                cuts.push(end);
+                let mut parts: Vec<_> = cuts.windows(2).map(|w| (w[0], w[1] - w[0])).collect();
+                if len < 0 {
                     // It goes backwards, from its last character.
-                    (true, false) => vec![
-                        (pos, first - count, after),
-                        (pos - (count - first), -first, start_id),
-                    ],
-                };
-                let mut counter = op.counter;
-                for (pos, len, start_id) in parts {
-                    let start_id = id(start_id);
+                    parts.reverse();
+                }
+                let (mut counter, mut pos) = (op.counter, pos);
+                for (at, count) in parts {
+                    let start_id = now(&runs, ID::new(start_id.peer, at));
+                    let len = if len < 0 { -count } else { count };
                     change.ops.push(JsonOp {
                         content: JsonOpContent::Text(TextOp::Delete { pos, len, start_id }),
                         container: op.container.clone(),
                         counter,
                     });
-                    counter += len.abs();
+                    counter += count;
+                    pos += len.min(0);
                 }
             }
         }

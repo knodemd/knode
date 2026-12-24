@@ -26,7 +26,7 @@ mod common;
 #[path = "common/cloud.rs"]
 mod server;
 use common::dump;
-use server::{Server, program};
+use server::{Proxy, Server, program};
 
 struct Device {
     name: &'static str,
@@ -797,6 +797,7 @@ fn an_editor_erases_nothing_right_after_sync_starts() {
 struct Garden {
     dir: tempfile::TempDir,
     server: Server,
+    proxy: Proxy,
     ada: Somebody,
     grace: Somebody,
     id: String,
@@ -805,11 +806,12 @@ struct Garden {
 fn garden() -> Option<(Garden, [Device; 4])> {
     let program = program()?;
     let dir = tempfile::tempdir().unwrap();
-    let server = Server::start(&program, &dir.path().join("server"));
-    let (ada, grace, devices, id) = two_people(dir.path(), &server.url());
+    let (server, proxy) = Server::behind(&program, &dir.path().join("server"), &[]);
+    let (ada, grace, devices, id) = two_people(dir.path(), &proxy.url());
     let garden = Garden {
         dir,
         server,
+        proxy,
         ada,
         grace,
         id,
@@ -1121,7 +1123,7 @@ fn a_snapshot_with_part_of_a_text_stops_nobody() {
         )
         .unwrap();
     send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     let report = fresh.try_sync().unwrap();
@@ -1190,7 +1192,7 @@ fn a_note_erased_too_late_is_back_on_every_device() {
     settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
     let mut fresh = garden
         .ada
-        .device(garden.dir.path(), &garden.server.url(), "Ada", "ada-new");
+        .device(garden.dir.path(), &garden.proxy.url(), "Ada", "ada-new");
     fresh.bring(garden.dir.path(), &garden.id);
     settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut fresh]);
     for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut fresh] {
@@ -1352,7 +1354,7 @@ fn a_clock_at_the_end_of_time_wins_nothing_for_ever() {
 
     // A new device reads the clocks past it from a snapshot.
     mac.compact();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     fresh.sync();
@@ -1436,7 +1438,7 @@ fn a_note_left_out_of_a_snapshot_still_arrives() {
     }
     drop(conn);
     send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     fresh.sync();
@@ -1447,7 +1449,7 @@ fn a_note_left_out_of_a_snapshot_still_arrives() {
 /// Someone else who may write, with their device.
 fn vera(garden: &Garden, mac: &mut Device) -> (Somebody, Device) {
     let who = Somebody::new();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut device = who.device(dir, &url, "Vera", "vera");
     register("Vera", &device);
     let link = mac.new_invite(Role::Editor, None);
@@ -1654,7 +1656,7 @@ fn what_only_an_editor_has_after_a_restore_reaches_the_rest() {
     laptop.sync();
     // Whatever snapshot is there says nothing to the others.
     laptop.compact();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = vera_.device(dir, &url, "Vera", "vera-new");
     fresh.bring(dir, &garden.id);
     for device in [&mut vera, &mut fresh] {
@@ -1740,7 +1742,7 @@ fn what_nobody_brings_back_is_written_again_once() {
         device.sync();
     }
     settle(&mut [&mut laptop, &mut pad, &mut vera]);
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = vera_.device(dir, &url, "Vera", "vera-new");
     fresh.bring(dir, &garden.id);
     for device in [&mut laptop, &mut pad, &mut vera, &mut fresh] {
@@ -1765,7 +1767,7 @@ fn what_editors_wrote_on_each_other_comes_back_whole() {
     let note = mac.write("Plan", "Start.\n- [ ] Water the plants\n");
     let (_, mut vera) = vera(&garden, &mut mac);
     let zoe = Somebody::new();
-    let (dir, url) = (garden.dir.path().to_owned(), garden.server.url());
+    let (dir, url) = (garden.dir.path().to_owned(), garden.proxy.url());
     let mut reader = zoe.device(&dir, &url, "Zoe", "zoe");
     register("Zoe", &reader);
     let link = mac.new_invite(Role::Reader, None);
@@ -1920,7 +1922,7 @@ fn an_editor_who_says_two_things_stops_no_colleague() {
     }
     // Nor for whoever starts from a snapshot.
     mac.compact();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     fresh.try_sync().unwrap();
@@ -1959,7 +1961,7 @@ fn whoever_comes_in_reads_what_was_there() {
     edit(&mut mac, &note, "hello Start. ADA");
     let two = mac.write("Two", "BY ADA");
     mac.sync();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut device = zoe.device(dir, &url, "Zoe", "zoe");
     register("Zoe", &device);
     let link = mac.new_invite(Role::Editor, None);
@@ -2015,7 +2017,7 @@ fn nobody_writes_under_the_name_of_someone_else() {
     laptop.try_sync().unwrap();
     // An owner still makes snapshots, and a new device starts from one.
     mac.compact();
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     fresh.try_sync().unwrap();
@@ -2065,7 +2067,7 @@ fn an_update_after_nothing_real_stops_nobody() {
         db(&garden.server).query_row(sql, [], |r| r.get(0)).unwrap()
     };
     assert_eq!(made(&garden), 1);
-    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
     let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
     fresh.bring(dir, &garden.id);
     assert_eq!(fresh.try_sync().unwrap().waiting, 3);
@@ -2342,12 +2344,189 @@ fn who_comes_in_after_a_second_restore_reads_everything_once() {
     }
 }
 
+impl Device {
+    /// The program ends while it merges what it just read.
+    fn cut_short(&mut self) {
+        let stop = "CREATE TRIGGER stop BEFORE UPDATE ON sync_docs
+                    BEGIN SELECT RAISE(ABORT, 'power'); END";
+        raw(self).execute_batch(stop).unwrap();
+        let _ = self.try_sync();
+        raw(self).execute_batch("DROP TRIGGER stop").unwrap();
+    }
+
+    /// The server keeps what it is sent, and its answer never comes.
+    fn unanswered(&mut self, proxy: &Proxy) {
+        proxy.lies(|what, status, _| {
+            if what.starts_with("POST") && what.contains("updates") {
+                *status = 502;
+            }
+        });
+        let _ = self.try_sync();
+        proxy.is_honest();
+    }
+
+    fn stop_and_start(&mut self) {
+        let space = self.space.as_mut().unwrap();
+        space.disable_sync().unwrap();
+        self.engine.set_up(space, &self.carrier).unwrap();
+    }
+}
+
+/// Syncs all of them until nothing is left, and says that the note is the same everywhere, also
+/// after everybody writes once more.
+fn ends_the_same(all: &mut [&mut Device], note: &NodeId) -> String {
+    let rounds = |all: &mut [&mut Device], times: usize| {
+        for _ in 0..times {
+            for device in all.iter_mut() {
+                let _ = device.try_sync();
+            }
+        }
+    };
+    rounds(all, 4);
+    let text = all[0].body(note).unwrap();
+    for n in 0..all.len() {
+        let more = all[n].body(note).unwrap() + &format!("more {n}\n");
+        edit(all[n], note, &more);
+        rounds(all, 2);
+    }
+    rounds(all, 3);
+    let last = all[0].body(note).unwrap();
+    for device in all.iter_mut() {
+        assert_eq!(device.sync().waiting, 0, "{}", device.name);
+        assert_eq!(device.body(note).as_ref(), Some(&last), "{}", device.name);
+    }
+    text
+}
+
+/// Vera's program ended with an update read and not applied, and then the server lost it.
+#[test]
+fn what_was_read_before_a_restore_is_there_once() {
+    for vera_first in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let (_, mut vera) = vera(&garden, &mut mac);
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        edit(&mut mac, &note, "Start\nTUESDAY\n");
+        mac.sync();
+        vera.cut_short();
+        assert!(vera.space().sync_waiting().unwrap().1 > 0);
+        garden.server.restore(Some(&backup));
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+        if vera_first {
+            all.reverse();
+        }
+        assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
+    }
+}
+
+/// The same, and whoever wrote it never comes back: Vera has the only copy.
+#[test]
+fn what_only_waited_here_after_a_restore_is_not_lost() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start\n");
+    let (_, mut vera) = vera(&garden, &mut mac);
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start\nTUESDAY\n");
+    mac.sync();
+    vera.cut_short();
+    garden.server.restore(Some(&backup));
+    let mut all = [&mut phone, &mut laptop, &mut pad, &mut vera];
+    assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
+}
+
+/// The server kept what the laptop sent, the answer was lost, and then the server too.
+#[test]
+fn what_was_sent_without_an_answer_before_a_restore_is_there_once() {
+    for laptop_first in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        edit(&mut laptop, &note, "Start\nTUESDAY\n");
+        laptop.unanswered(&garden.proxy);
+        settle(&mut [&mut mac, &mut phone]);
+        assert_eq!(mac.body(&note).as_deref(), Some("Start\nTUESDAY\n"));
+        garden.server.restore(Some(&backup));
+        let mut all = [&mut mac, &mut phone, &mut pad, &mut laptop];
+        if laptop_first {
+            all.reverse();
+        }
+        assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
+    }
+}
+
+/// The laptop stops and starts sync before it sees that the server was put back.
+#[test]
+fn sync_started_again_after_a_restore_repeats_nothing() {
+    for laptop_first in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        edit(&mut mac, &note, "Start\nTUESDAY\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+        garden.server.restore(Some(&backup));
+        laptop.stop_and_start();
+        let mut all = [&mut mac, &mut phone, &mut pad, &mut laptop];
+        if laptop_first {
+            all.reverse();
+        }
+        assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
+    }
+}
+
+/// The server is put back from an old backup and, within the hour, from a newer one that has
+/// everything. What was in both may be there twice, but nothing is missing and nobody waits.
+#[test]
+fn an_old_backup_and_then_a_newer_one_leave_nobody_waiting() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let old = garden.dir.path().join("old");
+    garden.server.backup(&old);
+    edit(&mut mac, &note, "Start\nTUESDAY\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let new = garden.dir.path().join("new");
+    garden.server.backup(&new);
+    garden.server.restore(Some(&new));
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    edit(&mut laptop, &note, "Start\nTUESDAY\nGRACE\n");
+    for backup in [&old, &new] {
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        garden.server.restore(Some(backup));
+        for device in [&mut laptop, &mut mac, &mut phone, &mut pad] {
+            let _ = device.try_sync();
+        }
+    }
+    let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad];
+    an_hour_later(&mut all);
+    let text = ends_the_same(&mut all, &note);
+    assert_eq!(text, "Start\nTUESDAY\nGRACE\n");
+}
+
 /// Five devices of two people write and take out lines, sync or not, and the server is put back
-/// from a backup once, or twice from the same one, soon or an hour later. `KNODE_SYNC_SEEDS`, such
-/// as `1..200`, says which cases.
+/// from a backup once, or twice, soon or an hour later. In the even cases programs also end halfway,
+/// answers are lost, sync is stopped and started, and the second backup may be another one:
+/// then what was in both may be there twice. `KNODE_SYNC_SEEDS`, such as `1..200`, says which cases.
 #[test]
 fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
-    let seeds = std::env::var("KNODE_SYNC_SEEDS").unwrap_or_else(|_| "1..7".into());
+    let seeds = std::env::var("KNODE_SYNC_SEEDS").unwrap_or_else(|_| "1..13".into());
     let (from, to) = seeds.split_once("..").unwrap();
     let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
     for seed in from..to {
@@ -2368,10 +2547,16 @@ fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
         let backup = garden.dir.path().join("backup");
         let (kept, back) = (5 + random(10), 18 + random(10));
         let (again, soon) = (random(3) > 0, random(2) == 0);
+        let rough = seed % 2 == 0;
+        let two = rough && again && random(3) == 0;
+        let other = garden.dir.path().join("other");
         let (mut lines, mut gone) = ([vec![], vec![]], vec![]);
         for step in 0..45 {
             if step == kept {
                 garden.server.backup(&backup);
+            }
+            if two && step == back - 1 {
+                garden.server.backup(&other);
             }
             if step == back || again && step == back + 8 {
                 if step != back {
@@ -2380,9 +2565,16 @@ fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
                         an_hour_later(&mut all.each_mut());
                     }
                 }
-                garden.server.restore(Some(&backup));
+                let from = if two && step != back { &other } else { &backup };
+                garden.server.restore(Some(from));
             }
             let device = &mut all[random(5)];
+            match if rough { random(12) } else { 12 } {
+                0 => device.cut_short(),
+                1 => device.unanswered(&garden.proxy),
+                2 => device.stop_and_start(),
+                _ => {}
+            }
             if random(2) == 0 {
                 let _ = device.try_sync();
                 continue;
@@ -2422,9 +2614,11 @@ fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
         for (n, note) in notes.iter().enumerate() {
             let text = all[0].body(note).unwrap();
             for line in &lines[n] {
-                let times = usize::from(!gone.contains(line));
+                // Two lines are one when the end of the first was taken out meanwhile.
+                let times = usize::from(!gone.iter().any(|gone| gone.contains(line.as_str())));
                 let there = text.matches(line.as_str()).count();
-                assert_eq!(there, times, "seed {seed}: {line} in {text}");
+                let right = if two { there >= times } else { there == times };
+                assert!(right, "seed {seed}: {there} of {line} in {text}");
             }
             for device in &mut all {
                 assert_eq!(device.body(note).as_ref(), Some(&text), "seed {seed}");

@@ -212,6 +212,17 @@ impl Space {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The last update of each device that waits.
+    pub fn sync_waiting_last(&self) -> Result<Vec<(String, u64)>> {
+        waiting_last(&self.conn)
+    }
+
+    /// Whether some notes have a document of when this space synced before, not used yet.
+    pub fn sync_was_on(&self) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM sync_left)";
+        Ok(self.conn.query_row(sql, [], |row| row.get(0))?)
+    }
+
     /// How many updates of each device had a text that builds on changes that are not here.
     pub fn sync_held(&self) -> Result<Vec<(String, u64)>> {
         let mut stmt = self
@@ -522,6 +533,21 @@ impl Replica<'_> {
         Ok(())
     }
 
+    /// The last update of each device that waits.
+    pub fn waiting_last(&self) -> Result<Vec<(String, u64)>> {
+        waiting_last(&self.tx)
+    }
+
+    /// Forgets the waiting updates of a device past `seq`: the carrier lost them, and whoever has
+    /// what they said says it again.
+    pub fn forget_waiting(&mut self, device: &str, seq: u64) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM sync_inbox WHERE device = ?1 AND seq > ?2",
+            params![device, seq as i64],
+        )?;
+        Ok(())
+    }
+
     /// Keeps apart a change of a text that builds on others that are not here.
     pub(super) fn hold(&mut self, signer: &str, op: &Op, devices: &[String]) -> Result<()> {
         if let Op::Body {
@@ -630,4 +656,11 @@ impl Replica<'_> {
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+fn waiting_last(conn: &Connection) -> Result<Vec<(String, u64)>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT device, max(seq) FROM sync_inbox GROUP BY device")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

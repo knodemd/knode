@@ -95,11 +95,6 @@ const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
 /// The same for someone who can only read: their texts are right already, and nothing was sent.
 const GIVE_NONE: &str = "none";
-/// The same when the server says too soon that it was put back again: the texts take their new names,
-/// as on the other devices, and what was lost is sent later.
-const GIVE_NAMES: &str = "names";
-/// The last time the server was put back for which that was done.
-const NAMED: &str = "named";
 /// How many people were in the space the last time an admin made a snapshot for the new ones.
 const SNAPSHOT_FOR: &str = "snapshot_for";
 /// How long a change of a text is kept while what it builds on does not come, in seconds.
@@ -559,7 +554,13 @@ impl Engine {
         self.copies
             .note(&format!("{id}-{device}"), vec![mark.clone()])
             .map_err(knode_format::Error::from)?;
+        let again = space.sync_was_on()?;
         space.enable_sync(&name_of(&self.person.account_id(), &device), founder)?;
+        if again && !founder && transport.teams().is_some() {
+            // The server may have been put back from a backup while the space did not sync here, and
+            // the others wrote again what it lost of the texts this device still has.
+            space.set_sync_value(GIVE_BACK, Some("1"))?;
+        }
         space.set_sync_value(MARK, Some(&mark))?;
         space.set_sync_value(THROUGH, Some(through(transport)))?;
         if trust.log.members().len() > 1 {
@@ -1235,6 +1236,19 @@ impl Engine {
         let holds = transport.teams().is_some() && trust.log.everyone().count() > 1;
         self.bodies.hold(holds);
         self.capture_all(space, &trust)?;
+        if self.early {
+            // Nothing from the server is merged with what is here until this device believes it, and
+            // then it compares both.
+            let queued = space.sync_waiting()?.0;
+            if self.role(&trust.log)? == Role::Reader || !trust.has_key() {
+                report.kept_here = queued;
+            } else {
+                report.lost = report.lost.max(queued);
+            }
+            report.waiting = waiting(space)?;
+            report.missing = 1;
+            return Ok(report);
+        }
         let gives = match space.sync_value(GIVE_BACK)?.as_deref() {
             Some(GIVE_NONE) => self.role(&trust.log)? != Role::Reader,
             value => value.is_some(),
@@ -1318,6 +1332,18 @@ impl Engine {
             }
         }
         if gives {
+            // What came before the server lost it, and this device had not applied yet: maybe nobody
+            // else has it.
+            let past = |(device, seq): (String, u64)| there.last_of(&device) < seq;
+            let past = space.sync_waiting_last()?.into_iter().any(past);
+            let was_on = space.sync_was_on()?;
+            if past || was_on {
+                self.drain(space, &trust, Erased::Last, &mut report)?;
+            }
+            if was_on {
+                // The texts of when it synced before are merged there.
+                self.capture_base(space, &trust)?;
+            }
             self.give_what_was_lost(space, &trust, &there)?;
             self.drain(space, &trust, Erased::Last, &mut report)?;
         }
@@ -1359,18 +1385,7 @@ impl Engine {
             // what is queued would be under a key nobody has.
             self.refresh(space, transport, &mut report)?;
         }
-        if self.early {
-            // What waits has the old names. It goes with all the rest, when this device believes that
-            // the server lost something.
-            let queued = space.sync_waiting()?.0;
-            if self.role(&trust.log)? == Role::Reader || !trust.has_key() {
-                report.kept_here = queued;
-            } else {
-                report.lost = report.lost.max(queued);
-            }
-        } else {
-            self.send(space, transport, &id, &trust, &mut report)?;
-        }
+        self.send(space, transport, &id, &trust, &mut report)?;
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         self.try_held(space, &trust, &mut report)?;
         report.waiting = waiting(space)?;
@@ -1418,26 +1433,29 @@ impl Engine {
         let value = space.sync_value(GIVE_BACK)?;
         let all = value.as_deref() == Some(GIVE_ALL);
         let reads = self.role(&trust.log)? == Role::Reader;
-        let only_names = reads || value.as_deref() == Some(GIVE_NAMES);
         self.write(space, trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
             let old = replica.device().to_owned();
             let sent = replica.last_sent()?;
-            let last = |device: &str| there.last.get(device).copied().unwrap_or(0);
+            let last = |device: &str| there.last_of(device);
             let applied = replica.applied()?;
             let gone = applied
                 .iter()
                 .filter(|(device, seq)| *device != old && last(device) < *seq);
             let gone: Vec<_> = gone.map(|(device, _)| device.clone()).collect();
-            let lost = all || last(&old) < sent || !gone.is_empty();
-            if lost {
-                with.rename_lost_texts(replica, there, bodies)?;
+            // What this device sent without an answer, or while it did not sync, shows only in the
+            // texts.
+            let renamed = with.rename_lost_texts(replica, there, bodies)?;
+            let lost = all || renamed || last(&old) < sent || !gone.is_empty();
+            for (device, _) in replica.waiting_last()? {
+                replica.forget_waiting(&device, last(&device))?;
             }
-            if only_names {
-                return Ok(replica.set_value(GIVE_BACK, reads.then_some(GIVE_NONE))?);
-            }
+            // If the server is put back again from a newer backup, they are read again.
             for device in &gone {
                 replica.lower_applied(device, last(device))?;
+            }
+            if reads {
+                return Ok(replica.set_value(GIVE_BACK, Some(GIVE_NONE))?);
             }
             if lost {
                 with.go_on_as_new_device(replica, Again::Restored, bodies)?;
@@ -1529,11 +1547,6 @@ impl Engine {
             // The cursor is of the server as it was.
             space.set_sync_value(WHOLE, None)?;
             space.set_sync_value(MENDED, Some(&today.to_string()))?;
-        } else if restored && space.sync_value(NAMED)?.as_ref() != Some(&now) {
-            if space.sync_value(GIVE_BACK)?.is_none_or(|v| v == GIVE_NONE) {
-                space.set_sync_value(GIVE_BACK, Some(GIVE_NAMES))?;
-            }
-            space.set_sync_value(NAMED, Some(&now))?;
         }
         if !restored || may {
             space.set_sync_value(RESTORED, Some(&now))?;
@@ -2610,6 +2623,10 @@ struct There {
 }
 
 impl There {
+    fn last_of(&self, device: &str) -> u64 {
+        self.last.get(device).copied().unwrap_or(0)
+    }
+
     fn note(&mut self, trust: &Trust, update: &SealedUpdate, payload: &[u8]) {
         let last = self.last.entry(name_of(&update.account, &update.device));
         let last = last.or_default();
@@ -2864,13 +2881,14 @@ impl Work<'_> {
         Ok(false)
     }
 
-    /// Writes what the server lost of the texts under the names everybody gives it.
+    /// Writes what the server lost of the texts under the names everybody gives it. Returns whether
+    /// it had lost some.
     fn rename_lost_texts(
         &self,
         replica: &mut Replica<'_>,
         there: &There,
         bodies: &mut LoroBodies,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let owned = Others::all(self.trust.log.everyone());
         let state = replica.snapshot()?;
         let mut nodes = BTreeSet::new();
@@ -2895,10 +2913,10 @@ impl Work<'_> {
                 nodes.insert(node.clone());
             }
         }
-        for node in nodes {
-            replica.show_again(&node, bodies)?;
+        for node in &nodes {
+            replica.show_again(node, bodies)?;
         }
-        Ok(())
+        Ok(!nodes.is_empty())
     }
 
     /// Captures what changed here and queues it, sealed, in the same transaction.
