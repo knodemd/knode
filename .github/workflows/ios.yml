@@ -19,6 +19,7 @@ on:
       - "mac/Knode/Media/PhotoReader.swift"
       - "mac/Knode/Markdown/MarkdownBlock.swift"
       - "mac/Knode/Editor/MarkdownSyntax.swift"
+      - "mac/Knode/Editor/TextDiff.swift"
       - "mac/Knode/Recordings/**"
       - ".github/workflows/ios.yml"
   pull_request:

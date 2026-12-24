@@ -40,6 +40,9 @@ final class SyncCenter {
     @ObservationIgnored private var lanes: [SpaceRef.ID: SpaceStore] = [:]
     @ObservationIgnored private var rounds: [SpaceRef.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var again: Set<SpaceRef.ID> = []
+    /// Whether a round left something for iCloud. Not read from the last report: another round may
+    /// have come after, with nothing to send.
+    @ObservationIgnored private var leftForICloud = false
     @ObservationIgnored private var soon: Task<Void, Never>?
     @ObservationIgnored private var listeners: [SyncCarrierInfo.ID: Task<Void, Never>] = [:]
     @ObservationIgnored private var watching: Task<Void, Never>?
@@ -213,7 +216,10 @@ final class SyncCenter {
         let current = library.settings.currentSpace
         let ids = book.spaces.filter { carrier == nil || $0.value.carrier == carrier }.keys
         for id in ids.sorted(by: { ($0 == current ? 0 : 1, $0) < ($1 == current ? 0 : 1, $1) }) { await sync(id) }
-        if throughICloud, ids.contains(where: { (reports[$0]?.sent ?? 0) + (reports[$0]?.filesSent ?? 0) > 0 }) { await mirror?.syncNow() }
+        if throughICloud, leftForICloud {
+            leftForICloud = false
+            await mirror?.syncNow()
+        }
     }
 
     /// One round of a space, or one more after the one that runs.
@@ -257,18 +263,23 @@ final class SyncCenter {
             if problems[entry.carrier]?.isOffline == true { problems[entry.carrier] = nil }
             if library.settings.icons[id] != icon { library.settings.icons[id] = icon }
             if report.changed || report.teamChanged || couldWrite != canWrite(in: id) || !report.keptNotes.isEmpty { didChange?(id) }
-            if carrier(of: id)?.kind == .iCloud { await mirror?.folderChanged() }
+            if carrier(of: id)?.kind == .iCloud {
+                if report.sent + report.filesSent > 0 { leftForICloud = true }
+                await mirror?.folderChanged()
+            }
         } catch {
             guard book.spaces[id] != nil else { return }
             let problem = SyncProblem(error)
             if problem.isOffline { unsent.insert(id) }
             if problem.isOver {
+                // Out of the hands of the server: the copy is the person's to change. Before it is
+                // said, so nobody writes in a space the core still keeps closed.
+                _ = try? await inLane(id) { try client.remove(space: $0) }
+                guard book.spaces[id] != nil else { return }
                 book.spaces[id]?.over = problem.code
                 book.spaces[id]?.role = nil
                 reports[id] = nil
                 noteReadOnly()
-                // Out of the hands of the server: the copy is the person's to change.
-                _ = try? await inLane(id) { try client.remove(space: $0) }
                 didChange?(id)
             } else if problem.isOfCarrier {
                 problems[entry.carrier] = problem

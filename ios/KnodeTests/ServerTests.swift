@@ -35,7 +35,8 @@ struct ServerTests {
         ada.sync.phraseKept()
         let hers = ada.sync.servers[0]
         try await ada.sync.turnOn(id, through: hers)
-        #expect(isUpToDate(ada, id) && ada.sync.role(in: id) == .owner)
+        // The server tells her of her own change too, which may start one more round.
+        await eventually("up to date") { isUpToDate(ada, id) && ada.sync.role(in: id) == .owner }
 
         // Her other device, with the words typed.
         let pad = try await person("Ada", three)
