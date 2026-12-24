@@ -13,11 +13,16 @@ pub enum Agent {
     ClaudeCode,
 }
 impl Agent {
-    fn filename(self) -> &'static str {
+    pub(crate) fn filename(self) -> &'static str {
         match self {
             Self::Codex => "AGENTS.md",
             Self::ClaudeCode => "CLAUDE.md",
         }
+    }
+
+    /// Whether another file in `folder` makes the agent leave this one unread.
+    pub(crate) fn is_overridden(self, folder: &Path) -> bool {
+        matches!(self, Self::Codex) && folder.join("AGENTS.override.md").exists()
     }
 
     /// When the agent reads the file, and what else it reads with it.
@@ -79,7 +84,7 @@ pub fn run(options: Options) -> Result<()> {
     if !project.is_dir() {
         bail!("project must be a directory");
     }
-    let path = project.join(options.agent.filename());
+    let path = file_in(&project, options.agent)?;
     let original = read(&path)?;
     let updated = knode_config::workflow::edit(original.as_deref().unwrap_or(""), options.remove)?;
     if !options.json {
@@ -88,10 +93,7 @@ pub fn run(options: Options) -> Result<()> {
             "This does not connect an agent, change its space or permissions, or enable capture."
         );
     }
-    if !options.remove
-        && matches!(options.agent, Agent::Codex)
-        && project.join("AGENTS.override.md").exists()
-    {
+    if !options.remove && options.agent.is_overridden(&project) {
         bail!(
             "AGENTS.override.md takes precedence here; resolve it before installing AGENTS.md guidance"
         );
@@ -146,7 +148,24 @@ pub fn run(options: Options) -> Result<()> {
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Option<String>> {
+/// The file `agent` reads its instructions from in `project`. When it is a link to another file
+/// of the project, such as `CLAUDE.md` to `AGENTS.md`, that file, so the link stays one. A link
+/// to anywhere else is refused: Knode writes only in the project.
+pub(crate) fn file_in(project: &Path, agent: Agent) -> Result<PathBuf> {
+    let path = project.join(agent.filename());
+    if !fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(path);
+    }
+    let real = path
+        .canonicalize()
+        .with_context(|| format!("{} is a link to nothing", path.display()))?;
+    if !real.starts_with(project.canonicalize()?) {
+        bail!("{} links to a file outside the project", path.display());
+    }
+    Ok(real)
+}
+
+pub(crate) fn read(path: &Path) -> Result<Option<String>> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.file_type().is_file() => {
             bail!("refusing non-regular instruction file {}", path.display())

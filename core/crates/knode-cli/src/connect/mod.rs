@@ -13,6 +13,7 @@
 mod check;
 mod json;
 mod places;
+mod projects;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -24,11 +25,13 @@ use clap::ValueEnum;
 use knode_config::Paths;
 use knode_format::GrantLevel;
 use knode_service::keys::{KeyStore, default_key_store, fingerprint, generate_key};
+use knode_service::{AgentInfo, SpaceGrant};
 use serde_json::Value;
 
 use places::Place;
 
 pub use check::run as check;
+pub use projects::run as check_projects;
 
 /// The name of the MCP server in every agent's settings.
 const SERVER: &str = "knode";
@@ -259,10 +262,10 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    let target = crate::resolve(paths, flag.as_deref().or(kept))
+    let named = crate::resolve(paths, flag.as_deref().or(kept))
         .ok()
-        .map(|r| r.path)
-        .filter(|p| p.exists());
+        .map(|r| r.path);
+    let target = named.clone().filter(|p| p.exists());
     if print {
         println!(
             "Would give {} its own key, kept in {}.",
@@ -271,13 +274,14 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
         );
         if let Some(space) = &target {
             println!(
-                "Would let it read and write {} if it has no access yet.",
+                "Would let it read and write {} if it has no access to any space yet and you \
+                 did not take that one away from it.",
                 space.display()
             );
         }
         println!();
     } else {
-        issue_key(paths, agent, target.as_deref())?;
+        issue_key(paths, agent, named.as_deref())?;
     }
     match agent {
         Agent::ClaudeCode => claude_code(&knode, &args, print),
@@ -299,6 +303,137 @@ pub fn run(paths: &Paths, agent: Agent, print: bool, space: Option<&Path>) -> Re
             Ok(())
         }
     }
+}
+
+/// Whether connecting `agent` lets it read and write `space`: it has access to no space yet, and
+/// the person decided nothing about this one. A space taken away from it stays so, except after
+/// its keys were revoked, which takes every space away: connecting it again starts over.
+fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
+    let space = crate::spaces::canonical(space);
+    agent.is_none_or(|agent| {
+        agent.spaces.iter().all(|g| {
+            g.level.unwrap_or(GrantLevel::None) == GrantLevel::None
+                && (!agent.has_valid_key() || crate::spaces::canonical(&g.space) != space)
+        })
+    })
+}
+
+/// Whether the person took Knode away from this agent: every key it had was revoked, or it was
+/// told that it may see nothing in some space and may see no other. A space that cannot be read
+/// now, such as one on a disk that is not here, may be one that said so. Connecting the agents found
+/// on this machine leaves it so, whichever space is the default now and whatever its settings
+/// say; only connecting it by name starts over.
+fn taken_away(agent: &AgentInfo) -> bool {
+    if !agent.has_valid_key() {
+        return !agent.keys.is_empty();
+    }
+    let sees = |g: &SpaceGrant| g.level.is_some_and(|l| l > GrantLevel::None);
+    !agent.spaces.is_empty() && !agent.spaces.iter().any(sees)
+}
+
+/// Whether an agent whose settings already run Knode is still to be given its first access, such
+/// as one connected before there was a space. One whose key was revoked is not, nor one whose
+/// access cannot be read now: its space may be on a disk that is not here.
+fn waits_for_access(paths: &Paths, agent: Agent, known: &[AgentInfo], flag: Option<&Path>) -> bool {
+    let info = known.iter().find(|a| a.name == agent.name());
+    if info.is_some_and(|i| {
+        !i.has_valid_key() || taken_away(i) || i.spaces.iter().any(|g| g.level.is_none())
+    }) {
+        return false;
+    }
+    let pin = current_pin(agent).map(PathBuf::from);
+    crate::resolve(paths, flag.or(pin.as_deref()))
+        .is_ok_and(|r| r.path.exists() && gains_access(info, &r.path))
+}
+
+/// `knode connect --detected`: connects every agent on this machine whose settings do not run
+/// Knode yet, or that has no access because there was no space when it was connected, one after
+/// another, or `only` one of them. One that fails does not stop the others.
+pub fn run_detected(
+    paths: &Paths,
+    only: Option<Agent>,
+    print: bool,
+    space: Option<&Path>,
+) -> Result<()> {
+    let found: Vec<Agent> = Agent::ALL
+        .into_iter()
+        .filter(|&agent| only.is_none_or(|only| only == agent))
+        .filter(|&agent| agent != Agent::Aider && places::detected(agent))
+        .collect();
+    if found.is_empty() {
+        println!(
+            "No agents found on this machine. `knode connect --list` shows the ones Knode knows."
+        );
+        return Ok(());
+    }
+    // Without knowing what the person took away, nothing is connected.
+    let known = match crate::service::connect().and_then(|c| c.agents()) {
+        Ok(known) => Some(known),
+        Err(_) if print => None,
+        Err(error) => return Err(error).context("cannot read what each agent may do"),
+    };
+    let flag = space.map(crate::absolute).transpose()?;
+    let mut missed = Vec::new();
+    for agent in found {
+        println!("{}", agent.title());
+        let info = known.iter().flatten().find(|a| a.name == agent.name());
+        let connected_before = connected(agent);
+        if info.is_some_and(taken_away)
+            || connected_before
+                && !known
+                    .as_deref()
+                    .is_some_and(|known| waits_for_access(paths, agent, known, flag.as_deref()))
+        {
+            if connected_before {
+                println!("Already connected.");
+            } else {
+                println!("Left as it is.");
+            }
+            if let Some(info) = info {
+                if !info.has_valid_key() {
+                    println!(
+                        "Its key was revoked. `knode connect {}` gives it a new one.",
+                        agent.arg()
+                    );
+                } else if taken_away(info) && info.spaces.iter().any(|g| g.level.is_none()) {
+                    println!(
+                        "What it may do cannot be read: a space it was given is not here now. \
+                         `knode connect {}` connects it.",
+                        agent.arg()
+                    );
+                } else if !info
+                    .spaces
+                    .iter()
+                    .any(|g| g.level.is_some_and(|l| l > GrantLevel::None))
+                {
+                    println!(
+                        "It has no access to any space. `knode agents grant {} <space> write` \
+                         gives it.",
+                        agent.name()
+                    );
+                }
+            }
+            println!();
+            continue;
+        }
+        if let Err(error) = run(paths, agent, print, space) {
+            eprintln!("error: {error:#}");
+            missed.push(agent.arg());
+        } else if !print && !connected(agent) {
+            missed.push(agent.arg());
+        }
+        println!();
+    }
+    if !missed.is_empty() {
+        bail!(
+            "not connected: {}. `knode connect <agent>` tries one again",
+            missed.join(", ")
+        );
+    }
+    if !print {
+        println!("Open a new session of each agent: it reads its settings when it starts.");
+    }
+    Ok(())
 }
 
 /// What to do for Aider, which cannot run MCP servers.
@@ -376,6 +511,17 @@ pub fn list() -> Result<()> {
 /// is on this machine, whether its settings already run Knode as itself, and whether Knode can be
 /// added to it at all (Aider has no MCP client). For the apps: they show and decide nothing else.
 pub fn list_json() -> Result<()> {
+    // Listing starts nothing: when Knode Service is not running, this is not known (`null`).
+    let known = knode_service::Client::connect_default()
+        .and_then(|c| c.agents())
+        .ok();
+    let taken_away = |agent: Agent| {
+        known.as_ref().map(|known| {
+            known
+                .iter()
+                .any(|a| a.name == agent.name() && taken_away(a))
+        })
+    };
     let agents: Vec<Value> = Agent::ALL
         .into_iter()
         .map(|agent| {
@@ -386,6 +532,7 @@ pub fn list_json() -> Result<()> {
                 "detected": places::detected(agent),
                 "connected": connected(agent),
                 "can_connect": agent != Agent::Aider,
+                "taken_away": taken_away(agent),
             })
         })
         .collect();
@@ -476,12 +623,14 @@ pub fn store(paths: &Paths) -> Box<dyn KeyStore> {
 }
 
 /// Makes sure the agent has a valid key in the credential store and in Knode Service, and,
-/// when it has no access to any space, gives it write access to `space`. Prints what it can do.
+/// when it has no access to any space and `space` was not taken away from it, gives it write
+/// access to `space`. Prints what it can do.
 fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
     let client = crate::service::connect().context("Knode Service could not start")?;
     let store = store(paths);
     let name = agent.name();
     let known = client.agents()?.into_iter().find(|a| a.name == name);
+    let gains = space.is_some_and(|space| gains_access(known.as_ref(), space));
     let stored = store
         .get(name)
         .with_context(|| format!("cannot read the key of {name} from {}", store.describe()))?;
@@ -495,36 +644,34 @@ fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
         }
         _ => false,
     };
-    let info = if valid {
-        known.expect("a valid key belongs to a known agent")
-    } else {
+    if !valid {
         let key = generate_key().context("cannot make a key")?;
         store
             .set(name, &key)
             .with_context(|| format!("cannot keep the key of {name} in {}", store.describe()))?;
-        let info = client.add_agent(name, name, &fingerprint(&key), &crate::person())?;
+        client.add_agent(name, name, &fingerprint(&key), &crate::person())?;
         println!(
             "Gave {name} its own key, kept in {}. Its old keys, if any, no longer work.",
             store.describe()
         );
-        info
-    };
-    let has_access = info
-        .spaces
-        .iter()
-        .any(|s| s.level.is_some_and(|l| l > GrantLevel::None));
-    if !has_access {
-        match space {
-            Some(space) => {
+    }
+    match space {
+        Some(space) if space.exists() => {
+            if gains {
                 client.set_grant(name, space, GrantLevel::Write, &crate::person())?;
             }
-            None => {
-                println!(
-                    "There is no space yet, so {name} cannot see anything. Create one with \
-                     `knode init <name>`, then `knode agents grant {name} <space> write`."
-                );
-                return Ok(());
-            }
+        }
+        Some(space) => println!(
+            "{} is not on this machine now, so {name} was not given access to it.",
+            space.display()
+        ),
+        None => {
+            println!(
+                "There is no space yet, so {name} cannot see anything. Create one with \
+                 `knode init <name>`, then run `knode connect {}` again.",
+                agent.arg()
+            );
+            return Ok(());
         }
     }
     let info = client
@@ -533,6 +680,21 @@ fn issue_key(paths: &Paths, agent: Agent, space: Option<&Path>) -> Result<()> {
         .find(|a| a.name == name)
         .context("the agent was not saved")?;
     crate::agents::print_access(&info);
+    if let Some(space) = space.filter(|s| s.exists()) {
+        let real = crate::spaces::canonical(space);
+        let sees = info.spaces.iter().any(|g| {
+            g.level.is_some_and(|l| l > GrantLevel::None)
+                && crate::spaces::canonical(&g.space) == real
+        });
+        if !sees {
+            println!(
+                "Its settings make it use {}, which it may not see, and connecting does not \
+                 change that: `knode agents grant {name} {} write` does.",
+                crate::agents::space_name(space),
+                space.display()
+            );
+        }
+    }
     println!(
         "It cannot see any other space. Change this with `knode agents grant {name} <space> \
          none|read|write`."
@@ -632,7 +794,7 @@ fn is_executable(path: &Path) -> bool {
 }
 
 /// A command line as a person would type it, quoting what needs it.
-fn shell_line<I, S>(program: &str, args: I) -> String
+pub(crate) fn shell_line<I, S>(program: &str, args: I) -> String
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,

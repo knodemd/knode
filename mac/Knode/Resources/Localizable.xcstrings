@@ -4,6 +4,136 @@
     "" : {
       "shouldTranslate" : false
     },
+    "%@ will read and write all of “%@”, not only one project. You can change it in Settings > Agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ podrá leer y escribir en todo «%2$@», no solo en un proyecto. Puedes cambiarlo en Ajustes > Agentes."
+          }
+        }
+      }
+    },
+    "%@ will use “%@” wherever it works." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ usará «%2$@» trabaje donde trabaje."
+          }
+        }
+      }
+    },
+    "Adds Knode to the settings of %@, with a key of its own." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade Knode a los ajustes de %@, con una clave propia."
+          }
+        }
+      }
+    },
+    "Connect the disk it is on, then come back to Knode. If it is gone for good, remove it from the list of spaces and create another." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta el disco donde está y vuelve a Knode. Si ya no existe, quítalo de la lista de espacios y crea otro."
+          }
+        }
+      }
+    },
+    "Create the space first: an agent connects to a space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea primero el espacio: un agente se conecta a un espacio."
+          }
+        }
+      }
+    },
+    "If it has no access to any space yet, it can read and write the space for agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si aún no tiene acceso a ningún espacio, podrá leer y escribir en el espacio para agentes."
+          }
+        }
+      }
+    },
+    "If it has no access to any space yet, it will also read and write all of “%@”." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si aún no tiene acceso a ningún espacio, también podrá leer y escribir en todo «%@»."
+          }
+        }
+      }
+    },
+    "It may not see “%@” and this does not change that: there it can read and save nothing until you allow it in Settings > Agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No puede ver «%@» y esto no lo cambia: ahí no podrá leer ni guardar nada hasta que lo permitas en Ajustes > Agentes."
+          }
+        }
+      }
+    },
+    "It may only read “%@” and this does not change that: it cannot save there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo puede leer «%@» y esto no lo cambia: no puede guardar ahí."
+          }
+        }
+      }
+    },
+    "It will also read and write all of “%@”, which it may not do now." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También podrá leer y escribir en todo «%@», cosa que ahora no puede."
+          }
+        }
+      }
+    },
+    "Knode cannot read %@ here, or it is a link to a file outside the project, so it leaves it alone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no puede leer %@ aquí, o es un enlace a un archivo de fuera del proyecto, así que no lo toca."
+          }
+        }
+      }
+    },
+    "What it may do in each space does not change." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que puede hacer en cada espacio no cambia."
+          }
+        }
+      }
+    },
+    "You can connect agents once the space is back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podrás conectar agentes cuando el espacio vuelva a estar."
+          }
+        }
+      }
+    },
     "“%@”" : {
       "localizations" : {
         "es" : {
@@ -42,6 +172,42 @@
     },
     "%@  %@" : {
       "shouldTranslate" : false
+    },
+    "%@ has another version of Knode's instructions." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tiene otra versión de las instrucciones de Knode."
+          }
+        }
+      }
+    },
+    "%@ has Knode's instructions." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ tiene las instrucciones de Knode."
+          }
+        }
+      }
+    },
+    "%@ reads AGENTS.override.md here, not %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ reads AGENTS.override.md here, not %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ lee aquí AGENTS.override.md, no %2$@."
+          }
+        }
+      }
     },
     "%@ (space for agents)" : {
       "localizations" : {
@@ -1308,6 +1474,46 @@
         }
       }
     },
+    "%lld notes it keeps for your folders. Knode imports a copy, once." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note it keeps for your folders. Knode imports a copy, once."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes it keeps for your folders. Knode imports a copy, once."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota que guarda de tus carpetas. Knode importa una copia, una vez."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas que guarda de tus carpetas. Knode importa una copia, una vez."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld notes were deleted from the Markdown folder" : {
       "localizations" : {
         "es" : {
@@ -1761,6 +1967,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Falta un permiso o un inicio de sesión."
+          }
+        }
+      }
+    },
+    "A project folder decides where its conversations go. It does not change the space an agent's settings fix it to, or what an agent may do: here is what each one does today." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una carpeta de proyecto decide adónde van sus conversaciones. No cambia el espacio que fijan los ajustes de un agente ni lo que un agente puede hacer: esto es lo que hace hoy cada uno."
           }
         }
       }
@@ -2398,6 +2614,16 @@
         }
       }
     },
+    "Allow" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir"
+          }
+        }
+      }
+    },
     "Allow Access" : {
       "localizations" : {
         "es" : {
@@ -2858,6 +3084,16 @@
         }
       }
     },
+    "Belongs to %@. Its conversations are not captured." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pertenece a %@. Sus conversaciones no se capturan."
+          }
+        }
+      }
+    },
     "Body text in Geist: notes, settings and everything you read in the app." : {
       "shouldTranslate" : false
     },
@@ -2924,6 +3160,46 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Brought %lld agent conversations into their projects."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Brought in %lld notes from Claude Code's memory." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Brought in %lld note from Claude Code's memory."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Brought in %lld notes from Claude Code's memory."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se ha traído %lld nota de la memoria de Claude Code."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se han traído %lld notas de la memoria de Claude Code."
                 }
               }
             }
@@ -3171,6 +3447,16 @@
         }
       }
     },
+    "Change settings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar ajustes"
+          }
+        }
+      }
+    },
     "Change what each one may do in Agents and access, under its name." : {
       "localizations" : {
         "es" : {
@@ -3330,6 +3616,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comprobando a qué espacio llega"
+          }
+        }
+      }
+    },
+    "Checking your projects" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando tus proyectos"
           }
         }
       }
@@ -3593,6 +3889,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude Code, Codex y tu terminal usan ese hasta que apunte a esta copia."
+          }
+        }
+      }
+    },
+    "Claude Code's memory" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memoria de Claude Code"
           }
         }
       }
@@ -4286,6 +4592,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crea o abre un espacio para conectarle fuentes."
+          }
+        }
+      }
+    },
+    "Create space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear espacio"
           }
         }
       }
@@ -5342,6 +5658,16 @@
         }
       }
     },
+    "Found in Obsidian" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encontradas en Obsidian"
+          }
+        }
+      }
+    },
     "Free now" : {
       "localizations" : {
         "es" : {
@@ -5681,6 +6007,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servidor IMAP"
+          }
+        }
+      }
+    },
+    "Import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importar"
           }
         }
       }
@@ -6205,6 +6541,16 @@
         }
       }
     },
+    "Its conversations go to %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus conversaciones van a %@."
+          }
+        }
+      }
+    },
     "Its files stay where they are. Unless you stop capturing into it, Knode still knows the space and captures the conversations of its folders into it." : {
       "localizations" : {
         "es" : {
@@ -6397,6 +6743,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode podrá mostrar la lista cuando se pueda leer %@."
+          }
+        }
+      }
+    },
+    "Knode cannot tell which part of %@ is its own. Repair its markers by hand." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no sabe qué parte de %@ es suya. Repara sus marcas a mano."
           }
         }
       }
@@ -6647,6 +7003,16 @@
     "Knode Service" : {
       "shouldTranslate" : false
     },
+    "Knode Service did not answer, so what the agents may do is not known." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode Service no ha respondido, así que no se sabe qué pueden hacer los agentes."
+          }
+        }
+      }
+    },
     "Knode Service is not running" : {
       "localizations" : {
         "es" : {
@@ -6777,6 +7143,16 @@
         }
       }
     },
+    "Knode's instructions are not in %@. They are optional." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las instrucciones de Knode no están en %@. Son opcionales."
+          }
+        }
+      }
+    },
     "Label" : {
       "localizations" : {
         "es" : {
@@ -6873,6 +7249,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Leyenda"
+          }
+        }
+      }
+    },
+    "Let %@ follow the project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que %@ siga el proyecto"
+          }
+        }
+      }
+    },
+    "Let %@ write to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Let %1$@ write to %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejar que %1$@ escriba en %2$@"
           }
         }
       }
@@ -7047,6 +7449,22 @@
         }
       }
     },
+    "Make %@ use %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Make %1$@ use %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que %1$@ use %2$@"
+          }
+        }
+      }
+    },
     "Manage in Settings" : {
       "localizations" : {
         "es" : {
@@ -7099,6 +7517,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reuniones"
+          }
+        }
+      }
+    },
+    "Memory" : {
+      "comment" : "The suggested name of the first space",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memoria"
           }
         }
       }
@@ -7612,6 +8041,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No hubo conversaciones con agentes en los proyectos que has conservado."
+          }
+        }
+      }
+    },
+    "No agent is connected yet. Connect one in Settings > Agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay ningún agente conectado. Conecta uno en Ajustes > Agentes."
           }
         }
       }
@@ -8206,6 +8645,16 @@
         }
       }
     },
+    "Nothing new: this space already has Claude Code's memory." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada nuevo: este espacio ya tiene la memoria de Claude Code."
+          }
+        }
+      }
+    },
     "Nothing to decide" : {
       "localizations" : {
         "es" : {
@@ -8462,6 +8911,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Solo se lee lo que actives (%@), y nada hasta que elijas. Lo que desactivas no se vuelve a leer. Lo que ya trajo se queda, marcado como que ya no se lee."
+          }
+        }
+      }
+    },
+    "Only the text Knode wrote is removed. The file as it was is kept next to it, with a number." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo se quita el texto que escribió Knode. El archivo tal como estaba se guarda al lado, con un número."
           }
         }
       }
@@ -9115,6 +9574,16 @@
         }
       }
     },
+    "Projects and agents" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proyectos y agentes"
+          }
+        }
+      }
+    },
     "Projects inside" : {
       "localizations" : {
         "es" : {
@@ -9734,6 +10203,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar icono"
+          }
+        }
+      }
+    },
+    "Remove Knode's instructions from %@?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar las instrucciones de Knode de %@?"
           }
         }
       }
@@ -10358,6 +10837,26 @@
         }
       }
     },
+    "See and add" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver y añadir"
+          }
+        }
+      }
+    },
+    "See and update" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver y actualizar"
+          }
+        }
+      }
+    },
     "Select all" : {
       "localizations" : {
         "es" : {
@@ -10956,6 +11455,16 @@
         }
       }
     },
+    "Start with a space: the folder of notes you and your agents share. You can add more later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza con un espacio: la carpeta de notas que compartís tú y tus agentes. Puedes añadir más después."
+          }
+        }
+      }
+    },
     "State" : {
       "localizations" : {
         "es" : {
@@ -11092,6 +11601,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ahora no se puede usar Tailscale."
+          }
+        }
+      }
+    },
+    "Takes the fixed space out of the settings of %@. From then on it saves to “%@”, and in a project folder to the space of that folder when it may write there." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Takes the fixed space out of the settings of %1$@. From then on it saves to “%2$@”, and in a project folder to the space of that folder when it may write there."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quita el espacio fijado en los ajustes de %1$@. Desde entonces guarda en «%2$@» y, en una carpeta de proyecto, en el espacio de esa carpeta si puede escribir en él."
           }
         }
       }
@@ -13182,16 +13707,6 @@
         }
       }
     },
-    "You have no space yet: your agent will make one when it sets up your memory." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no tienes ningún espacio: tu agente creará uno cuando prepare tu memoria."
-          }
-        }
-      }
-    },
     "Your account" : {
       "localizations" : {
         "es" : {
@@ -13278,6 +13793,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alejar"
+          }
+        }
+      }
+    },
+    "“%@” is not on this Mac now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» no está ahora en este Mac"
           }
         }
       }

@@ -39,8 +39,32 @@ struct ScreensTests {
 
     /// Stands in for the `knode` command, so nothing of this Mac is read.
     private static func knode(_ arguments: [String]) -> String {
-        arguments.contains("--list") ? agents : check
+        if arguments == FoundNotes.arguments { return FirstRunTests.found }
+        if arguments == ProjectsCheck.arguments { return projects }
+        return arguments.contains("--list") ? agents : check
     }
+
+    /// The project check, with the space the screens open in place of the one of the tests.
+    private static var projects = FirstRunTests.report
+
+    /// Draws a sheet over the main window at the size it opens with, and checks that all of the
+    /// sheet is inside, there and in a much shorter window: its title and its buttons, which do
+    /// not scroll, are then too.
+    private func fits(_ name: String, in all: Everything, @ViewBuilder content: () -> some View) async throws {
+        let width: CGFloat = 1200
+        for height: CGFloat in [760, 560] {
+            Self.shown = .zero
+            let sheet = content().onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { Self.shown = $0 }
+            try await Screens.renderLoaded("\(name)-\(Int(height))", width: width, height: height) {
+                all(Color.clear.kSheet(isPresented: .constant(true), width: nil) { sheet })
+            }
+            #expect(Self.shown.height > 200, "\(name) in \(height): \(Self.shown)")
+            #expect(Self.shown.minY >= 0 && Self.shown.maxY <= height, "\(name) in \(height): \(Self.shown)")
+        }
+    }
+
+    /// Where the sheet `fits` looks at is.
+    private static var shown = CGRect.zero
 
     /// Everything the screens read from the environment, over fakes.
     @MainActor private struct Everything {
@@ -78,6 +102,7 @@ struct ScreensTests {
         func callAsFunction(_ content: some View) -> some View {
             content.environment(model).environment(agents).environment(sources).environment(index).environment(service)
                 .environment(recordings).environment(speech).environment(recording).environment(media).environment(photos).defaultAppStorage(defaults)
+                .environment(\.runKnode, ScreensTests.knode)
         }
 
         /// A space on this Mac, open, with its sources read.
@@ -125,10 +150,19 @@ struct ScreensTests {
     @Test func theSheets() async throws {
         let all = try Everything()
         defer { all.clean() }
-        try await Screens.renderLoaded("onboarding", width: 760, height: 860) { all(OnboardingSheet(run: Self.knode)) }
+        try await fits("onboarding", in: all) { OnboardingSheet(run: Self.knode) }
         try await Screens.renderLoaded("new-space", width: 560, height: 460) { all(NewSpaceSheet()) }
-        try await Screens.renderLoaded("connect-agents", width: 640, height: 560) { all(ConnectAgentsSheet(run: Self.knode)) }
+        try await fits("connect-agents", in: all) { ConnectAgentsSheet(run: Self.knode) }
         try await all.openWork()
+        let work = try #require(all.model.selectedSpaceURL)
+        let site = all.folder.appending(path: "site", directoryHint: .isDirectory)
+        let folders = try #require(await all.model.foldersModel(at: work))
+        await folders.addFolder(.project, at: site)
+        folders.stop()
+        Self.projects = FirstRunTests.report.replacingOccurrences(of: "/tmp/Work.knode", with: AgentInfo.canonicalPath(work))
+        defer { Self.projects = FirstRunTests.report }
+        try await fits("space-folders", in: all) { SpaceFoldersSheet(url: work) }
+        try await fits("onboarding-space", in: all) { OnboardingSheet(run: Self.knode) }
         try await Screens.renderLoaded("connect-sources", width: 860, height: 700) { all(ConnectSourcesSheet()) }
         try await Screens.renderLoaded("service-menu", width: 340, height: 520) {
             all(ServiceMenu(monitor: all.service, model: all.model, searchIndex: all.index, recording: all.recording, recordings: all.recordings))

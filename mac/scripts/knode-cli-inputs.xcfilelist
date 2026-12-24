@@ -8,6 +8,7 @@ $(SRCROOT)/../core/crates/knode-cli/src/connect/check.rs
 $(SRCROOT)/../core/crates/knode-cli/src/connect/json.rs
 $(SRCROOT)/../core/crates/knode-cli/src/connect/mod.rs
 $(SRCROOT)/../core/crates/knode-cli/src/connect/places.rs
+$(SRCROOT)/../core/crates/knode-cli/src/connect/projects.rs
 $(SRCROOT)/../core/crates/knode-cli/src/history.rs
 $(SRCROOT)/../core/crates/knode-cli/src/import.rs
 $(SRCROOT)/../core/crates/knode-cli/src/index.rs
@@ -230,6 +231,7 @@ $(SRCROOT)/../core/crates/knode-vault/src/apps/write.rs
 $(SRCROOT)/../core/crates/knode-vault/src/attachments.rs
 $(SRCROOT)/../core/crates/knode-vault/src/claude_memory.rs
 $(SRCROOT)/../core/crates/knode-vault/src/compare.rs
+$(SRCROOT)/../core/crates/knode-vault/src/found.rs
 $(SRCROOT)/../core/crates/knode-vault/src/frontmatter.rs
 $(SRCROOT)/../core/crates/knode-vault/src/import.rs
 $(SRCROOT)/../core/crates/knode-vault/src/lib.rs

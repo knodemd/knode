@@ -420,6 +420,15 @@ the app and the app runs from its disk image, a translocated copy, Downloads or 
 folder, connecting is refused and the step offers to move Knode to Applications: agents' settings
 would point at a copy that goes away. A `knode` too old for `--json` is told to update.
 
+While there is no space, the step creates the first one, in the folder for spaces and as the space
+for agents. Get started offers the vaults in Obsidian's own list, and Connect your things the memory
+of Claude Code, both from `knode onboard found --json`.
+
+**Settings > Spaces** and the Folders and Capture sheet, which follows creating a space, show each
+project with its agents, from `knode folders check --json`: `ProjectChecksModel` runs the step the
+core offers for a problem (`fix.args`) only after the person confirms it. Views run `knode` through
+the `runKnode` environment value, which tests replace.
+
 ## Requirements
 
 - macOS 26 or later
