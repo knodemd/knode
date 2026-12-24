@@ -339,7 +339,9 @@ fn the_carrier_holds_nothing_readable() {
             "oregano",
             "grace",
             "garden",
-            "note",
+            // Quoted, as in JSON: the four letters alone turn up by chance in the random ids and
+            // keys that each file starts with.
+            "\"note\"",
             &id.to_string().to_lowercase(),
             &phrase,
         ] {
