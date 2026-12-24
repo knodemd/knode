@@ -325,14 +325,632 @@
         }
       }
     },
-    "error.unsupported" : {
-      "comment" : "Said by the core in English; see CoreText.swift.",
+    "error.read_only_space" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can only read this space."
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este espacio se hizo con una versión más nueva de Knode, o sus archivos no coinciden."
+            "value" : "Solo puedes leer este espacio."
+          }
+        }
+      }
+    },
+    "error.sync_bad_address" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is not the address of a Knode server. It starts with https."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa no es la dirección de un servidor de Knode. Empieza por https."
+          }
+        }
+      }
+    },
+    "error.sync_carrier_exists" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac already uses it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac ya lo usa."
+          }
+        }
+      }
+    },
+    "error.sync_disk_full" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has no room left. Your changes wait on this Mac. Tell whoever runs it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al servidor no le queda sitio. Tus cambios esperan en este Mac. Avisa a quien lo lleva."
+          }
+        }
+      }
+    },
+    "error.sync_gone" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were taken out of this space, or it is not there any more. Your copy stays on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te han quitado de este espacio o ya no existe. Tu copia se queda en este Mac."
+          }
+        }
+      }
+    },
+    "error.sync_invite_required" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server only takes people with a code. Ask whoever runs it for one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor solo acepta a personas con un código. Pídeselo a quien lo lleva."
+          }
+        }
+      }
+    },
+    "error.sync_key" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That recovery phrase is not right. Check the 24 words and their order."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa frase de recuperación no es correcta. Comprueba las 24 palabras y su orden."
+          }
+        }
+      }
+    },
+    "error.sync_limit_reached" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have used all your room on the server. Your changes wait on this Mac. Ask whoever runs it for more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has usado todo tu sitio en el servidor. Tus cambios esperan en este Mac. Pide más a quien lo lleva."
+          }
+        }
+      }
+    },
+    "error.sync_log" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server shows a different past of this space than the one this Mac knows, so Knode has stopped. Your notes are safe here. Ask whoever runs the server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor muestra un pasado de este espacio distinto del que conoce este Mac, así que Knode ha parado. Tus notas están a salvo aquí. Pregunta a quien lleva el servidor."
+          }
+        }
+      }
+    },
+    "error.sync_no_carrier" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac does not use that place any more. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac ya no usa ese sitio. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "error.sync_no_invitation" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This invitation does not work any more: it was used, cancelled or has expired. Ask for another one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta invitación ya no funciona: se ha usado, se ha cancelado o ha caducado. Pide otra."
+          }
+        }
+      }
+    },
+    "error.sync_not_let_in" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You accepted, and nobody has let you in yet. It happens when a device of someone who runs the space is on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has aceptado y todavía nadie te ha dejado entrar. Ocurre cuando está encendido un dispositivo de quien lleva el espacio."
+          }
+        }
+      }
+    },
+    "error.sync_other_carrier" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This space already syncs another way, and it has one at a time. To move it: wait until it is up to date on all your devices, stop syncing it on each one, and then turn it on the new way."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio ya se sincroniza por otro sitio, y solo usa uno a la vez. Para moverlo: espera a que esté al día en todos tus dispositivos, deja de sincronizarlo en cada uno y actívalo después por el sitio nuevo."
+          }
+        }
+      }
+    },
+    "error.sync_other_phrase" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac has another recovery phrase, and one person has only one. To use that one, stop syncing here first. Your notes stay."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac tiene otra frase de recuperación, y cada persona tiene solo una. Para usar esa, deja antes de sincronizar aquí. Tus notas se quedan."
+          }
+        }
+      }
+    },
+    "error.sync_signed_out" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac was signed out of the server. Stop syncing here and connect again with your recovery phrase. Your notes stay."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha cerrado la sesión de este Mac en el servidor. Deja de sincronizar aquí y vuelve a conectarte con tu frase de recuperación. Tus notas se quedan."
+          }
+        }
+      }
+    },
+    "error.sync_space_deleted" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An owner deleted this space from the server, for everyone and for good. Your copy stays on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un propietario ha borrado este espacio del servidor, para todos y para siempre. Tu copia se queda en este Mac."
+          }
+        }
+      }
+    },
+    "error.sync_unknown_account" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server does not know this recovery phrase. Check the address and the phrase."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no conoce esta frase de recuperación. Comprueba la dirección y la frase."
+          }
+        }
+      }
+    },
+    "error.sync_unreachable" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The place where this space is kept does not answer. Your changes wait on this Mac, and Knode tries again by itself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sitio donde se guarda este espacio no responde. Tus cambios esperan en este Mac y Knode lo vuelve a intentar solo."
+          }
+        }
+      }
+    },
+    "error.sync_wait" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server asks to wait a little. Knode tries again by itself."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor pide esperar un poco. Knode lo vuelve a intentar solo."
+          }
+        }
+      }
+    },
+    "error.sync_which_carrier" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac uses several places. Choose one and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac usa varios sitios. Elige uno e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "error.sync_wrong_host" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server goes by another address. Ask whoever runs it for the right one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor usa otra dirección. Pide la correcta a quien lo lleva."
+          }
+        }
+      }
+    },
+    "error.team_already_member" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are in this space already."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya estás en este espacio."
+          }
+        }
+      }
+    },
+    "error.team_already_owner" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You own this space already."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio ya es tuyo."
+          }
+        }
+      }
+    },
+    "error.team_bad_link" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is not the whole link of an invitation. Copy all of it, also what follows the #."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este no es el enlace completo de una invitación. Cópialo entero, también lo que va después de #."
+          }
+        }
+      }
+    },
+    "error.team_bad_role" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That cannot be given to this person."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso no se le puede dar a esta persona."
+          }
+        }
+      }
+    },
+    "error.team_last_owner" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A space always has an owner. Pass it on to someone first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un espacio siempre tiene un propietario. Pásaselo antes a alguien."
+          }
+        }
+      }
+    },
+    "error.team_no_teams" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This space has no people: to share it, it goes through a Knode server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio no tiene personas: para compartirlo tiene que ir por un servidor de Knode."
+          }
+        }
+      }
+    },
+    "error.team_not_allowed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only owners and admins of the space can do that."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo los propietarios y los administradores del espacio pueden hacerlo."
+          }
+        }
+      }
+    },
+    "error.team_not_member" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That person is not in the space any more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa persona ya no está en el espacio."
+          }
+        }
+      }
+    },
+    "error.team_not_waiting" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That person is not waiting any more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esa persona ya no está esperando."
+          }
+        }
+      }
+    },
+    "error.team_owners_only" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only an owner of the space can do that."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo un propietario del espacio puede hacerlo."
+          }
+        }
+      }
+    },
+    "error.team_owns_shared" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You own spaces with other people. Make someone else the owner of each one, or delete it, and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tienes espacios con otras personas. Haz propietaria a otra persona en cada uno, o elimínalo, e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "error.team_too_large" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The note is too long for a link."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota es demasiado larga para un enlace."
+          }
+        }
+      }
+    },
+    "error.team_wrong_name" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is not the name of the space."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese no es el nombre del espacio."
+          }
+        }
+      }
+    },
+    "error.team_wrong_space" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server shows another space than the link says. Do not accept: ask whoever sent it to you."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor muestra otro espacio distinto del que dice el enlace. No aceptes: pregunta a quien te lo ha enviado."
           }
         }
       }
@@ -345,6 +963,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no reconoce la clave de acceso, o ya no vale. Vuelve a conectar."
+          }
+        }
+      }
+    },
+    "error.unsupported" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio se hizo con una versión más nueva de Knode, o sus archivos no coinciden."
           }
         }
       }
@@ -3081,6 +3711,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los chats de WhatsApp para Mac"
+          }
+        }
+      }
+    },
+    "error.sync_phrase_kept" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device still has another recovery phrase, maybe the only copy. Keep it somewhere safe and forget it here before you use this one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo todavía tiene otra frase de recuperación, quizá la única copia. Guárdala en un sitio seguro y olvídala aquí antes de usar esta."
+          }
+        }
+      }
+    },
+    "error.team_files_missing" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some files or changes are only on the server and could not come here. Nothing was deleted. Try again when the device that has them is on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay archivos o cambios que solo están en el servidor y no han podido venir aquí. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
+          }
+        }
+      }
+    },
+    "error.team_spaces_missing" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of your spaces on the server are not on this device. Nothing was deleted. Bring them here first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos de tus espacios del servidor no están en este dispositivo. No se ha borrado nada. Tráelos aquí antes."
           }
         }
       }

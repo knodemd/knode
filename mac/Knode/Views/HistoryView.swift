@@ -45,7 +45,7 @@ struct HistoryPanel: View {
                             KRow(isSelected: history.selectedVersionID == version.id, action: {
                                 history.selectedVersionID = history.selectedVersionID == version.id ? nil : version.id
                             }) {
-                                VersionRow(version: version, summary: history.changeSummary(version), isLatest: version == history.latest)
+                                VersionRow(version: version, author: history.author(of: version), summary: history.changeSummary(version), isLatest: version == history.latest)
                             }
                         }
                     }
@@ -66,6 +66,7 @@ struct HistoryPanel: View {
 /// One version: who, when, and what the change did.
 struct VersionRow: View {
     let version: NoteVersion
+    var author: Author?
     let summary: LineDiff.Summary
     let isLatest: Bool
     @Environment(\.kTheme) private var theme
@@ -73,7 +74,7 @@ struct VersionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                AuthorLabel(author: version.author)
+                AuthorLabel(author: author ?? version.author)
                 Spacer(minLength: 4)
                 if isLatest { KChip(String(localized: "Current"), kind: .accent) }
             }
@@ -147,6 +148,7 @@ struct AuthorLabel: View {
 struct VersionComparisonView: View {
     @Bindable var history: NoteHistoryModel
     let version: NoteVersion
+    @Environment(AppModel.self) private var model
     @Environment(\.kTheme) private var theme
 
     var body: some View {
@@ -171,7 +173,7 @@ struct VersionComparisonView: View {
                     HStack(spacing: 6) {
                         Text(VersionRow.action(of: version))
                         Text("by")
-                        AuthorLabel(author: version.author)
+                        AuthorLabel(author: history.author(of: version))
                         Text(version.changedAt, format: .relative(presentation: .named))
                     }
                     .font(KFont.ui(12))
@@ -199,13 +201,13 @@ struct VersionComparisonView: View {
                     Task { await history.undo(version) }
                 }
                 .fixedSize()
-                .disabled(!history.canUndo(version))
+                .disabled(!history.canUndo(version) || model.isReadOnly)
                 .kTooltip(String(localized: "Undo only what this change did, keeping later changes when they do not overlap"))
                 KButton(String(localized: "Restore this version"), icon: .history, kind: .primary, size: .small) {
                     Task { await history.restore(version) }
                 }
                 .fixedSize()
-                .disabled(history.isCurrent(version))
+                .disabled(history.isCurrent(version) || model.isReadOnly)
                 .kTooltip(String(localized: "Put the whole note back as it was in this version, as a new version"))
             }
             if let error = history.errorMessage {

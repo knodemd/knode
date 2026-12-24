@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The sections of the settings window, in the order of its sidebar.
 enum SettingsTab: String, CaseIterable, Hashable {
-    case sources, spaces, agents, remote, recordings, search, general
+    case sources, spaces, sync, agents, remote, recordings, search, general
 
     /// The section the settings window shows, kept between openings; the main window and the
     /// menu bar panel set it to open the window on a section.
@@ -34,6 +34,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: String(localized: "Remote access")
         case .sources: String(localized: "Sources")
         case .spaces: String(localized: "Spaces")
+        case .sync: String(localized: "settings.sync", defaultValue: "Sync", comment: "Title of the settings of sync, a noun")
         case .recordings: String(localized: "Recordings")
         case .search: String(localized: "settings.search", defaultValue: "Search", comment: "Title of the settings of search, a noun")
         case .general: String(localized: "General")
@@ -47,6 +48,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: String(localized: "Claude on your phone, claude.ai and ChatGPT, with your permission.")
         case .sources: String(localized: "Mail, chats, calendars and other apps that bring things into a space.")
         case .spaces: String(localized: "Where your spaces are, and what each one keeps.")
+        case .sync: String(localized: "Your notes on your other devices, and with other people.")
         case .recordings: String(localized: "Transcripts, made on this Mac.")
         case .search: String(localized: "Search by meaning, on this Mac.")
         case .general: String(localized: "Knode Service, the space for agents, and the knode command.")
@@ -59,6 +61,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: .web
         case .sources: .import
         case .spaces: .folder
+        case .sync: .cloud
         case .recordings: .chat
         case .search: .search
         case .general: .settings
@@ -112,6 +115,7 @@ private struct SettingsWindow: View {
                     case .remote: RemoteAccessSettingsView()
                     case .sources: SourcesSettingsView()
                     case .spaces: SpacesSettingsView()
+                    case .sync: SyncSettingsView()
                     case .recordings: TranscriptionSettingsView(processor: recordings, models: speechModels)
                     case .search: SearchSettingsView()
                     case .general: GeneralSettingsView()

@@ -18,6 +18,8 @@ final class NoteAttachmentsModel {
     private(set) var isAttaching = false
     var errorMessage: String?
 
+    /// Whether the person may only read the space.
+    @ObservationIgnored var isReadOnly: @MainActor () -> Bool = { false }
     @ObservationIgnored private let store: any AttachmentStore
 
     init(spaceID: Space.ID, nodeID: Node.ID, store: any AttachmentStore) {
@@ -26,21 +28,58 @@ final class NoteAttachmentsModel {
         self.store = store
     }
 
+    /// The files of the note that are on their way from another device.
+    private(set) var waiting: Set<String> = []
+    /// Asks for a file by its hash. True once it is on this Mac. Only in a space that syncs.
+    @ObservationIgnored var fetch: ((String) async -> Bool)?
+    @ObservationIgnored private var bringing: Task<Void, Never>?
+
     /// Reads the attachments of the note again.
     func load() async {
         do {
             let found = try await store.attachments(of: nodeID, in: spaceID)
             var files: [String: URL] = [:]
+            var missing: [AttachmentInfo] = []
             for attachment in found {
-                files[attachment.name] = try await store.attachmentURL(named: attachment.name, of: nodeID, in: spaceID)
+                let url = try await store.attachmentURL(named: attachment.name, of: nodeID, in: spaceID)
+                if fetch != nil, url.map({ !FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }) ?? true {
+                    missing.append(attachment)
+                } else {
+                    files[attachment.name] = url
+                }
             }
             attachments = found
             self.files = files
             isLoaded = true
             errorMessage = nil
+            bringMissing(missing)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Asks for the files that stayed on another device, once each, and shows them when they come.
+    private func bringMissing(_ missing: [AttachmentInfo]) {
+        waiting = Set(missing.map(\.name))
+        guard let fetch, bringing == nil, !missing.isEmpty else { return }
+        bringing = Task { [weak self] in
+            var left = missing
+            // A big file takes its time: it is asked for until it comes, while the note is open.
+            while !left.isEmpty, !Task.isCancelled, self != nil {
+                var still: [AttachmentInfo] = []
+                for attachment in left {
+                    if await fetch(attachment.hash) { await self?.show(attachment) } else { still.append(attachment) }
+                }
+                left = still
+                if !left.isEmpty { try? await Task.sleep(for: .seconds(3)) }
+            }
+            self?.bringing = nil
+        }
+    }
+
+    private func show(_ attachment: AttachmentInfo) async {
+        files[attachment.name] = try? await store.attachmentURL(named: attachment.name, of: nodeID, in: spaceID)
+        waiting.remove(attachment.name)
     }
 
     func attachment(named name: String) -> AttachmentInfo? {

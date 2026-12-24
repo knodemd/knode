@@ -11,6 +11,8 @@ import SwiftUI
 /// (`MarkdownHighlighter`), and Command-clicking a `[[wiki link]]` calls `openWikiLink`.
 struct MarkdownSourceEditor: NSViewRepresentable {
     let editor: NoteEditorModel
+    /// The text can be read, selected and copied, and not changed.
+    var isReadOnly = false
     var attachments: AttachmentDrop?
     var openWikiLink: ((String) -> Void)?
 
@@ -39,6 +41,7 @@ struct MarkdownSourceEditor: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.attachments = attachments
         textView.openWikiLink = openWikiLink
+        textView.isEditable = !isReadOnly
         scroll.documentView = textView
         textView.delegate = context.coordinator
         textView.isRichText = false
@@ -74,6 +77,7 @@ struct MarkdownSourceEditor: NSViewRepresentable {
         if let textView = context.coordinator.textView as? AttachingTextView {
             textView.attachments = attachments
             textView.openWikiLink = openWikiLink
+            if textView.isEditable == isReadOnly { textView.isEditable = !isReadOnly }
         }
         // Read here, so the view updates when the body changes.
         context.coordinator.show(editor.body)

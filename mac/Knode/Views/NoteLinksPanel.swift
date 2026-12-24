@@ -27,6 +27,7 @@ struct NoteLinksPanel: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(KButtonStyle(kind: .secondary))
+                .disabled(links.isReadOnly())
                 .kTooltip(String(localized: "Link this note to another, saying how they relate"))
                 .kPopover(isPresented: $isAdding, edge: .leading) {
                     AddLinkCard(links: links, notes: model.nodes.filter { $0.id != links.nodeID }) { isAdding = false }

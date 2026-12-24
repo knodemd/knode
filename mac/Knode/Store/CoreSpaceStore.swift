@@ -259,8 +259,9 @@ public final class CoreSpaceStore: SpaceStore {
         case .AlreadyExists(let path): SpaceStoreError.alreadyExists(URL(filePath: path))
         case .NotFound(let id): SpaceStoreError.nodeNotFound(id)
         case .Unsupported(let message): SpaceStoreError.unsupported(message)
-        case .Invalid(let message), .ReadOnly(let message), .SyncOffline(let message), .Sync(_, let message):
+        case .Invalid(let message), .SyncOffline(let message), .Sync(_, let message):
             SpaceStoreError.invalid(message)
+        case .ReadOnly(let message): SpaceStoreError.invalid(SyncText.error(kind: "read_only_space", message: message))
         case .Storage(let message): SpaceStoreError.storage(message)
         case .ChangeNotFound(let id): SpaceStoreError.invalid(String(localized: "change \(String(id)) not found"))
         case .CannotUndo(let message): SpaceStoreError.cannotUndo(message)

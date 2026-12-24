@@ -27,6 +27,8 @@ final class CanvasModel {
     private(set) var canRedo = false
 
     /// Opens a node of the board, such as on a double click.
+    /// Whether the person may only read the space: nothing here is changed or remembered then.
+    @ObservationIgnored var isReadOnly: @MainActor () -> Bool = { false }
     @ObservationIgnored var onOpen: (@MainActor (Node.ID) -> Void)?
     /// Undo and redo through the window, as Edit > Undo does; optional.
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -153,6 +155,7 @@ final class CanvasModel {
     /// Puts notes on the board around a point of the plane, in front of the others. Notes already
     /// on it move there.
     func add(_ nodes: [NodeSummary], at point: CGPoint) async {
+        guard !isReadOnly() else { return }
         guard !nodes.isEmpty else { return }
         let before = snapshot()
         var z = topZ
@@ -176,6 +179,7 @@ final class CanvasModel {
 
     /// Takes notes off the board; the notes stay in the space.
     func remove(_ ids: Set<Node.ID>) async {
+        guard !isReadOnly() else { return }
         guard !ids.isEmpty else { return }
         let before = snapshot()
         for item in items where ids.contains(item.id) { removedItems[item.id] = item }
@@ -189,11 +193,13 @@ final class CanvasModel {
 
     /// Starts dragging: what the board looks like now is what an undo goes back to.
     func beginDrag() {
+        guard !isReadOnly() else { return }
         if dragStart == nil { dragStart = snapshot() }
     }
 
     /// Moves notes by a distance of the plane, from where they were when the drag began.
     func move(_ ids: Set<Node.ID>, by delta: CGSize) {
+        guard !isReadOnly() else { return }
         guard let start = dragStart else { return }
         for index in items.indices where ids.contains(items[index].id) {
             guard let origin = start.positions[items[index].id] else { continue }
@@ -205,6 +211,7 @@ final class CanvasModel {
     /// Ends a move: a note dropped inside a group joins it, one dropped outside leaves it, and the
     /// moved notes come to the front.
     func endMove(_ ids: Set<Node.ID>) async {
+        guard !isReadOnly() else { return }
         guard let before = dragStart else { return }
         dragStart = nil
         var z = topZ
@@ -220,6 +227,7 @@ final class CanvasModel {
 
     /// Resizes a note's box, from its size when the drag began, keeping its top-left corner.
     func resize(_ id: Node.ID, by delta: CGSize) {
+        guard !isReadOnly() else { return }
         guard let start = dragStart?.positions[id], let index = items.firstIndex(where: { $0.id == id }) else { return }
         let old = Self.boxSize(of: start)
         let width = max(Self.minimumSize.width, old.width + delta.width)
@@ -231,6 +239,7 @@ final class CanvasModel {
     }
 
     func endResize() async {
+        guard !isReadOnly() else { return }
         guard let before = dragStart else { return }
         dragStart = nil
         await commit(String(localized: "Resize Note"), from: before)
@@ -238,6 +247,7 @@ final class CanvasModel {
 
     /// Shows only the title of a note, or its content again.
     func toggleCollapsed(_ id: Node.ID) async {
+        guard !isReadOnly() else { return }
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         items[index].position.collapsed.toggle()
@@ -248,6 +258,7 @@ final class CanvasModel {
 
     /// Adds a group around the selected notes, or at the centre of the screen.
     func addGroup(label: String = String(localized: "Group")) async {
+        guard !isReadOnly() else { return }
         guard let view else { return }
         let chosen = items.filter { selection.contains($0.id) }
         let box: CGRect = chosen.isEmpty
@@ -268,6 +279,7 @@ final class CanvasModel {
 
     /// Moves a group and the notes in it, from where they were when the drag began.
     func moveGroup(_ id: ViewGroupInfo.ID, by delta: CGSize) {
+        guard !isReadOnly() else { return }
         guard let start = dragStart, let origin = start.groups[id], let index = groups.firstIndex(where: { $0.id == id }) else { return }
         groups[index].x = origin.x + delta.width
         groups[index].y = origin.y + delta.height
@@ -280,6 +292,7 @@ final class CanvasModel {
 
     /// Resizes a group from its size when the drag began, keeping its top-left corner.
     func resizeGroup(_ id: ViewGroupInfo.ID, by delta: CGSize) {
+        guard !isReadOnly() else { return }
         guard let origin = dragStart?.groups[id], let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let width = max(160, origin.width + delta.width)
         let height = max(80, origin.height + delta.height)
@@ -290,12 +303,14 @@ final class CanvasModel {
     }
 
     func endGroupDrag(_ name: String = String(localized: "Move Group")) async {
+        guard !isReadOnly() else { return }
         guard let before = dragStart else { return }
         dragStart = nil
         await commit(name, from: before)
     }
 
     func renameGroup(_ id: ViewGroupInfo.ID, to label: String) async {
+        guard !isReadOnly() else { return }
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         groups[index].label = label.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -303,6 +318,7 @@ final class CanvasModel {
     }
 
     func toggleGroupCollapsed(_ id: ViewGroupInfo.ID) async {
+        guard !isReadOnly() else { return }
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshot()
         groups[index].collapsed.toggle()
@@ -311,6 +327,7 @@ final class CanvasModel {
 
     /// Removes a group; its notes stay on the board.
     func removeGroup(_ id: ViewGroupInfo.ID) async {
+        guard !isReadOnly() else { return }
         let before = snapshot()
         groups.removeAll { $0.id == id }
         for index in items.indices where items[index].position.groupID == id {
@@ -323,6 +340,7 @@ final class CanvasModel {
 
     /// Links two notes of the board with a kind.
     func link(from: Node.ID, to: Node.ID, kind: String) async {
+        guard !isReadOnly() else { return }
         do {
             try await store.link(from: from, to: to, kind: kind, in: spaceID)
             await reloadEdges()
@@ -348,6 +366,7 @@ final class CanvasModel {
     var redoName: String? { redoStack.last?.name }
 
     func undo() async {
+        guard !isReadOnly() else { return }
         guard let edit = undoStack.popLast() else { return }
         redoStack.append(edit)
         await apply(edit.before, from: edit.after)
@@ -355,6 +374,7 @@ final class CanvasModel {
     }
 
     func redo() async {
+        guard !isReadOnly() else { return }
         guard let edit = redoStack.popLast() else { return }
         undoStack.append(edit)
         await apply(edit.after, from: edit.before)
@@ -493,6 +513,7 @@ final class CanvasModel {
     }
 
     private func scheduleViewportSave() {
+        guard !isReadOnly() else { return }
         guard let view else { return }
         pendingViewportSave?.cancel()
         let viewport = viewport, space = spaceID, store = store, delay = saveDelay
@@ -509,6 +530,7 @@ final class CanvasModel {
 
     /// Saves the viewport now, if a save is pending.
     func flush() async {
+        guard !isReadOnly() else { return }
         guard let pending = pendingViewportSave, let view else { return }
         pendingViewportSave = nil
         pending.cancel()

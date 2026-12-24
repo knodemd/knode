@@ -6,7 +6,7 @@ import Foundation
 /// It connects on first use and again after the service restarts. While Knode Service is not
 /// running every call fails with `ServiceError.unavailable`; `RoutingSpaceStore` then uses the
 /// core in the app instead.
-public actor ServiceSpaceStore: CoeditingStore {
+public actor ServiceSpaceStore: CoeditingStore, SharedSpaceStore {
     /// The most nodes a list shows: the most `recent` answers with.
     static let listLimit: Int64 = 1000
     /// The most results a search shows.
@@ -212,6 +212,12 @@ public actor ServiceSpaceStore: CoeditingStore {
         let path = try path(space)
         let info = try await call("space.open", ["space": .string(path)], as: ServiceSpaceInfo.self)
         return info.waitsForSetup ?? false
+    }
+
+    /// Whether other people have the space and capture waits for this person's yes on this Mac.
+    public func captureAsks(in space: Space.ID) async throws -> Bool {
+        let path = try path(space)
+        return try await call("space.open", ["space": .string(path)], as: ServiceSpaceInfo.self).captureAsks ?? false
     }
 
     public func setCaptureEnabled(_ enabled: Bool, in space: Space.ID) async throws {
@@ -448,6 +454,7 @@ struct ServiceSpaceInfo: Decodable, Sendable {
     var name: String
     /// Missing from a service older than the app.
     var waitsForSetup: Bool?
+    var captureAsks: Bool?
 }
 
 struct WireNode: Decodable, Sendable {

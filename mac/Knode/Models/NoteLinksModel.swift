@@ -16,6 +16,8 @@ final class NoteLinksModel {
     private(set) var isLoaded = false
     var errorMessage: String?
 
+    /// Whether the person may only read the space.
+    @ObservationIgnored var isReadOnly: @MainActor () -> Bool = { false }
     @ObservationIgnored private let store: any MapStore
     /// Called after a link is made or removed, so other views can show it.
     @ObservationIgnored var didChange: (@MainActor () async -> Void)?
@@ -97,7 +99,8 @@ final class NoteLinksModel {
     /// Whether a link can be removed here: links made by hand. `mentions` links go away with the
     /// `[[link]]` in the body.
     func canRemove(_ link: NodeLinkInfo) -> Bool {
-        link.kind != LinkKindInfo.mentions
+        guard !isReadOnly() else { return false }
+        return link.kind != LinkKindInfo.mentions
     }
 
     func remove(_ link: NodeLinkInfo) async {

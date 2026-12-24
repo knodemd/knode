@@ -32,7 +32,7 @@ struct IncomingFilesSheet: View {
     @Environment(MediaImporter.self) private var media
     @State private var destination: URL?
 
-    private var spaces: [SpaceItem] { model.sidebarSpaces.filter { !$0.isExample && !$0.isMissing } }
+    private var spaces: [SpaceItem] { model.writableSpaces }
     /// The space chosen, or else the one open, or the default one.
     private var chosen: URL? {
         destination

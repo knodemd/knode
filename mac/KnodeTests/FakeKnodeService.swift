@@ -38,6 +38,7 @@ final class FakeKnodeService: @unchecked Sendable {
     let socketURL: URL
     private let folder: URL
     private let listener: Int32
+    private var stopped = false
     private let lock = NSLock()
     private var spaces: [String: Space] = [:]
     private var clients: [Int32: Bool] = [:]  // socket: subscribed
@@ -76,22 +77,31 @@ final class FakeKnodeService: @unchecked Sendable {
         socketURL = folder.appending(path: "service.sock")
 
         listener = socket(AF_UNIX, SOCK_STREAM, 0)
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        let bytes = Array(socketURL.path(percentEncoded: false).utf8) + [0]
-        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
-        }
+        let bound = Self.withAddress(of: socketURL) { bind(listener, $0, $1) }
         guard bound == 0, listen(listener, 16) == 0 else { throw POSIXError(.EADDRINUSE) }
         let thread = Thread { [self] in acceptLoop() }
         thread.start()
     }
 
+    private static func withAddress(of url: URL, _ call: (UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Int32 {
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(url.path(percentEncoded: false).utf8) + [0]
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: bytes) }
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { call($0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+    }
+
     /// Stops the service: closes every connection and removes the socket.
+    ///
+    /// The accept loop closes the listener itself, woken by a last connection. Closed here, its number
+    /// could go to the listener of another fake, and this one would answer the clients of that one.
     func stop() {
-        shutdown(listener, SHUT_RDWR)
-        close(listener)
+        lock.withLock { stopped = true }
+        let last = socket(AF_UNIX, SOCK_STREAM, 0)
+        _ = Self.withAddress(of: socketURL) { connect(last, $0, $1) }
+        close(last)
         let sockets = lock.withLock { Array(clients.keys) }
         for socket in sockets { shutdown(socket, SHUT_RDWR) }
         try? FileManager.default.removeItem(at: folder)
@@ -237,9 +247,14 @@ final class FakeKnodeService: @unchecked Sendable {
     // MARK: Serving
 
     private func acceptLoop() {
+        defer { close(listener) }
         while true {
             let client = accept(listener, nil, nil)
             guard client >= 0 else { return }
+            if lock.withLock({ stopped }) {
+                close(client)
+                return
+            }
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
             lock.withLock { clients[client] = false }

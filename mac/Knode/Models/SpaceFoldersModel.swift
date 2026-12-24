@@ -17,7 +17,11 @@ final class SpaceFoldersModel {
     /// Whether the space is new and takes nothing until it is set up, although capture is not off.
     private(set) var captureWaits = false
     /// Whether conversations are written to the space now, as the toggle shows it.
-    var captures: Bool { captureEnabled && !captureWaits }
+    var captures: Bool { captureEnabled && !captureWaits && !captureAsks }
+    /// Whether nothing is captured on this Mac until the person says yes, as others have the space.
+    private(set) var captureAsks = false
+    /// Whether the space is on a server, where other people can be in it.
+    @ObservationIgnored var isShared = false
     private(set) var isLoaded = false
     /// A change is being made.
     private(set) var isBusy = false
@@ -67,6 +71,7 @@ final class SpaceFoldersModel {
             self.folders = loaded.0
             captureEnabled = loaded.1
             captureWaits = loaded.2
+            captureAsks = (try? await (store as? any SharedSpaceStore)?.captureAsks(in: spaceID)) ?? false
             isLoaded = true
         } catch {
             errorMessage = error.localizedDescription

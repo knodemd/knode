@@ -178,6 +178,8 @@ struct KSearchField: View {
 struct KFieldBox<Content: View>: View {
     var focused: Bool
     var size: KControlSize = .regular
+    /// For a field of several lines; without it, the height of the size.
+    var height: CGFloat?
     @ViewBuilder var content: Content
     @Environment(\.kTheme) private var theme
     @State private var hovering = false
@@ -186,7 +188,7 @@ struct KFieldBox<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: KRadius.row, style: .continuous)
         HStack(spacing: KSpace.x2) { content }
             .padding(.horizontal, 10)
-            .frame(height: size.height)
+            .frame(height: height ?? size.height, alignment: height == nil ? .center : .top)
             .background(shape.fill(theme.field))
             .overlay(shape.strokeBorder(focused ? theme.indigo : hovering ? theme.muted.opacity(0.6) : theme.line,
                                         lineWidth: focused ? 1.5 : 1))

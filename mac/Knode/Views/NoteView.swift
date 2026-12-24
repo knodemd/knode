@@ -117,6 +117,7 @@ struct NoteView: View {
                     .font(KFont.ui(24, .semibold))
                     .foregroundStyle(theme.fg)
                     .accessibilityLabel("Title")
+                    .disabled(model.isReadOnly)
                 meta
             }
             Spacer(minLength: 0)
@@ -143,6 +144,7 @@ struct NoteView: View {
             Text("Edited \(editor.updatedAt, format: .relative(presentation: .named))")
                 .kLineStyle(10.5)
                 .foregroundStyle(theme.muted)
+            if model.isReadOnly { KChip(String(localized: "Read only"), icon: .show) }
             if editor.hasUnsavedChanges {
                 Text("Saving").kLineStyle(10.5).foregroundStyle(theme.muted.opacity(0.7))
             }
@@ -161,7 +163,7 @@ struct NoteView: View {
     }
 
     private var source: some View {
-        MarkdownSourceEditor(editor: editor, attachments: attachmentDrop, openWikiLink: { [model] name in
+        MarkdownSourceEditor(editor: editor, isReadOnly: model.isReadOnly, attachments: attachmentDrop, openWikiLink: { [model] name in
             // As in the preview: the note's attachment of that name, else the note so titled.
             if model.openAttachment(named: name) { return }
             Task { await model.openLinkedNode(titled: name) }
