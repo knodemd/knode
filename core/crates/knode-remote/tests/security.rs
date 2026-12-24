@@ -524,3 +524,26 @@ fn the_other_space_is_not_there() {
         );
     }
 }
+
+/// An error does not say where the person keeps things: a path has their user name.
+#[test]
+fn errors_name_no_folder_of_this_computer() {
+    let f = Fixture::on();
+    let (access, _) = f.sign_in(&[("Work", "read")]);
+    let first = f.tool(&access, "recent", json!({}));
+    assert_ne!(first["isError"], true, "{first}");
+    std::fs::rename(f.space("Work"), f.dir.path().join("gone")).unwrap();
+    let place = f.dir.path().display().to_string();
+    for (tool, args) in [
+        ("recent", json!({})),
+        ("search", json!({ "query": "secret" })),
+        ("read_node", json!({ "title": "Work plan" })),
+    ] {
+        let a = f.mcp(
+            &access,
+            "tools/call",
+            json!({ "name": tool, "arguments": args }),
+        );
+        assert!(!a.body.contains(&place), "{tool}: {}", a.body);
+    }
+}

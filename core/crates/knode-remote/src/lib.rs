@@ -634,14 +634,14 @@ impl Running {
         }
         if let Err(e) = self.publish(tailscale::PATIENT) {
             // It may be public all the same.
-            match self.unpublish(tailscale::PATIENT) {
-                Ok(()) => self.go_back(before),
-                Err(_) => {
-                    lock(&self.shared.settings).enabled = false;
-                    let _ = self.keep(self.settings());
-                }
-            }
-            return Err(failed(e));
+            let Err(left) = self.unpublish(tailscale::PATIENT) else {
+                self.go_back(before);
+                return Err(failed(e));
+            };
+            let mut off = self.settings();
+            off.enabled = false;
+            let _ = self.keep(off);
+            return Err(failed(format!("{}. {}", sentence(e), still_public(&left))));
         }
         self.problem = None;
         Ok(self.status())

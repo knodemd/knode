@@ -7,7 +7,7 @@
 //! in carries the tokens of the agents.
 //!
 //! A Unix socket would leave no port for another program to take, but Tailscale only leads to
-//! one when it is set by root, and its Mac apps not at all. A secret in the path would tell
+//! one when root sets it. A secret in the path would tell
 //! Knode that a request came through Tailscale, not Tailscale that Knode is the one listening.
 
 use std::io::Read;
