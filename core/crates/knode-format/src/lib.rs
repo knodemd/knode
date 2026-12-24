@@ -175,6 +175,9 @@ pub mod property_keys {
 pub mod link_kinds {
     /// A `[[link]]` in the body of the source node. Only written by Knode, from the body.
     pub const MENTIONS: &str = "mentions";
+    /// A reference in the body of a node to a node of another space. It is never a row of
+    /// `links`: it lives in the body, and readers who can read both spaces see it as a link.
+    pub const REFERS_TO: &str = "refers-to";
     /// Related nodes. The default for links made by hand.
     pub const RELATED: &str = "related";
     /// The source node is a part of the target, such as a note of a project.

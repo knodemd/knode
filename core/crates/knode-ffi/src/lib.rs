@@ -25,6 +25,7 @@ mod maps;
 mod meaning;
 mod photos;
 mod recordings;
+mod references;
 #[cfg(feature = "desktop")]
 mod spaces;
 mod storage;
@@ -874,7 +875,8 @@ fn parse_id(id: &str) -> Result<NodeId> {
 /// The first line of plain text in a Markdown body, without heading, quote, list or task
 /// markers, emphasis or table pipes, at most 140 characters.
 fn excerpt(body: &str) -> String {
-    body.lines()
+    knode_md::hide_references(body, |_| true)
+        .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with("```"))
         // Table delimiter rows, such as `|---|:--|`.

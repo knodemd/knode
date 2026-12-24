@@ -47,7 +47,20 @@ pub struct ExportReport {
 ///
 /// Exporting does not change the space.
 pub fn export(space: &Space, dir: impl AsRef<Path>) -> Result<ExportReport> {
-    Mirror::load(dir.as_ref())?.sync(space, None)
+    export_for(space, dir, HashSet::new())
+}
+
+/// [`export`] for a reader that can follow the references to other spaces in `followed`, each a
+/// space id and a node id: those are written as they are stored. Of any other reference the
+/// files have only the author's words, without its ids; [`export`] follows none.
+pub fn export_for(
+    space: &Space,
+    dir: impl AsRef<Path>,
+    followed: HashSet<(String, String)>,
+) -> Result<ExportReport> {
+    let mut mirror = Mirror::load(dir.as_ref())?;
+    mirror.followed = Some(followed);
+    mirror.sync(space, None)
 }
 
 /// `.knode/files.json`.
@@ -137,6 +150,9 @@ pub(crate) struct Mirror {
     /// Whether this is a live folder: nodes whose file was deleted from the folder
     /// ([`keys::DELETED`]) are then left out, and their files are neither written nor removed.
     pub(crate) live: bool,
+    /// The references to other spaces the reader of an export can follow. `None` writes them all
+    /// as they are stored: a live folder is read back, and must not lose them.
+    followed: Option<HashSet<(String, String)>>,
     /// Paths, folded, that the next sync must neither write nor remove: files changed in the
     /// folder that are not read back yet.
     pub(crate) protected: HashSet<String>,
@@ -189,6 +205,7 @@ impl Mirror {
             files,
             attachments,
             live: false,
+            followed: None,
             protected: HashSet::new(),
             rendered: Vec::new(),
             blocked: Vec::new(),
@@ -307,9 +324,17 @@ impl Mirror {
             let Some(path) = assigned.get(&item.export_id) else {
                 continue;
             };
-            let Some(node) = space.get_node(&item.id)? else {
+            let Some(mut node) = space.get_node(&item.id)? else {
                 continue;
             };
+            if let Some(followed) = &self.followed {
+                let shown = knode_md::hide_references(&node.body, |r| {
+                    !followed.contains(&(r.space.clone(), r.node.clone()))
+                });
+                if let std::borrow::Cow::Owned(shown) = shown {
+                    node.body = shown;
+                }
+            }
             // The file name of each attachment, by hash, for `knode:blob/<hash>` links.
             let mut blob_files = BTreeMap::new();
             for file in attached

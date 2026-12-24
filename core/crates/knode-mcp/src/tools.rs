@@ -275,7 +275,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 kind, tags, who wrote it and when, its links and backlinks with how each reads \
                 (such as part of, has part), and its attached files. Pass the id from search or \
                 recent, or the node's exact title; ids from any space you read work. [[Title]] in the text is a link to another \
-                node you can read the same way; read_attachment reads an attached file. The version it returns lets write_node \
+                node you can read the same way, and [[knode:space id/node id|text]] to a node of another \
+                space: keep it as it is when you rewrite the text; read_attachment reads an attached file. The version it returns lets write_node \
                 merge your rewrite with what others change meanwhile.",
             input_schema: json!({
                 "type": "object",
@@ -291,11 +292,27 @@ pub fn definitions() -> Vec<ToolDefinition> {
                     "links": { "type": "array", "items": link, "description": "Links from this node." },
                     "backlinks": { "type": "array", "items": link, "description": "Links to this node." },
                     "labeled_links": { "type": "array", "items": labeled, "description": "Links going out, then backlinks, each with how it reads from this node. A link of a symmetric kind between two nodes is listed once." },
+                    "references": {
+                        "type": "array",
+                        "description": "The nodes of other spaces the text refers to, those you can read. Pass node to read_node.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "kind": { "type": "string" },
+                                "text": { "type": "string", "description": "The words of the author, which the link shows." },
+                                "space": { "type": "string", "description": "The name of the other space." },
+                                "space_id": { "type": "string" },
+                                "node": { "type": "string", "description": "The id of the node there." },
+                                "title": { "type": "string" }
+                            },
+                            "required": ["kind", "text", "space", "space_id", "node", "title"]
+                        }
+                    },
                     "attachments": { "type": "array", "items": attachment, "description": "Files attached to this node." },
                     "same_title": { "type": "array", "items": summary, "description": "Other nodes with the same title." },
                     "version": { "type": ["string", "null"], "description": "The version of the text read. Pass it to write_node with a new body." }
                 },
-                "required": ["node", "links", "backlinks", "labeled_links", "attachments", "same_title"]
+                "required": ["node", "links", "backlinks", "labeled_links", "references", "attachments", "same_title"]
             }),
             read_only: true,
             idempotent: true,
@@ -309,7 +326,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 finding, a plan, a summary of what was worked out. Write the body in Markdown \
                 (GitHub Flavored), and link other nodes by writing [[Their title]]; when several \
                 nodes have that title, the result says which one the link went to, and \
-                [[their id|Their title]] names one exactly. With an id, \
+                [[their id|Their title]] names one exactly, and [[Space name:Title]] refers to a \
+                node of another space you read. With an id, \
                 edits that node. Without one, edits the node with this exact title if there is \
                 one, or creates it. Fields left out stay as they are; set append to add to the \
                 end of the body instead of replacing it. When you rewrite a body you read, pass \
@@ -366,13 +384,17 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 answers (an answer to a question), contradicts, or a kind this space defines; \
                 link_kinds lists them all with their meaning. Links written as [[Title]] in a \
                 body are made automatically; this tool is for links that are not in the text. \
-                Both nodes must be in the space you save to; the result names it. Linking \
-                twice does nothing more.",
+                The first node must be in the space you save to; the result names it. The second \
+                may be in another space you read, as \"Space name:Title\" or an id: that link is \
+                of the kind refers-to, is written at the end of the first node's text, and only \
+                who can read both spaces sees more than its text. Linking twice does nothing \
+                more.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "from": { "type": "string", "description": node_ref },
                     "to": { "type": "string", "description": node_ref },
+                    "text": { "type": "string", "description": "For a node of another space: the words the link shows to everyone who reads the first node. Without it, the title as you wrote it in to. Required when to is an id." },
                     "kind": {
                         "type": "string",
                         "default": link_kinds::RELATED,
@@ -400,8 +422,9 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 made by hand (with link_nodes or in the app), such as a part-of link that puts a \
                 note or a project in the wrong project: unlink it, then link it to the right one \
                 with link_nodes. Links written as [[Title]] in a body are removed by editing the \
-                body with write_node. Both nodes must be in the space you save to; the result \
-                names it. Removing a link that is not there changes nothing.",
+                body with write_node. The first node must be in the space you save to; the result \
+                names it. The second may be in another space you read: what refers to it in the \
+                first node's text becomes plain text. Removing a link that is not there changes nothing.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -846,6 +869,7 @@ fn read_node(reach: &Reach<'_>, args: ReadArgs) -> Outcome {
     let links = backend.links_from(&node.id)?;
     let backlinks = backend.backlinks(&node.id)?;
     let labeled = backend.node_links(&node.id)?;
+    let references = backend.references(&node.id)?;
     let attachments = backend.attachments(&node.id)?;
 
     let mut text = String::new();
@@ -883,6 +907,19 @@ fn read_node(reach: &Reach<'_>, args: ReadArgs) -> Outcome {
         "backlinks",
         labeled.iter().filter(|l| !l.outgoing),
     );
+    if !references.is_empty() {
+        let _ = writeln!(
+            text,
+            "- refers to, in other spaces (read_node takes the id):"
+        );
+        for r in &references {
+            let _ = writeln!(
+                text,
+                "  - {} (id `{}`, space: {})",
+                r.title, r.node, r.space
+            );
+        }
+    }
     if !attachments.is_empty() {
         let _ = writeln!(text, "- attachments (read_attachment reads one):");
         for a in &attachments {
@@ -917,6 +954,7 @@ fn read_node(reach: &Reach<'_>, args: ReadArgs) -> Outcome {
             "label": l.label,
             "outgoing": l.outgoing,
         })).collect::<Vec<_>>(),
+        "references": references,
         "attachments": attachments.iter().map(maps::attachment_json).collect::<Vec<_>>(),
         "same_title": same_title.iter().map(summary_json).collect::<Vec<_>>(),
         "version": version,
@@ -1134,6 +1172,218 @@ struct LinkArgs {
     from: String,
     to: String,
     kind: Option<String>,
+    text: Option<String>,
+}
+
+/// A node of another space the agent reads, as the target of a reference.
+struct Elsewhere {
+    space_id: String,
+    space: String,
+    node: NodeId,
+    title: String,
+    /// The title as the agent wrote it, or `None` when it wrote an id.
+    written: Option<String>,
+}
+
+/// The node `reference` names in another space the agent reads: by id, by title, or as
+/// `Space name:Title`. `None` when it names none, or several.
+fn find_elsewhere(reach: &Reach<'_>, reference: &str) -> Result<Option<Elsewhere>, ToolOutput> {
+    let reference = reference.trim();
+    let reference = reference
+        .strip_prefix("[[")
+        .and_then(|r| r.strip_suffix("]]"))
+        .unwrap_or(reference)
+        .trim();
+    let id = NodeId::parse(reference).ok();
+    let home = reach.home();
+    let others = || reach.readable().filter(|s| !std::ptr::eq(*s, home));
+    let mut found = Vec::new();
+    for space in others() {
+        let name = space.name.unwrap_or_default();
+        if let Some(id) = &id {
+            if let Ok(Some(node)) = space.backend.get_node(id) {
+                found.push((space, node.id, node.title, None));
+            }
+            continue;
+        }
+        let in_it = reference.match_indices(':').filter_map(|(i, _)| {
+            let same = knode_md::title_key(&reference[..i]) == knode_md::title_key(name);
+            same.then(|| reference[i + 1..].trim())
+        });
+        for title in in_it.chain([reference]).filter(|t| !t.is_empty()) {
+            for node in space.backend.find_by_title(title).unwrap_or_default() {
+                if !found.iter().any(|(_, id, _, _)| *id == node.id) {
+                    found.push((space, node.id, node.title, Some(title.to_owned())));
+                }
+            }
+        }
+    }
+    if found.len() != 1 {
+        return Ok(None);
+    }
+    let Some((space, node, title, written)) = found.pop() else {
+        return Ok(None);
+    };
+    Ok(Some(Elsewhere {
+        space_id: space.backend.space_id()?,
+        space: space.name.unwrap_or_default().to_owned(),
+        node,
+        title,
+        written,
+    }))
+}
+
+/// The target of a link in the space the agent saves to, or in another it reads.
+enum Target {
+    Here(NodeId),
+    Elsewhere(Elsewhere),
+}
+
+fn target(reach: &Reach<'_>, reference: &str) -> Result<Target, ToolOutput> {
+    match resolve_ref(reach.home().backend, reference) {
+        Ok(id) => Ok(Target::Here(id)),
+        Err(missing) => match find_elsewhere(reach, reference)? {
+            Some(found) => Ok(Target::Elsewhere(found)),
+            None => Err(elsewhere(reach, reference).unwrap_or(missing)),
+        },
+    }
+}
+
+fn only_refers_to(kind: Option<String>) -> Result<(), ToolOutput> {
+    match non_empty(kind) {
+        Some(kind) if kind != link_kinds::REFERS_TO => Err(ToolOutput::error(format!(
+            "The target is in another space, and a link to another space is always {}: leave the \
+             kind out.",
+            link_kinds::REFERS_TO
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// `link_nodes` to a node of another space: a reference at the end of the source's text, where
+/// all references are. Nothing is written in the other space.
+fn refer(
+    reach: &Reach<'_>,
+    from: &NodeId,
+    to: Elsewhere,
+    text: Option<String>,
+    by: &Provenance,
+) -> Outcome {
+    let home = reach.home();
+    let node = home
+        .backend
+        .get_node(from)?
+        .ok_or_else(|| ToolOutput::error(format!("No node has the id {from}.")))?;
+    let Some(words) = non_empty(text).or(to.written) else {
+        return Err(ToolOutput::error(
+            "Pass text with the words the reference shows, or name the target as \
+             \"Space name:Title\". Everyone who reads this node sees those words, so the title of \
+             a node of another space is never added for you.",
+        ));
+    };
+    let already = home
+        .backend
+        .references(from)?
+        .iter()
+        .any(|r| r.node == to.node && r.space_id == to.space_id);
+    let node = if already {
+        node
+    } else {
+        let link = knode_md::reference_to(&to.space_id, &to.node.to_string(), &words);
+        home.backend.append_body(from, &link, by)?.node
+    };
+    let text = format!(
+        "{} [[{}]] refers to \"{}\" in {} ({}){}.\n",
+        if already {
+            "Already linked:"
+        } else {
+            "Linked:"
+        },
+        node.title,
+        to.title,
+        to.space,
+        link_kinds::REFERS_TO,
+        in_space(home)
+    );
+    let mut structured = json!({ "link": {
+        "from": from.to_string(),
+        "from_title": node.title,
+        "kind": link_kinds::REFERS_TO,
+        "to": to.node.to_string(),
+        "to_title": to.title,
+        "to_space": to.space,
+        "to_space_id": to.space_id,
+        "created_at": node.updated_at.to_string(),
+        "created_by": provenance_json(&node.updated_by),
+    }});
+    if let Some(name) = home.name {
+        structured["space"] = json!(name);
+    }
+    Ok(ToolOutput::ok(text, structured))
+}
+
+/// `unlink_nodes` of a reference to another space: a line that is only the reference goes; within
+/// a sentence, the author's words stay.
+fn stop_referring(reach: &Reach<'_>, from: &NodeId, to: Elsewhere, by: &Provenance) -> Outcome {
+    let home = reach.home();
+    let node = home
+        .backend
+        .get_node(from)?
+        .ok_or_else(|| ToolOutput::error(format!("No node has the id {from}.")))?;
+    let open = home.backend.open_body(from)?;
+    let body = open.as_ref().map_or(&node.body, |o| &o.text);
+    let is_it = |r: &knode_md::Reference| r.space == to.space_id && r.node == to.node.to_string();
+    let in_links = knode_md::body_references(body);
+    let removed = in_links.iter().any(is_it);
+    if removed {
+        let mut lines: Vec<String> = Vec::new();
+        for line in body.split('\n') {
+            let alone = knode_md::hide_references(line.trim(), |_| true);
+            let only = knode_md::all_references(line);
+            if only.len() == 1 && is_it(&only[0]) && only[0].text == *alone {
+                // With the empty line that set it apart.
+                if lines.last().is_some_and(|l| l.trim().is_empty()) {
+                    lines.pop();
+                }
+                continue;
+            }
+            lines.push(knode_md::hide_references(line, is_it).into_owned());
+        }
+        let update = NodeUpdate {
+            body: Some(lines.join("\n")),
+            ..Default::default()
+        };
+        let version = open.as_ref().map(|o| o.version.as_str());
+        home.backend.write_body(from, update, version, by)?;
+    }
+    let text = if removed {
+        format!(
+            "Removed the {} link from [[{}]] to \"{}\" in {}{}.\n",
+            link_kinds::REFERS_TO,
+            node.title,
+            to.title,
+            to.space,
+            in_space(home)
+        )
+    } else {
+        format!(
+            "[[{}]] does not refer to \"{}\" in {}{}; nothing changed.\n",
+            node.title,
+            to.title,
+            to.space,
+            in_space(home)
+        )
+    };
+    let mut structured = json!({
+        "removed": removed,
+        "from": from.to_string(),
+        "to": to.node.to_string(),
+        "kind": link_kinds::REFERS_TO,
+    });
+    if let Some(name) = home.name {
+        structured["space"] = json!(name);
+    }
+    Ok(ToolOutput::ok(text, structured))
 }
 
 fn link_nodes(reach: &Reach<'_>, args: LinkArgs, by: &Provenance) -> Outcome {
@@ -1144,7 +1394,13 @@ fn link_nodes(reach: &Reach<'_>, args: LinkArgs, by: &Provenance) -> Outcome {
             .map_err(|missing| elsewhere(reach, reference).unwrap_or(missing))
     };
     let from = resolve(&args.from)?;
-    let to = resolve(&args.to)?;
+    let to = match target(reach, &args.to)? {
+        Target::Here(id) => id,
+        Target::Elsewhere(to) => {
+            only_refers_to(args.kind)?;
+            return refer(reach, &from, to, args.text, by);
+        }
+    };
     let kind = non_empty(args.kind).unwrap_or_else(|| link_kinds::RELATED.to_string());
     if kind == link_kinds::MENTIONS {
         return Err(ToolOutput::error(
@@ -1188,7 +1444,13 @@ fn unlink_nodes(reach: &Reach<'_>, args: LinkArgs, by: &Provenance) -> Outcome {
             .map_err(|missing| elsewhere(reach, reference).unwrap_or(missing))
     };
     let from = resolve(&args.from)?;
-    let to = resolve(&args.to)?;
+    let to = match target(reach, &args.to)? {
+        Target::Here(id) => id,
+        Target::Elsewhere(to) => {
+            only_refers_to(args.kind)?;
+            return stop_referring(reach, &from, to, by);
+        }
+    };
     let kind = non_empty(args.kind).unwrap_or_else(|| link_kinds::RELATED.to_string());
     if kind == link_kinds::MENTIONS {
         return Err(ToolOutput::error(

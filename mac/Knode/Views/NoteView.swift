@@ -38,6 +38,8 @@ struct NoteView: View {
     @AppStorage("editorSplit") private var split = 0.5
     @State private var isDropTargeted = false
     @State private var player = RecordingPlayer()
+    /// The references of the note to notes of other spaces that lead somewhere on this Mac.
+    @State private var followed: Set<CrossReference.Target> = []
 
     var body: some View {
         HStack(spacing: 0) {
@@ -182,9 +184,18 @@ struct NoteView: View {
         )
     }
 
+    /// What of a text decides which references lead somewhere, to look them up again only then.
+    private static func references(in text: String) -> String {
+        text.matches(of: /\[\[knode:[^|\]]*/).map { String($0.output) }.joined()
+    }
+
     private var preview: some View {
         KScrollView {
-            MarkdownPreview(markdown: editor.body, attachments: model.attachments)
+            MarkdownPreview(markdown: editor.body, attachments: model.attachments, followed: followed)
+                .task(id: "\(editor.nodeID) \(Self.references(in: editor.body))") {
+                    let has = editor.body.contains("[[knode:")
+                    followed = has ? Set(await model.references(of: editor.nodeID, in: editor.spaceID).map(\.target)) : []
+                }
                 .padding(.horizontal, 32)
                 .padding(.vertical, KSpace.x6)
                 .frame(maxWidth: 760, alignment: .leading)
@@ -355,6 +366,8 @@ struct MarkdownPreview: View {
     let markdown: String
     /// The note's attachments, shown where the body says `![[name]]`.
     var attachments: NoteAttachmentsModel?
+    /// The references to notes of other spaces that lead somewhere.
+    var followed: Set<CrossReference.Target> = []
     @Environment(AppModel.self) private var model
     @Environment(\.kTheme) private var theme
     @Environment(\.openURL) private var openURL
@@ -373,6 +386,10 @@ struct MarkdownPreview: View {
         .environment(\.openURL, OpenURLAction { url in
             if let moment = Moment.milliseconds(of: url) {
                 playMoment?(moment)
+                return .handled
+            }
+            if let target = CrossReference.target(of: url) {
+                Task { await model.openReference(target) }
                 return .handled
             }
             if let title = InlineMarkdown.linkedTitle(url) {
@@ -514,7 +531,7 @@ struct MarkdownPreview: View {
     /// underline on paper).
     private func prose(_ text: String, size: CGFloat = bodySize, weight: KFont.Weight = .regular,
                        color: Color? = nil, done: Bool = false) -> AttributedString {
-        var string = InlineMarkdown.render(text)
+        var string = InlineMarkdown.render(text, followed: followed)
         let base = color ?? (done ? theme.muted.opacity(0.7) : theme.muted)
         for run in string.runs {
             let intent = run.inlinePresentationIntent ?? []
@@ -532,7 +549,7 @@ struct MarkdownPreview: View {
             }
             if let link = run.link {
                 font = KFont.ui(size, weight == .regular ? .medium : weight)
-                if InlineMarkdown.linkedTitle(link) != nil {
+                if InlineMarkdown.linkedTitle(link) != nil || CrossReference.target(of: link) != nil {
                     foreground = theme.isDark ? theme.indigo : theme.fg
                     if !theme.isDark {
                         string[run.range].underlineStyle = Text.LineStyle(pattern: .solid, color: theme.indigo)

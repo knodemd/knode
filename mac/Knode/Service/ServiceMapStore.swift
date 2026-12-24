@@ -26,6 +26,17 @@ extension ServiceSpaceStore: MapStore {
         return try await call("links.of", ["space": .string(path), "id": .string(node)], as: [WireNodeLink].self, node: node).map(NodeLinkInfo.init)
     }
 
+    public func references(of node: Node.ID, in space: Space.ID) async throws -> [CrossReference] {
+        let path = try path(space)
+        let found = try await call("links.references", ["space": .string(path), "id": .string(node)], as: [WireReference].self, node: node)
+        return found.map { reference in
+            CrossReference(
+                target: .init(space: reference.space_id, node: reference.node), spaceName: reference.space_name,
+                spaceURL: URL(filePath: reference.space, directoryHint: .isDirectory), title: reference.title
+            )
+        }
+    }
+
     public func link(from: Node.ID, to: Node.ID, kind: String, in space: Space.ID) async throws {
         let path = try path(space)
         let params: [String: JSONValue] = ["space": .string(path), "from": .string(from), "to": .string(to), "kind": .string(kind), "by": author]
@@ -208,6 +219,14 @@ struct WireLinkDetail: Decodable, Sendable {
     var kind: String
     var createdAt: Int64
     var createdBy: WireProvenance
+}
+
+struct WireReference: Decodable, Sendable {
+    var space: String
+    var space_id: String
+    var space_name: String
+    var node: String
+    var title: String
 }
 
 struct WireNodeLink: Decodable, Sendable {

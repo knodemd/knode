@@ -824,3 +824,171 @@ fn a_link_to_a_title_several_nodes_have_says_where_it_went() {
     assert!(!out.text.contains("several nodes"), "{}", out.text);
     service.stop().unwrap();
 }
+
+#[test]
+fn references_to_other_spaces_are_only_for_who_can_read_both() {
+    use knode_format::{GrantLevel, Provenance};
+    use knode_mcp::KnodeServer;
+    use knode_service::keys::{fingerprint, generate_key};
+
+    let dir = tempfile::tempdir().unwrap();
+    let service = start(Config::new(dir.path().join("home"))).unwrap();
+    let socket = service.socket_path().to_path_buf();
+    let person = Client::connect(&socket).unwrap();
+    let me = Provenance::person("Ada");
+    let space = |name: &str| {
+        let path = dir.path().join(format!("{name}.knode"));
+        person.create_space(&path, name).unwrap();
+        path
+    };
+    let (team, personal) = (space("Team"), space("Personal"));
+    let personal_id = person.open_space(&personal).unwrap().id;
+    let target = person
+        .create_node(&personal, NewNode::note("Salary talk", "Quiet."), &me)
+        .unwrap()
+        .id;
+    let note = person
+        .create_node(&team, NewNode::note("Pricing", "We wait."), &me)
+        .unwrap()
+        .id;
+    let agent = |name: &str, reads_both: bool| {
+        let key = generate_key().unwrap();
+        person
+            .add_agent(name, "claude-code", &fingerprint(&key), &me)
+            .unwrap();
+        person
+            .set_grant(name, &team, GrantLevel::Write, &me)
+            .unwrap();
+        if reads_both {
+            person
+                .set_grant(name, &personal, GrantLevel::Read, &me)
+                .unwrap();
+        }
+        let socket = socket.clone();
+        let backend = ServiceBackend::new(team.clone(), move || {
+            Client::connect_as_agent(&socket, &key)
+        });
+        KnodeServer::new(backend.unwrap()).given(true)
+    };
+    let (both, one) = (agent("both", true), agent("one", false));
+    let call = |server: &KnodeServer<ServiceBackend>, name: &str, value: Value| {
+        server.call("claude-code", name, args(value)).unwrap()
+    };
+    let stored = || person.get_node(&team, &note).unwrap().unwrap().body;
+
+    // The words of a target given by id are for the agent to choose: the title is not added.
+    let out = call(
+        &both,
+        "link_nodes",
+        json!({"from": "Pricing", "to": target.to_string()}),
+    );
+    assert!(
+        out.is_error && out.text.contains("Pass text"),
+        "{}",
+        out.text
+    );
+    let out = call(
+        &both,
+        "link_nodes",
+        json!({"from": "Pricing", "to": "Personal:salary talk", "kind": "part-of"}),
+    );
+    assert!(
+        out.is_error && out.text.contains("refers-to"),
+        "{}",
+        out.text
+    );
+    assert_eq!(stored(), "We wait.");
+
+    // The agent only reads the target's space: that is enough.
+    let link = json!({"from": "Pricing", "to": target.to_string(), "text": "my take"});
+    let out = call(&both, "link_nodes", link.clone());
+    assert!(!out.is_error, "{}", out.text);
+    assert_eq!(out.structured.unwrap()["link"]["kind"], "refers-to");
+    let with = format!("We wait.\n\n[[knode:{personal_id}/{target}|my take]]");
+    assert_eq!(stored(), with);
+    call(&both, "link_nodes", link);
+    assert_eq!(stored(), with, "linking twice does nothing more");
+    assert!(person.backlinks(&personal, &target).unwrap().is_empty());
+
+    let read = call(&both, "read_node", json!({"title": "Pricing"}));
+    let references = &read.structured.as_ref().unwrap()["references"];
+    assert_eq!(
+        references,
+        &json!([{"kind": "refers-to", "text": "my take", "space": "Personal",
+                 "space_id": personal_id, "node": target.to_string(), "title": "Salary talk"}])
+    );
+    let next = call(&both, "read_node", json!({"id": references[0]["node"]}));
+    assert!(next.text.contains("Quiet."), "{}", next.text);
+
+    // Without access, every tool has the words alone.
+    let version = person
+        .history(&team, &note)
+        .unwrap()
+        .last()
+        .map(|h| h.seq)
+        .unwrap();
+    for (name, value) in [
+        ("read_node", json!({"title": "Pricing"})),
+        ("read_excerpt", json!({"id": note.to_string()})),
+        ("search", json!({"query": "take"})),
+        ("recent", json!({})),
+        ("history", json!({"node": "Pricing"})),
+        ("history", json!({"node": "Pricing", "version": version})),
+        ("projects", json!({})),
+        ("write_node", json!({"title": "Pricing", "tags": ["money"]})),
+        (
+            "link_nodes",
+            json!({"from": "Pricing", "to": target.to_string(), "text": "x"}),
+        ),
+        (
+            "unlink_nodes",
+            json!({"from": "Pricing", "to": "Personal:Salary talk"}),
+        ),
+    ] {
+        let out = call(&one, name, value);
+        let said = format!("{} {}", out.text, out.structured.unwrap_or_default());
+        for secret in [&personal_id, "knode:", "Quiet"] {
+            assert!(!said.contains(secret), "{name}: {secret} in {said}");
+        }
+        if name != "link_nodes" && name != "unlink_nodes" {
+            assert!(!said.contains("Salary"), "{name}: {said}");
+        }
+        if name.starts_with("read") {
+            assert!(said.contains("my take"), "{name}: {said}");
+        }
+    }
+    // Asking for what is there and for what is not is answered the same.
+    let ask = |to: &str| {
+        let out = call(&one, "link_nodes", json!({"from": "Pricing", "to": to}));
+        out.text.replace(to, "?")
+    };
+    assert_eq!(ask("Personal:Salary talk"), ask("Personal:Nothing here"));
+    assert_eq!(ask(&target.to_string()), ask("01JZWORK000000000000000000"));
+
+    // Adding to the note and rewriting it keep the reference this agent cannot see.
+    let out = call(
+        &one,
+        "write_node",
+        json!({"title": "Pricing", "body": "More.", "append": true}),
+    );
+    assert!(!out.is_error, "{}", out.text);
+    let read = call(&one, "read_node", json!({"title": "Pricing"}));
+    let version = read.structured.unwrap()["version"].clone();
+    let out = call(
+        &one,
+        "write_node",
+        json!({"title": "Pricing", "body": "We go.\n\nmy take\n\nMore.", "version": version}),
+    );
+    assert!(!out.is_error, "{}", out.text);
+    assert_eq!(
+        stored(),
+        format!("We go.\n\n[[knode:{personal_id}/{target}|my take]]\n\nMore.")
+    );
+
+    let unlink = json!({"from": "Pricing", "to": "Personal:Salary talk"});
+    let out = call(&both, "unlink_nodes", unlink.clone());
+    assert_eq!(out.structured.unwrap()["removed"], true);
+    assert_eq!(stored(), "We go.\n\nMore.");
+    let out = call(&both, "unlink_nodes", unlink);
+    assert_eq!(out.structured.unwrap()["removed"], false);
+}

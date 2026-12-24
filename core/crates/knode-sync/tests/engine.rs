@@ -1020,3 +1020,33 @@ fn ten_thousand_notes_travel_in_seconds() {
     let some = phone.space.find_by_title("Note 7").unwrap()[0].id;
     assert_eq!(phone.space.backlinks(&some).unwrap().len(), 1);
 }
+
+#[test]
+fn a_reference_to_another_space_travels_in_the_text() {
+    let world = World::new();
+    let carrier = world.carrier();
+    let mut mac = world.first("mac");
+    let link = "[[knode:01JZWORK000000000000000000/01JZN0TE000000000000000000|my take]]";
+    let id = mac.note("Pricing", &format!("As in {link}."));
+    mac.sync(&carrier);
+    let mut phone = world.join("phone");
+    phone.sync(&carrier);
+    assert_eq!(phone.body(&id).unwrap(), format!("As in {link}."));
+
+    // Edited on both devices at once: the reference stays whole, and is a row on neither.
+    mac.write(&id, &format!("Today. As in {link}."));
+    phone.write(&id, &format!("As in {link}. The end."));
+    for _ in 0..2 {
+        round(&carrier, &mut [&mut mac, &mut phone]);
+    }
+    for device in [&mac, &phone] {
+        assert_eq!(
+            device.body(&id).unwrap(),
+            format!("Today. As in {link}. The end.")
+        );
+        assert!(device.space.links_from(&id).unwrap().is_empty());
+        assert!(device.space.unresolved_links(&id).unwrap().is_empty());
+        assert_eq!(device.space.search("take", 5).unwrap().len(), 1);
+        assert!(device.space.search("knode", 5).unwrap().is_empty());
+    }
+}

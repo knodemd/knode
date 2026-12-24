@@ -134,7 +134,7 @@ enum MarkdownBlock: Equatable {
             let inner = rest[rest.index(rest.startIndex, offsetBy: 3)..<close.lowerBound]
             let name = (inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? inner)
                 .trimmingCharacters(in: .whitespaces)
-            guard !name.isEmpty, !name.contains("[") else { return nil }
+            guard !name.isEmpty, !name.contains("["), CrossReference.target(of: name) == nil else { return nil }
             names.append(name)
             rest = rest[close.upperBound...]
         }
@@ -260,22 +260,23 @@ enum MarkdownBlock: Equatable {
 
 enum InlineMarkdown {
     /// Inline Markdown as an attributed string. `[[Title]]` links become `knode://node/Title` links
-    /// so the preview can follow them.
-    static func render(_ text: String) -> AttributedString {
-        let linked = wikiLinks(in: text)
+    /// so the preview can follow them. References to notes of other spaces are links when their
+    /// target is in `followed`, and the author's words alone when it is not.
+    static func render(_ text: String, followed: Set<CrossReference.Target> = []) -> AttributedString {
+        let linked = wikiLinks(in: text, followed: followed)
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: linked, options: options)) ?? AttributedString(text)
     }
 
     /// Rewrites `[[Title]]` as a Markdown link to `knode://node/<Title>`.
-    static func wikiLinks(in text: String) -> String {
+    static func wikiLinks(in text: String, followed: Set<CrossReference.Target> = []) -> String {
         // Odd segments are inline code, where `[[...]]` stays as written.
         text.components(separatedBy: "`").enumerated()
-            .map { index, segment in index.isMultiple(of: 2) ? linkSegment(segment) : segment }
+            .map { index, segment in index.isMultiple(of: 2) ? linkSegment(segment, followed: followed) : segment }
             .joined(separator: "`")
     }
 
-    private static func linkSegment(_ text: String) -> String {
+    private static func linkSegment(_ text: String, followed: Set<CrossReference.Target>) -> String {
         var output = ""
         var rest = Substring(text)
         while let open = rest.range(of: "[["), let close = rest[open.upperBound...].range(of: "]]") {
@@ -284,6 +285,14 @@ enum InlineMarkdown {
             let inner = rest[open.upperBound..<close.lowerBound]
             let parts = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
             let title = String(parts[0])
+            if let target = CrossReference.target(of: title) {
+                if output.hasSuffix("!") { output.removeLast() }
+                let words = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+                let shown = words.isEmpty ? CrossReference.noWords : words
+                output += followed.contains(target) ? "[\(shown)\(CrossReference.sign)](\(target.url))" : shown
+                rest = rest[close.upperBound...]
+                continue
+            }
             let shown = parts.count > 1 && !parts[1].isEmpty ? String(parts[1]) : title
             let escaped = title.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? title
             output += "[\(shown)](knode://node/\(escaped))"
@@ -297,5 +306,56 @@ enum InlineMarkdown {
         guard url.scheme == "knode", url.host() == "node" else { return nil }
         let path = url.path(percentEncoded: false)
         return path.hasPrefix("/") ? String(path.dropFirst()) : path
+    }
+}
+
+/// A reference to a note of another space, `[[knode:<space id>/<note id>|words]]`. The text has the
+/// ids and the words its author wrote; the title and the name of the space are read, by who can
+/// read both spaces, when it is shown.
+public struct CrossReference: Hashable, Sendable {
+    /// The two ids.
+    struct Target: Hashable, Sendable {
+        var space: String
+        var node: String
+
+        var url: String { "knode://reference/\(space)/\(node)" }
+    }
+
+    var target: Target
+    /// The name of the other space.
+    var spaceName: String
+    /// Where it is.
+    var spaceURL: URL
+    /// The title of the note now.
+    var title: String
+
+    /// What a link to another space carries after its words, in the text's own font.
+    static let sign = "\u{202F}\u{2197}\u{FE0E}"
+    /// What a reference without words is shown as.
+    static let noWords = "…"
+
+    /// The ids in the destination of a link, or nil when it is no reference.
+    static func target(of destination: String) -> Target? {
+        var text = Substring(destination.trimmingCharacters(in: .whitespaces))
+        while text.last == "\\" { text.removeLast() }
+        guard text.hasPrefix("knode:") else { return nil }
+        let ids = text.dropFirst(6).split(separator: "/", omittingEmptySubsequences: false)
+        guard ids.count == 2, ids.allSatisfy({ $0.count == 26 && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } }) else { return nil }
+        return Target(space: ids[0].uppercased(), node: ids[1].uppercased())
+    }
+
+    /// The target of a `knode://reference/<space>/<note>` link of the preview.
+    static func target(of url: URL) -> Target? {
+        guard url.scheme == "knode", url.host() == "reference" else { return nil }
+        return target(of: "knode:" + url.path(percentEncoded: false).dropFirst())
+    }
+
+    /// `text` with only the words of its references, for the rows of a list.
+    static func hidden(in text: String) -> String {
+        guard text.contains("[[knode:") else { return text }
+        return text.replacing(/!?\[\[knode:[0-9A-Za-z]{26}\/[0-9A-Za-z]{26}\s*(?:\\*\|(.*?))?\]\]/.dotMatchesNewlines()) { match in
+            let words = match.output.1.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return words.isEmpty ? noWords : words
+        }
     }
 }

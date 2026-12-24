@@ -265,7 +265,7 @@ fn forget_unused_account(state: &State, id: &str) {
 }
 
 /// The spaces in `config.toml` and the ones open now.
-fn known_spaces(state: &State) -> Vec<PathBuf> {
+pub(crate) fn known_spaces(state: &State) -> Vec<PathBuf> {
     let home = state.registry().home().to_path_buf();
     let mut paths: Vec<PathBuf> =
         knode_config::Config::load_from(&home.join(knode_config::CONFIG_FILE))

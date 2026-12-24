@@ -118,7 +118,10 @@ final class SpaceStore: Sendable {
         var by = author
         by.source = source
         let title = Self.linkable(title)
-        return try await run { [by] in try $0.createNode(title: title, body: body, by: by) }
+        let spaces = spaces
+        return try await run { [by] in
+            try $0.createNode(title: title, body: try $0.storingReferences(id: nil, body: body, spaces: spaces()), by: by)
+        }
     }
 
     /// A title as the core takes it: what `[[links]]` are written with cannot be in one.
@@ -131,7 +134,13 @@ final class SpaceStore: Sendable {
     func update(_ id: Node.ID, title: String?, body: String, over base: String) async throws -> Node {
         let author = author
         let title = title.flatMap(Self.title)
-        return try await run { try $0.updateNodeFrom(id: id, base: base, title: title, body: body, by: author) }
+        let spaces = spaces
+        return try await run {
+            let body = try $0.storingReferences(id: id, body: body, spaces: spaces())
+            // What was just stored by id is so in the text the writer started from too.
+            let base = try $0.storingReferences(id: id, body: base, spaces: spaces())
+            return try $0.updateNodeFrom(id: id, base: base, title: title, body: body, by: author)
+        }
     }
 
     /// A title to write, or nil for an empty one: the note keeps the one it has.
@@ -143,7 +152,26 @@ final class SpaceStore: Sendable {
     func update(_ id: Node.ID, title: String? = nil, body: String? = nil) async throws -> Node {
         let author = author
         let title = title.flatMap(Self.title)
-        return try await run { try $0.updateNode(id: id, title: title, body: body, by: author) }
+        let spaces = spaces
+        return try await run { core in
+            let body = try body.map { try core.storingReferences(id: id, body: $0, spaces: spaces()) }
+            return try core.updateNode(id: id, title: title, body: body, by: author)
+        }
+    }
+
+    /// Every space on this device, which a reference may lead to: they are all in one folder.
+    private var spaces: @Sendable () -> [String] {
+        let folder = url.deletingLastPathComponent()
+        return {
+            let entries = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            return entries.filter { $0.pathExtension == "knode" }.map { $0.path(percentEncoded: false) }
+        }
+    }
+
+    /// The references in a note's text to notes of other spaces that lead somewhere on this device.
+    func references(of id: Node.ID) async throws -> [SpaceReference] {
+        let spaces = spaces
+        return try await run { try $0.references(id: id, spaces: spaces()) }
     }
 
     func setTags(_ tags: [String], of id: Node.ID) async throws -> Node {

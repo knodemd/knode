@@ -31,6 +31,7 @@ meaning = ["dep:knode-embed"]
 knode-config = { path = "../knode-config", version = "=0.0.0" }
 knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true, default-features = false }
 knode-format = { path = "../knode-format", version = "=0.0.0" }
+knode-md = { path = "../knode-md", version = "=0.0.0" }
 knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
 # Only the rules of spaces: on a computer, search by meaning stays in Knode Service.
 knode-service = { path = "../knode-service", version = "=0.0.0", optional = true, default-features = false }

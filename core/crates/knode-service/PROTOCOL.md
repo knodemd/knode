@@ -55,8 +55,8 @@ grant takes effect on the next call:
 - `grants.mine` lists the spaces it may read, with its level in each, so it can search them all
   without knowing their paths beforehand.
 - With `read`, `space.open`, `space.set_up`, `settings.get`, `folders.list`, `node.get`, `node.find_by_title`, `links.from`, `links.back`,
-  `links.unresolved`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
-  `markdown.folder.get`, `doc.open`, `doc.updates` and `subscribe` are allowed; writes fail with
+  `links.unresolved`, `links.references`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
+  `markdown.folder.get`, `doc.open` and `subscribe` are allowed; writes fail with
   `forbidden`.
 - With `write`, `node.create`, `node.update`, `node.delete`, `link.create`, `link.delete`,
   `undo`, `restore`, `vault.import` and `doc.edit` are allowed too. An agent may only `undo` a change made by
@@ -164,6 +164,7 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `links.from` | `space`, `id` | The links that start from the node. |
 | `links.back` | `space`, `id` | The links that point at the node. |
 | `links.unresolved` | `space`, `id` | The `[[links]]` in the node's text that name no node yet, as written. |
+| `links.references` | `space`, `id` | The references in the node's text to nodes of other spaces that the caller can follow now, each `{ "kind": "refers-to", "text", "space", "space_id", "space_name", "node", "title", "node_kind" }`. Those it cannot follow are not in it, and nothing says that there are any. See [References to other spaces](#references-to-other-spaces). |
 | `search` | `space`, `query`, `limit`? (default 20, at most 1000), `mode`? (`words`, `meaning` or `hybrid`) | With `mode`: `{ "mode", "hits", "note"? }`, where `mode` is the mode that ran. Without it: the bare list of hits, ranked as `hybrid`, as clients before `mode` expect. See Search. |
 | `recent` | `space`, `limit`? (default 20, at most 1000) | Node summaries, newest change first. |
 | `history` | `space`, `id` | Every version of the node, oldest first. |
@@ -184,8 +185,8 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `doc.edit` | `space`, `id`, `version`?, `splices` or `text`, `by` | `{ "version", "seen", "text"? }`. Edits the body at `version`, merged with what others wrote since. |
 | `doc.peer` | `space`, `by` | `{ "peer" }`: a new Loro peer id, in decimal, for an editor that keeps its own copy of documents. People only. |
 | `doc.merge` | `space`, `id`, `update` (base64) | `{ "version" }`. Merges Loro updates made as recorded peers. People only. |
-| `doc.updates` | `space`, `id`, `since`? | `{ "update", "version" }`: the Loro updates made since the version `since` (the whole document without it), in base64. |
-| `subscribe` | `space`?, `updates`? (default `false`) | `true`. Starts `changed` notifications; see below. With `updates`, those of body writes carry the Loro updates. |
+| `doc.updates` | `space`, `id`, `since`? | `{ "update", "version" }`: the Loro updates made since the version `since` (the whole document without it), in base64. People only: they hold the text as it is stored, with the ids of references an agent may not follow. |
+| `subscribe` | `space`?, `updates`? (default `false`) | `true`. Starts `changed` notifications; see below. With `updates`, those of body writes carry the Loro updates, for people only. |
 | `unsubscribe` | none | `true`. Stops them. |
 | `service.status` | none | `{ "version", "pid", "spaces", "clients", "connections"?, "capture", "capture_waits", "index" }`. `capture` is the default space while capture runs (where conversations of no folder go), or `null`; `capture_waits` is true while that space is new and takes nothing until it is set up. `index` is as `index.status` answers it, from what the index last saw. An agent only sees the spaces it may read. `connections` is returned to the person only: authenticated connections as `{ "id", "identity", "space" }`, with the identity from `auth` and the last space successfully used, or `null` before using one. A successful request updates its space; a refused request does not. Entries disappear on disconnect; ids are unique until restart. Older clients may ignore the field and older servers omit it. |
 | `index.status` | none | How far the open spaces are indexed for search by meaning, and the model. See Search. People only. |
@@ -534,6 +535,25 @@ whole, as before.
   `unknown_version`: open it again. Undo and restore write the body without Loro, and the
   document is brought in step before the next edit (section 21.5). `purge` removes the node's
   document; `node.delete` keeps it, for an undo.
+
+### References to other spaces
+
+The text of a node may refer to a node of another space: `[[knode:<space id>/<node id>|text]]`
+(section 7.6 of the [.knode specification](https://github.com/knodemd/format)). It has the words the
+author wrote, never the title of the node or the name of its space.
+
+- **Writing.** In `node.create`, `node.update` and `doc.edit`, a `[[Space name:Title]]` that the
+  writer adds becomes a reference when it names exactly one node of a space the writer can read, and
+  the space it is written in has nothing of that name. Otherwise it stays as typed, and nothing says
+  why. `doc.edit` stores it as a second edit, so the answer has the new `text`.
+- **Reading, a person.** Texts come as they are stored; `links.references` says which references lead
+  to a node of a space of this device. Show the others as their words, with no link.
+- **Reading, an agent.** Every answer and error has only the words of the references the agent cannot
+  follow, and no ids. No access, a deleted node and a space that is not on this device look the same.
+- **An agent that writes back** what it read does not lose them: where the words of a hidden reference
+  are still in its new text, with the same text around them, the reference stays.
+- **`vault.export`** writes the references its caller can follow as they are stored, and the words of
+  the rest. A live Markdown folder has them all, since it is read back.
 
 ## Markdown
 

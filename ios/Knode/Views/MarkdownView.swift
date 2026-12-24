@@ -1,11 +1,17 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The references to notes of other spaces that lead somewhere: the rest are only their words.
+    @Entry var followedReferences: Set<CrossReference.Target> = []
+}
+
 /// A Markdown body drawn as native text, block by block.
 struct MarkdownView: View {
     var markdown: String
     /// The note it belongs to: its attachments are shown and its tasks can be ticked. Without one,
     /// as in an old version, it only reads.
     var note: NoteModel?
+    @Environment(\.followedReferences) private var followed
 
     private struct Item: Identifiable {
         var id: Int
@@ -50,7 +56,7 @@ struct MarkdownView: View {
     @ViewBuilder private func view(_ item: Item) -> some View {
         switch item.block {
         case .heading(let level, let text):
-            Text(Inline.text(text))
+            Text(Inline.text(text, followed: followed))
                 .font(level == 1 ? KFont.text(.title2, .semibold) : level == 2 ? KFont.text(.title3, .semibold) : KFont.text(.body, .semibold))
                 .padding(.top, item.isFirst ? 0 : level <= 2 ? 16 : 8)
                 .accessibilityAddTraits(.isHeader)
@@ -124,7 +130,7 @@ struct MarkdownView: View {
     }
 
     private func paragraph(_ text: String) -> some View {
-        Text(Inline.text(text)).font(KFont.text(.body)).lineSpacing(6)
+        Text(Inline.text(text, followed: followed)).font(KFont.text(.body)).lineSpacing(6)
     }
 
     @ViewBuilder private func row(@ViewBuilder marker: () -> some View, @ViewBuilder text: () -> some View) -> some View {
@@ -165,8 +171,8 @@ enum BlockPlaces {
 
 /// Inline Markdown in Knode's type: links in ink with an indigo underline, code in Geist Mono.
 enum Inline {
-    static func text(_ markdown: String) -> AttributedString {
-        var text = InlineMarkdown.render(markdown)
+    static func text(_ markdown: String, followed: Set<CrossReference.Target> = []) -> AttributedString {
+        var text = InlineMarkdown.render(markdown, followed: followed)
         for run in text.runs {
             if run.link != nil {
                 text[run.range].foregroundColor = .kText
@@ -209,20 +215,21 @@ private struct Checkbox: View {
 private struct TableView: View {
     var header: [String]
     var rows: [[String]]
+    @Environment(\.followedReferences) private var followed
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 0) {
                 GridRow {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(Inline.text(cell)).font(KFont.text(.footnote, .semibold)).foregroundStyle(Color.kMuted).padding(.vertical, 10)
+                        Text(Inline.text(cell, followed: followed)).font(KFont.text(.footnote, .semibold)).foregroundStyle(Color.kMuted).padding(.vertical, 10)
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     Rectangle().fill(Color.kLine).frame(height: 1).gridCellUnsizedAxes(.horizontal)
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(Inline.text(cell)).font(KFont.text(.subheadline)).padding(.vertical, 10)
+                            Text(Inline.text(cell, followed: followed)).font(KFont.text(.subheadline)).padding(.vertical, 10)
                         }
                     }
                 }

@@ -16,6 +16,23 @@ use knode_format::{
 use knode_sync::{BodyEdit, Docs, Splice, Version};
 use serde::Serialize;
 
+/// A reference to a node of another space that its reader can follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SpaceReference {
+    /// Always `refers-to`.
+    pub kind: String,
+    /// The words the author wrote.
+    pub text: String,
+    /// The id of the other space.
+    pub space_id: String,
+    /// The name of the other space.
+    pub space: String,
+    /// The node there.
+    pub node: NodeId,
+    /// Its title now.
+    pub title: String,
+}
+
 /// What can go wrong in a backend. Every error is shown to the agent as a tool error, so the
 /// message must say what to do about it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -187,6 +204,13 @@ pub trait Backend: Send + Sync + 'static {
     ) -> BackendResult<bool>;
     /// `links.from`.
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>>;
+    /// `links.references`: the references in a node's text to nodes of other spaces, those the
+    /// reader can follow. A backend that knows one space alone follows none.
+    fn references(&self, _id: &NodeId) -> BackendResult<Vec<SpaceReference>> {
+        Ok(Vec::new())
+    }
+    /// The id of the space, which references to its nodes are stored with.
+    fn space_id(&self) -> BackendResult<String>;
     /// `links.back`.
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>>;
     /// `recent`: the nodes changed last, newest first.
@@ -505,6 +529,10 @@ impl Backend for DirectBackend {
         self.with(|s| s.links_from(id))
     }
 
+    fn space_id(&self) -> BackendResult<String> {
+        self.with(|s| Ok(s.manifest().id.clone()))
+    }
+
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         self.with(|s| s.backlinks(id))
     }
@@ -758,6 +786,14 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         (**self).links_from(id)
+    }
+
+    fn references(&self, id: &NodeId) -> BackendResult<Vec<SpaceReference>> {
+        (**self).references(id)
+    }
+
+    fn space_id(&self) -> BackendResult<String> {
+        (**self).space_id()
     }
 
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>> {

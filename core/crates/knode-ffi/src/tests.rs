@@ -582,3 +582,63 @@ fn a_body_written_over_an_old_one_keeps_what_others_added() {
     );
     assert_eq!(space.get_node(note.id).unwrap().unwrap().body, saved.body);
 }
+
+#[test]
+fn references_other_spaces_by_id_and_follows_them_while_they_are_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| {
+        dir.path()
+            .join(format!("{name}.knode"))
+            .display()
+            .to_string()
+    };
+    let team = KnodeSpace::create(at("Team"), "Team".into()).unwrap();
+    let personal = KnodeSpace::create(at("Personal"), "Personal".into()).unwrap();
+    let all = vec![at("Team"), at("Personal")];
+    let target = personal
+        .create_node("Take".into(), String::new(), me())
+        .unwrap();
+    let body = team
+        .storing_references(
+            None,
+            "See [[personal:take]] and [[Personal:No]].".into(),
+            all.clone(),
+        )
+        .unwrap();
+    let id = personal.info().unwrap().id;
+    assert_eq!(
+        body,
+        format!("See [[knode:{id}/{}|take]] and [[Personal:No]].", target.id)
+    );
+    let note = team
+        .create_node("Pricing".into(), body.clone(), me())
+        .unwrap();
+    let found = team.references(note.id.clone(), all.clone()).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].text.as_str(), found[0].title.as_str()),
+        ("take", "Take")
+    );
+    assert_eq!(found[0].space_path, at("Personal"));
+    // The list shows the words alone.
+    let row = &team.recent(5).unwrap()[0];
+    assert_eq!(row.excerpt, "See take and [[Personal:No]].");
+
+    // Without the other space, and once the node is gone, nothing leads anywhere.
+    assert!(
+        team.references(note.id.clone(), vec![at("Team")])
+            .unwrap()
+            .is_empty()
+    );
+    // What the text already had is not looked up again.
+    personal
+        .create_node("No".into(), String::new(), me())
+        .unwrap();
+    assert_eq!(
+        team.storing_references(Some(note.id.clone()), body.clone(), all.clone())
+            .unwrap(),
+        body
+    );
+    personal.delete_node(target.id, me()).unwrap();
+    assert!(team.references(note.id, all).unwrap().is_empty());
+}

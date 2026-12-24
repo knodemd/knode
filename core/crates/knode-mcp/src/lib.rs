@@ -44,7 +44,7 @@ use serde_json::Value;
 
 pub use backend::{
     Backend, BackendError, BackendResult, BodyDoc, DirectBackend, LocalFolder, Reachable,
-    SearchResults, Written,
+    SearchResults, SpaceReference, Written,
 };
 pub use reach::{Home, Reach, Reached};
 #[cfg(unix)]

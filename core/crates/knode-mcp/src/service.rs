@@ -14,7 +14,7 @@ use knode_service::{Client, Error};
 
 use crate::backend::{
     Backend, BackendError, BackendResult, BodyDoc, LocalFolder, Reachable, ReadVersions,
-    SearchResults, Written, append_splice,
+    SearchResults, SpaceReference, Written, append_splice,
 };
 
 type Connect = dyn Fn() -> knode_service::Result<Client> + Send + Sync;
@@ -216,6 +216,25 @@ impl Backend for ServiceBackend {
 
     fn links_from(&self, id: &NodeId) -> BackendResult<Vec<Link>> {
         self.with(|c, s| c.links_from(s, id))
+    }
+
+    fn references(&self, id: &NodeId) -> BackendResult<Vec<SpaceReference>> {
+        let found = self.with(|c, s| c.references(s, id))?;
+        Ok(found
+            .into_iter()
+            .map(|r| SpaceReference {
+                kind: r.kind,
+                text: r.text,
+                space_id: r.space_id,
+                space: r.space_name,
+                node: r.node,
+                title: r.title,
+            })
+            .collect())
+    }
+
+    fn space_id(&self) -> BackendResult<String> {
+        Ok(self.with(|c, s| c.open_space(s))?.id)
     }
 
     fn backlinks(&self, id: &NodeId) -> BackendResult<Vec<Link>> {

@@ -221,6 +221,20 @@ final class AppModel {
         } catch { show(error) }
     }
 
+    /// Follows a reference to a note of another space: goes to that space and opens it there. It is
+    /// looked up again, and nothing opens when it is gone since.
+    func follow(_ target: CrossReference.Target) async {
+        guard let there = library.spaces().first(where: { $0.id.uppercased() == target.space }) else { return }
+        if there.id != space.id {
+            let other = library.store(for: there)
+            let isThere = (try? await other.node(target.node)) != nil
+            await other.release()
+            guard isThere else { return }
+            await open(there)
+        }
+        if route == nil { route = .note(target.node) } else { path.append(.note(target.node)) }
+    }
+
     /// Something was written to the space by this app.
     func changed() {
         revision += 1
