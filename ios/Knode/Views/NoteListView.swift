@@ -123,6 +123,14 @@ struct NoteListView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        // The letters of the title are wide: one that does not fit gets smaller before it is cut.
+        ToolbarItem(placement: .largeTitle) {
+            title.font(KFont.display(30)).foregroundStyle(Color.kText)
+                .lineLimit(1).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+        }
         if showsSpaces { ToolbarItem(placement: width == .compact ? .topBarTrailing : .topBarLeading) { SpaceMenu() } }
         if width == .compact {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
