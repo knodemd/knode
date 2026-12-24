@@ -62,6 +62,7 @@ mod loro;
 mod manifest;
 mod merge;
 mod moving;
+mod nearest;
 mod notice;
 mod projects;
 mod schema;
