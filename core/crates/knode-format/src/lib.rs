@@ -146,6 +146,9 @@ pub mod kinds {
 /// Properties hold structured metadata of a node, never written into its Markdown body. See
 /// [`Space::set_properties`].
 pub mod property_keys {
+    /// The id of the claude.ai project a note was imported from. Its body has the instructions of
+    /// the project and the text of its files, which nobody wrote as a note.
+    pub const CLAUDE_PROJECT: &str = "claude-ai.project";
     /// The agent of a `conversation` node, such as `claude-code` or `codex`.
     pub const CONVERSATION_AGENT: &str = "conversation.agent";
     /// The agent's id for the session of a `conversation` node.

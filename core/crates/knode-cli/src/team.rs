@@ -463,12 +463,15 @@ fn project_of(client: &Client, space: &Path, name: &str) -> Result<NodeId> {
     }
 }
 
-/// What the link of a space would show, before it is made.
-fn will_show(shows: &SpaceLinkContents) -> String {
-    let count = |n: usize, one: &str, many: &str| match n {
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    match n {
         1 => format!("1 {one}"),
         n => format!("{n} {many}"),
-    };
+    }
+}
+
+/// What the link of a space would show, before it is made.
+fn will_show(shows: &SpaceLinkContents) -> String {
     let written = shows.notes - shows.documents - shows.others;
     let mut parts = vec![count(written, "note", "notes")];
     if shows.documents > 0 {
@@ -638,6 +641,12 @@ pub fn share(
             if shows.too_large {
                 bail!("that is too much for a link: share one project with --project");
             }
+            if let Some(title) = &shows.too_long {
+                bail!(
+                    "{} is too long for a link: split it, or share a project without it",
+                    quoted(title)
+                );
+            }
             if !yes && !agrees("Make the link?")? {
                 return Ok(());
             }
@@ -665,6 +674,12 @@ pub fn share(
             }
             if links.is_empty() {
                 println!("No link made with this account works.");
+            }
+            if let Some(why) = links.iter().find_map(|link| link.unchecked.as_deref()) {
+                println!(
+                    "The server could not be asked: {why}. These are the links made on this \
+                     device, as it knows them; one may have ended since.\n"
+                );
             }
             print!("{}", listed(&links));
         }

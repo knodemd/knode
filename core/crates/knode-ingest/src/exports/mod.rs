@@ -32,7 +32,7 @@ use crate::model::{Agent, Conversation, Part};
 use source::{Source, StreamError, each_element, file_name, parent};
 
 /// The property that finds again the node of a Claude project: the project's uuid.
-pub const CLAUDE_PROJECT_PROPERTY: &str = "claude-ai.project";
+pub const CLAUDE_PROJECT_PROPERTY: &str = knode_format::property_keys::CLAUDE_PROJECT;
 
 /// How many bytes of `conversations.json` are read to tell a Claude export from a ChatGPT one
 /// when the files beside it do not.

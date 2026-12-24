@@ -72,6 +72,10 @@ pub(super) fn move_project(state: &State, raw: Value) -> Result<Value, RpcError>
         &nodes,
         !moved.preview.folders.is_empty(),
     );
+    // The links that show what moved go with it.
+    if let Some(sync) = state.sync() {
+        sync.erased(&target);
+    }
     to_value(moved)
 }
 
@@ -90,5 +94,8 @@ pub(super) fn undo_move(state: &State, raw: Value) -> Result<Value, RpcError> {
         crate::coedit::purged(state, left, id);
     }
     announce(state, left, back_in, &undone.nodes, true);
+    if let Some(sync) = state.sync() {
+        sync.erased(back_in);
+    }
     to_value(undone)
 }

@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{State, params, to_value};
 use crate::protocol::{RpcError, codes, methods};
-use crate::sync::{Carrier, SyncRuntime};
+use crate::sync::{Carrier, SyncRuntime, SyncStatus};
 use crate::team::{NewSpaceLink, SpaceLinkContents};
 
 #[derive(Deserialize)]
@@ -235,8 +235,11 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             to_value(sync.delete_account(&p.carrier, p.anyway)?)
         }
         methods::SYNC_STOP => {
-            sync.stop()?;
-            to_value(sync.status())
+            let links_left = sync.stop()?;
+            to_value(SyncStatus {
+                links_left,
+                ..sync.status()
+            })
         }
         methods::SYNC_DEVICES => {
             let p: CarrierParams = params(method, raw)?;
@@ -339,7 +342,7 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         }
         methods::SHARE_SHOWING => {
             let p: ShareParams = params(method, raw)?;
-            to_value(sync.links_showing(&p.space, &p.id))
+            to_value(sync.links_showing(&p.id))
         }
         methods::SHARE_LIST => {
             let p: CarrierParams = params(method, raw)?;

@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use knode_format::{NodeId, NodeSummary, Space, kinds};
+use knode_format::{Node, NodeId, NodeSummary, Space, kinds, property_keys};
 use knode_md::hide_references;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -69,7 +69,8 @@ pub struct LinkContents {
     pub name: String,
     /// How many things it shows, whatever they are.
     pub notes: usize,
-    /// How many of them are imported documents, web pages and books.
+    /// How many of them are imported documents, web pages and books, and claude.ai projects, which
+    /// have the text of their files.
     pub documents: usize,
     /// The titles of the first of those documents.
     pub document_titles: Vec<String>,
@@ -79,8 +80,11 @@ pub struct LinkContents {
     pub left_out: usize,
     /// Whether it is too much for a link.
     pub too_large: bool,
-    /// Which nodes these are, for [`Engine::share_space`] to make a link of the same ones and no
-    /// others.
+    /// The title of the first note that is too long for its page, when there is one. No link is
+    /// made then: it would show the note cut.
+    pub too_long: Option<String>,
+    /// What stands for the name and for the id, kind, title and text of all it shows, for
+    /// [`Engine::share_space`] to make a link of exactly that.
     pub digest: String,
 }
 
@@ -102,7 +106,7 @@ impl Engine {
         let node = space
             .get_node(note)?
             .ok_or(knode_format::Error::NotFound(*note))?;
-        if node.body.chars().count() > NOTE_TEXT {
+        if is_too_long(&node.body) {
             return refuse("too_large", "the note is too long for a link");
         }
         let content = json!({ "v": 1, "nodes": [shown(&node.title, &node.body)] });
@@ -111,8 +115,8 @@ impl Engine {
 
     /// Makes a link that shows the notes of a space, or of one of its projects, as they are now
     /// to whoever has it, with no account. `expires_in` is in seconds. `agreed` is the
-    /// [`digest`](LinkContents::digest) of what the person saw: when the link would show other
-    /// nodes by now, none is made.
+    /// [`digest`](LinkContents::digest) of what the person saw: when the link would show anything
+    /// else by now, also another text of the same notes, none is made.
     pub fn share_space(
         &self,
         space: &Space,
@@ -133,6 +137,12 @@ impl Engine {
             return refuse(
                 "too_large",
                 "that is too much for a link: share one project, or fewer notes",
+            );
+        }
+        if let Some(title) = &contents.too_long {
+            return refuse(
+                "note_too_long",
+                format!("\"{title}\" is too long for a link: split it, or share without it"),
             );
         }
         if nodes.is_empty() {
@@ -203,51 +213,98 @@ fn collect(space: &Space, scope: &LinkScope) -> Result<Collected> {
         }
     };
     let all = nodes.len();
-    // A canvas is a drawing: its page would be empty.
-    nodes.retain(|node| {
-        WRITTEN.contains(&node.kind.as_str()) || scope.everything && node.kind != kinds::CANVAS
-    });
     nodes.sort_by_cached_key(|node| (node.title.to_lowercase(), node.id));
-    let documents = nodes.iter().filter(|node| node.kind == kinds::SOURCE);
-    let written = |node: &&NodeSummary| WRITTEN.contains(&node.kind.as_str());
-    let count = documents.clone().count();
     let mut contents = LinkContents {
         name,
-        notes: nodes.len(),
-        documents: count,
-        document_titles: documents.take(NAMED).map(|d| d.title.clone()).collect(),
-        others: nodes.len() - count - nodes.iter().filter(written).count(),
-        left_out: all - nodes.len(),
-        too_large: nodes.len() > LINK_NOTES,
-        digest: digest(&nodes),
+        notes: 0,
+        documents: 0,
+        document_titles: Vec::new(),
+        others: 0,
+        left_out: 0,
+        too_large: false,
+        too_long: None,
+        digest: String::new(),
     };
     let mut ids = Vec::new();
     let mut out = Vec::new();
     // The braces and the name around the notes.
     let mut size = 100 + json!(contents.name).to_string().len();
-    for node in nodes {
-        if contents.too_large {
-            return Ok((contents, ids, Vec::new()));
+    // Of exactly what goes, read once: what is said, what is agreed to and what is sent are the
+    // same.
+    let mut digest = Sha256::new();
+    digest.update(json!([contents.name]).to_string());
+    for summary in nodes {
+        // Its text is not needed to leave it out.
+        if !scope.everything && !WRITTEN.contains(&summary.kind.as_str()) {
+            continue;
         }
-        let id = node.id;
-        let Some(node) = space.get_node(&id)? else {
+        let Some(node) = space.get_node(&summary.id)? else {
             continue;
         };
-        let node = shown(&node.title, &node.body);
-        size += node.to_string().len() + 1;
-        contents.too_large = size > LINK_BYTES;
-        ids.push(id);
-        out.push(node);
+        let origin = origin(space, &node)?;
+        // A canvas is a drawing: its page would be empty.
+        if node.kind == kinds::CANVAS || !scope.everything && origin != Origin::Written {
+            continue;
+        }
+        contents.notes += 1;
+        match origin {
+            Origin::Written => {}
+            Origin::Document => {
+                contents.documents += 1;
+                if contents.document_titles.len() < NAMED {
+                    contents.document_titles.push(node.title.clone());
+                }
+            }
+            Origin::Other => contents.others += 1,
+        }
+        if contents.too_long.is_none() && is_too_long(&node.body) {
+            contents.too_long = Some(node.title.clone());
+        }
+        let shown = shown(&node.title, &node.body);
+        digest.update(json!([node.id, node.kind, shown]).to_string());
+        size += shown.to_string().len() + 1;
+        contents.too_large |= size > LINK_BYTES || contents.notes > LINK_NOTES;
+        if contents.too_large {
+            out.clear();
+        } else {
+            ids.push(node.id);
+            out.push(shown);
+        }
     }
+    contents.left_out = all - contents.notes;
+    let digest = digest.finalize();
+    contents.digest = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     Ok((contents, ids, out))
 }
 
-/// The same for the same nodes, whatever their order and their text.
-fn digest(nodes: &[NodeSummary]) -> String {
-    let mut ids: Vec<String> = nodes.iter().map(|node| node.id.to_string()).collect();
-    ids.sort();
-    let hash = Sha256::digest(ids.join(" "));
-    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+/// Where the text of a node comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// A person or an agent wrote it, here or in the app its notes came from.
+    Written,
+    /// An imported document, web page or book, or a node an importer filled with them.
+    Document,
+    /// A conversation, a message, an event, a person, a photo, a recording or a kind not known.
+    Other,
+}
+
+fn origin(space: &Space, node: &Node) -> Result<Origin> {
+    Ok(match node.kind.as_str() {
+        kinds::SOURCE => Origin::Document,
+        kind if !WRITTEN.contains(&kind) => Origin::Other,
+        // A project of claude.ai is a note with the text of its knowledge files.
+        _ if space
+            .property(&node.id, property_keys::CLAUDE_PROJECT)?
+            .is_some() =>
+        {
+            Origin::Document
+        }
+        _ => Origin::Written,
+    })
+}
+
+fn is_too_long(body: &str) -> bool {
+    body.len() > NOTE_TEXT && body.chars().count() > NOTE_TEXT
 }
 
 #[cfg(test)]
@@ -300,11 +357,11 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_is_of_the_nodes_it_shows() {
+    fn the_digest_is_of_all_it_shows() {
         let dir = tempfile::tempdir().unwrap();
         let (mut space, ada) = space(dir.path());
         let plums = space
-            .create_node(NewNode::note("Plums", ""), &ada)
+            .create_node(NewNode::note("Plums", "ripe"), &ada)
             .unwrap()
             .id;
         let digest = |space: &Space, everything: bool| {
@@ -314,21 +371,81 @@ mod tests {
             };
             link_contents(space, &scope).unwrap().digest
         };
-        let first = digest(&space, false);
-        // What stays out does not count, nor does the text.
+        let mut seen = vec![digest(&space, false)];
+        // What stays out does not count.
         let page = NewNode::note("A page", "").with_kind(kinds::SOURCE);
         space.create_node(page, &ada).unwrap();
-        let edit = knode_format::NodeUpdate {
-            title: Some("Figs".into()),
+        assert_eq!(digest(&space, false), seen[0]);
+        seen.push(digest(&space, true));
+        let edits = [
+            (Some("Figs"), None, None),
+            (None, Some("a secret"), None),
+            (None, None, Some(kinds::IDEA)),
+        ];
+        for (title, body, kind) in edits {
+            let edit = knode_format::NodeUpdate {
+                title: title.map(Into::into),
+                body: body.map(Into::into),
+                kind: kind.map(Into::into),
+                ..Default::default()
+            };
+            space.update_node(&plums, edit, &ada).unwrap();
+            seen.push(digest(&space, false));
+        }
+        // The same text in another note.
+        space.delete_node(&plums, &ada).unwrap();
+        let again = NewNode::note("Figs", "a secret").with_kind(kinds::IDEA);
+        space.create_node(again, &ada).unwrap();
+        seen.push(digest(&space, false));
+        space.rename("Orchard").unwrap();
+        seen.push(digest(&space, false));
+        let all = seen.len();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), all);
+    }
+
+    #[test]
+    fn what_an_importer_filled_stays_out_and_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        let project = NewNode::note("Taxes", "## Knowledge\n\nA payslip");
+        let of = [(property_keys::CLAUDE_PROJECT.to_owned(), "one".to_owned())];
+        space
+            .create_node_with_properties(project, &of.into(), &ada)
+            .unwrap();
+        // From the notes of another app: it was written there.
+        let from = ada.clone().with_source("/Users/ada/Vault/Plums.md");
+        space
+            .create_node(NewNode::note("Plums", ""), &from)
+            .unwrap();
+        let (contents, _, nodes) = collect(&space, &LinkScope::default()).unwrap();
+        assert_eq!(texts(&nodes), ["Plums"]);
+        assert_eq!((contents.documents, contents.left_out), (0, 1));
+        let all = LinkScope {
+            everything: true,
+            ..LinkScope::default()
+        };
+        let contents = link_contents(&space, &all).unwrap();
+        assert_eq!((contents.notes, contents.documents), (2, 1));
+        assert_eq!(contents.document_titles, ["Taxes"]);
+    }
+
+    #[test]
+    fn a_note_too_long_for_its_page_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut space, ada) = space(dir.path());
+        let long = |n: usize| NewNode::note("Diary", "ñ".repeat(n));
+        let diary = space.create_node(long(NOTE_TEXT), &ada).unwrap().id;
+        let contents = link_contents(&space, &LinkScope::default()).unwrap();
+        assert_eq!((contents.too_long, contents.too_large), (None, false));
+        let more = knode_format::NodeUpdate {
+            body: Some(long(NOTE_TEXT + 1).body),
             ..Default::default()
         };
-        space.update_node(&plums, edit, &ada).unwrap();
-        assert_eq!(digest(&space, false), first);
-        assert_ne!(digest(&space, true), first);
-        // As many notes, and not the same.
-        space.create_node(NewNode::note("Pears", ""), &ada).unwrap();
-        space.delete_node(&plums, &ada).unwrap();
-        assert_ne!(digest(&space, false), first);
+        space.update_node(&diary, more, &ada).unwrap();
+        let contents = link_contents(&space, &LinkScope::default()).unwrap();
+        assert_eq!(contents.too_long.as_deref(), Some("Diary"));
     }
 
     #[test]

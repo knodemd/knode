@@ -253,6 +253,14 @@ pub struct SyncCarrier {
     /// The short code of `error`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_kind: Option<String>,
+    /// How many read-only links made on this device work there, as far as it knows, with those
+    /// that wait to end. Once the carrier is removed they cannot be ended from here.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub links: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// How sync is set up on this device: the answer of `sync.status`.
@@ -277,6 +285,10 @@ pub struct SyncStatus {
     /// it, `sync.phrase` shows it and only `sync.stop` forgets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub phrase_kept: bool,
+    /// In the answer of `sync.stop` and `sync.remove_carrier`: how many read-only links made on
+    /// this device go on working, and cannot be ended from it any more.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub links_left: usize,
 }
 
 /// A space of the person, as the carrier has it: an item of `sync.spaces`.
@@ -682,6 +694,18 @@ impl SyncRuntime {
             claimed: Mutex::default(),
         });
         state.set_sync(Some(runtime.clone()));
+        // The service may have stopped after something was erased and before its links were noted.
+        let spaces = runtime.shared.spaces_of_links();
+        if !spaces.is_empty() {
+            let runtime = runtime.clone();
+            thread::Builder::new()
+                .name("knode-links".into())
+                .spawn(move || {
+                    for space in spaces.iter().filter_map(|path| Space::open(path).ok()) {
+                        runtime.erased(&space);
+                    }
+                })?;
+        }
         Ok(runtime)
     }
 
@@ -775,6 +799,7 @@ impl SyncRuntime {
         let (mut carriers, mut spaces) = (Vec::new(), Vec::new());
         for held in file.carriers {
             let lane = lanes.iter().find(|l| l.id == held.id);
+            let links = held.links_left();
             for entry in held.spaces {
                 let p = lane.map(|l| l.progress_of(&entry.id)).unwrap_or_default();
                 spaces.push(SyncedSpace {
@@ -808,6 +833,7 @@ impl SyncRuntime {
                 device: held.device,
                 error,
                 error_kind: error_kind.flatten(),
+                links,
             });
         }
         SyncStatus {
@@ -817,6 +843,7 @@ impl SyncRuntime {
             carriers,
             spaces,
             phrase_kept: false,
+            links_left: 0,
         }
     }
 
@@ -1107,14 +1134,15 @@ impl SyncRuntime {
     }
 
     /// Stops sync on this device and forgets its secret. Every space keeps its content, here and
-    /// on the carriers.
-    pub(crate) fn stop(&self) -> Result<(), RpcError> {
+    /// on the carriers. The answer is how many read-only links made here go on.
+    pub(crate) fn stop(&self) -> Result<usize, RpcError> {
+        let links = self.lanes().iter().map(|lane| lane.settle_links()).sum();
         {
             // Whoever adds a carrier meanwhile finds that the phrase is gone, and stops.
             let kept = lock_ignoring_poison(&self.shared.kept);
             let off = kept.file.is_none() && kept.damaged.is_none();
             if off && self.shared.secrets.get(SECRET).is_ok_and(|s| s.is_none()) {
-                return Ok(());
+                return Ok(0);
             }
             self.shared
                 .secrets
@@ -1128,7 +1156,7 @@ impl SyncRuntime {
         let mut kept = lock_ignoring_poison(&self.shared.kept);
         self.shared.save(None)?;
         *kept = Kept::default();
-        Ok(())
+        Ok(links)
     }
 
     fn end(&self, lane: &Arc<Lane>, sign_out: bool) {
@@ -1141,8 +1169,12 @@ impl SyncRuntime {
     /// is off, and the recovery phrase stays: what is there opens with nothing else.
     pub(crate) fn remove_carrier(&self, id: &str) -> Result<SyncStatus, RpcError> {
         let lane = self.choose(Some(id), false)?;
+        let links_left = lane.settle_links();
         self.forget(&lane, true)?;
-        Ok(self.status())
+        Ok(SyncStatus {
+            links_left,
+            ..self.status()
+        })
     }
 
     fn forget(&self, lane: &Arc<Lane>, sign_out: bool) -> Result<(), RpcError> {
@@ -1288,12 +1320,12 @@ impl SyncRuntime {
     }
 
     /// The links made on this device that show a node now. It asks nobody.
-    pub(crate) fn links_showing(&self, path: &Path, node: &NodeId) -> Vec<NoteLink> {
-        self.shared.links_showing(path, node)
+    pub(crate) fn links_showing(&self, node: &NodeId) -> Vec<NoteLink> {
+        self.shared.links_showing(node)
     }
 
-    /// After something may have been erased for good in a space: ends the links that show it, now
-    /// or when their servers answer.
+    /// After something may have been erased for good in a space, or moved to it: ends the links that
+    /// show what was erased, now or when their servers answer, and follows what moved.
     pub(crate) fn erased(&self, space: &Space) {
         match self.shared.end_links_of_erased(space) {
             Ok(true) => self.lanes().iter().for_each(|lane| lane.try_links()),

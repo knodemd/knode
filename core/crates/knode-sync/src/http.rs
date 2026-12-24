@@ -202,7 +202,10 @@ fn failure(status: StatusCode, retry_after: Option<u64>, said: &Value) -> Transp
         }
         // The disk of the server is full: waiting a little does not help, and a person must know.
         (StatusCode::INSUFFICIENT_STORAGE, _) => TransportError::refused("disk_full", message),
-        (StatusCode::NOT_FOUND, "" | "not_found") => TransportError::NotFound,
+        // The server says what is not there. Without its code something else answered, such as a
+        // proxy, and nothing is known.
+        (StatusCode::NOT_FOUND, "not_found") => TransportError::NotFound,
+        (StatusCode::NOT_FOUND, "") => TransportError::Unreachable(message),
         (StatusCode::REQUEST_TIMEOUT, _) => TransportError::Unreachable(message),
         _ if status.is_server_error() => TransportError::Unreachable(message),
         _ if status.is_redirection() => TransportError::refused(
@@ -918,6 +921,10 @@ impl Transport for HttpTransport {
             if answer.status() == StatusCode::UNAUTHORIZED {
                 return Err(TransportError::refused("unauthorized", "signed out"));
             }
+            // Taken for missing by mistake, a file is only sent again.
+            if answer.status() == StatusCode::NOT_FOUND {
+                return Err(TransportError::NotFound);
+            }
             Self::good(answer)
         });
         match found {
@@ -1171,6 +1178,16 @@ impl Teams for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_server_says_that_something_is_not_there() {
+        let says = |said: Value| failure(StatusCode::NOT_FOUND, None, &said);
+        let server = says(json!({ "error": { "code": "not_found", "message": "no" } }));
+        assert!(matches!(server, TransportError::NotFound));
+        for other in [Value::Null, json!({ "message": "no route" })] {
+            assert!(matches!(says(other), TransportError::Unreachable(_)));
+        }
+    }
 
     #[test]
     fn a_paused_server_is_asked_nothing_and_a_body_stops() {

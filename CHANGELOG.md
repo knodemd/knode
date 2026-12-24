@@ -28,14 +28,18 @@ belongs to, newest first.
 - **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the
   Mac, or the sync of a space on the iPhone. It opens in a browser without an account and shows a copy of the
   titles and the text of that moment, never the attached files. Only notes, decisions, ideas and projects go
-  in. The text of imported documents, web pages and books stays out, like conversations, messages, events,
-  people, photos and recordings, unless you include them; then Knode counts them and names the first
-  documents. The link is made only of what you saw: if it changed meanwhile, you look again. The key is only
-  in the link. Anyone in a space, also a reader, can make such a link, and its owners do not see it: Knode
+  in. The text of imported documents, web pages and books stays out, like projects imported from claude.ai
+  (they have the text of their files), conversations, messages, events, people, photos and recordings, unless
+  you include them; then Knode counts them and names the first documents. The link is made only of what you
+  saw: if a word of it changed meanwhile, you look again. A note too long for a link is named, never cut. The
+  key is only in the link. Anyone in a space, also a reader, can make such a link, and its owners do not see it: Knode
   says so where you share, invite and give a role.
 - **Links do not outlive what you erase**: deleting a note says which links made on that device still show it
   and offers to end them. Erasing a note for good ends them, as soon as the server answers, also when you erase
-  it on another device. Links made on other devices are not known when you delete, and those of other
+  it on another device or after moving it to another space. A link counts as ended only when its server says
+  so. With the server away, the list still shows the links made on that device. Before you stop sync or
+  remove a server, Knode says how many links go on working, which that device can't end after, and
+  offers to end them first (`--end-links`). Links made on other devices are not known when you delete, and those of other
   people never.
 - **How much room your spaces take on their server**, and how much is left, in `knode spaces storage`, Settings
   > Spaces on the Mac and the sync of a space on the iPhone. `knode import` and adding files on the Mac ask first

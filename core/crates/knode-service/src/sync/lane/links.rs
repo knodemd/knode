@@ -2,16 +2,16 @@
 //! which ones still show something that was deleted here, and ends those that show a note a
 //! person erased for good, as soon as the server answers.
 
-use std::collections::HashMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use knode_format::{NodeId, Space};
 use knode_sync::links::{LinkScope, NewLink};
-use knode_sync::{SyncError, TransportError};
+use knode_sync::{SharedLink, SyncError, TransportError};
 use serde::{Deserialize, Serialize};
 
-use super::{Account, Lane, manifest_id, now_ms, teams};
+use super::{Account, Lane, now_ms, teams};
 use crate::protocol::RpcError;
 use crate::sync::{Held, Shared};
 use crate::team::{LinkOver, LinkShows, NewNoteLink, NoteLink, SpaceLinkContents};
@@ -30,6 +30,9 @@ pub(in crate::sync) struct KeptLink {
     /// The id of that space: another may be at the path one day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     space_id: Option<String>,
+    /// Other spaces where something it shows is or was: a project that moves keeps its nodes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    places: Vec<PathBuf>,
     /// The note or the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     node: Option<NodeId>,
@@ -71,6 +74,26 @@ impl KeptLink {
         }
     }
 
+    /// Which of these nodes are in no space this device knows of. One that moved is where it went.
+    fn nowhere(&self, nodes: Vec<NodeId>, but: &str) -> Vec<NodeId> {
+        let mut left = nodes;
+        for path in std::iter::once(&self.space).chain(&self.places) {
+            if left.is_empty() {
+                break;
+            }
+            let Ok(space) = Space::open(path) else {
+                continue;
+            };
+            if space.manifest().id == but {
+                continue;
+            }
+            if let Ok(gone) = space.gone(&left) {
+                left.retain(|id| gone.deleted.contains(id) || gone.erased.contains(id));
+            }
+        }
+        left
+    }
+
     fn works(&self) -> bool {
         self.over.is_none() && self.expires_at.is_none_or(|at| at > now())
     }
@@ -94,6 +117,7 @@ impl KeptLink {
             }),
             created_at: self.created_at,
             expires_at: self.expires_at,
+            unchecked: None,
         }
     }
 }
@@ -109,6 +133,12 @@ impl Held {
 
     pub(in crate::sync) fn made_link(&self, id: &str) -> bool {
         self.made_here().any(|link| link.id == id)
+    }
+
+    /// How many links made here work, with those that wait to end: whoever has one opens it.
+    pub(in crate::sync) fn links_left(&self) -> usize {
+        let works = |link: &&KeptLink| link.works() || link.is_ending();
+        self.made_here().filter(works).count()
     }
 
     fn keep_link(&mut self, link: KeptLink) {
@@ -131,30 +161,39 @@ impl Held {
 
 impl Shared {
     /// Notes which links show a node that was erased for good in a space, whatever server they
-    /// are on. Whether there is any new.
+    /// are on and whatever space they were made from: nodes move. Whether there is any new.
     pub(in crate::sync) fn end_links_of_erased(&self, space: &Space) -> Result<bool, RpcError> {
         let id = &space.manifest().id;
         let mut any = false;
         for held in self.file().map_or(Vec::new(), |file| file.carriers) {
-            let mut over = Vec::new();
-            for link in held.made_here() {
-                if link.over.is_none()
-                    && link.is_of(id, space.path())
-                    && !space.gone(link.shown())?.erased.is_empty()
+            let (mut over, mut moved) = (Vec::new(), Vec::new());
+            for link in held.made_here().filter(|link| link.over.is_none()) {
+                let shown = link.shown();
+                let gone = space.gone(shown)?;
+                let here = gone.deleted.len() + gone.erased.len() < shown.len();
+                if here
+                    && !link.is_of(id, space.path())
+                    && !link.places.contains(&space.path().into())
                 {
+                    moved.push(link.id.clone());
+                }
+                if !gone.erased.is_empty() && !link.nowhere(gone.erased, id).is_empty() {
                     over.push(link.id.clone());
                 }
             }
-            if over.is_empty() {
+            if over.is_empty() && moved.is_empty() {
                 continue;
             }
-            any = true;
+            any |= !over.is_empty();
             let ending = Over {
                 at: now(),
                 ended: false,
             };
             self.change(&held.id, |held| {
                 held.change_links(|link| {
+                    if moved.contains(&link.id) {
+                        link.places.push(space.path().to_owned());
+                    }
                     if over.contains(&link.id) {
                         link.over = Some(ending);
                     }
@@ -164,15 +203,22 @@ impl Shared {
         Ok(any)
     }
 
+    /// The spaces with something that the links made here show.
+    pub(in crate::sync) fn spaces_of_links(&self) -> BTreeSet<PathBuf> {
+        let carriers = self.file().map_or(Vec::new(), |file| file.carriers);
+        let links = carriers.iter().flat_map(Held::made_here);
+        let paths = links.flat_map(|link| std::iter::once(&link.space).chain(&link.places));
+        paths.cloned().collect()
+    }
+
     /// The links made here that show a node now, as far as this device knows.
-    pub(in crate::sync) fn links_showing(&self, path: &Path, node: &NodeId) -> Vec<NoteLink> {
-        let id = manifest_id(path).unwrap_or_default();
+    pub(in crate::sync) fn links_showing(&self, node: &NodeId) -> Vec<NoteLink> {
         let carriers = self.file().map_or(Vec::new(), |file| file.carriers);
         let mut found = Vec::new();
         for held in &carriers {
-            let links = held.made_here().filter(|link| {
-                link.works() && link.is_of(&id, path) && link.shown().contains(node)
-            });
+            let links = held
+                .made_here()
+                .filter(|link| link.works() && link.shown().contains(node));
             found.extend(links.map(|link| link.told(&held.id, false)));
         }
         found
@@ -235,6 +281,7 @@ impl Lane {
             title,
             space: path.to_owned(),
             space_id: Some(space.manifest().id.clone()),
+            places: Vec::new(),
             node,
             nodes: made.shown,
             created_at: now(),
@@ -252,33 +299,44 @@ impl Lane {
         })
     }
 
-    /// The links that work, and those that ended because of a note that was erased.
+    /// The links that work, and those that ended because of a note that was erased. When the
+    /// server cannot be asked, those made here, as this device knows them.
     pub(crate) fn shared(self: &Arc<Self>) -> Result<Vec<NoteLink>, RpcError> {
-        let account = self.account()?;
-        let before = self.shared.held(&self.id);
-        // Links outlive what they show, and the person should know.
-        let mut spaces: HashMap<&Path, Option<Space>> = HashMap::new();
-        let mut deleted = Vec::new();
-        for link in before.iter().flat_map(Held::made_here) {
-            let known = spaces.entry(&link.space).or_insert_with(|| {
-                let space = Space::open(&link.space).ok()?;
+        for path in self.shared.spaces_of_links() {
+            if let Ok(space) = Space::open(&path) {
                 let _ = self.shared.end_links_of_erased(&space);
-                Some(space)
-            });
-            let gone = match known {
-                Some(space) => {
-                    !link.is_of(&space.manifest().id, space.path())
-                        || !space.gone(link.shown())?.deleted.is_empty()
-                }
-                None => !link.space.exists(),
-            };
-            if gone {
-                deleted.push(&link.id);
             }
         }
-        // What cannot end now is told as such, and tried again.
-        let _ = self.end_links(&account);
-        let found = teams(&account)?.shared()?;
+        let before = self.shared.held(&self.id);
+        // Links outlive what they show, and the person should know.
+        let is_deleted = |link: &KeptLink| match Space::open(&link.space) {
+            Ok(space) if link.is_of(&space.manifest().id, space.path()) => {
+                space.gone(link.shown()).is_ok_and(|gone| {
+                    let missing = [gone.deleted, gone.erased].concat();
+                    !link.nowhere(missing, &space.manifest().id).is_empty()
+                })
+            }
+            Err(_) if link.space.exists() => false,
+            _ => !link.nowhere(link.shown().to_vec(), "").is_empty(),
+        };
+        let links = before.iter().flat_map(Held::made_here);
+        let deleted: Vec<&String> = links.filter(|l| is_deleted(l)).map(|l| &l.id).collect();
+        let found = match self.account().and_then(|account| self.ask_shared(&account)) {
+            Ok(found) => found,
+            Err(e) => {
+                let kept = self.shared.held(&self.id);
+                let known: Vec<NoteLink> = kept
+                    .iter()
+                    .flat_map(Held::made_here)
+                    .filter(|link| link.over.is_some() || link.works())
+                    .map(|link| NoteLink {
+                        unchecked: Some(e.message.clone()),
+                        ..link.told(&self.id, deleted.contains(&&link.id))
+                    })
+                    .collect();
+                return if known.is_empty() { Err(e) } else { Ok(known) };
+            }
+        };
         let there = |id: &str| found.iter().any(|link| link.id == id);
         let kept = self.shared.held(&self.id);
         // Those that ended by themselves or from another device, and those told long enough. One
@@ -313,25 +371,54 @@ impl Lane {
                     over: None,
                     created_at: 0,
                     expires_at: None,
+                    unchecked: None,
                 })
             }
         });
         Ok(working.chain(ended).collect())
     }
 
-    /// Ends a link, or takes one that ended already off the list.
+    /// Asks the server for the links that work, after ending those that should not. What cannot
+    /// end now is told as such, and tried again.
+    fn ask_shared(&self, account: &Account) -> Result<Vec<SharedLink>, RpcError> {
+        let _ = self.end_links(account);
+        let found = teams(account)?.shared()?;
+        let held = self.shared.held(&self.id);
+        let wrong = |link: &KeptLink| {
+            link.over.is_some_and(|over| over.ended) && found.iter().any(|f| f.id == link.id)
+        };
+        if !held.iter().flat_map(Held::made_here).any(wrong) {
+            return Ok(found);
+        }
+        // It was taken for ended, and the server still has it.
+        self.shared.change(&self.id, |held| {
+            held.change_links(|link| {
+                if wrong(link) {
+                    link.over = link.over.map(|over| Over {
+                        ended: false,
+                        ..over
+                    });
+                }
+            });
+        })?;
+        if self.end_links(account).is_err() {
+            self.try_links();
+        }
+        Ok(teams(account)?.shared()?)
+    }
+
+    /// Ends a link, or takes one that ended already off the list. It leaves the list only when
+    /// the server says that it does not have it.
     pub(crate) fn unshare(self: &Arc<Self>, id: &str) -> Result<(), RpcError> {
         let held = self.shared.held(&self.id);
         let known = held
             .iter()
             .flat_map(Held::made_here)
             .find(|link| link.id == id);
-        if !known.is_some_and(|link| link.over.is_some_and(|over| over.ended)) {
-            let account = self.account()?;
-            match teams(&account)?.unshare(id) {
-                Err(TransportError::NotFound) if known.is_some() => {}
-                done => done?,
-            }
+        let account = self.account()?;
+        match teams(&account)?.unshare(id) {
+            Err(TransportError::NotFound) if known.is_some() => {}
+            done => done?,
         }
         self.shared
             .change(&self.id, |held| held.forget_links(|link| link.id == id))
@@ -342,6 +429,16 @@ impl Lane {
         held.iter()
             .flat_map(Held::made_here)
             .any(KeptLink::is_ending)
+    }
+
+    /// Before this carrier goes: ends what waits to end, and counts the links made here that go
+    /// on.
+    pub(in crate::sync) fn settle_links(self: &Arc<Self>) -> usize {
+        if self.has_ending_links() {
+            let _ = self.account().and_then(|account| self.end_links(&account));
+        }
+        let held = self.shared.held(&self.id);
+        held.map_or(0, |held| held.links_left())
     }
 
     /// Ends on the server the links that show a note that was erased for good. The first thing

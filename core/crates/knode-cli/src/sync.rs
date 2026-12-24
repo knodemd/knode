@@ -4,12 +4,12 @@
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use knode_config::{Config, Paths};
 use knode_format::Timestamp;
 use knode_service::{
-    CarriedSpace, Carrier, Client, SyncCarrier, SyncState, SyncStatus, SyncedSpace,
+    CarriedSpace, Carrier, Client, LinkOver, SyncCarrier, SyncState, SyncStatus, SyncedSpace,
 };
 
 use crate::{service, sign_in, spaces};
@@ -69,6 +69,10 @@ pub enum Action {
     RemoveCarrier {
         /// The carrier: its id or its address, as `knode sync status` shows them.
         carrier: String,
+        /// End the links made on this device first. After, they go on working and cannot be ended
+        /// from here.
+        #[arg(long)]
+        end_links: bool,
     },
     /// Delete a space from its server, for everyone and for good. Asks for its name. Every copy
     /// stays on its device.
@@ -137,7 +141,12 @@ pub enum Action {
     },
     /// Stop sync on this device, with every carrier, and forget its recovery phrase. The spaces
     /// keep their content.
-    Stop,
+    Stop {
+        /// End the links made on this device first. After, they go on working and cannot be ended
+        /// from here.
+        #[arg(long)]
+        end_links: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -249,12 +258,14 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             client.sync_remove(&space)?;
             println!("{} stays here and does not sync any more.", space.display());
         }
-        Action::RemoveCarrier { carrier } => {
+        Action::RemoveCarrier { carrier, end_links } => {
             let id = carrier_id(&client, Some(carrier))?.unwrap_or_default();
-            client.sync_remove_carrier(&id)?;
+            before_links_are_lost(&client, Some(&id), end_links)?;
+            let status = client.sync_remove_carrier(&id)?;
             println!(
                 "This device does not sync through it any more. Your spaces are as they were."
             );
+            say_links_left(status.links_left);
             if client.sync_status()?.phrase_kept {
                 println!(
                     "It was the last one. Your recovery phrase is still on this device: \
@@ -349,7 +360,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             let name = client.sync_name(name.as_deref(), carrier.as_deref())?;
             println!("{name}");
         }
-        Action::Stop => {
+        Action::Stop { end_links } => {
             println!(
                 "This also forgets the recovery phrase on this device. Whoever has it nowhere else \
                  never opens again what is on the carriers: `knode sync phrase` shows it."
@@ -357,11 +368,70 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             if std::io::stdin().is_terminal() && ask("Write \"stop\" to go on: ")? != "stop" {
                 bail!("nothing was done");
             }
-            client.sync_stop()?;
+            before_links_are_lost(&client, None, end_links)?;
+            let status = client.sync_stop()?;
             println!("Sync is off on this device. Your spaces are as they were.");
+            say_links_left(status.links_left);
         }
     }
     Ok(())
+}
+
+/// Before a carrier goes, or all: the links made here on it that work, which nothing here can end
+/// after. Ends them when the person wants to, and fails if one does not end.
+fn before_links_are_lost(client: &Client, carrier: Option<&str>, end: bool) -> Result<()> {
+    let mut carriers = client.sync_status()?.carriers;
+    carriers.retain(|c| c.links > 0 && carrier.is_none_or(|id| id == c.id));
+    let links = carriers.iter().map(|c| c.links).sum();
+    if links == 0 {
+        return Ok(());
+    }
+    println!(
+        "{} on this device: {} working after this, and cannot be ended from here any more.",
+        crate::team::count(links, "read-only link made", "read-only links made"),
+        if links == 1 {
+            "it goes on"
+        } else {
+            "they go on"
+        },
+    );
+    if !end {
+        if !std::io::stdin().is_terminal() {
+            println!("--end-links ends them first; `knode share list` shows them.");
+            return Ok(());
+        }
+        let answer = ask("End them first? [y/N] ")?;
+        if !["y", "yes"].contains(&answer.to_lowercase().as_str()) {
+            return Ok(());
+        }
+    }
+    for carrier in &carriers {
+        let id = Some(carrier.id.as_str());
+        for link in client.shared_notes(id)? {
+            // Only those made here have a title.
+            if link.title.is_none() || link.over == Some(LinkOver::Ended) {
+                continue;
+            }
+            client.unshare_note(&link.id, id).with_context(|| {
+                format!(
+                    "the link {} could not be ended, so sync goes on as it was",
+                    link.id
+                )
+            })?;
+        }
+    }
+    println!("Nobody can open them any more. Whoever had opened one may have kept the text.");
+    Ok(())
+}
+
+fn say_links_left(links: usize) {
+    if links > 0 {
+        println!(
+            "{} working and cannot be ended from here any more. Joining the same server again \
+             with your recovery phrase lists them.",
+            crate::team::count(links, "read-only link goes on", "read-only links go on")
+        );
+    }
 }
 
 /// The id of the carrier someone means by its id, its address or its folder.

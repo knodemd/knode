@@ -537,7 +537,11 @@ pub struct SpaceLinkContents {
     pub left_out: u64,
     /// Whether it is too much for a link.
     pub too_large: bool,
-    /// Which ones these are: `share_space` takes it, and makes no link of others.
+    /// The title of the first note that is too long for a link, when there is one. No link is
+    /// made then.
+    pub too_long: Option<String>,
+    /// What stands for all it shows, with the text: `share_space` takes it, and makes no link of
+    /// anything else.
     pub digest: String,
 }
 
@@ -1077,13 +1081,14 @@ impl KnodeSync {
             others: found.others as u64,
             left_out: found.left_out as u64,
             too_large: found.too_large,
+            too_long: found.too_long,
             digest: found.digest,
         })
     }
 
     /// Makes a link that shows the notes of a space, or of a project, as they are now, to whoever
-    /// has it. `digest` is the one `preview_space_link` said: when the link would show others by
-    /// now, none is made. The rest is as in `share_note`.
+    /// has it. `digest` is the one `preview_space_link` said: when the link would show anything
+    /// else by now, none is made. The rest is as in `share_note`.
     pub fn share_space(
         &self,
         space: &KnodeSpace,

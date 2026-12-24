@@ -240,7 +240,12 @@ pub struct SpaceLinkContents {
     pub left_out: usize,
     /// Whether it is too much for a link.
     pub too_large: bool,
-    /// Which ones these are: `share.create_space` takes it, and makes no link of others.
+    /// The title of the first note that is too long for a link, when there is one. No link is
+    /// made then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub too_long: Option<String>,
+    /// What stands for all it shows, with the text: `share.create_space` takes it, and makes no
+    /// link of anything else.
     pub digest: String,
 }
 
@@ -254,6 +259,7 @@ impl From<LinkContents> for SpaceLinkContents {
             others: found.others,
             left_out: found.left_out,
             too_large: found.too_large,
+            too_long: found.too_long,
             digest: found.digest,
         }
     }
@@ -369,6 +375,10 @@ pub struct NoteLink {
     /// When it ends by itself, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<i64>,
+    /// Why the server could not be asked. Then this is what this device knows of the link, and
+    /// it may have ended by itself or from another device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchecked: Option<String>,
 }
 
 /// A device that signed in to the server: an item of `sync.devices`.
