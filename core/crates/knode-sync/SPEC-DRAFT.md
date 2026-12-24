@@ -120,7 +120,10 @@ when the first person comes in.
 Each entry of the change log that wrote something that travels goes with it, with its author, its
 session, its date and its versions, and is recorded as such on the other devices. Applying it is
 not a change of theirs: it is not sent again. Changes have a number on each device; the name
-every device knows one by is `<device>:<number there>`. A new device that starts from a snapshot
+every device knows one by is `<device>:<number there>`. In an update that device is one of the account that
+signed it; a change that names another gets a name of its signer. The name of the person in a change is only what
+its author says. A snapshot has no changes, but it does say who wrote each thing last, and nothing proves
+that: ask the person whose account signed the snapshot. A new device that starts from a snapshot
 (3.4) has the content but only the versions made after it.
 
 ## 2. Updates
@@ -130,7 +133,7 @@ An update is version byte `1` and a [postcard](https://postcard.jamesmunns.com) 
 - `devices`: the ids that the rest names by their index.
 - `after`: `(device, seq)` its author had applied. It waits until they are here, and also while a
   text in it builds on edits that are not.
-- `covers`: `(device, seq)` whose content it has whole, in snapshots.
+- `covers`: `(device, seq)` whose content it has whole, in snapshots. Ignored in an update.
 - `groups`: a change of the log (its name, action, subject, author, date) with its operations:
   a value, a member of a set, or Loro changes of a body.
 

@@ -1361,3 +1361,43 @@ fn a_clock_at_the_end_of_time_wins_nothing_for_ever() {
     let now = phone.space().get_node(&other).unwrap().unwrap().title;
     assert_eq!(now, "Title 3");
 }
+
+/// Whoever signed a change made it, whatever it says.
+#[test]
+fn a_change_is_of_the_account_that_signed_it() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let theirs = device_of(&mut mac);
+    let id = note.to_string();
+    for (n, action) in ["node.update", ""].into_iter().enumerate() {
+        let clock = soon() + ((n as u64 * 5000) << 16);
+        let stamp = serde_json::json!([1, by("Ada")]);
+        let ops = vec![
+            field(
+                Entity::Node,
+                &id,
+                "title",
+                held(format!("I resign {n}").into()),
+                clock,
+            ),
+            field(Entity::Node, &id, "updated", held(stamp), clock),
+        ];
+        let group = Group {
+            action: action.into(),
+            subject: id.clone(),
+            by: by("Ada"),
+            ..change(&theirs, ops)
+        };
+        garden.forge(&mut laptop, None, &theirs, group);
+        laptop.sync();
+        phone.sync();
+        let last = phone.space().history(&note).unwrap().pop().unwrap();
+        assert_eq!(last.title, format!("I resign {n}"));
+        let space = phone.space.as_ref().unwrap();
+        let authors = phone.engine.authors(space, &[last.change_id.unwrap()]);
+        assert_eq!(authors.unwrap()[0].1, garden.grace.account(), "{action}");
+    }
+}

@@ -93,6 +93,8 @@ pub struct Replica<'a> {
     /// Whether content from before sync is still to be captured.
     base: bool,
     captured: bool,
+    /// The device that signed the update being applied.
+    signer: Option<String>,
     /// An operation built on changes that are not here.
     pending: bool,
     /// Whether an update of this device took a number.
@@ -443,6 +445,7 @@ impl<'a> Replica<'a> {
             clock,
             base,
             captured: false,
+            signer: None,
             pending: false,
             numbered: false,
             renamed_files: BTreeSet::new(),

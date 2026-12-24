@@ -36,7 +36,8 @@ impl Replica<'_> {
     /// authors. Local changes must have been captured first, in the same transaction. Returns
     /// `false`, and changes nothing, when it builds on changes that are not here.
     ///
-    /// An update says only what its signer may: the choices about capture of their own account.
+    /// An update says only what its signer may: the choices about capture of their own account, and
+    /// changes under names of their own devices.
     pub fn apply(
         &mut self,
         update: &Update,
@@ -57,7 +58,10 @@ impl Replica<'_> {
         if signer.is_some() && update.newest() > most {
             return Ok(false);
         }
-        self.apply_from(update, signer, bodies)
+        self.signer = signer.map(str::to_owned);
+        let applied = self.apply_from(update, signer, bodies);
+        self.signer = None;
+        applied
     }
 
     fn apply_from(
@@ -84,9 +88,11 @@ impl Replica<'_> {
                 self.purged_nodes.truncate(purged.1);
                 return Ok(false);
             }
-            self.materialise(&touched, Some(&head_from(group)), bodies)?;
+            self.materialise(&touched, Some(&head_from(group, signer)), bodies)?;
         }
-        for (device, seq) in &update.covers {
+        // Only a snapshot has the content of the updates of others.
+        let covers = update.covers.iter().filter(|_| signer.is_none());
+        for (device, seq) in covers {
             if let Some(device) = update.devices.get(*device as usize)
                 && *device != self.device
                 && is_device(device)
@@ -276,6 +282,13 @@ impl Replica<'_> {
         let now = Timestamp(at);
         let change = add_change_with_detail(&self.tx, now, prov, action, id, None, "{}")?;
         // Whoever it was, it was not written here now.
+        if let Some(signer) = &self.signer {
+            self.tx.execute(
+                "INSERT OR IGNORE INTO sync_changes (uid, change_id) VALUES (?1, ?2)",
+                params![format!("{signer}:state-{change}"), change],
+            )?;
+            return Ok(Write { prov, now, change });
+        }
         self.tx.execute(
             "INSERT OR IGNORE INTO sync_changes (uid, change_id)
              SELECT d.device || ':state-' || ?2, ?2 FROM sync_fields f
@@ -1061,10 +1074,18 @@ fn may_say(op: &Op, account: &str) -> bool {
     }
 }
 
-/// What a change says of itself, as far as it is believed: its details are a
-/// JSON object.
-fn head_from(group: &Group) -> Group {
+/// What a change says of itself, as far as it is believed: its name is one of its signer, and its
+/// details are a JSON object. A snapshot has the state and no changes.
+fn head_from(group: &Group, signer: Option<&str>) -> Group {
     let mut head = group.clone_head();
+    let Some(signer) = signer else {
+        head.action.clear();
+        return head;
+    };
+    let named = head.uid.rsplit_once(':').map(|(device, _)| device);
+    if !named.is_some_and(|d| is_device(d) && account_of(d) == account_of(signer)) {
+        head.uid = format!("{signer}:as-{}", head.uid.replace(':', "-"));
+    }
     head.at = date(head.at);
     let mut detail: Value = serde_json::from_str(&head.detail).unwrap_or_default();
     head.detail = match detail.as_object_mut() {
