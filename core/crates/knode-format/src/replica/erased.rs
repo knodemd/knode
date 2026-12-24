@@ -94,10 +94,26 @@ pub(crate) fn note_purge(
          SELECT 'node', ?1, ?2, ?3, ?4, id FROM sync_devices WHERE device = ?5",
         params![id.to_string(), PURGE, value.text(), clock as i64, device],
     )?;
+    if store::get(conn, keys::DEVICE)?.is_some() {
+        // One that was deleted already leaves nothing else to note.
+        conn.execute(
+            "INSERT OR IGNORE INTO sync_dirty (entity, id) VALUES ('node', ?1)",
+            [id.to_string()],
+        )?;
+    }
     Ok(())
 }
 
 impl Replica<'_> {
+    /// Whether this device has, or had, anything of a node.
+    pub fn knows(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM nodes WHERE id = ?1)
+                       OR EXISTS (SELECT 1 FROM history WHERE node_id = ?1)
+                       OR EXISTS (SELECT 1 FROM sync_docs WHERE node_id = ?1)
+                       OR EXISTS (SELECT 1 FROM sync_left WHERE node_id = ?1)";
+        Ok(self.tx.prepare_cached(sql)?.query_row([id], |r| r.get(0))?)
+    }
+
     /// A node was erased for good on another device: moves what this one has of it to Recently
     /// Deleted, before the state forgets it. It is the only thing that takes content away because
     /// of others, and it erases nothing. The text as it was on screen goes with its history, its
