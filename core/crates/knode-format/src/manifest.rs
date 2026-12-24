@@ -65,7 +65,11 @@ impl Manifest {
             }
             None => return Err(Error::Manifest("\"format\" must be a number".into())),
         }
-        serde_json::from_value(value).map_err(|e| Error::Manifest(e.to_string()))
+        let mut manifest: Self =
+            serde_json::from_value(value).map_err(|e| Error::Manifest(e.to_string()))?;
+        // Ids are accepted in lower case, and compared and written in upper case (section 3).
+        manifest.id.make_ascii_uppercase();
+        Ok(manifest)
     }
 
     /// Writes `manifest.json` into a package, replacing it atomically.

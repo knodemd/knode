@@ -7,16 +7,20 @@
   {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "used", "want": {"name": "beds 2.txt"}},
   {"op": "attach", "id": "${a}", "name": "same.txt", "text": "test", "want": {"name": "same.txt"}},
   {"file": "blobs/9f/86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "exists": true},
-  {"sql": "SELECT hash, size FROM blobs ORDER BY hash", "rows": [["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", 4], ["f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc", 4]]},
+  {"sql": "SELECT hash, size, media_type FROM blobs ORDER BY hash", "rows": [["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", 4, "text/plain"], ["f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc", 4, "text/plain"]]},
   {"sql": "SELECT name FROM attachments ORDER BY name", "rows": [["beds 2.txt"], ["beds.txt"], ["same.txt"]]},
   {"sql": "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM unresolved_links)", "rows": [[0, 0]]},
   {"sql": "SELECT action, subject, json_extract(detail, '$.name') FROM changes ORDER BY id DESC LIMIT 1", "rows": [["attachment.add", "${a}", "same.txt"]]}
 ]},
-{"id": "attach-same-again", "spec": "20.3", "about": "The same file under a name that is taken gets a free name too", "steps": [
+{"id": "attach-same-again", "spec": "20.3", "about": "The same file again, under a name it already has, keeps the attachment there is and records nothing", "steps": [
   {"op": "create", "name": "Notes"},
   {"op": "create-node", "title": "A", "as": "a"},
   {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test"},
-  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test", "want": {"name": "beds 2.txt"}}
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test", "want": {"name": "beds.txt"}},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "used", "want": {"name": "beds 2.txt"}},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "used", "want": {"name": "beds 2.txt"}},
+  {"sql": "SELECT name FROM attachments ORDER BY name", "rows": [["beds 2.txt"], ["beds.txt"]]},
+  {"sql": "SELECT count(*) FROM changes WHERE action = 'attachment.add'", "rows": [[2]]}
 ]},
 {"id": "detach", "spec": "17.4, 20.3, 20.4, 20.5", "about": "Removing an attachment keeps its file, so an undo brings it back", "steps": [
   {"op": "create", "name": "Notes"},

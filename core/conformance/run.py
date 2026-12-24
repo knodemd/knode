@@ -100,7 +100,10 @@ class Case:
                 except (Failed, sqlite3.Error, OSError, KeyError, ValueError) as error:
                     raise Failed(f"step {number}, {next(iter(step))}: {error}") from error
         finally:
-            self.adapter.stdin.close()
+            try:
+                self.adapter.stdin.close()
+            except OSError:
+                pass  # It ended before.
             self.adapter.wait()
             self.adapter.stdout.close()
 
@@ -150,6 +153,8 @@ class Case:
         if not line:
             raise Failed(f"{step['op']}: the adapter ended without an answer")
         answer = json.loads(line)
+        if not isinstance(answer, dict):
+            raise Failed(f"{step['op']}: the answer is not an object: {line.strip()[:300]}")
         error = answer.get("error")
         if error == "unsupported":
             raise Unsupported(step["op"])
@@ -224,28 +229,37 @@ def main():
     parser.add_argument("command", nargs="+", help="the adapter")
     options = parser.parse_args()
 
+    cases = [
+        case
+        for file in sorted((HERE / "cases").glob("*.json"))
+        for case in json.loads(file.read_text(encoding="utf-8"))
+    ]
+    unknown = sorted(set(options.known) - {case["id"] for case in cases})
+    if unknown:
+        parser.error(f"--known: no case is called {', '.join(unknown)}")
+    cases = [case for case in cases if options.only in case["id"]]
+    if not cases:
+        parser.error(f"--only: no case has {options.only!r} in its id")
+
     counts = {"passed": 0, "known": 0, "skipped": 0, "failed": 0}
-    for file in sorted((HERE / "cases").glob("*.json")):
-        for case in json.loads(file.read_text(encoding="utf-8")):
-            if options.only not in case["id"]:
-                continue
-            note = ""
-            with tempfile.TemporaryDirectory() as folder:
-                try:
-                    Case(case, options.command, Path(folder)).run()
-                    result = "passed"
-                except Unsupported as operation:
-                    result, note = "skipped", f"the adapter has no {operation}"
-                except Failed as error:
-                    result, note = "failed", str(error)
-            if case["id"] in options.known:
-                if result == "failed":
-                    result = "known"
-                elif result == "passed":
-                    result, note = "failed", "passes now: remove it from the known ones"
-            counts[result] += 1
-            if result == "failed" or options.verbose:
-                print(f"{result:8} {case['id']} (section {case['spec']}) {note}".rstrip())
+    for case in cases:
+        note = ""
+        with tempfile.TemporaryDirectory() as folder:
+            try:
+                Case(case, options.command, Path(folder)).run()
+                result = "passed"
+            except Unsupported as operation:
+                result, note = "skipped", f"the adapter has no {operation}"
+            except Failed as error:
+                result, note = "failed", str(error)
+        if case["id"] in options.known:
+            if result == "failed":
+                result = "known"
+            elif result == "passed":
+                result, note = "failed", "passes now: remove it from the known ones"
+        counts[result] += 1
+        if result == "failed" or options.verbose:
+            print(f"{result:8} {case['id']} (section {case['spec']}) {note}".rstrip())
     print(", ".join(f"{count} {result}" for result, count in counts.items()))
     sys.exit(bool(counts["failed"] or (options.all and counts["skipped"])))
 

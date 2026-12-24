@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 
 /// Cases where the core does not do what the specification says. Each is an open question of the
 /// format; the suite fails when one of them passes, so the list stays true.
-const KNOWN: &[&str] = &["open-lower-case-id", "attach-same-again"];
+const KNOWN: &[&str] = &[];
 
 fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "adapter") {
