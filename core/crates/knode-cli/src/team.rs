@@ -2,9 +2,10 @@
 //! whoever has them. Both need a server; Knode Service does the work.
 
 use std::collections::HashMap;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::{Subcommand, ValueEnum};
 use knode_config::Paths;
 use knode_format::{ChangeId, Timestamp};
@@ -33,7 +34,7 @@ impl Role {
     }
 }
 
-const DAY: u64 = 24 * 60 * 60;
+const DAY: i64 = 24 * 60 * 60;
 
 #[derive(Debug, Subcommand)]
 pub enum Action {
@@ -55,8 +56,8 @@ pub enum Action {
         #[arg(long, value_enum, default_value = "editor")]
         role: Role,
         /// How many days the link works.
-        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u64).range(1..=30))]
-        days: u64,
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(i64).range(1..=30))]
+        days: i64,
     },
     /// List the invitations nobody has used yet.
     Invites {
@@ -85,9 +86,12 @@ pub enum Action {
         target: String,
         /// Their name or their account, as `knode team people` shows them.
         person: String,
-        /// What they may do. What the invitation says if left out.
+        /// What they may do. The server is not asked: it could say more than you meant.
         #[arg(long, value_enum)]
-        role: Option<Role>,
+        role: Role,
+        /// The code of their account, as they told it to you. Asks you to compare it if left out.
+        #[arg(long)]
+        code: Option<String>,
     },
     /// Change what someone may do.
     Role {
@@ -99,6 +103,10 @@ pub enum Action {
         /// What they may do from now on.
         #[arg(value_enum)]
         role: Role,
+        /// To make them an admin: the code of their account, as they told it to you. Asks you to
+        /// compare it if left out.
+        #[arg(long)]
+        code: Option<String>,
     },
     /// Take someone out. They keep what they have and get nothing that comes next.
     Remove {
@@ -107,6 +115,13 @@ pub enum Action {
         target: String,
         /// Their name or their account.
         person: String,
+    },
+    /// Lock what comes next in a space with a new key. For when `knode sync status` says that a
+    /// key is missing.
+    NewKey {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
     },
     /// Leave a space. Your copy stays on this device and does not sync any more.
     Leave {
@@ -121,6 +136,9 @@ pub enum Action {
         target: String,
         /// Their name or their account.
         person: String,
+        /// The code of their account, as they told it to you. Asks you to compare it if left out.
+        #[arg(long)]
+        code: Option<String>,
     },
 }
 
@@ -153,6 +171,7 @@ fn one<'a>(team: &'a Team, person: &str, waiting: bool) -> Result<&'a TeamPerson
         .filter(|p| {
             p.name.to_lowercase() == wanted
                 || (wanted.len() >= 6 && p.account.to_lowercase().starts_with(&wanted))
+                || p.code == wanted
         })
         .collect();
     match found[..] {
@@ -166,19 +185,61 @@ fn one<'a>(team: &'a Team, person: &str, waiting: bool) -> Result<&'a TeamPerson
     }
 }
 
+/// Whether a person said that this account is who they mean. The server says the names, and only
+/// the code comes from the account, so the code is what they compare.
+fn is_them(person: &TeamPerson, code: Option<&str>, what: &str) -> Result<()> {
+    let name = named(person);
+    if let Some(code) = code {
+        if code.trim().to_lowercase() != person.code {
+            bail!(
+                "that is not the code of {name}, which is {}: nothing was done",
+                person.code
+            );
+        }
+        return Ok(());
+    }
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        bail!("ask {name} for the code of their account and give it with --code");
+    }
+    if let Some(before) = &person.known_as {
+        println!("Careful: this account was called {before} before.");
+    }
+    print!(
+        "{what}. The server says this is {name}, and the code of the account is {}.\nAsk them, \
+         not through Knode, for the code `knode sync status` shows them. Is it the same? [y/N] ",
+        person.code
+    );
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    stdin.lock().read_line(&mut answer)?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+        bail!("nothing was done");
+    }
+    Ok(())
+}
+
+fn named(person: &TeamPerson) -> &str {
+    match person.name.as_str() {
+        "" => "(no name yet)",
+        name => name,
+    }
+}
+
 fn show(team: &Team) {
     for person in &team.people {
-        let name = match person.name.as_str() {
-            "" => "(no name yet)",
-            name => name,
-        };
+        let name = named(person);
         let role = person.role.as_deref().unwrap_or("");
         let note = match (person.waiting, person.you) {
             (true, _) => "  waits to be let in",
             (_, true) => "  you",
             _ => "",
         };
-        println!("{}  {name}  {role}{note}", person.account);
+        let before = match &person.known_as {
+            Some(before) => format!("  was called {before} before"),
+            None => String::new(),
+        };
+        println!("{}  {name}  {role}{note}{before}", person.code);
     }
 }
 
@@ -227,24 +288,28 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             target,
             person,
             role,
+            code,
         } => {
             let space = find(&target)?;
             let team = client.team(&space)?;
             let person = one(&team, &person, true)?;
-            let role = role
-                .map(|r| r.name().to_owned())
-                .or_else(|| person.role.clone())
-                .context("say what they may do with --role")?;
-            show(&client.team_let_in(&space, &person.account, &role)?);
+            let what = format!("They will be {} of {target}", role.name());
+            is_them(person, code.as_deref(), &what)?;
+            show(&client.team_let_in(&space, &person.account, role.name())?);
         }
         Action::Role {
             target,
             person,
             role,
+            code,
         } => {
             let space = find(&target)?;
             let team = client.team(&space)?;
             let person = one(&team, &person, false)?;
+            if matches!(role, Role::Admin) {
+                let what = format!("They will be admin of {target}");
+                is_them(person, code.as_deref(), &what)?;
+            }
             show(&client.team_set_role(&space, &person.account, role.name())?);
         }
         Action::Remove { target, person } => {
@@ -257,6 +322,10 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             show(&client.team_remove(&space, &person.account)?);
             println!("They keep what they already had. What comes next has a new key.");
         }
+        Action::NewKey { target } => {
+            client.team_change_key(find(&target)?)?;
+            println!("What comes next has a new key, and everybody in the space gets it.");
+        }
         Action::Leave { target } => {
             let space = find(&target)?;
             client.team_leave(&space)?;
@@ -265,10 +334,16 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 space.display()
             );
         }
-        Action::Pass { target, person } => {
+        Action::Pass {
+            target,
+            person,
+            code,
+        } => {
             let space = find(&target)?;
             let team = client.team(&space)?;
             let person = one(&team, &person, false)?;
+            let what = format!("They will be the owner of {target}, and only they can undo it");
+            is_them(person, code.as_deref(), &what)?;
             show(&client.team_pass_ownership(&space, &person.account)?);
         }
     }
@@ -283,18 +358,18 @@ fn accept(client: &Client, name: Option<String>) -> Result<()> {
     let link = sign_in::ask_hidden("Link of the invitation")?;
     let done = client.team_accept(&link, name.as_deref())?;
     if let Some(phrase) = &done.phrase {
-        println!("Sync is on. This is your recovery phrase:\n");
-        sync::show_phrase(phrase);
-        println!(
-            "\nWrite it down and keep it safe: another device needs it, and nobody can give it \
-             back to you.\n"
-        );
+        println!("Sync is on.");
+        sync::show_new_phrase(phrase);
+        println!();
     }
     println!(
         "You accepted the invitation of {} as {}. When a device of theirs is on it lets you in; \
          then `knode sync spaces` shows the space and `knode sync get <space>` brings it.",
         done.invited.name, done.invited.role
     );
+    if let Some(code) = client.sync_status()?.code {
+        println!("If they ask who you are, the code of your account is {code}.");
+    }
     Ok(())
 }
 
@@ -305,7 +380,7 @@ pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Re
             let space = space()?;
             let backend = service::backend(&space)?;
             let id = history::resolve(backend.as_ref(), &note)?;
-            let seconds = days.map(|d| i64::from(d) * DAY as i64);
+            let seconds = days.map(|d| i64::from(d) * DAY);
             let made = client.share_note(&space, &id, seconds)?;
             println!("{}\n", made.link);
             println!(

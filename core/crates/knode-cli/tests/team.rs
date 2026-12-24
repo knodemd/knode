@@ -61,7 +61,7 @@ fn a_space_with_other_people_from_the_terminal() {
     let out = accept(&grace, &["--name", "Grace"], &link);
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "{out:?}");
-    assert!(said.contains("recovery phrase") && said.contains("invitation of Ada as reader"));
+    assert!(said.contains("knode sync phrase") && said.contains("invitation of Ada as reader"));
     until("being let in", || {
         grace.ok(&["sync", "spaces"]).contains("not on this device")
     });
@@ -77,6 +77,29 @@ fn a_space_with_other_people_from_the_terminal() {
         people.contains("Grace  reader") && people.contains("Ada  owner  you"),
         "{people}"
     );
+    // More for someone needs the code they see on their own device.
+    let status = grace.ok(&["sync", "status", "--json"]);
+    let status: serde_json::Value = serde_json::from_str(&status).unwrap();
+    let code = status["code"].as_str().unwrap();
+    assert!(
+        people.contains(code) && said.contains(code),
+        "{people} {said}"
+    );
+    let role = ["team", "role", "garden", "grace", "admin"];
+    assert!(ada.fails(&role).contains("--code"));
+    let other = [&role[..], &["--code", "aaaa-bbbb-cccc-dddd"]].concat();
+    assert!(ada.fails(&other).contains("nothing was done"));
+    assert!(
+        ada.fails(&["team", "pass", "garden", "grace"])
+            .contains("--code")
+    );
+    assert!(
+        ada.fails(&["team", "let-in", "garden", "grace"])
+            .contains("--role")
+    );
+    ada.ok(&[&role[..], &["--code", code]].concat());
+    ada.ok(&["team", "role", "garden", "grace", "reader"]);
+    ada.ok(&["team", "new-key", "garden"]);
     let text = grace.path("Pears.md");
     std::fs::write(&text, "Not here").unwrap();
     let refused = grace.fails(&["import", text.to_str().unwrap()]);
