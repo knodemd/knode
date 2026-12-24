@@ -26,6 +26,20 @@ pub(crate) struct MachineAgent {
     pub keys: Vec<KeyInfo>,
     #[serde(default)]
     pub spaces: Vec<PathBuf>,
+    /// Spaces its access was taken away from while they were not here, such as one on a disk that
+    /// was not connected. The grant inside such a space still says otherwise, so this one counts
+    /// until the agent is given a level there again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<PathBuf>,
+}
+
+impl MachineAgent {
+    /// Remembers that the agent may see nothing in a space that is not here now.
+    pub fn refuse(&mut self, space: &Path) {
+        if !self.refused.iter().any(|p| p == space) {
+            self.refused.push(space.to_path_buf());
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -125,6 +139,7 @@ mod tests {
                 },
             ],
             spaces: vec![],
+            refused: vec![],
         });
         registry.save().unwrap();
         let registry = Registry::load(dir.path()).unwrap();

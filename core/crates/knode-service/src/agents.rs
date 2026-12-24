@@ -71,6 +71,9 @@ pub struct AgentInfo {
     pub keys: Vec<KeyInfo>,
     /// The spaces it was given a level in, with the level each has now.
     pub spaces: Vec<SpaceGrant>,
+    /// The spaces its access was taken away from while they were not on this machine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<PathBuf>,
 }
 
 impl AgentInfo {

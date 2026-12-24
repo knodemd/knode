@@ -319,6 +319,9 @@ fn still_valid(state: &State, agent: &AgentSession) -> Result<(), RpcError> {
 /// The agent's level in the space at `path`, and the space's id; `None` for both when the
 /// space cannot be opened.
 fn level_in(state: &State, agent: &AgentSession, path: &Path) -> (GrantLevel, Option<String>) {
+    if is_refused(state, agent, path) {
+        return (GrantLevel::None, None);
+    }
     let Ok(space) = state.space(path) else {
         return (GrantLevel::None, None);
     };
@@ -328,6 +331,21 @@ fn level_in(state: &State, agent: &AgentSession, path: &Path) -> (GrantLevel, Op
         level_of(&space, agent).unwrap_or(GrantLevel::None),
         Some(id),
     )
+}
+
+/// Whether the person took the agent's access to this space away while it was not here.
+fn is_refused(state: &State, agent: &AgentSession, path: &Path) -> bool {
+    // Copied, so that a slow disk is never waited for with the registry locked.
+    let refused = {
+        let registry = lock_ignoring_poison(&state.auth.registry);
+        let agent = registry.agents.iter().find(|a| a.id == agent.id);
+        agent.map(|a| a.refused.clone()).unwrap_or_default()
+    };
+    if refused.is_empty() {
+        return false;
+    }
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    refused.contains(&real)
 }
 
 fn level_of(space: &Space, agent: &AgentSession) -> knode_format::Result<GrantLevel> {
@@ -537,7 +555,10 @@ fn mine(state: &State, agent: &AgentSession) -> Result<Vec<MySpace>, RpcError> {
         .agents
         .iter()
         .find(|a| a.id == agent.id)
-        .map(|a| a.spaces.clone())
+        .map(|a| {
+            let given = a.spaces.iter().filter(|s| !a.refused.contains(s));
+            given.cloned().collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     let mut spaces: Vec<MySpace> = Vec::new();
     for path in given {
@@ -638,9 +659,10 @@ fn info(state: &State, agent: &MachineAgent) -> AgentInfo {
         .map(|path| {
             let level = state.space(path).ok().map(|space| {
                 let space = lock_ignoring_poison(&space);
-                if space
-                    .agents()
-                    .is_ok_and(|a| a.iter().any(|a| a.id == agent.id))
+                if !agent.refused.contains(path)
+                    && space
+                        .agents()
+                        .is_ok_and(|a| a.iter().any(|a| a.id == agent.id))
                 {
                     space.grant(&agent.id).unwrap_or(GrantLevel::None)
                 } else {
@@ -660,6 +682,7 @@ fn info(state: &State, agent: &MachineAgent) -> AgentInfo {
         created_at: agent.created_at,
         keys: agent.keys.clone(),
         spaces,
+        refused: agent.refused.clone(),
     }
 }
 
@@ -777,6 +800,7 @@ pub(crate) fn add_remote(
             revoked_at: None,
         }],
         spaces: Vec::new(),
+        refused: Vec::new(),
     };
     registry.agents.push(agent.clone());
     if let Err(e) = registry.save() {
@@ -853,6 +877,7 @@ fn add(state: &State, p: AgentAddParams) -> Result<Value, RpcError> {
                         revoked_at: None,
                     }],
                     spaces: Vec::new(),
+                    refused: Vec::new(),
                 };
                 registry.agents.push(agent.clone());
                 agent
@@ -880,6 +905,9 @@ fn revoke(state: &State, p: AgentRevokeParams) -> Result<Value, RpcError> {
         for key in agent.keys.iter_mut().filter(|k| k.revoked_at.is_none()) {
             key.revoked_at = Some(now);
         }
+        for space in agent.spaces.clone().iter().filter(|s| !s.exists()) {
+            agent.refuse(space);
+        }
         let agent = agent.clone();
         registry
             .save()
@@ -903,6 +931,7 @@ fn set_grant(state: &State, p: GrantSetParams) -> Result<Value, RpcError> {
         let mut registry = lock_ignoring_poison(&state.auth.registry);
         if let Some(agent) = registry.by_name_mut(&p.agent) {
             agent.spaces.retain(|space| *space != p.space);
+            agent.refuse(&p.space);
             registry
                 .save()
                 .map_err(|e| RpcError::new(codes::INTERNAL_ERROR, e.to_string()))?;
@@ -922,9 +951,12 @@ fn set_grant(state: &State, p: GrantSetParams) -> Result<Value, RpcError> {
     {
         let mut registry = lock_ignoring_poison(&state.auth.registry);
         if let Some(agent) = registry.by_name_mut(&p.agent)
-            && !agent.spaces.contains(&path)
+            && (!agent.spaces.contains(&path) || agent.refused.contains(&path))
         {
-            agent.spaces.push(path.clone());
+            agent.refused.retain(|space| *space != path);
+            if !agent.spaces.contains(&path) {
+                agent.spaces.push(path.clone());
+            }
             registry
                 .save()
                 .map_err(|e| RpcError::new(codes::INTERNAL_ERROR, e.to_string()))?;

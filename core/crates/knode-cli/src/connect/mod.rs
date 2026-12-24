@@ -328,7 +328,8 @@ fn taken_away(agent: &AgentInfo) -> bool {
         return !agent.keys.is_empty();
     }
     let sees = |g: &SpaceGrant| g.level.is_some_and(|l| l > GrantLevel::None);
-    !agent.spaces.is_empty() && !agent.spaces.iter().any(sees)
+    let decided = !agent.spaces.is_empty() || !agent.refused.is_empty();
+    decided && !agent.spaces.iter().any(sees)
 }
 
 /// Whether an agent whose settings already run Knode is still to be given its first access, such

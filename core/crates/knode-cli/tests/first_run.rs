@@ -369,6 +369,87 @@ fn a_refusal_in_a_space_that_is_not_here_still_counts() {
 }
 
 #[test]
+fn access_taken_away_while_a_disk_is_away_stays_so_when_it_comes_back() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    let disk = fs::canonicalize(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let a = disk.join("A.knode");
+    let a = a.to_str().unwrap();
+    let away = sb.home().join("away");
+    fs::rename(&disk, &away).unwrap();
+    sb.ok(&["agents", "grant", "gemini-cli", a, "none"]);
+    sb.ok(&["init", "B", "--default"]);
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+
+    // Back: the grant inside the space no longer counts, for an agent with its own key.
+    fs::rename(&away, &disk).unwrap();
+    let mcp = ["--space", a, "--agent", "gemini-cli"];
+    let refused = asked(&sb, &mcp);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    // Given again, it counts again.
+    sb.ok(&["agents", "grant", "gemini-cli", a, "read"]);
+    let allowed = asked(&sb, &mcp);
+    assert!(allowed.contains("Kept on the disk"), "{allowed}");
+}
+
+fn keep_a_note(sb: &Sandbox) {
+    let note = sb.home().join("Kept on the disk.md");
+    fs::write(&note, "Text").unwrap();
+    sb.ok(&["import", note.to_str().unwrap()]);
+}
+
+/// What an agent that starts `knode mcp` with `args` is told of the last changes, or why it could
+/// not start.
+fn asked(sb: &Sandbox, args: &[&str]) -> String {
+    let mut all = vec!["mcp"];
+    all.extend(args);
+    // Without input it ends at once, saying so only when it could start.
+    let ended = sb.fails(&all);
+    if !ended.contains("connection closed") {
+        return ended;
+    }
+    let mut agent = Client::start(sb, args);
+    agent.initialize("2025-06-18");
+    let answer = agent.call("recent", json!({}));
+    answer.to_string()
+}
+
+#[test]
+fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_with_it() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    let disk = fs::canonicalize(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let away = sb.home().join("away");
+    fs::rename(&disk, &away).unwrap();
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    sb.ok(&["init", "B", "--default"]);
+    sb.ok(&["connect", "gemini"]);
+    fs::rename(&away, &disk).unwrap();
+
+    let a = disk.join("A.knode");
+    let refused = asked(
+        &sb,
+        &["--space", a.to_str().unwrap(), "--agent", "gemini-cli"],
+    );
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    // What the person is shown says the same.
+    let listed = access_lines(&sb, "gemini-cli");
+    let lines = listed.lines().filter(|l| l.contains("A.knode"));
+    assert!(!lines.into_iter().any(|l| l.contains("write")), "{listed}");
+}
+
+#[test]
 fn one_agent_found_here_is_connected_unless_it_was_revoked() {
     let sb = Sandbox::new();
     fs::create_dir_all(sb.home().join(".gemini")).unwrap();

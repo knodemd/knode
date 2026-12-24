@@ -206,7 +206,10 @@ An agent, as `agents.list`, `agents.add` and `agents.revoke` return it, is:
   "spaces": [ { "space": "/Users/ada/Knode/Work.knode", "level": "write" } ] }
 ```
 
-`level` is `null` for a space that cannot be opened now. The agents of a machine, with the
+`level` is `null` for a space that cannot be opened now. `refused`, left out when empty, lists the
+paths of the spaces the agent's access was taken away from while they were not on this machine: it
+sees nothing there, whatever the space itself says, until `grants.set` gives it a level in it again.
+The agents of a machine, with the
 fingerprints of their keys, are kept in `$KNODE_HOME/agents.json`.
 
 A folder, as `folders.list` and `folders.set` return it, is the row of the `folders` table of the
