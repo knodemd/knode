@@ -2642,6 +2642,7 @@ dependencies = [
  "candle-core",
  "candle-nn",
  "candle-transformers",
+ "half",
  "knode-config",
  "knode-format",
  "rusqlite",
@@ -2659,6 +2660,7 @@ name = "knode-ffi"
 version = "0.0.0"
 dependencies = [
  "knode-config",
+ "knode-embed",
  "knode-format",
  "knode-ingest",
  "knode-service",

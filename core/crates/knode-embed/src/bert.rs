@@ -13,11 +13,14 @@ use candle_core::safetensors::MmapedSafetensors;
 use candle_core::{DType, Device, Module, Tensor};
 use candle_nn::{LayerNorm, VarBuilder};
 use candle_transformers::models::bert::{BertEncoder, Config};
+use half::f16;
 
 pub(crate) struct Bert {
     file: MmapedSafetensors,
     /// The name of the word table in the file.
     words: String,
+    /// Whether the word table is in 16 bits, as `slim_weights` leaves it.
+    is_half: bool,
     vocab_size: usize,
     hidden_size: usize,
     /// Position embeddings plus the embedding of token type 0, for the first positions.
@@ -52,11 +55,12 @@ impl Bert {
 
         let words = format!("{prefix}embeddings.word_embeddings.weight");
         let view = file.get(&words)?;
-        if DType::try_from(view.dtype())? != DType::F32
+        let dtype = DType::try_from(view.dtype())?;
+        if !matches!(dtype, DType::F32 | DType::F16)
             || view.shape() != [config.vocab_size, config.hidden_size]
         {
             candle_core::bail!(
-                "{words} must be f32 of shape [{}, {}]",
+                "{words} must be f32 or f16 of shape [{}, {}]",
                 config.vocab_size,
                 config.hidden_size
             );
@@ -85,6 +89,7 @@ impl Bert {
         Ok(Bert {
             file,
             words,
+            is_half: dtype == DType::F16,
             vocab_size: config.vocab_size,
             hidden_size: config.hidden_size,
             positions,
@@ -105,7 +110,7 @@ impl Bert {
     ) -> candle_core::Result<Tensor> {
         let table = self.file.get(&self.words)?;
         let table = table.data();
-        let row_bytes = self.hidden_size * 4;
+        let row_bytes = self.hidden_size * if self.is_half { 2 } else { 4 };
         let mut rows = Vec::with_capacity(ids.len() * self.hidden_size);
         for &id in ids {
             let id = id as usize;
@@ -113,10 +118,17 @@ impl Bert {
                 candle_core::bail!("token {id} is outside the vocabulary");
             }
             let row = &table[id * row_bytes..(id + 1) * row_bytes];
-            rows.extend(
-                row.chunks_exact(4)
-                    .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
-            );
+            if self.is_half {
+                rows.extend(
+                    row.chunks_exact(2)
+                        .map(|b| f16::from_le_bytes([b[0], b[1]]).to_f32()),
+                );
+            } else {
+                rows.extend(
+                    row.chunks_exact(4)
+                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+                );
+            }
         }
         let words = Tensor::from_vec(rows, (batch, len, self.hidden_size), &self.device)?;
         // Token types are all 0, whose embedding is already in `positions`.
