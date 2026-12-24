@@ -49,6 +49,8 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
     var isOffline: Bool { code == "offline" }
     /// The space does not sync any more, and never will by trying.
     var isOver: Bool { code == "gone" || code == "space_deleted" }
+    /// Deleting was refused because something would be lost, and the person may go on anyway.
+    var losesSomething: Bool { code == "files_missing" || code == "spaces_missing" }
     /// It is about the whole server or account, not about one space.
     var isOfCarrier: Bool { ["signed_out", "unknown_account", "wrong_host", "redirected", "bad_address"].contains(code) }
 
@@ -61,10 +63,12 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "no_invitation": String(localized: "The code or the invitation was used, was cancelled or has ended. Ask for another.")
         case "space_deleted": String(localized: "An owner deleted this space on the server, for everyone. Your copy stays on this device.")
         case "gone": String(localized: "You are not in this space any more. Your copy stays on this device.")
-        case "other_phrase": String(localized: "Your devices already use another recovery phrase, and one phrase opens everything. Stop syncing here and set it up again with that one.")
+        case "other_phrase": String(localized: "Your devices already use another recovery phrase, and one phrase opens everything. To use that one here, stop syncing and forget the phrase of this device first.")
         case "carrier_exists": String(localized: "This device already uses that server.")
         case "other_carrier": String(localized: "This space already syncs in another way, and a space has only one.")
         case "owns_shared": String(localized: "You own spaces with other people. Pass each one on, or delete it from the server, and try again.") + (message.isEmpty ? "" : "\n\n" + sentence)
+        case "files_missing": String(localized: "Some attached files are not on this device and could not be brought. Nothing was deleted. Try again when the device that has them is on.")
+        case "spaces_missing": String(localized: "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Sync and people.")
         case "wrong_name": String(localized: "That is not the name of the space. Nothing was deleted.")
         case "not_let_in": String(localized: "Nobody has let you in yet. It happens by itself when a device of an owner or an admin is on.")
         case "log": String(localized: "The server shows another history of this space. Sync has stopped to keep your notes safe. Ask whoever runs the server.")

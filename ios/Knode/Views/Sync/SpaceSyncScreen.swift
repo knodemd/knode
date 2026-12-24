@@ -100,8 +100,11 @@ struct SpaceSyncScreen: View {
             if sync.role(in: space.id)?.runsPeople == true { Button("Change the key…") { changesKey = true }.font(KFont.text(.body, .semibold)) }
         }
         if !report.refused.isEmpty {
-            detail(.warning, Text("\(report.refused.count) things could not be used:"))
-            ForEach(report.refused.prefix(5), id: \.self) { Text($0).font(KFont.text(.footnote)).foregroundStyle(Color.kMuted) }
+            detail(.warning, Text("\(report.refused.count) things could not be used. Knode left them out to keep your notes safe."))
+            // The reasons of the core are in English and for whoever looks into it.
+            DisclosureGroup("Technical details") {
+                ForEach(report.refused.prefix(5), id: \.self) { Text(verbatim: $0).font(KFont.text(.footnote)).foregroundStyle(Color.kMuted) }
+            }.font(KFont.text(.footnote))
         }
         if !report.keptNotes.isEmpty {
             detail(.note, Text("Someone deleted for good notes you had changed. Your text is in new notes, only on this device: \(report.keptNotes.formatted())."))

@@ -73,7 +73,8 @@ struct ProblemRow: View {
     var body: some View {
         if let problem {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Glyph(.warning, points: 14, beside: .subheadline).foregroundStyle(Color.kDanger).accessibilityHidden(true)
+                // No connection mends itself: it is no alarm.
+                Glyph(problem.isOffline ? .cloud : .warning, points: 14, beside: .subheadline).foregroundStyle(problem.isOffline ? Color.kMuted : Color.kDanger).accessibilityHidden(true)
                 Text(problem.localizedDescription).font(KFont.text(.subheadline))
             }
             .fixedSize(horizontal: false, vertical: true)

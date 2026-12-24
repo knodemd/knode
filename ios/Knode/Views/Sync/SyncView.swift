@@ -32,6 +32,7 @@ struct SyncScreen: View {
     @State private var addsServer = false
     @State private var showsPhrase = false
     @State private var isLooking = false
+    @State private var forgets = false
 
     private var sync: SyncCenter { model.sync }
 
@@ -46,6 +47,7 @@ struct SyncScreen: View {
                 }
             }
             if sync.phraseUnseen { unseenPhrase }
+            if sync.keepsPhrase { keptPhrase }
             ForEach(sync.carriers.filter { sync.problems[$0.id].map { !$0.isOffline } ?? false }) { carrier in
                 Section {
                     ProblemRow(problem: sync.problems[carrier.id])
@@ -81,6 +83,17 @@ struct SyncScreen: View {
             do { try await sync.setUpICloud() } catch { problem = SyncProblem(error) }
             isLooking = false
         }
+    }
+
+    /// Nothing syncs any more, and the words that opened everything are still here.
+    private var keptPhrase: some View {
+        Section {
+            Button { showsPhrase = true } label: { KLabel("See your recovery phrase", glyph: .key) }
+            Button("Forget it on this device…", role: .destructive) { forgets = true }.foregroundStyle(Color.kDanger)
+        } footer: { Group { Text("This device keeps it, to sync again whenever you want.") }.kMeta() }
+        .confirmationDialog("Forget your recovery phrase?", isPresented: $forgets, titleVisibility: .visible) {
+            Button("Forget it", role: .destructive) { sync.forgetKeptPhrase() }
+        } message: { Text("Without it, nobody can open what you left on a server. Keep the 24 words somewhere else first.") }
     }
 
     private var unseenPhrase: some View {

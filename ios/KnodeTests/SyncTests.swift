@@ -361,7 +361,7 @@ struct SyncTests {
         #expect(fake.calls.contains("stopSharing l1"))
     }
 
-    @Test func stoppingTheLastWayForgetsThePhraseAndKeepsTheSpaces() async throws {
+    @Test func stoppingTheLastWayKeepsThePhraseAndTheSpaces() async throws {
         let test = try TestLibrary()
         let (fake, secrets) = (FakeSync(), MemorySecrets())
         let app = try await shared(test, fake, secrets: secrets)
@@ -369,8 +369,30 @@ struct SyncTests {
         await #expect(throws: SyncProblem("owns_shared", "you own Garden")) { try await app.sync.deleteAccount(on: app.sync.servers[0]) }
         #expect(app.sync.isOn && app.sync.isShared(app.space.id))
         await app.sync.remove(app.sync.servers[0])
-        #expect(fake.calls.contains("signOut d1") && !app.sync.isOn && secrets.names.isEmpty)
+        #expect(fake.calls.contains("signOut d1") && !app.sync.isOn && Array(secrets.names) == ["phrase"] && app.sync.keepsPhrase)
         #expect(app.spaces.contains { $0.id == app.space.id } && app.sync.status(of: app.space.id) == .localOnly)
+
+        // A try that fails does not take a phrase that was here before it.
+        let kept = app.sync.phrase
+        fake.set { $0.hasAccount = false; $0.fails["register"] = .Sync(code: "invite_required", message: "") }
+        await #expect(throws: SyncProblem("invite_required")) { try await app.sync.setUpServer("notes.example.com", name: "Ada") }
+        #expect(app.sync.phrase == kept && kept != nil)
+        app.sync.forgetKeptPhrase()
+        #expect(secrets.names.isEmpty && !app.sync.keepsPhrase)
+    }
+
+    @Test func deletingRefusesWhatWouldBeLostUntilThePersonGoesOn() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let refusal = KnodeError.Sync(code: "files_missing", message: "2 files")
+        fake.set { $0.fails["deleteAccount"] = refusal; $0.fails["deleteSpace"] = refusal }
+        let server = app.sync.servers[0]
+        await #expect(throws: SyncProblem("files_missing", "2 files")) { try await app.sync.deleteFromServer(app.space.id, typed: "Garden") }
+        await #expect(throws: SyncProblem("files_missing", "2 files")) { try await app.sync.deleteAccount(on: server) }
+        #expect(app.sync.isShared(app.space.id) && SyncProblem("files_missing").losesSomething)
+        try await app.sync.deleteAccount(on: server, anyway: true)
+        #expect(fake.calls.contains("deleteAccount 1") && fake.calls.contains("deleteAccountAnyway 1") && !app.sync.isOn)
     }
 
     @Test func aRestoredPhoneWithoutItsKeychainAsksForThePhrase() async throws {

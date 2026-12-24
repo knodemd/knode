@@ -15,6 +15,7 @@ struct PeopleScreen: View {
     @State private var isInviting = false
     @State private var leaves = false
     @State private var deletes = false
+    @State private var deletesAnyway = false
     @State private var typed = ""
 
     private var sync: SyncCenter { model.sync }
@@ -45,6 +46,7 @@ struct PeopleScreen: View {
             if problem != nil {
                 Section {
                     ProblemRow(problem: problem)
+                    if problem?.losesSomething == true { Button("Delete it anyway…", role: .destructive) { deletesAnyway = true }.foregroundStyle(Color.kDanger) }
                     if people == nil { Button("Try again") { Task { await load() } }.font(KFont.text(.body, .semibold)) }
                 }
             }
@@ -63,7 +65,10 @@ struct PeopleScreen: View {
             TextField("Name of the space", text: $typed).textInputAutocapitalization(.never).autocorrectionDisabled()
             Button("Cancel", role: .cancel) {}
             Button("Delete for everyone", role: .destructive) { attempt { try await sync.deleteFromServer(space.id, typed: typed); dismiss() } }
-        } message: { Text("It stops syncing for everyone, for good. Each person keeps the copy they have. Type its name to go on.") }
+        } message: { Text("It stops syncing for everyone, for good. Each person keeps the copy they have, without the files they never opened. Type its name to go on.") }
+        .confirmationDialog("Delete it and lose what is not here?", isPresented: $deletesAnyway, titleVisibility: .visible) {
+            Button("Delete for everyone", role: .destructive) { attempt { try await sync.deleteFromServer(space.id, typed: typed, anyway: true); dismiss() } }
+        } message: { Text("What is only on the server is lost for good.") }
     }
 
     private func row(_ person: TeamPerson) -> some View {

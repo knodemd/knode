@@ -68,6 +68,8 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     func cancelInvite(space: KnodeSpace, id: String) throws { try did("cancelInvite", id) }
     func changeKey(space: KnodeSpace) throws { try did("changeKey") }
     func deleteAccount() throws { try did("deleteAccount") }
+    func deleteAccountWith(spaces: [KnodeSpace], anyway: Bool) throws { try did(anyway ? "deleteAccountAnyway" : "deleteAccount", "\(spaces.count)") }
+    func deleteSpaceAnyway(space: KnodeSpace, name: String) throws { try did("deleteSpaceAnyway", name) }
     func deleteSpace(space: KnodeSpace, name: String) throws { try did("deleteSpace", name) }
     func devices() throws -> [SyncDevice] { try did("devices").devices }
     func fetchFile(space: KnodeSpace, hash: String) throws -> Bool { try did("fetchFile").hasFile }

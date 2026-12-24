@@ -356,6 +356,8 @@ struct HistoryView: View {
                 .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .background(Color.kBackground)
             .overlay { if versions == nil { ProgressView() } }
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)

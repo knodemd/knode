@@ -98,7 +98,7 @@ final class SyncCenter {
         if running.contains(space) { return .syncing }
         if let problem = failures[space] { return problem.isOffline ? .offline(waiting: unsent.contains(space)) : .needsAttention(problem) }
         guard let report = reports[space] else { return entry.syncedAt.map { .upToDate(since: $0) } ?? .waiting }
-        if report.waiting > 0 || report.missing > 0 || !report.refused.isEmpty || !report.keysMissing.isEmpty { return .incomplete }
+        if report.waiting > 0 || report.missing > 0 || report.lost > 0 || !report.refused.isEmpty || !report.keysMissing.isEmpty { return .incomplete }
         return .upToDate(since: entry.syncedAt ?? .now)
     }
 
@@ -436,7 +436,8 @@ final class SyncCenter {
         let shared = (try? services.sharedPhrase?.phrase()) ?? nil
         let typed = typed.map(Self.tidy)
         if let typed, let phrase, typed != phrase { throw SyncProblem("other_phrase") }
-        if phrase == nil, typed == nil, shared == nil { book.phraseUnseen = true }
+        let isFirst = phrase == nil
+        if isFirst, typed == nil, shared == nil { book.phraseUnseen = true }
         let words = phrase ?? typed ?? shared ?? services.newPhrase()
         let device = services.newDevice()
         let (server, notes, deviceName) = (services.server, notes, UIDevice.current.name)
@@ -452,7 +453,8 @@ final class SyncCenter {
             }
         } catch {
             // Without an answer the account may be open, so its phrase stays for the next try.
-            if !isOn, !SyncProblem(error).isOffline { forgetPhrase() }
+            // One that was here before this try is not this try's to forget.
+            if isFirst, !isOn, !SyncProblem(error).isOffline { forgetPhrase() }
             throw error
         }
         let carrier = SyncCarrierInfo(id: UUID().uuidString, kind: .server(url))
@@ -468,6 +470,13 @@ final class SyncCenter {
     var phraseUnseen: Bool { book.phraseUnseen && isOn }
     /// The person says that they kept the phrase.
     func phraseKept() { book.phraseUnseen = false }
+
+    /// Whether the phrase is still here though nothing syncs.
+    var keepsPhrase: Bool { !isOn && phrase != nil }
+
+    /// Forgets the recovery phrase on this device, because the person asked. Only once nothing
+    /// syncs: nothing else ever does it.
+    func forgetKeptPhrase() { if !isOn { forgetPhrase() } }
 
     private func forgetPhrase() {
         try? services.secrets.remove("phrase")
@@ -529,7 +538,7 @@ final class SyncCenter {
     }
 
     /// Stops using iCloud or a server on this device. Every space stays, and stops syncing. The
-    /// phrase goes with the last one.
+    /// phrase stays too, also after the last one: see `forgetKeptPhrase`.
     func remove(_ carrier: SyncCarrierInfo) async {
         for (id, entry) in book.spaces where entry.carrier == carrier.id { try? await turnOff(id) }
         if carrier.isServer, let client = client(carrier.id) {
@@ -558,7 +567,7 @@ final class SyncCenter {
         for (id, entry) in book.spaces where entry.carrier == carrier.id { forget(id) }
         book.carriers.removeAll { $0.id == carrier.id }
         carriers = book.carriers
-        if carriers.isEmpty { forgetPhrase() }
+        if carriers.isEmpty { myCode = nil }
     }
 
     // MARK: Spaces
@@ -688,10 +697,13 @@ final class SyncCenter {
         if let carrier { await refresh(carrier.id) }
     }
 
-    /// Deletes a space from its server, for everyone. The copies stay on the devices.
-    func deleteFromServer(_ space: SpaceRef.ID, typed name: String) async throws {
+    /// Deletes a space from its server, for everyone. The copies stay on the devices. The files this
+    /// device lacks come first; unless `anyway`, it is refused while one cannot come.
+    func deleteFromServer(_ space: SpaceRef.ID, typed name: String, anyway: Bool = false) async throws {
         let carrier = carrier(of: space)
-        try await team(space, then: false) { try $0.deleteSpace(space: $1, name: name) }
+        try await team(space, then: false) {
+            if anyway { try $0.deleteSpaceAnyway(space: $1, name: name) } else { try $0.deleteSpace(space: $1, name: name) }
+        }
         forget(space)
         if let carrier { await refresh(carrier.id) }
     }
@@ -762,8 +774,15 @@ final class SyncCenter {
     func rename(_ name: String, on carrier: SyncCarrierInfo) async throws { try await ask(carrier) { try $0.renameMe(name: name) } }
 
     /// Deletes the account on a server, with the spaces only this person is in. All copies stay.
-    func deleteAccount(on carrier: SyncCarrierInfo) async throws {
-        try await ask(carrier) { try $0.deleteAccount() }
+    /// What this device lacks comes first; unless `anyway`, it is refused while something cannot.
+    func deleteAccount(on carrier: SyncCarrierInfo, anyway: Bool = false) async throws {
+        var here: [KnodeSpace] = []
+        for (id, entry) in book.spaces where entry.carrier == carrier.id && entry.over == nil {
+            // One that does not open is not here: the core refuses and says so.
+            if let space = try? await inLane(id, { $0 }) { here.append(space) }
+        }
+        let spaces = here
+        try await ask(carrier) { try $0.deleteAccountWith(spaces: spaces, anyway: anyway) }
         for (id, entry) in book.spaces where entry.carrier == carrier.id { try? await turnOff(id) }
         await drop(carrier)
     }

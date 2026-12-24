@@ -399,46 +399,6 @@
         }
       }
     },
-    "%lld things could not be used:" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "One thing could not be used:"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld things could not be used:"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hay algo que no se ha podido usar:"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hay %lld cosas que no se han podido usar:"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld waiting" : {
       "localizations" : {
         "en" : {
@@ -1642,16 +1602,6 @@
         }
       }
     },
-    "It stops syncing for everyone, for good. Each person keeps the copy they have. Type its name to go on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deja de sincronizarse para todos, para siempre. Cada persona conserva la copia que tiene. Escribe su nombre para seguir."
-          }
-        }
-      }
-    },
     "It was deleted. You can bring it back from Recently Deleted." : {
       "localizations" : {
         "es" : {
@@ -1698,26 +1648,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El sonido no está guardado en ningún otro sitio."
-          }
-        }
-      }
-    },
-    "Its spaces stay here and stop syncing." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sus espacios se quedan aquí y dejan de sincronizarse."
-          }
-        }
-      }
-    },
-    "Its spaces stay here and stop syncing. This device also forgets your recovery phrase, and you need it to come back: keep it first." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sus espacios se quedan aquí y dejan de sincronizarse. Este dispositivo también olvida tu frase de recuperación, y la necesitas para volver: guárdala antes."
           }
         }
       }
@@ -2812,16 +2742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buscar"
-          }
-        }
-      }
-    },
-    "See the recovery phrase first" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver antes la frase de recuperación"
           }
         }
       }
@@ -4596,16 +4516,6 @@
         }
       }
     },
-    "Your devices already use another recovery phrase, and one phrase opens everything. Stop syncing here and set it up again with that one." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus dispositivos ya usan otra frase de recuperación, y una sola lo abre todo. Deja de sincronizar aquí y vuelve a configurarlo con esa."
-          }
-        }
-      }
-    },
     "Your devices there" : {
       "localizations" : {
         "es" : {
@@ -4732,6 +4642,216 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus espacios se quedan en este dispositivo en los dos casos."
+          }
+        }
+      }
+    },
+    "%lld things could not be used. Knode left them out to keep your notes safe." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "One thing could not be used. Knode left it out to keep your notes safe."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld things could not be used. Knode left them out to keep your notes safe."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hay algo que no se ha podido usar. Knode lo ha dejado fuera para proteger tus notas."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hay %lld cosas que no se han podido usar. Knode las ha dejado fuera para proteger tus notas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus espacios se quedan aquí y dejan de sincronizarse. Este dispositivo guarda tu frase de recuperación, por si quieres volver."
+          }
+        }
+      }
+    },
+    "Your devices already use another recovery phrase, and one phrase opens everything. To use that one here, stop syncing and forget the phrase of this device first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos ya usan otra frase de recuperación, y una sola lo abre todo. Para usar esa aquí, deja antes de sincronizar y olvida la frase de este dispositivo."
+          }
+        }
+      }
+    },
+    "Some attached files are not on this device and could not be brought. Nothing was deleted. Try again when the device that has them is on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay archivos adjuntos que no están aquí y no se han podido traer. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
+          }
+        }
+      }
+    },
+    "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Sync and people." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos de tus espacios de este servidor no están en este dispositivo. No se ha borrado nada. Tráelos antes, desde Sincronización y personas."
+          }
+        }
+      }
+    },
+    "Delete my account anyway…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar mi cuenta de todos modos…"
+          }
+        }
+      }
+    },
+    "Delete my account anyway" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar mi cuenta de todos modos"
+          }
+        }
+      }
+    },
+    "Delete it anyway…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrarlo de todos modos…"
+          }
+        }
+      }
+    },
+    "Delete it and lose what is not here?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar y perder lo que no está aquí?"
+          }
+        }
+      }
+    },
+    "What is only on the server is lost for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que solo está en el servidor se pierde para siempre."
+          }
+        }
+      }
+    },
+    "Your spaces stay on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus espacios se quedan en este dispositivo."
+          }
+        }
+      }
+    },
+    "Forget it on this device…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olvidarla en este dispositivo…"
+          }
+        }
+      }
+    },
+    "Forget it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olvidarla"
+          }
+        }
+      }
+    },
+    "This device keeps it, to sync again whenever you want." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo la guarda, para volver a sincronizar cuando quieras."
+          }
+        }
+      }
+    },
+    "Forget your recovery phrase?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Olvidar tu frase de recuperación?"
+          }
+        }
+      }
+    },
+    "Without it, nobody can open what you left on a server. Keep the 24 words somewhere else first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin ella, nadie puede abrir lo que dejaste en un servidor. Guarda antes las 24 palabras en otro sitio."
+          }
+        }
+      }
+    },
+    "Technical details" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalles técnicos"
+          }
+        }
+      }
+    },
+    "It stops syncing for everyone, for good. Each person keeps the copy they have, without the files they never opened. Type its name to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deja de sincronizarse para todos, para siempre. Cada persona se queda con la copia que tiene, sin los archivos que nunca abrió. Escribe su nombre para seguir."
           }
         }
       }

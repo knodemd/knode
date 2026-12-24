@@ -122,8 +122,8 @@ struct ServerTests {
         #expect(ada.sync.status(of: id) == .localOnly)
         #expect(try await ada.store.node(plums.id).title == "Plums")
         try await ada.sync.deleteAccount(on: hers)
-        #expect(!ada.sync.isOn && ada.sync.phrase == nil)
+        #expect(!ada.sync.isOn && ada.sync.keepsPhrase)
         await grace.sync.remove(grace.sync.servers[0])
-        #expect(!grace.sync.isOn && grace.sync.phrase == nil && grace.spaces.contains { $0.id == id })
+        #expect(!grace.sync.isOn && grace.sync.keepsPhrase && grace.spaces.contains { $0.id == id })
     }
 }

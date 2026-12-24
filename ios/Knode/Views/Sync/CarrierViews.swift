@@ -215,10 +215,9 @@ struct CarrierScreen: View {
     @State private var signingOut: SyncDevice?
     @State private var stops = false
     @State private var deletes = false
-    @State private var showsPhrase = false
+    @State private var deletesAnyway = false
 
     private var sync: SyncCenter { model.sync }
-    private var isLast: Bool { sync.carriers.count == 1 }
 
     var body: some View {
         KForm {
@@ -233,32 +232,36 @@ struct CarrierScreen: View {
                 }.kMeta()
             }
             if carrier.isServer, trouble?.isOfCarrier != true { account }
-            if problem != nil { Section { ProblemRow(problem: problem) } }
+            if problem != nil {
+                Section {
+                    ProblemRow(problem: problem)
+                    if problem?.losesSomething == true { Button("Delete my account anyway…", role: .destructive) { deletesAnyway = true }.foregroundStyle(Color.kDanger) }
+                }
+            }
             Section {
                 Button(carrier.isServer ? "Stop using this server here…" : "Stop using iCloud here…", role: .destructive) { stops = true }.foregroundStyle(Color.kDanger)
                 if carrier.isServer { Button("Delete my account…", role: .destructive) { deletes = true }.foregroundStyle(Color.kDanger) }
             } footer: {
                 Group {
-                Text("Your spaces stay on this device either way.")
+                if carrier.isServer { Text("Your spaces stay on this device either way.") } else { Text("Your spaces stay on this device.") }
                 }.kMeta()
             }
         }
         .navigationTitle(carrier.name)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showsPhrase) { PhraseView().environment(model).knodeStyle() }
         .confirmationDialog(carrier.isServer ? "Stop using this server here?" : "Stop using iCloud here?", isPresented: $stops, titleVisibility: .visible) {
-            if isLast { Button("See the recovery phrase first") { showsPhrase = true } }
             Button("Stop", role: .destructive) { Task { await sync.remove(carrier); dismiss() } }
         } message: {
-            isLast ? Text("Its spaces stay here and stop syncing. This device also forgets your recovery phrase, and you need it to come back: keep it first.")
-                : Text("Its spaces stay here and stop syncing.")
+            Text("Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back.")
         }
         .confirmationDialog("Delete your account on \(carrier.name)?", isPresented: $deletes, titleVisibility: .visible) {
             Button("Delete my account", role: .destructive) {
-                problem = nil
-                Task { do { try await sync.deleteAccount(on: carrier); dismiss() } catch { problem = SyncProblem(error) } }
+                deleteAccount()
             }
         } message: { Text("The spaces only you are in are deleted there, and you leave those of other people. Every copy on your devices stays. This can't be undone.") }
+        .confirmationDialog("Delete it and lose what is not here?", isPresented: $deletesAnyway, titleVisibility: .visible) {
+            Button("Delete my account anyway", role: .destructive) { deleteAccount(anyway: true) }
+        } message: { Text("What is only on the server is lost for good.") }
         .confirmationDialog("Sign out “\(signingOut?.name ?? "")”?", isPresented: Binding { signingOut != nil } set: { if !$0 { signingOut = nil } }, titleVisibility: .visible, presenting: signingOut) { device in
             Button("Sign out", role: .destructive) {
                 problem = nil
@@ -269,6 +272,11 @@ struct CarrierScreen: View {
         } message: { _ in Text("It keeps the notes it has. If it was stolen, whoever unlocks it could come back: make a new account and move your spaces to it.") }
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private func deleteAccount(anyway: Bool = false) {
+        problem = nil
+        Task { do { try await sync.deleteAccount(on: carrier, anyway: anyway); dismiss() } catch { problem = SyncProblem(error) } }
     }
 
     /// What is wrong with it, if something is.
