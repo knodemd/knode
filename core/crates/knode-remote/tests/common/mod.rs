@@ -5,10 +5,10 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -58,14 +58,24 @@ pub struct Fixture {
     pub documents: Arc<Documents>,
     pub now: Arc<AtomicI64>,
     pub port: u16,
+    _claim: TcpListener,
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// A port nobody listens on, and what keeps it from every other test, in this process or another,
+/// for as long as it is held.
+fn free_port() -> (u16, TcpListener) {
+    // Below the ports a system hands out by itself: one of those may go to any program. The odd
+    // one next to it is the claim.
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = (std::process::id() % 5_000) as u16;
+    loop {
+        let port = 21_000 + first.wrapping_add(NEXT.fetch_add(1, Ordering::SeqCst)) % 5_000 * 2;
+        if let Ok(claim) = TcpListener::bind(("127.0.0.1", port + 1))
+            && TcpListener::bind(("127.0.0.1", port)).is_ok()
+        {
+            return (port, claim);
+        }
+    }
 }
 
 /// A stand-in for `tailscale` that keeps what it was told in files next to it.
@@ -92,7 +102,9 @@ case "$*" in
     # What was written down before anything was public.
     cp "$here/home/remote.json" "$here/recorded.json"
     port=${3#--https=}
-    echo "{\"TCP\":{\"$port\":{\"HTTPS\":true}},\"Web\":{\"mac.example.ts.net:$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"$4\"}}}},\"AllowFunnel\":{\"mac.example.ts.net:$port\":true}}" > "$here/serve.json" ;;
+    echo "{\"TCP\":{\"$port\":{\"HTTPS\":true}},\"Web\":{\"mac.example.ts.net:$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"$4\"}}}},\"AllowFunnel\":{\"mac.example.ts.net:$port\":true}}" > "$here/serve.new"
+    # In one step: a test may be waiting for it.
+    mv "$here/serve.new" "$here/serve.json" ;;
   "funnel --https="*" off")
     rm -f "$here/serve.json" ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
@@ -119,13 +131,15 @@ impl Fixture {
         let now = Arc::new(AtomicI64::new(1_800_000_000_000));
         let service = Self::serve(dir.path(), &documents, &now);
         let person = Client::connect(service.socket_path()).unwrap();
+        let (port, claim) = free_port();
         let fixture = Fixture {
             dir,
             service: Some(service),
             person,
             documents,
             now,
-            port: free_port(),
+            port,
+            _claim: claim,
         };
         for name in ["Work", "Personal"] {
             let space = fixture.space(name);
