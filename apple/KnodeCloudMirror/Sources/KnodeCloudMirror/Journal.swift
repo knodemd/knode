@@ -24,6 +24,8 @@ struct Journal: Codable, Sendable {
     /// Files the store no longer has, until it is clear whether a snapshot covers them.
     var removed: Set<String> = []
     var attention: Paused?
+    /// The person said to start again after everything was erased, and no account was there yet.
+    var accepted: Bool?
 
     enum Paused: String, Codable, Sendable { case otherAccount, erased }
 

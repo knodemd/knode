@@ -899,3 +899,17 @@ fn what_a_snapshot_covers_is_not_lost() {
     fs::remove_dir_all(phone.here().join("snapshots")).unwrap();
     assert!(phone.sync().sent > 0);
 }
+
+/// The program that fills the folder notes the account in the same mark: the files are the same.
+#[test]
+fn only_the_first_line_of_the_mark_names_the_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, phone, _) = two(dir.path());
+    let mark = phone.folder.join(".mirror");
+    let carrier = phone.carrier();
+    assert_eq!(carrier.files_in().unwrap(), None);
+    for text in ["one", "one\nan account"] {
+        fs::write(&mark, text).unwrap();
+        assert_eq!(carrier.files_in().unwrap().as_deref(), Some("one"));
+    }
+}

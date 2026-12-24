@@ -27,6 +27,8 @@ public actor CloudKitStore: RemoteStore, CKSyncEngineDelegate {
     private var mirror: (any RemoteStoreDelegate)?
     private var network: NWPathMonitor?
     private var isSignedOut = false
+    /// Whether the mirror knows whose iCloud this is. Without it nothing goes up.
+    private var isTold = false
     private var askedForZones = false
     private var fetchFailed = false
 
@@ -73,6 +75,7 @@ public actor CloudKitStore: RemoteStore, CKSyncEngineDelegate {
         self.mirror = mirror
         engine = nil
         askedForZones = false
+        isTold = false
         kept = fresh ? Kept() : Self.read(stateFile)
         if fresh { keep() }
         engine = CKSyncEngine(
@@ -284,16 +287,18 @@ public actor CloudKitStore: RemoteStore, CKSyncEngineDelegate {
     }
 
     private func erased() async {
+        // The mirror notes it first: stopped in between, this device hears of it again.
+        await mirror?.handle(.erased)
         kept.hasZones = false
         askedForZones = false
         keep()
-        await mirror?.handle(.erased)
     }
 
     // MARK: Account and network
 
     private func signedIn(_ user: CKRecord.ID) async {
         isSignedOut = false
+        isTold = true
         await mirror?.handle(.account(Self.name(of: user)))
     }
 
@@ -323,12 +328,14 @@ public actor CloudKitStore: RemoteStore, CKSyncEngineDelegate {
 
     /// iCloud answered.
     private func works() async {
+        if !isTold { await tellAccount() }
         if !isSignedOut { await mirror?.handle(.condition(.working)) }
     }
 
     private func network(_ isUp: Bool) async {
         guard !isSignedOut else { return }
         await mirror?.handle(.condition(isUp ? .working : .offline))
+        if isUp, !isTold { await tellAccount() }
     }
 
     // MARK: Records

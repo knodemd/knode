@@ -28,6 +28,9 @@ for await state in await mirror.states() { … }
   `KnodeSync.throughFolder`, then `folderChanged()` after each round.
 - `state` and the folder belong together: keep both out of backups, and never share either between two
   mirrors.
+- The mark in the folder says which iCloud account it goes to. Another account, or one nobody can tell
+  any more, stops the mirror with `needsAttention(.otherAccount)`. Nothing goes up while iCloud does not
+  say who is signed in.
 - `fetchFile` answers `false` while a big file is on its way. Call `folderChanged()`, and ask again when
   the state is idle.
 - Tell the person before `PhraseKeychain.save`: whoever controls their Apple Account and one of their

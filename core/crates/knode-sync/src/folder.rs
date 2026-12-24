@@ -572,7 +572,10 @@ impl Transport for FolderTransport {
 
     fn files_in(&self) -> TransportResult<Option<String>> {
         let mark = read(&self.root.join(MIRROR))?;
-        Ok(mark.map(|m| String::from_utf8_lossy(&m).into_owned()))
+        // Other lines are for the program that fills the folder.
+        let first = |m: &[u8]| m.split(|b| *b == b'\n').next().map(<[u8]>::to_vec);
+        let first = mark.and_then(|m| first(&m));
+        Ok(first.map(|m| String::from_utf8_lossy(&m).into_owned()))
     }
 
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool> {

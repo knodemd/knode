@@ -24,6 +24,8 @@ public actor CloudMirror: RemoteStoreDelegate {
 
     private var journal = Journal()
     private var running = false
+    /// The account the store said last, since it started.
+    private var told: String?
     private var condition = RemoteCondition.working
     private var saves: Set<String> = []
     private var deletes: Set<String> = []
@@ -93,10 +95,17 @@ public actor CloudMirror: RemoteStoreDelegate {
         try files.createDirectory(at: keeping, withIntermediateDirectories: true)
         try? files.removeItem(at: outbox)
         try files.createDirectory(at: outbox, withIntermediateDirectories: true)
+        told = nil
         let known = Journal.read(journalFile)
+        let marked = readMark()
         journal = known ?? Journal()
         let fresh = known == nil || !isOurs
-        if fresh { try adoptFolder() }
+        if fresh { try adoptFolder(as: marked?.account ?? journal.account) }
+        if known == nil, let marked, marked.account == nil {
+            // It went to some account, and nothing here says which.
+            journal.attention = .otherAccount
+            keep()
+        }
         forgetPending()
         running = true
         #if os(macOS)
@@ -115,6 +124,7 @@ public actor CloudMirror: RemoteStoreDelegate {
     public func stop() async {
         guard running else { return }
         running = false
+        told = nil
         #if os(macOS)
         watch = nil
         #endif
@@ -146,12 +156,18 @@ public actor CloudMirror: RemoteStoreDelegate {
     }
 
     /// After `needsAttention(.otherAccount)` or `(.erased)`: copies the folder to the account of
-    /// now, and brings what it has.
+    /// now, and brings what it has. While nobody can say which account that is, such as with no
+    /// connection, it stays as it was: after `.erased` it goes on by itself once the same account
+    /// is there, and after `.otherAccount` the person has to say so again.
     public func startAgain() async throws {
-        journal = Journal()
-        try adoptFolder()
+        if !running { try await start() }
+        guard let told else {
+            journal.accepted = journal.attention == .erased
+            keep()
+            return
+        }
+        try adoptFolder(as: told)
         forgetPending()
-        guard running else { return try await start() }
         try await store.start(self, fresh: true)
         await pass()
     }
@@ -172,7 +188,7 @@ public actor CloudMirror: RemoteStoreDelegate {
 
     public func outgoing(_ path: String) async -> OutgoingFile? {
         unstage(path)
-        guard running, journal.attention == nil, let file = MirrorPath(path),
+        guard running, isKnown, let file = MirrorPath(path),
             file.logNumber == 1 || journal.files[MirrorPath.log(file.space, 1)] != nil,
             journal.files[path] == nil || file.kind == .snapshot,
             let local = local(file)
@@ -211,24 +227,30 @@ public actor CloudMirror: RemoteStoreDelegate {
         switch event {
         case .account(let account):
             if condition == .noAccount { condition = .working }
-            if journal.account == nil { journal.account = account }
+            told = account
+            // The first one ever. Without a journal there is one in the mark, or a question.
+            if journal.account == nil, journal.attention == nil { journal.account = account }
             if journal.account != account {
                 journal.attention = .otherAccount
                 forgetPending()
             } else {
                 // A store forgets what was waiting when the account changes.
                 forgetPending()
-                if journal.attention == .otherAccount {
+                noteAccount()
+                if journal.attention == .otherAccount || journal.accepted == true {
                     journal.attention = nil
+                    journal.accepted = nil
                     beginAgain()
                 }
             }
         case .condition(let now):
             guard now != condition else { return }
             condition = now
+            if now == .noAccount { told = nil }
             if now == .working { late = [] }
         case .erased:
             journal.attention = .erased
+            journal.accepted = nil
             forgetPending()
         case .arrived, .removed, .caughtUp, .saved, .deleted, .taken, .failed:
             guard journal.attention == nil else { return }
@@ -294,6 +316,8 @@ public actor CloudMirror: RemoteStoreDelegate {
             let plan = try look()
             problem = nil
             keep()
+            // Nothing goes up, or is asked for, before the account is known to be the one.
+            guard isKnown else { return show() }
             saves.formUnion(plan.saves)
             deletes.formUnion(plan.deletes)
             fetch(plan.fetches)
@@ -327,6 +351,11 @@ public actor CloudMirror: RemoteStoreDelegate {
                 tidy(file, entry, local, &plan)
             } else if !entry.here {
                 plan.fetches.append(path)
+            } else if local == nil, let number = file.logNumber, number > 1,
+                here[MirrorPath.log(file.space, number - 1)] != nil
+            {
+                // The core cuts the end of a log that does not follow what is before it.
+                if !deletes.contains(path), !journal.removed.contains(path) { plan.deletes.append(path) }
             } else if local == nil, !deletes.contains(path), !journal.removed.contains(path) {
                 let known = covers[file.space] ?? cursors(spaces[file.space] ?? [])
                 covers[file.space] = known
@@ -566,11 +595,33 @@ public actor CloudMirror: RemoteStoreDelegate {
     private var journalFile: URL { keeping.appending(path: "journal.json") }
     private var mark: URL { folder.appending(path: ".mirror") }
 
-    private var isOurs: Bool { (try? String(contentsOf: mark, encoding: .utf8)) == journal.id }
+    private var isOurs: Bool { readMark()?.id == journal.id }
+
+    /// Whether the account in use is the one this folder goes to.
+    private var isKnown: Bool { journal.attention == nil && told != nil && told == journal.account }
+
+    /// The id of the journal the folder is with and, in another line, the account it goes to. The
+    /// folder may outlive the journal, and must not go to anyone else by itself.
+    private func readMark() -> (id: String, account: String?)? {
+        guard let text = try? String(contentsOf: mark, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard let id = lines.first else { return nil }
+        return (id, lines.count > 1 && !lines[1].isEmpty ? lines[1] : nil)
+    }
+
+    private func writeMark() throws {
+        let text = [journal.id, journal.account].compactMap { $0 }.joined(separator: "\n")
+        try write(Data(text.utf8), to: mark)
+    }
+
+    /// Writes in the mark the account that is known now.
+    private func noteAccount() {
+        guard let there = readMark(), there.id == journal.id, there.account != journal.account else { return }
+        do { try writeMark() } catch { problem = error.localizedDescription }
+    }
 
     /// Knows nothing of what is in the folder: it is compared with the store from the start.
-    private func adoptFolder() throws {
-        let account = journal.account
+    private func adoptFolder(as account: String?) throws {
         journal = Journal()
         journal.account = account
         try journal.write(journalFile)
@@ -580,7 +631,8 @@ public actor CloudMirror: RemoteStoreDelegate {
         for name in FileManager.default.subpaths(atPath: root.path) ?? [] where name.hasSuffix(".away") {
             try FileManager.default.removeItem(at: root.appending(path: name))
         }
-        try write(Data(journal.id.utf8), to: mark)
+        try writeMark()
+        if let told, let account, told != account { journal.attention = .otherAccount }
     }
 
     private func beginAgain() {
@@ -588,9 +640,11 @@ public actor CloudMirror: RemoteStoreDelegate {
         again = Task {
             defer { again = nil }
             do {
-                try adoptFolder()
+                // A folder put back from a copy, or another one, says whose it is.
+                try adoptFolder(as: readMark()?.account ?? journal.account)
+                keep()
                 forgetPending()
-                guard running, !Task.isCancelled else { return }
+                guard running, journal.attention == nil, !Task.isCancelled else { return }
                 try await store.start(self, fresh: true)
             } catch {
                 problem = error.localizedDescription

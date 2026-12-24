@@ -24,7 +24,7 @@ and then by the value.
 | Whether a node, view or folder exists | A set of one member that every edit adds again: a deletion never swallows an edit it had not seen |
 | Body of a node | A Loro document: both edits stay. If two devices start one each for the same node, both are kept in the state and the one with the newest edit is shown; the text of the other stays in the history of whoever had it |
 | Whether conversations are captured, and what a folder of a project takes (`capture`, `path`, `exclude`) | A choice of each person: the fields `v:<account>` of `capture.enabled` and `capture:<account>` of a folder. The devices of one person agree; what others choose changes nothing here (below) |
-| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. It says what its author had seen of the text, `{"seen": [version vectors]}`. A device with edits of its own person that are not in there keeps them as a new note, which nobody else gets until it is changed. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
+| Purge | A value that is never taken back: the node, its history, its text and its files go on every device. It says what its author had seen of the text, `{"seen": [version vectors]}`. A device with edits of its own person that are not in there keeps them as a new note, which nobody else gets until it is changed. So does a device that stopped syncing and started again: it notes how each text was when it stopped, and keeps the text when it cannot tell what the purge had seen. Only owners and admins purge once a space has other people; a purge in an update of anyone else is ignored. An export that has the node brings it back under another id, the same on every device |
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
@@ -258,6 +258,16 @@ package never write the same file. What another program adds to a name, such as
 When one number has two different updates, every device applies all there are of that device, and
 none of them is removed. Otherwise an update is removed 30 days after a snapshot that covers it was
 written and read back, but the last one of each device always stays.
+
+Something may empty the folder or put it back as it was. Each round a device looks for its own updates:
+when one it sent is neither there nor under a snapshot, it goes on as a new device and sends its whole
+state again.
+
+Another program may fill the folder, and keep one of two entries of the log two devices of the person
+made at once. An entry that does not follow the one before it is taken out, with those after it, by a
+device that knows the log before it or has that entry in the branch that lost. Only in a log nobody
+else was ever in. That program leaves a file `.mirror` in the root: when its first line changes, every
+file is offered again.
 
 ## 4.1 A server as carrier
 

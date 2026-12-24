@@ -462,4 +462,122 @@ private func pair(_ cloud: MemoryCloud) async throws -> (Device, Device) {
             #expect(devices[1].files() == devices[2].files())
         }
     }
+
+    @Test func aMirrorThatLostItsJournalAsksBeforeAnotherAccount() async throws {
+        let (ada, bob) = (MemoryCloud(), MemoryCloud())
+        let one = Device(ada)
+        one.write("space.json", "first")
+        one.update(mac, 1, "a")
+        try await one.mirror.start()
+        await settle(one)
+        await one.mirror.stop()
+        try FileManager.default.removeItem(at: one.root.appending(path: "state"))
+        await one.store.signIn("Bob", bob)
+        let again = one.relaunched()
+        try await again.start()
+        await again.syncNow()
+        #expect(await bob.names.isEmpty)
+    }
+
+    @Test func startingAgainWithNoNetworkIsNotForAnotherAccount() async throws {
+        let (ada, bob) = (MemoryCloud(), MemoryCloud())
+        let (one, _) = try await pair(ada)
+        await ada.erase()
+        await one.mirror.syncNow()
+        // Nobody can say who is signed in while this runs.
+        let deaf = DeafStore()
+        let mirror = CloudMirror(folder: one.folder, state: one.root.appending(path: "state"), store: deaf)
+        await one.mirror.stop()
+        try await mirror.start()
+        try await mirror.startAgain()
+        await mirror.stop()
+        await one.store.signIn("Bob", bob)
+        let again = one.relaunched()
+        try await again.start()
+        await again.syncNow()
+        #expect(await bob.names.isEmpty)
+    }
+
+    @Test func whatWaitedInAFolderThatWasEmptiedIsForTheCore() async throws {
+        let cloud = MemoryCloud()
+        let (one, other) = try await pair(cloud)
+        await one.store.setOffline(true)
+        let late = one.update(mac, 3, "written with no network")
+        await one.mirror.syncNow()
+        try FileManager.default.removeItem(at: one.folder)
+        await one.store.setOffline(false)
+        await settle(one, other)
+        // Only the core can bring it back.
+        #expect(one.read(late) == nil)
+        #expect(one.files().count == 3)
+    }
+
+    /// The account of the mark is enough to go on, and another one asks.
+    @Test func aMirrorThatLostItsJournalGoesOnWithItsOwnAccount() async throws {
+        let cloud = MemoryCloud()
+        let (one, _) = try await pair(cloud)
+        await one.mirror.stop()
+        try FileManager.default.removeItem(at: one.root.appending(path: "state"))
+        let again = one.relaunched()
+        try await again.start()
+        one.update(mac, 3, "c")
+        await again.syncNow()
+        #expect(await cloud.names == Set(one.files().keys))
+        #expect(await cloud.names.count == 4)
+    }
+
+    /// A mark of before it had the account, or written with no network.
+    @Test func aMarkWithNoAccountAndNoJournalAsks() async throws {
+        let cloud = MemoryCloud()
+        let one = Device(cloud)
+        one.write("space.json", "first")
+        try Data("an old mark".utf8).write(to: one.folder.appending(path: ".mirror"))
+        try await one.mirror.start()
+        await one.mirror.syncNow()
+        #expect(await one.mirror.state == .needsAttention(.otherAccount))
+        #expect(await cloud.names.isEmpty)
+        try await one.mirror.startAgain()
+        await one.mirror.syncNow()
+        #expect(await cloud.names == Set(one.files().keys))
+    }
+
+    /// Accepted with no network, after everything was erased: it goes on with the same account.
+    @Test func startingAgainWithNoNetworkGoesOnWhenItIsBack() async throws {
+        let cloud = MemoryCloud()
+        let (one, _) = try await pair(cloud)
+        await cloud.erase()
+        await one.mirror.syncNow()
+        await one.mirror.stop()
+        let deaf = CloudMirror(folder: one.folder, state: one.root.appending(path: "state"), store: DeafStore())
+        try await deaf.startAgain()
+        #expect(await deaf.state == .needsAttention(.erased))
+        await deaf.stop()
+        let again = one.relaunched()
+        try await again.start()
+        await again.syncNow()
+        #expect(await cloud.names == Set(one.files().keys))
+    }
+
+    @Test func theEndOfALogTheCoreCutsGoesFromTheStore() async throws {
+        let cloud = MemoryCloud()
+        let (one, other) = try await pair(cloud)
+        one.write(log(2), "second")
+        one.write(log(3), "of a branch that lost")
+        await settle(one, other)
+        #expect(await cloud.names.contains(one.path(log(3))))
+        one.remove(log(3))
+        other.remove(log(3))
+        await settle(one, other)
+        #expect(await !cloud.names.contains(one.path(log(3))))
+        #expect(one.read(log(3)) == nil && other.read(log(3)) == nil)
+        #expect(one.read(log(2)) == "second")
+    }
+}
+
+private actor DeafStore: RemoteStore {
+    func start(_ mirror: any RemoteStoreDelegate, fresh: Bool) async throws {}
+    func stop() async {}
+    func send(saves: [String], deletes: [String]) async {}
+    func fetch(_ path: String) async throws -> URL? { throw RemoteFailure.later(nil) }
+    func syncNow() async {}
 }
