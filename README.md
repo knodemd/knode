@@ -14,6 +14,7 @@ Until then you can build it from source and try it on a Mac: see [Try it from so
 | Path | What |
 |---|---|
 | `core/` | The Rust core, one crate per piece: format, Markdown, capture, service, MCP, sync, bindings, CLI |
+| `libraries/` | What others can use to read and write `.knode` spaces: Rust, Swift and npm. Not published yet |
 | `mac/` | Knode for Mac, with Knode Service in the menu bar |
 | `ios/` | Knode for iPhone and iPad |
 | `web/` | The web app, app.knode.md |

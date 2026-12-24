@@ -1,0 +1,120 @@
+name: release libraries
+
+# Publishes the crates, the npm package and the Swift package. Only started by hand, on main, with
+# the version to publish. See libraries/README.md.
+#
+# It needs an environment called `libraries` with three secrets, which do not exist yet:
+# CARGO_REGISTRY_TOKEN, NPM_TOKEN and SWIFT_PACKAGE_TOKEN (to write to knodemd/knode-swift).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to publish, as in core/Cargo.toml
+        required: true
+      publish:
+        description: Publish it. Otherwise everything is built and tested, and nothing is published
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: release-libraries
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version is the one of the workspace
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' core/Cargo.toml)"
+          if [ "$version" != "$VERSION" ]; then
+            echo "::error::core/Cargo.toml has version $version, not $VERSION"
+            exit 1
+          fi
+          if [ "$PUBLISH" = true ] && [ "$version" = 0.0.0 ]; then
+            echo "::error::0.0.0 is not a version to publish"
+            exit 1
+          fi
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Libraries are published from main"
+            exit 1
+          fi
+
+  build:
+    needs: version
+    uses: ./.github/workflows/libraries.yml
+
+  crates:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment: libraries
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish on crates.io, each after the ones it needs
+        working-directory: core
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p knode-md -p knode-format -p knode-sync
+
+  npm:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment: libraries
+    permissions:
+      contents: read
+      # npm shows that the package was built here, from this commit.
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm
+      - run: npm publish --provenance --access public ./*.tgz
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  swift:
+    if: inputs.publish
+    needs: build
+    runs-on: macos-15
+    environment: libraries
+    env:
+      GH_TOKEN: ${{ secrets.SWIFT_PACKAGE_TOKEN }}
+      VERSION: ${{ inputs.version }}
+      REPO: knodemd/knode-swift
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: swift
+      - name: Release the package in its own repository
+        run: |
+          tar xzf swift.tgz
+          ditto -c -k --keepParent swift/KnodeFFI.xcframework KnodeFFI.xcframework.zip
+          checksum="$(swift package --package-path swift compute-checksum KnodeFFI.xcframework.zip)"
+          url="https://github.com/$REPO/releases/download/$VERSION/KnodeFFI.xcframework.zip"
+          gh auth setup-git
+          git clone "https://github.com/$REPO.git" package
+          rsync -a --delete --exclude .git --exclude .gitignore --exclude KnodeFFI.xcframework \
+            --exclude build.sh swift/ package/
+          cd package
+          sed -i '' "s|path: \"KnodeFFI.xcframework\"|url: \"$url\", checksum: \"$checksum\"|" Package.swift
+          grep -q "$checksum" Package.swift
+          git add -A
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore: release $VERSION"
+          git push origin HEAD
+          gh release create "$VERSION" ../KnodeFFI.xcframework.zip --repo "$REPO" \
+            --target "$(git rev-parse HEAD)" --title "$VERSION" --notes "Knode for Swift $VERSION"
