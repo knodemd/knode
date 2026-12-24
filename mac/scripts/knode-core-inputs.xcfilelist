@@ -41,6 +41,7 @@ $(SRCROOT)/../core/crates/knode-format/src/notice.rs
 $(SRCROOT)/../core/crates/knode-format/src/others.rs
 $(SRCROOT)/../core/crates/knode-format/src/projects.rs
 $(SRCROOT)/../core/crates/knode-format/src/replica/capture.rs
+$(SRCROOT)/../core/crates/knode-format/src/replica/left.rs
 $(SRCROOT)/../core/crates/knode-format/src/replica/materialise.rs
 $(SRCROOT)/../core/crates/knode-format/src/replica/mod.rs
 $(SRCROOT)/../core/crates/knode-format/src/replica/state.rs
