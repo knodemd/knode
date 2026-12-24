@@ -49,6 +49,8 @@ CREATE TABLE sync_docs (
     device  INTEGER NOT NULL REFERENCES sync_devices (id),
     edited  INTEGER NOT NULL,
     doc     BLOB NOT NULL,
+    -- Up to where this device edited it last.
+    own     TEXT,
     PRIMARY KEY (node_id, clock, device)
 ) STRICT;
 

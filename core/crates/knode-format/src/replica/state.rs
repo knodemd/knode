@@ -11,8 +11,9 @@ use super::store::applied;
 use super::wire::{Held, MAX_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
 use crate::attachments::fit;
-use crate::space::{check_link_kind, check_name, check_title, clean_tags};
-use crate::{NodeId, Result, folder_kinds, link_kinds};
+use crate::others::folder_capture;
+use crate::space::{check_link_kind, check_name, check_title, clean_tags, provenance_id};
+use crate::{FolderCapture, NodeId, Result, folder_kinds, link_kinds, setting_keys};
 
 /// Between the kind and the target of a link in the name of its member.
 pub(super) const LINK_SEPARATOR: char = '\u{1f}';
@@ -119,6 +120,32 @@ fn exact(number: Option<f64>) -> Value {
 /// Whether a folder means something on another machine: a project under the home folder.
 pub(super) fn folder_travels(kind: &str, path: &str) -> bool {
     kind == folder_kinds::PROJECT && (path == "~" || path.starts_with("~/"))
+}
+
+/// What a folder of the state takes, and who chose it: the choice of a person is theirs alone, and
+/// is about the folder as it was when they made it.
+pub(super) fn capture_choice(capture: &str, path: &str, rules: &str) -> Value {
+    let rules: Value = serde_json::from_str(rules).unwrap_or_default();
+    json!([capture, path, rules["exclude"]])
+}
+
+/// The field with the capture of a folder one account chose.
+pub(super) fn capture_field(account: &str) -> String {
+    format!("capture:{account}")
+}
+
+/// The field with the value of a setting: whether conversations are captured is for each person
+/// to say.
+pub(super) fn value_field(key: &str, account: &str) -> String {
+    match key {
+        setting_keys::CAPTURE_ENABLED => format!("v:{account}"),
+        _ => "v".into(),
+    }
+}
+
+fn account(conn: &Connection) -> Result<String> {
+    let device = super::store::get(conn, super::keys::DEVICE)?.unwrap_or_default();
+    Ok(super::account_of(&device).to_owned())
 }
 
 /// The settings of a view without where this device was looking.
@@ -253,8 +280,9 @@ pub(super) fn in_tables(
                 .query_row([id], |r| Ok((r.get::<_, i64>(0)?, who(r, 1)?)))
                 .optional()?
                 .unwrap_or((0, Who::knode()));
+            let field = value_field(id, &account(conn)?);
             out.fields
-                .extend(value.map(|v| ("v".to_owned(), held(v.into(), last.0, last.1))));
+                .extend(value.map(|v| (field, held(v.into(), last.0, last.1))));
         }
         Entity::Space => {
             out.fields
@@ -284,12 +312,14 @@ pub(super) fn in_tables(
             if !folder_travels(&kind, &path) {
                 return Ok(None);
             }
-            for (field, v) in [
-                ("kind", kind),
-                ("path", path),
-                ("capture", capture),
-                ("rules", rules),
-            ] {
+            let choice = capture_choice(&capture, &path, &rules);
+            if folder_capture(conn, id)? != Some(FolderCapture::Unasked) {
+                out.fields.insert(
+                    capture_field(&account(conn)?),
+                    held(choice, updated.0, updated.1.clone()),
+                );
+            }
+            for (field, v) in [("kind", kind), ("path", path), ("rules", rules)] {
                 out.fields
                     .insert(field.into(), held(v.into(), updated.0, updated.1.clone()));
             }
@@ -412,6 +442,14 @@ pub(super) fn in_state(conn: &Connection, entity: Entity, id: &str) -> Result<Sh
             out.members.insert(member, held);
         }
     }
+    if matches!(entity, Entity::Folder | Entity::Setting) {
+        // What someone else chose for themselves is not about this device.
+        let me = account(conn)?;
+        out.fields.retain(|f, _| match f.split_once(':') {
+            Some(("capture" | "v", whose)) => whose == me,
+            _ => true,
+        });
+    }
     if entity == Entity::View {
         // What an erased node left in views is erased with it.
         let mut stmt = conn.prepare_cached(PURGED)?;
@@ -451,7 +489,7 @@ fn is_id(text: &str) -> bool {
 
 /// Whether a piece may enter the state. Every device decides the same, so a piece that would
 /// break a table is left out everywhere.
-fn valid(op: &Op) -> bool {
+pub(super) fn valid(op: &Op) -> bool {
     match op {
         Op::Body {
             node,
@@ -570,6 +608,9 @@ impl Replica<'_> {
                 if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? && !purge {
                     return Ok(None);
                 }
+                if purge && let Some(held) = value.as_deref().and_then(Held::parse) {
+                    self.keep_unseen(id, &held.v, bodies)?;
+                }
                 let changed = self
                     .tx
                     .prepare_cached(
@@ -687,6 +728,79 @@ impl Replica<'_> {
                 Ok(Some((Entity::Node, node.clone())))
             }
         }
+    }
+
+    /// Notes the text of a node that is about to be erased, when this device wrote in it something
+    /// whoever erases it had not seen.
+    fn keep_unseen(&mut self, id: &str, purged: &Value, bodies: &mut dyn Bodies) -> Result<()> {
+        let Some(seen) = purged["seen"].as_array() else {
+            return Ok(());
+        };
+        let own: Vec<(Vec<u8>, String)> = {
+            let mut stmt = self.tx.prepare_cached(
+                "SELECT doc, own FROM sync_docs WHERE node_id = ?1 AND own IS NOT NULL
+                 ORDER BY edited DESC",
+            )?;
+            let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for (doc, last) in own {
+            let mut seen = seen.iter().filter_map(Value::as_str);
+            if seen.any(|seen| bodies.has_seen(seen, &last)) {
+                continue;
+            }
+            let state = in_state(&self.tx, Entity::Node, id)?;
+            // Whoever wrote here last: changes that came from others have the number they have
+            // there.
+            let by: Option<i64> = self
+                .tx
+                .query_row(
+                    "SELECT h.changed_by FROM history h
+                     LEFT JOIN sync_changes s ON s.change_id = h.change_id
+                     WHERE h.node_id = ?1
+                         AND (s.uid IS NULL OR s.uid LIKE '%:' || h.change_id)
+                     ORDER BY h.seq DESC LIMIT 1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let by = match (by, state.fields.get("updated")) {
+                (Some(by), _) => by,
+                (None, Some(held)) => provenance_id(&self.tx, &held.by.provenance())?,
+                (None, None) => provenance_id(&self.tx, &Who::knode().provenance())?,
+            };
+            self.kept.push(super::Kept {
+                title: state.text("title").unwrap_or_default(),
+                body: bodies.text(&doc)?,
+                by,
+            });
+        }
+        Ok(())
+    }
+
+    /// What the text of a node has now, for a purge to say.
+    pub(super) fn seen_of(&self, id: &str, bodies: &mut dyn Bodies) -> Result<Vec<String>> {
+        let mut stmt = self
+            .tx
+            .prepare_cached("SELECT doc FROM sync_docs WHERE node_id = ?1 ORDER BY clock, doc")?;
+        let mut rows = stmt.query([id])?;
+        let mut seen = Vec::new();
+        while let Some(row) = rows.next()? {
+            seen.push(bodies.seen(&row.get::<_, Vec<u8>>(0)?)?);
+        }
+        Ok(seen)
+    }
+
+    /// The document with some changes of a text, by the name it has.
+    pub fn doc_of(&self, node: &str, clock: u64, device: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .tx
+            .prepare_cached(
+                "SELECT s.doc FROM sync_docs s JOIN sync_devices d ON d.id = s.device
+                 WHERE s.node_id = ?1 AND s.clock = ?2 AND d.device = ?3",
+            )?
+            .query_row(params![node, clock as i64, device], |r| r.get(0))
+            .optional()?)
     }
 
     /// The document with the text of a node, the one edited last: its clock, the device that

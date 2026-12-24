@@ -228,6 +228,13 @@ impl Space {
         if by.kind != ActorKind::Person {
             return Err(Error::PersonOnly("purge a node and its history".into()));
         }
+        if !self.may_purge()? {
+            return Err(Error::Invalid(
+                "in a space with other people only its owners and admins erase a note for good: \
+                 delete it instead"
+                    .into(),
+            ));
+        }
         let node = self.get_node(id)?;
         let has_history: bool = self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM history WHERE node_id = ?1)",

@@ -160,8 +160,27 @@ pub fn act(space: &mut Space, by: &Provenance, kept: &mut BTreeSet<NodeId>, dice
     }
 }
 
+/// Takes out, until `conn` closes, the notes made of what a purge had not seen: they are only on
+/// the device that made them.
+pub fn without_kept(space: &Space, conn: &rusqlite::Connection) {
+    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    for (id, _) in space.sync_kept().unwrap() {
+        conn.execute(
+            "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)
+             SELECT l.source_id, lower(n.title), n.title FROM links l
+             JOIN nodes n ON n.id = l.target_id
+             WHERE n.id = ?1 AND l.kind = 'mentions' AND l.source_id <> ?1",
+            [id.to_string()],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM nodes WHERE id = ?1", [id.to_string()])
+            .unwrap();
+    }
+}
+
 pub fn dump(space: &Space) -> BTreeMap<&'static str, Vec<String>> {
     let conn = raw(space);
+    without_kept(space, &conn);
     let mut out = BTreeMap::new();
     for (name, sql) in [
         (

@@ -61,6 +61,9 @@ pub struct NewInvite {
     pub link: String,
     /// The invitation.
     pub invite: Invite,
+    /// Whether nobody else had the space: capture into it stops on this device until the person
+    /// turns it on again.
+    pub first: bool,
 }
 
 impl std::fmt::Debug for NewInvite {
@@ -427,7 +430,13 @@ impl Engine {
             BASE64.encode(trust.log.root()),
             BASE64.encode(secret)
         );
-        Ok(NewInvite { link, invite })
+        // Whoever comes in reads what is written from now on: nothing writes by itself any more.
+        let first = space.meet_others(false)?;
+        Ok(NewInvite {
+            link,
+            invite,
+            first,
+        })
     }
 
     /// The invitations of a space nobody has used yet.

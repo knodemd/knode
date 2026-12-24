@@ -5,17 +5,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
-use super::state::{LINK_SEPARATOR, Shown, file_of, in_state, in_tables, shared_view_settings};
+use super::state::{
+    LINK_SEPARATOR, Shown, capture_choice, capture_field, file_of, in_state, in_tables,
+    shared_view_settings, value_field,
+};
 use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, store};
+use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, keys, store};
 use crate::history::purge_in;
+use crate::others::{folder_capture, folder_chosen, folder_unasked, has_others};
 use crate::space::{
     Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
     insert_node, provenance_id, read_node, record, refresh_body_links, remove_link,
     resolve_waiting_links, set_tags,
 };
 use crate::types::ChangeOp;
-use crate::{ChangeId, Error, NodeId, Result, Timestamp, actions, link_kinds, property_keys};
+use crate::{
+    ChangeId, Error, FolderCapture, NodeId, Result, Timestamp, actions, link_kinds, property_keys,
+};
 
 /// The row in `changes` for what is being applied, made when something is first written.
 struct Log<'g> {
@@ -36,6 +42,7 @@ impl Replica<'_> {
         self.tx.execute_batch("SAVEPOINT apply")?;
         let name = (self.name.clone(), self.renamed.clone());
         let purged = (self.purged_blobs.len(), self.purged_nodes.len());
+        let kept = self.kept.len();
         self.pending = false;
         for group in &update.groups {
             let mut touched = BTreeSet::new();
@@ -48,6 +55,7 @@ impl Replica<'_> {
                 (self.name, self.renamed) = name;
                 self.purged_blobs.truncate(purged.0);
                 self.purged_nodes.truncate(purged.1);
+                self.kept.truncate(kept);
                 return Ok(false);
             }
             self.materialise(&touched, Some(group), bodies)?;
@@ -60,9 +68,39 @@ impl Replica<'_> {
                 self.set_applied(&device.clone(), *seq)?;
             }
         }
+        for kept in std::mem::take(&mut self.kept) {
+            self.write_kept(kept)?;
+        }
         store::mark_seen(&self.tx)?;
         self.tx.execute_batch("RELEASE apply")?;
         Ok(true)
+    }
+
+    /// Makes a note of what a purge had not seen. It is in the tables and not in the state, so it
+    /// goes nowhere until the person changes it.
+    fn write_kept(&mut self, kept: super::Kept) -> Result<()> {
+        let id = NodeId::parse(&ulid::Ulid::generate().to_string())?;
+        let content = Content {
+            kind: crate::kinds::NOTE.into(),
+            title: kept.title,
+            body: kept.body,
+            tags: Vec::new(),
+        };
+        let now = Timestamp::now();
+        insert_node(&self.tx, &id, &content, (now, kept.by), kept.by, now)?;
+        let subject = id.to_string();
+        let action = actions::NODE_CREATE;
+        let change = add_change_with_detail(&self.tx, now, kept.by, action, &subject, None, "{}")?;
+        record(&self.tx, &id, ChangeOp::Create, kept.by, now, change, None)?;
+        self.stale.nodes.insert(subject.clone());
+        store::set(&self.tx, &format!("{}{subject}", keys::KEPT), Some("1"))?;
+        self.written.push(id);
+        Ok(())
+    }
+
+    /// The notes made here, in this transaction, of what purges had not seen.
+    pub fn kept(&self) -> &[NodeId] {
+        &self.written
     }
 
     pub(super) fn materialise(
@@ -555,10 +593,11 @@ impl Replica<'_> {
     }
 
     fn write_setting(&self, key: &str, log: &mut Log<'_>) -> Result<()> {
-        let shown = in_state(&self.tx, Entity::Setting, key)?.text("v");
+        let field = value_field(key, self.account());
+        let shown = in_state(&self.tx, Entity::Setting, key)?.text(&field);
         let now = in_tables(&self.tx, Entity::Setting, key, "")?
             .unwrap_or_default()
-            .text("v");
+            .text(&field);
         if shown == now {
             return Ok(());
         }
@@ -583,11 +622,19 @@ impl Replica<'_> {
         if self.tx.query_row(waiting, [], |r| r.get(0))? {
             return Ok(());
         }
+        let mine = capture_field(self.account());
+        let others = has_others(&self.tx)?;
+        // What the person chose for a folder, also when it was added twice.
+        let mut chosen: BTreeMap<(String, String), Held> = BTreeMap::new();
         let mut wanted: BTreeMap<(String, String), (String, Shown)> = BTreeMap::new();
         for (id, shown) in self.folders_in_state()? {
             if let (Some(kind), Some(path)) = (shown.text("kind"), shown.text("path"))
                 && super::state::folder_travels(&kind, &path)
             {
+                if let Some(held) = shown.fields.get(&mine) {
+                    let first = chosen.entry((kind.clone(), path.clone()));
+                    first.or_insert_with(|| held.clone());
+                }
                 wanted.entry((kind, path)).or_insert((id, shown));
             }
         }
@@ -609,8 +656,22 @@ impl Replica<'_> {
         }
         for ((kind, path), (id, shown)) in wanted {
             let now = in_tables(&self.tx, Entity::Folder, &id, "")?.unwrap_or_default();
-            let (capture, rules) = (shown.text("capture"), shown.text("rules"));
-            if now.alive && now.text("capture") == capture && now.text("rules") == rules {
+            let rules = shown.text("rules").unwrap_or_else(|| "{}".into());
+            let held = chosen.get(&(kind.clone(), path.clone()));
+            let was_on = self.captures(&id)?;
+            let is =
+                |capture: &str| held.is_some_and(|h| h.v == capture_choice(capture, &path, &rules));
+            // Off as the person said, whatever the folder takes now.
+            let off = held.is_some_and(|h| h.v[0] == "off");
+            // With other people in the space, what arrives never turns it on here.
+            let on = is("on") && (!others || was_on);
+            let unasked = !on && !off;
+            let capture = if on { "on" } else { "off" };
+            let known = now.alive
+                && was_on == on
+                && now.text("rules").as_ref() == Some(&rules)
+                && (folder_capture(&self.tx, &id)? == Some(FolderCapture::Unasked)) == unasked;
+            if known {
                 continue;
             }
             self.change(log)?;
@@ -621,12 +682,7 @@ impl Replica<'_> {
                 }
             };
             let created = stamp("created")?;
-            let updated = stamp("rules")?.max(stamp("capture")?);
-            let capture = if capture.as_deref() == Some("off") {
-                "off"
-            } else {
-                "on"
-            };
+            let updated = stamp("rules")?.max(stamp(&mine)?);
             self.tx.execute(
                 "INSERT INTO folders (id, kind, path, capture, rules, created_at, created_by,
                                       updated_at, updated_by)
@@ -635,19 +691,21 @@ impl Replica<'_> {
                      rules = excluded.rules, updated_at = excluded.updated_at,
                      updated_by = excluded.updated_by",
                 params![
-                    id,
-                    kind,
-                    path,
-                    capture,
-                    rules.unwrap_or_else(|| "{}".into()),
-                    created.0,
-                    created.1,
-                    updated.0,
-                    updated.1
+                    id, kind, path, capture, rules, created.0, created.1, updated.0, updated.1
                 ],
             )?;
+            match unasked {
+                true => folder_unasked(&self.tx, &id)?,
+                false => folder_chosen(&self.tx, &id, was_on, on)?,
+            }
         }
         Ok(())
+    }
+
+    /// Whether a folder of the tables takes conversations.
+    fn captures(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT 1 FROM folders WHERE id = ?1 AND capture = 'on'";
+        Ok(self.tx.prepare_cached(sql)?.exists([id])?)
     }
 
     fn write_view(&self, id: &str, log: &mut Log<'_>) -> Result<()> {

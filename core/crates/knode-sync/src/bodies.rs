@@ -1,7 +1,9 @@
 //! Node bodies as Loro documents, for the replicated state of a space.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::Bodies;
-use loro::{ExportMode, IdSpan, LoroDoc};
+use loro::{ExportMode, ID, IdSpan, LoroDoc, VersionVector};
 use sha2::{Digest, Sha256};
 
 use crate::{BODY, set_text};
@@ -31,6 +33,56 @@ fn invalid(e: impl std::fmt::Display) -> knode_format::Error {
 }
 
 impl LoroBodies {
+    /// Cuts changes of a text into pieces of about `limit` bytes at most, each one after what it
+    /// builds on. `doc` is the document with the changes in it.
+    pub(crate) fn cut(
+        &self,
+        doc: &[u8],
+        changes: &[u8],
+        limit: usize,
+    ) -> knode_format::Result<Vec<Vec<u8>>> {
+        let all = LoroDoc::new();
+        all.detach();
+        all.import(doc).map_err(invalid)?;
+        let meta = LoroDoc::decode_import_blob_meta(changes, false).map_err(invalid)?;
+        let mut runs = Vec::new();
+        for (peer, end) in meta.partial_end_vv.iter() {
+            let mut at = meta.partial_start_vv.get(peer).copied().unwrap_or(0);
+            while at < *end {
+                let change = all
+                    .get_change(ID::new(*peer, at))
+                    .ok_or_else(|| invalid("a change is not in its document"))?;
+                let first = change.id.counter;
+                let to = (first + change.len as i32).min(*end);
+                let clock = change.lamport + (at - first) as u32;
+                runs.push((clock, IdSpan::new(*peer, at, to)));
+                at = to;
+            }
+        }
+        // What a change builds on has a lower clock.
+        runs.sort_by_key(|(clock, span)| (*clock, span.peer));
+        let mut out = Vec::new();
+        let mut piece = Vec::new();
+        let mut room = limit as i32 / 2;
+        for (_, span) in runs {
+            let mut at = span.counter.start;
+            while at < span.counter.end {
+                let to = at.saturating_add(room).min(span.counter.end);
+                piece.push(IdSpan::new(span.peer, at, to));
+                room -= to - at;
+                at = to;
+                if room <= 0 {
+                    export(&all, std::mem::take(&mut piece), limit, &mut out)?;
+                    room = limit as i32 / 2;
+                }
+            }
+        }
+        if !piece.is_empty() {
+            export(&all, piece, limit, &mut out)?;
+        }
+        Ok(out)
+    }
+
     fn load(&self, doc: Option<&[u8]>) -> knode_format::Result<LoroDoc> {
         let loaded = LoroDoc::new();
         if let Some(doc) = doc {
@@ -38,6 +90,36 @@ impl LoroBodies {
         }
         Ok(loaded)
     }
+}
+
+/// Writes some operations out, in halves while they are too many bytes.
+fn export(
+    doc: &LoroDoc,
+    mut spans: Vec<IdSpan>,
+    limit: usize,
+    out: &mut Vec<Vec<u8>>,
+) -> knode_format::Result<()> {
+    let bytes = doc
+        .export(ExportMode::updates_in_range(spans.clone()))
+        .map_err(invalid)?;
+    let count: i32 = spans.iter().map(|s| s.counter.end - s.counter.start).sum();
+    if bytes.len() <= limit || count < 2 {
+        out.push(bytes);
+        return Ok(());
+    }
+    let mut left = count / 2;
+    let mut first = Vec::new();
+    while left > 0 {
+        let span = spans.remove(0);
+        let to = (span.counter.start + left).min(span.counter.end);
+        left -= to - span.counter.start;
+        first.push(IdSpan::new(span.peer, span.counter.start, to));
+        if to < span.counter.end {
+            spans.insert(0, IdSpan::new(span.peer, to, span.counter.end));
+        }
+    }
+    export(doc, first, limit, out)?;
+    export(doc, spans, limit, out)
 }
 
 /// Merges many operations, a few at a time. The time Loro takes to bring in one long insertion
@@ -125,6 +207,20 @@ impl Bodies for LoroBodies {
 
     fn text(&mut self, doc: &[u8]) -> knode_format::Result<String> {
         Ok(self.load(Some(doc))?.get_text(BODY).to_string())
+    }
+
+    fn seen(&mut self, doc: &[u8]) -> knode_format::Result<String> {
+        Ok(BASE64.encode(self.load(Some(doc))?.oplog_vv().encode()))
+    }
+
+    fn last(&mut self, changes: &[u8]) -> knode_format::Result<String> {
+        let meta = LoroDoc::decode_import_blob_meta(changes, false).map_err(invalid)?;
+        Ok(BASE64.encode(meta.partial_end_vv.encode()))
+    }
+
+    fn has_seen(&mut self, seen: &str, last: &str) -> bool {
+        let read = |text: &str| VersionVector::decode(&BASE64.decode(text).ok()?).ok();
+        matches!((read(seen), read(last)), (Some(seen), Some(last)) if seen.includes_vv(&last))
     }
 }
 

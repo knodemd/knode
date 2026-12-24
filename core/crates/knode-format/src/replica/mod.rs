@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
+pub use wire::MAX_CLOCK;
 pub use wire::{Entity, Group, Op, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
@@ -45,6 +46,12 @@ pub trait Bodies {
     fn merge(&mut self, doc: Option<&[u8]>, changes: &[u8]) -> Result<Option<Vec<u8>>>;
     /// The text of a document.
     fn text(&mut self, doc: &[u8]) -> Result<String>;
+    /// Which changes are in a document.
+    fn seen(&mut self, doc: &[u8]) -> Result<String>;
+    /// The last of the changes [`edit`](Self::edit) returned.
+    fn last(&mut self, changes: &[u8]) -> Result<String>;
+    /// Whether the changes up to `last` are among the ones `seen` says.
+    fn has_seen(&mut self, seen: &str, last: &str) -> bool;
 }
 
 /// The settings of a space that travel. The rest are about one machine.
@@ -63,6 +70,12 @@ mod keys {
     pub const READ_ONLY: &str = "read_only";
     /// Present inside the transactions of sync, which bring what others wrote.
     pub const APPLYING: &str = "applying";
+    /// Present while the person may not erase notes for good.
+    pub const NO_PURGE: &str = "no_purge";
+    /// Before the id of a note made of what a purge had not seen, which is only here.
+    pub const KEPT: &str = "kept:";
+    /// Before the kind and the id of something here that cannot travel as it is.
+    pub const LEFT_OUT: &str = "left_out:";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
 }
@@ -89,7 +102,18 @@ pub struct Replica<'a> {
     revived: BTreeSet<String>,
     purged_blobs: Vec<String>,
     purged_nodes: Vec<NodeId>,
+    /// What purges had not seen of what was written here.
+    kept: Vec<Kept>,
+    /// The notes made of it.
+    written: Vec<NodeId>,
     devices: BTreeMap<String, i64>,
+}
+
+/// The text of a note that was erased by someone who had not seen all of it.
+struct Kept {
+    title: String,
+    body: String,
+    by: i64,
 }
 
 #[derive(Default)]
@@ -155,6 +179,47 @@ impl Space {
         store::set(&tx, keys::READ_ONLY, on.then_some("1"))?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Whether the person may erase notes for good ([`purge`](Self::purge)).
+    pub fn may_purge(&self) -> Result<bool> {
+        Ok(store::get(&self.conn, keys::NO_PURGE)?.is_none())
+    }
+
+    /// Lets the person of a space that syncs erase notes for good, or not.
+    pub fn set_may_purge(&mut self, may: bool) -> Result<()> {
+        // Sync may have stopped here a moment ago: then it is the person's own again.
+        if self.may_purge()? != may && (may || self.sync_device()?.is_some()) {
+            store::set(&self.conn, keys::NO_PURGE, (!may).then_some("1"))?;
+        }
+        Ok(())
+    }
+
+    /// The notes made here of what someone had not seen when they erased a note for good, with
+    /// their titles. They are only on this device until the person changes them.
+    pub fn sync_kept(&self) -> Result<Vec<(NodeId, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT n.id, n.title FROM nodes n JOIN sync_state s ON s.key = ?1 || n.id
+             WHERE NOT EXISTS (SELECT 1 FROM sync_fields f
+                               WHERE f.entity = 'node' AND f.id = n.id) ORDER BY n.id",
+        )?;
+        let rows = stmt.query_map([keys::KEPT], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title) = row?;
+            out.push((NodeId::parse(&id)?, title));
+        }
+        Ok(out)
+    }
+
+    /// How many things of this space do not travel, because another program wrote in them
+    /// something Knode never would, such as a tag with a space.
+    pub fn sync_left_out(&self) -> Result<u64> {
+        let sql = "SELECT count(*) FROM sync_state WHERE substr(key, 1, length(?1)) = ?1";
+        let count: i64 = self.conn.query_row(sql, [keys::LEFT_OUT], |r| r.get(0))?;
+        Ok(count as u64)
     }
 
     /// The device that made some changes, as `<account>.<device>`, for those that came from
@@ -323,6 +388,11 @@ impl Space {
     }
 }
 
+/// The account in the name of a device.
+fn account_of(device: &str) -> &str {
+    device.split_once('.').map_or("", |(account, _)| account)
+}
+
 struct Done {
     renamed: Option<String>,
     blobs: Vec<String>,
@@ -351,6 +421,8 @@ impl<'a> Replica<'a> {
             revived: BTreeSet::new(),
             purged_blobs: Vec::new(),
             purged_nodes: Vec::new(),
+            kept: Vec::new(),
+            written: Vec::new(),
             devices: BTreeMap::new(),
             device: String::new(),
         };
@@ -401,7 +473,8 @@ impl<'a> Replica<'a> {
     /// The next moment of the hybrid clock: later than every change this device has seen.
     fn tick(&mut self) -> u64 {
         let now = (Timestamp::now().0.max(0) as u64) << 16;
-        self.clock = (self.clock + 1).max(now);
+        // Past it nobody would take what is written here.
+        self.clock = (self.clock + 1).max(now).min(wire::MAX_CLOCK);
         self.clock
     }
 
@@ -420,6 +493,11 @@ impl<'a> Replica<'a> {
         )?;
         self.devices.insert(device.to_owned(), row);
         Ok(row)
+    }
+
+    /// The account of the person of this device: what comes before the dot in its name.
+    fn account(&self) -> &str {
+        account_of(&self.device)
     }
 
     /// Whether a thing the space had before sync is still to be captured.

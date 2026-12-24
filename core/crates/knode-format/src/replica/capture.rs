@@ -10,7 +10,7 @@ use std::time::Instant;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::state::{LINK_SEPARATOR, Shown, file_of, has_life, in_state, in_tables, ulid_of};
+use super::state::{LINK_SEPARATOR, Shown, file_of, has_life, in_state, in_tables, ulid_of, valid};
 use super::wire::{Held, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
 use crate::space::DELETED_PROPERTIES;
@@ -211,7 +211,7 @@ impl Replica<'_> {
             };
             if group.action == actions::NODE_PURGE {
                 let value = Held {
-                    v: true.into(),
+                    v: json!({ "seen": self.seen_of(&group.subject, bodies)? }),
                     at: group.at,
                     by: group.by.clone(),
                 };
@@ -335,6 +335,8 @@ impl Replica<'_> {
             }
             self.leave_base(entity, id)?;
         }
+        let left_out = format!("{}{}:{id}", keys::LEFT_OUT, entity.as_str());
+        store::set(&self.tx, &left_out, None)?;
         let state = in_state(&self.tx, entity, id)?;
         if entity == Entity::Node && shown.alive {
             self.name_files(id, &mut shown, &state);
@@ -536,6 +538,10 @@ impl Replica<'_> {
                 });
             }
         }
+        let own = ops.iter().rev().find_map(|op| match op {
+            Op::Body { clock, data, .. } => Some((*clock, data.clone())),
+            _ => None,
+        });
         if entity == Entity::Node && !state.alive && !state.fields.is_empty() {
             self.revived.insert(id.to_owned());
         }
@@ -554,15 +560,30 @@ impl Replica<'_> {
                 },
             );
         }
-        self.merged(update, ops, bodies)
+        let ops = self.merged(update, ops, bodies)?;
+        if let Some((clock, data)) = own {
+            self.tx.execute(
+                "UPDATE sync_docs SET own = ?3 WHERE node_id = ?1 AND clock = ?2",
+                params![id, clock as i64, bodies.last(&data)?],
+            )?;
+        }
+        Ok(ops)
     }
 
     fn merged(
         &mut self,
         update: &Update,
-        ops: Vec<Op>,
+        mut ops: Vec<Op>,
         bodies: &mut dyn Bodies,
     ) -> Result<Vec<Op>> {
+        for op in ops.iter().filter(|op| !valid(op)) {
+            let (Op::Field { entity, id, .. } | Op::Member { entity, id, .. }) = op else {
+                continue;
+            };
+            let key = format!("{}{}:{id}", keys::LEFT_OUT, entity.as_str());
+            store::set(&self.tx, &key, Some("1"))?;
+        }
+        ops.retain(valid);
         for op in &ops {
             self.merge(op, &update.devices, bodies)?;
         }

@@ -8,6 +8,7 @@
 //! The space is locked for writing only a moment at a time: what a round does is cut into
 //! transactions, and the carrier is never asked inside one.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,8 +16,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use knode_format::replica::{Group, Op, Outgoing, Replica, Update, Waiting};
-use knode_format::{NodeId, Space};
+use knode_format::replica::{Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Update, Waiting};
+use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
 
 use crate::LoroBodies;
@@ -30,6 +31,10 @@ use crate::transport::{
 
 /// How big an update may get, in bytes, before it is split.
 const UPDATE_BYTES: usize = 1024 * 1024;
+/// How big the changes of one text may be, in bytes, before they are cut too.
+const TEXT_BYTES: usize = 2 * 1024 * 1024;
+/// What an update never grows past by adding to it. Servers take at least 8 MiB.
+const UPDATE_MOST: usize = 4 * 1024 * 1024;
 /// How many things an update may hold before it is split: they are written together.
 const UPDATE_THINGS: usize = 250;
 /// How long a transaction goes on before others get a turn, as far as a single piece of work
@@ -54,10 +59,21 @@ const RECHECK: &str = "recheck";
 const RESTORED: &str = "restored";
 /// When this device last sent again what the carrier had lost, in seconds since 1970.
 const MENDED: &str = "mended";
-/// Present until a snapshot is made, whatever the number of updates.
+/// Present after the carrier came back from a backup, until its snapshot has everything in here:
+/// the last update of each device, as JSON. The carrier may have lost those.
 const SNAPSHOT_DUE: &str = "snapshot_due";
 /// The snapshot of the carrier that was looked at last.
 const SNAPSHOT_SEEN: &str = "snapshot_seen";
+/// When a snapshot the carrier refused is tried again.
+const SNAPSHOT_RETRY: &str = "snapshot_retry";
+const SNAPSHOT_WAIT: i64 = 60 * 60;
+/// How many times updates that were refused were asked for again, and when to do it next.
+const RECHECKED: &str = "rechecked";
+/// Present while what was refused is being asked for again.
+const RECHECKING: &str = "rechecking";
+/// How long to wait before asking again, each time, in seconds. Then no more, unless something new
+/// is refused or who is in the space changes.
+const RECHECK_WAITS: [i64; 4] = [0, 60 * 60, 6 * 60 * 60, 24 * 60 * 60];
 /// A carrier that says every moment that it lost everything is not believed more often.
 const MEND_AGAIN: i64 = 60 * 60;
 /// The mark that tells this copy of the package from others (see [`Copies`]).
@@ -82,7 +98,7 @@ pub enum SyncError {
     /// carrier does not say which.
     #[error(
         "this space is not on the server any more, or you were taken out of it: what you have stays \
-         on this device"
+         on this device. If you could only read it, stop syncing it here to be able to change it"
     )]
     Gone,
     /// Something about who is in the space cannot be done.
@@ -158,6 +174,13 @@ pub struct Report {
     pub kept_here: u64,
     /// Whether who is in the space, or what they may do, changed.
     pub team_changed: bool,
+    /// Notes made here of what someone had not seen when they erased a note for good. They are
+    /// only on this device until the person changes them.
+    pub kept: Vec<NodeId>,
+    /// Why the carrier did not take a snapshot. Everything was sent and received anyway.
+    pub snapshot_refused: Option<String>,
+    /// Things of the space that do not travel, because no device would take them as they are.
+    pub left_out: u64,
 }
 
 /// A space of the carrier, as its log and its keys show it.
@@ -234,6 +257,8 @@ pub struct Engine {
     stop: Arc<AtomicBool>,
     /// How long the space has been locked since others had their turn, and when it ended.
     held: (Duration, Option<Instant>),
+    /// The notes made since the last round of what purges had not seen.
+    kept: Vec<NodeId>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -283,6 +308,7 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
+            kept: Vec::new(),
         }
     }
 
@@ -394,6 +420,10 @@ impl Engine {
             .map_err(knode_format::Error::from)?;
         space.enable_sync(&name_of(&self.person.account_id(), &device), founder)?;
         space.set_sync_value(MARK, Some(&mark))?;
+        if trust.log.members().len() > 1 {
+            // Nothing on this device writes into it by itself until its person says so.
+            space.meet_others(true)?;
+        }
         keep_log(space, &trust.log)?;
         keep_keys(space, &remote)?;
         Ok(())
@@ -638,6 +668,11 @@ impl Engine {
         work: impl FnOnce(&mut Replica<'_>, &Work<'_>, &mut LoroBodies) -> Result<T>,
     ) -> Result<T> {
         self.go_on()?;
+        if Timestamp::now().0.max(0) as u64 >= MAX_CLOCK >> 16 {
+            return Err(SyncError::Setup(
+                "the clock of this computer is past the year 2200: set it right to sync".into(),
+            ));
+        }
         self.give_way();
         let id = space.manifest().id.clone();
         let Engine {
@@ -652,12 +687,13 @@ impl Engine {
             trust,
         };
         let mut noted = None;
+        let mut kept = Vec::new();
         let start = Instant::now();
         let out = space.replicate(|replica| -> Result<T> {
             let mark = replica.value(MARK)?;
             let known = copies.knows(&with.copy_of(replica), mark.as_deref());
             if !known {
-                with.go_on_as_new_device(replica, false)?;
+                with.go_on_as_new_device(replica, false, bodies)?;
             }
             let out = work(replica, &with, bodies)?;
             if !known || replica.is_numbered() {
@@ -671,9 +707,11 @@ impl Engine {
                 replica.set_value(MARK, Some(&next))?;
                 noted = Some((name, next));
             }
+            kept.extend_from_slice(replica.kept());
             Ok(out)
         })?;
         self.held = (self.held.0 + start.elapsed(), Some(Instant::now()));
+        self.kept.append(&mut kept);
         if let Some((name, mark)) = noted {
             // If it fails, the note still has the mark, with the one before.
             let _ = self.copies.note(&name, vec![mark]);
@@ -693,6 +731,13 @@ impl Engine {
 
     /// One round: takes what others sent, then sends what changed here, then the files.
     pub fn sync(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
+        let mut report = self.rounds(space, transport)?;
+        report.kept = std::mem::take(&mut self.kept);
+        report.left_out = space.sync_left_out()?;
+        Ok(report)
+    }
+
+    fn rounds(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
         match self.round(space, transport) {
             // Another copy of this space wrote as this device, where no note could tell.
             Err(SyncError::Transport(TransportError::Conflict)) => {
@@ -716,7 +761,7 @@ impl Engine {
         let trust = self.trust(space)?;
         self.write(space, &trust, |replica, with, bodies| {
             with.queue_changes(replica, bodies)?;
-            with.go_on_as_new_device(replica, true)
+            with.go_on_as_new_device(replica, true, bodies)
         })
     }
 
@@ -782,18 +827,24 @@ impl Engine {
                 break;
             }
         }
-        // What an update waits for may be left only in a snapshot, after the server lost it.
-        if let Some(snapshot) = state.and_then(|s| s.snapshot)
-            && space.sync_waiting()?.1 > 0
-            && space.sync_value(SNAPSHOT_SEEN)?.as_ref() != Some(&snapshot)
+        // After the server lost updates, what some device had of them is only in a snapshot, and
+        // nothing else says that it is missing.
+        if let Some(state) = &state
+            && (state.restored_at.is_some() || space.sync_waiting()?.1 > 0)
         {
-            self.apply_snapshots(space, transport, &trust, &mut report)?;
-            space.set_sync_value(SNAPSHOT_SEEN, Some(&snapshot))?;
+            self.see_snapshot(space, transport, &trust, state, &mut report)?;
         }
         // A snapshot is read again whenever something is missing.
         if report.refused.iter().any(|r| !r.device.is_empty()) {
             space.set_sync_value(RECHECK, Some("1"))?;
+            if space.sync_value(RECHECKING)?.is_none() {
+                space.set_sync_value(RECHECKED, None)?;
+            }
         }
+        if report.team_changed {
+            space.set_sync_value(RECHECKED, None)?;
+        }
+        space.set_sync_value(RECHECKING, None)?;
 
         let unseen = self.apply_variants(space, &trust, &variants, &mut report)?;
 
@@ -803,7 +854,7 @@ impl Engine {
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         report.waiting = space.sync_waiting()?.1;
         report.missing = missing(space, &heads)? + unseen;
-        self.snapshot_if_due(space, transport, &id, &trust, &report)?;
+        self.snapshot_if_due(space, transport, &id, &trust, &mut report)?;
         Ok(report)
     }
 
@@ -832,17 +883,26 @@ impl Engine {
                 self.send_everything(space)?;
             }
             space.forget_sent_blobs()?;
-            space.set_sync_value(SNAPSHOT_DUE, Some("1"))?;
+            let mut owed = owed(space)?.unwrap_or_default();
+            owe(&mut owed, space.sync_applied()?);
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(owed).to_string()))?;
             space.set_sync_value(MENDED, Some(&today.to_string()))?;
         }
-        space.set_sync_value(RESTORED, Some(&now))?;
+        if !restored || may {
+            space.set_sync_value(RESTORED, Some(&now))?;
+        }
         Ok(Some(state))
     }
 
     /// Makes the space on this device refuse changes while the person may only read it. Someone
     /// who can write again sends all they have, with what they had not sent.
     fn keep_role(&mut self, space: &mut Space, trust: &Trust) -> Result<()> {
-        let reads = self.role(&trust.log)? == Role::Reader;
+        let role = self.role(&trust.log)?;
+        let reads = role == Role::Reader;
+        space.set_may_purge(role >= Role::Admin)?;
+        if trust.log.members().len() > 1 {
+            space.meet_others(false)?;
+        }
         if space.is_read_only()? == reads {
             return Ok(());
         }
@@ -858,12 +918,28 @@ impl Engine {
         Ok(space.sync_value(RECHECK)?.is_some())
     }
 
+    /// Whether the carrier did not take a snapshot, and it is tried again later.
+    pub fn has_snapshot_refused(space: &Space) -> Result<bool> {
+        Ok(space.sync_value(SNAPSHOT_RETRY)?.is_some())
+    }
+
     /// Asks again for every update that is not applied: some may have been refused because they
     /// arrived broken. What is already applied is not applied twice.
     pub fn start_over(&self, space: &mut Space, transport: &dyn Transport) -> Result<bool> {
         if space.sync_value(RECHECK)?.is_none() {
+            space.set_sync_value(RECHECKED, None)?;
             return Ok(false);
         }
+        let done = space.sync_value(RECHECKED)?.unwrap_or_default();
+        let (tries, next) = done.split_once(' ').unwrap_or_default();
+        let (tries, next): (usize, i64) = (tries.parse().unwrap_or(0), next.parse().unwrap_or(0));
+        let now = now_seconds();
+        if tries >= RECHECK_WAITS.len() || now < next {
+            return Ok(false);
+        }
+        let next = now + RECHECK_WAITS.get(tries + 1).unwrap_or(&0);
+        space.set_sync_value(RECHECKED, Some(&format!("{} {next}", tries + 1)))?;
+        space.set_sync_value(RECHECKING, Some("1"))?;
         let cursor = transport
             .cursor_of(&applied_ids(space)?)
             .unwrap_or_default();
@@ -888,7 +964,7 @@ impl Engine {
             with.queue_changes(replica, bodies)?;
             let alone = with.is_alone(replica, &updates)?;
             if !alone || forked.iter().any(|d| d == id_of(replica.device())) {
-                with.go_on_as_new_device(replica, true)?;
+                with.go_on_as_new_device(replica, true, bodies)?;
             }
             for update in updates {
                 if update.seq > replica.applied_of(&update.device)? {
@@ -912,7 +988,7 @@ impl Engine {
                 with.queue_changes(replica, bodies)?;
                 let turn = drain(replica, bodies, Instant::now() + TURN, &mut received)?;
                 if matches!(turn, Turn::Stranger) {
-                    with.go_on_as_new_device(replica, true)?;
+                    with.go_on_as_new_device(replica, true, bodies)?;
                 }
                 Ok(turn)
             })?;
@@ -981,7 +1057,7 @@ impl Engine {
             let more = self.write(space, trust, |replica, with, bodies| {
                 let until = Some(Instant::now() + TURN);
                 let (update, more) = replica.capture_until(until, bodies)?;
-                with.queue_all(replica, update)?;
+                with.queue_all(replica, update, bodies)?;
                 Ok(more)
             })?;
             if !more {
@@ -1003,7 +1079,7 @@ impl Engine {
                 let (update, more) = replica.capture_base(until, bodies)?;
                 // What a reader had before stays on this device.
                 if !with.reads() {
-                    with.queue_all(replica, update)?;
+                    with.queue_all(replica, update, bodies)?;
                 }
                 Ok(more)
             })?;
@@ -1040,6 +1116,7 @@ impl Engine {
             let Some(last) = batch.last().map(|u| u.seq) else {
                 return Ok(());
             };
+            let biggest = batch.iter().max_by_key(|u| u.ct.len()).cloned();
             let updates: Vec<SealedUpdate> = batch
                 .into_iter()
                 .map(|u| SealedUpdate {
@@ -1051,7 +1128,22 @@ impl Engine {
                     signature: u.signature,
                 })
                 .collect();
-            transport.push(id, &updates)?;
+            transport.push(id, &updates).map_err(|e| match (e, &biggest) {
+                (TransportError::Refused { code, message }, Some(biggest))
+                    if code == "too_large" =>
+                {
+                    let what = name_what(space, id, &device, biggest, trust);
+                    let message = match what {
+                        Some(title) => format!(
+                            "\"{title}\" has something bigger than the server accepts, and nothing \
+                             is sent until it is smaller"
+                        ),
+                        None => message,
+                    };
+                    TransportError::Refused { code, message }
+                }
+                (e, _) => e,
+            })?;
             report.sent += updates.len() as u64;
             self.write(space, trust, |replica, _, _| {
                 // Unless it went on as another device meanwhile.
@@ -1149,7 +1241,7 @@ impl Engine {
                     .iter()
                     .any(|(d, seq)| d == replica.device() && *seq > sent)
                 {
-                    with.go_on_as_new_device(replica, true)?;
+                    with.go_on_as_new_device(replica, true, bodies)?;
                 }
                 let mut new = false;
                 for (device, seq) in &covers {
@@ -1157,6 +1249,16 @@ impl Engine {
                 }
                 Ok(new)
             })?;
+            if let Some(before) = owed(space)? {
+                let has = |(device, seq): (&String, &u64)| {
+                    covers.iter().any(|(d, s)| d == device && s >= seq)
+                };
+                let all = before.iter().all(has);
+                let mut owed = before;
+                owe(&mut owed, covers.iter().cloned());
+                let owed = json!(owed).to_string();
+                space.set_sync_value(SNAPSHOT_DUE, (!all).then_some(owed.as_str()))?;
+            }
             // In parts, each whole nodes. The last one says what it covers, so one that is not
             // applied to the end is applied again.
             for part in split(update).into_iter().filter(|_| new) {
@@ -1189,7 +1291,7 @@ impl Engine {
         transport: &dyn Transport,
         id: &str,
         trust: &Trust,
-        report: &Report,
+        report: &mut Report,
     ) -> Result<()> {
         let last: u64 = space
             .sync_value(SNAPSHOT_AT)?
@@ -1199,22 +1301,49 @@ impl Engine {
         if now < last + SNAPSHOT_AFTER && space.sync_value(SNAPSHOT_DUE)?.is_none() {
             return Ok(());
         }
+        let retry = space.sync_value(SNAPSHOT_RETRY)?;
+        let retry = retry.and_then(|at| at.parse::<i64>().ok());
+        let today = now_seconds();
+        if retry.is_some_and(|at| today < at && at - today <= SNAPSHOT_WAIT) {
+            return Ok(());
+        }
         let cursor = space.sync_value(CURSOR)?.unwrap_or_default();
-        self.snapshot(
-            space,
-            transport,
-            id,
-            trust,
-            &cursor,
-            is_whole(space, report)?,
-        )?;
-        Ok(())
+        let whole = is_whole(space, report)?;
+        match self.snapshot(space, transport, id, trust, &cursor, whole, report) {
+            Err(SyncError::Transport(e @ TransportError::Refused { .. })) => {
+                let next = (today + SNAPSHOT_WAIT).to_string();
+                space.set_sync_value(SNAPSHOT_RETRY, Some(&next))?;
+                report.snapshot_refused = Some(e.to_string());
+                Ok(())
+            }
+            done => done.map(|_| ()),
+        }
+    }
+
+    /// Merges the snapshot of the carrier, when it is not one this device has seen.
+    fn see_snapshot(
+        &mut self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        trust: &Trust,
+        state: &SpaceState,
+        report: &mut Report,
+    ) -> Result<bool> {
+        let Some(snapshot) = &state.snapshot else {
+            return Ok(false);
+        };
+        if space.sync_value(SNAPSHOT_SEEN)?.as_ref() == Some(snapshot) {
+            return Ok(false);
+        }
+        self.apply_snapshots(space, transport, trust, report)?;
+        space.set_sync_value(SNAPSHOT_SEEN, Some(snapshot))?;
+        Ok(true)
     }
 
     /// Makes a snapshot now, so new devices start from it and the carrier can drop old updates.
     pub fn compact(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
         // Takes what is new first: the snapshot must have everything its cursor covers.
-        let report = self.sync(space, transport)?;
+        let mut report = self.sync(space, transport)?;
         let whole = is_whole(space, &report)?;
         let id = space.manifest().id.clone();
         let trust = self.trust(space)?;
@@ -1232,7 +1361,7 @@ impl Engine {
         } else {
             cursor
         };
-        if self.snapshot(space, transport, &id, &trust, &cursor, whole)? {
+        if self.snapshot(space, transport, &id, &trust, &cursor, whole, &mut report)? {
             return Ok(());
         }
         Err(SyncError::Setup(
@@ -1242,6 +1371,7 @@ impl Engine {
 
     /// Makes a snapshot of what is applied here. For a carrier whose cursor cannot say exactly
     /// that, only when `whole`: everything up to the cursor is applied. Returns whether it could.
+    #[allow(clippy::too_many_arguments)]
     fn snapshot(
         &mut self,
         space: &mut Space,
@@ -1250,10 +1380,29 @@ impl Engine {
         trust: &Trust,
         cursor: &str,
         whole: bool,
+        report: &mut Report,
     ) -> Result<bool> {
         if self.role(&trust.log)? == Role::Reader {
             return Ok(true);
         }
+        // The carrier keeps only the last one, so this one must have what that has: it may be the
+        // only place left with what a server lost.
+        let mut cursor = cursor.to_owned();
+        for _ in 0..3 {
+            let device = space.sync_device()?.unwrap_or_default();
+            let Some(state) = transport.state(id, id_of(&device))? else {
+                break;
+            };
+            let due = space.sync_value(SNAPSHOT_DUE)?.is_some();
+            if !self.see_snapshot(space, transport, trust, &state, report)? {
+                break;
+            }
+            cursor = space.sync_value(CURSOR)?.unwrap_or_default();
+            if due && space.sync_value(SNAPSHOT_DUE)?.is_none() {
+                return Ok(true);
+            }
+        }
+        let cursor = cursor.as_str();
         let update = space.sync_snapshot()?;
         let covers: Vec<(String, u64)> = update
             .covers
@@ -1287,7 +1436,7 @@ impl Engine {
             Err(e) => return Err(e.into()),
         }
         space.set_sync_value(SNAPSHOT_AT, Some(&applied.to_string()))?;
-        space.set_sync_value(SNAPSHOT_DUE, None)?;
+        space.set_sync_value(SNAPSHOT_RETRY, None)?;
         Ok(true)
     }
 }
@@ -1310,6 +1459,46 @@ pub(crate) fn sealed(
         epoch,
         key: key.wrap(box_key)?,
     })
+}
+
+/// What the snapshot of the carrier must have for this device to stop making them: see
+/// [`SNAPSHOT_DUE`].
+fn owed(space: &Space) -> Result<Option<BTreeMap<String, u64>>> {
+    let value = space.sync_value(SNAPSHOT_DUE)?;
+    Ok(value.map(|v| serde_json::from_str(&v).unwrap_or_default()))
+}
+
+fn owe(owed: &mut BTreeMap<String, u64>, more: impl IntoIterator<Item = (String, u64)>) {
+    for (device, seq) in more {
+        let last = owed.entry(device).or_default();
+        *last = seq.max(*last);
+    }
+}
+
+/// The title of the note that makes an update of this device big.
+fn name_what(
+    space: &Space,
+    id: &str,
+    device: &str,
+    update: &Outgoing,
+    trust: &Trust,
+) -> Option<String> {
+    let header = Header {
+        space: id,
+        device: id_of(device),
+        seq: update.seq,
+        epoch: update.epoch,
+    };
+    let key = trust.keys.get(update.epoch)?;
+    let plain = key.open_update(&header, &update.ct).ok()?;
+    let update = Update::decode(Position::split(&plain)?.1).ok()?;
+    let ops = update.groups.iter().flat_map(|g| &g.ops);
+    let node = match ops.max_by_key(|op| Update::weight_of(op))? {
+        Op::Field { id, .. } | Op::Member { id, .. } => id,
+        Op::Body { node, .. } => node,
+    };
+    let node = space.get_node(&NodeId::parse(node).ok()?).ok()??;
+    Some(node.title)
 }
 
 /// Whether everything the carrier gave is applied.
@@ -1392,7 +1581,27 @@ fn check(
         .map_err(|e| e.to_string())?;
     let (at, payload) = Position::split(&plain).ok_or("it is not well formed")?;
     may_write(trust, &update.account, &at, update.epoch)?;
-    Ok(payload.to_vec())
+    match trust.log.role_at(&update.account, at.n) {
+        Some(Role::Owner | Role::Admin) => Ok(payload.to_vec()),
+        _ => Ok(without_purges(payload)),
+    }
+}
+
+/// What an editor wrote, without the notes it erases for good: only owners and admins do that.
+fn without_purges(payload: &[u8]) -> Vec<u8> {
+    let purge =
+        |op: &Op| matches!(op, Op::Field { entity: Entity::Node, field, .. } if field == "purged");
+    let Ok(mut update) = Update::decode(payload) else {
+        return payload.to_vec();
+    };
+    if !update.groups.iter().flat_map(|g| &g.ops).any(purge) {
+        return payload.to_vec();
+    }
+    for group in &mut update.groups {
+        group.ops.retain(|op| !purge(op));
+    }
+    update.groups.retain(|g| !g.ops.is_empty());
+    update.encode().unwrap_or_else(|_| payload.to_vec())
 }
 
 /// Checks a snapshot and decrypts it: its cursor and its content.
@@ -1474,10 +1683,16 @@ impl Work<'_> {
     /// Captures what changed here and queues it, sealed, in the same transaction.
     fn queue_changes(&self, replica: &mut Replica<'_>, bodies: &mut LoroBodies) -> Result<()> {
         let update = replica.capture(bodies)?;
-        self.queue_all(replica, update)
+        self.queue_all(replica, update, bodies)
     }
 
-    fn queue_all(&self, replica: &mut Replica<'_>, update: Update) -> Result<()> {
+    fn queue_all(
+        &self,
+        replica: &mut Replica<'_>,
+        mut update: Update,
+        bodies: &LoroBodies,
+    ) -> Result<()> {
+        cut_texts(replica, &mut update, bodies)?;
         for part in split(update) {
             self.queue(replica, &part)?;
         }
@@ -1530,7 +1745,12 @@ impl Work<'_> {
     /// Goes on under a device id nothing ever used, and queues again what was not sent. With
     /// `everything`, also the whole state: the others may lack updates this one sent, because
     /// another copy sent different ones under the same numbers.
-    fn go_on_as_new_device(&self, replica: &mut Replica<'_>, everything: bool) -> Result<()> {
+    fn go_on_as_new_device(
+        &self,
+        replica: &mut Replica<'_>,
+        everything: bool,
+        bodies: &LoroBodies,
+    ) -> Result<()> {
         let old = replica.device().to_owned();
         let sent = replica.last_sent()?;
         let mut queued = Vec::new();
@@ -1569,7 +1789,7 @@ impl Work<'_> {
             // The numbers of the old device may stand for other updates elsewhere.
             state.covers.clear();
             state.after.clear();
-            self.queue_all(replica, state)?;
+            self.queue_all(replica, state, bodies)?;
         }
         for mut update in queued {
             let index = update.index(&old);
@@ -1588,6 +1808,48 @@ impl Work<'_> {
         }
         Ok(())
     }
+}
+
+/// Cuts the changes of texts too big for one update into several, each one after what it builds on.
+fn cut_texts(replica: &Replica<'_>, update: &mut Update, bodies: &LoroBodies) -> Result<()> {
+    for group in &mut update.groups {
+        let big = |op: &Op| matches!(op, Op::Body { data, .. } if data.len() > TEXT_BYTES);
+        if !group.ops.iter().any(big) {
+            continue;
+        }
+        let mut ops = Vec::new();
+        for op in std::mem::take(&mut group.ops) {
+            let Op::Body {
+                node,
+                clock,
+                device,
+                edited,
+                data,
+            } = op
+            else {
+                ops.push(op);
+                continue;
+            };
+            let name = update.devices.get(device as usize);
+            let doc = match name {
+                Some(name) if data.len() > TEXT_BYTES => replica.doc_of(&node, clock, name)?,
+                _ => None,
+            };
+            let pieces = match doc {
+                Some(doc) => bodies.cut(&doc, &data, TEXT_BYTES)?,
+                None => vec![data],
+            };
+            ops.extend(pieces.into_iter().map(|data| Op::Body {
+                node: node.clone(),
+                clock,
+                device,
+                edited,
+                data,
+            }));
+        }
+        group.ops = ops;
+    }
+    Ok(())
 }
 
 /// Cuts an update into ones of a size carriers take. A change that does not fit in one goes on
@@ -1618,9 +1880,15 @@ fn split(update: Update) -> Vec<Update> {
     for mut group in groups {
         while !group.ops.is_empty() {
             let mut taken = 0;
+            let mut full = false;
             let head = group.clone_head();
             size += Update::weight(&head);
             while let Some(op) = group.ops.get(taken) {
+                full =
+                    size + Update::weight_of(op) > UPDATE_MOST && (taken > 0 || !part.is_empty());
+                if full {
+                    break;
+                }
                 // Whole nodes only, unless a single one is bigger than an update.
                 let same = taken > 0 && id(&group.ops[taken - 1]) == id(op);
                 if (size >= UPDATE_BYTES || things >= UPDATE_THINGS) && !same {
@@ -1637,7 +1905,7 @@ fn split(update: Update) -> Vec<Update> {
                     ..head
                 });
             }
-            if size >= UPDATE_BYTES || things >= UPDATE_THINGS {
+            if full || size >= UPDATE_BYTES || things >= UPDATE_THINGS {
                 close(&mut part);
                 size = 0;
                 things = 0;

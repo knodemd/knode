@@ -10,7 +10,7 @@ const VERSION: u8 = 1;
 
 /// The highest clock a device accepts, in the year 2200: a clock past it could never be passed
 /// by an honest edit.
-pub(crate) const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
+pub const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
 
 /// Whether a text names a device: its ULID, after the account it belongs to and a dot when it has
 /// one. A device of someone else with the same ULID is another device.
