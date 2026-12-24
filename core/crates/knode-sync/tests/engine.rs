@@ -565,6 +565,7 @@ fn member(who: &Person, role: Role) -> Entry {
         role,
         sign_key: who.sign_key(),
         box_key: who.box_key(),
+        last: Vec::new(),
     }
 }
 
@@ -722,6 +723,7 @@ fn a_planted_key_is_refused() {
     let mut late = world.join("Ada 2");
     let out = Entry::Remove {
         account: grace.account_id(),
+        last: Vec::new(),
     };
     mac.members(&world.carrier(), &[out]);
     remote.keys = world.carrier().spaces().unwrap().remove(0).keys;
@@ -730,7 +732,9 @@ fn a_planted_key_is_refused() {
         spaces: Some(vec![remote]),
         ..Lies::default()
     });
-    assert!(matches!(late.fails(&lies), SyncError::Log(LogError::Key)));
+    let missing = late.sync(&lies).keys_missing;
+    assert_eq!((missing.len(), missing[0].epoch), (1, 2));
+    assert_eq!(missing[0].made_by, world.person().account_id());
     late.sync(&world.carrier());
 }
 
@@ -745,8 +749,12 @@ fn whoever_leaves_reads_and_writes_nothing_new() {
     laptop.sync(&world.carrier());
     laptop.note("Written offline", "before knowing");
     laptop.engine.capture(&mut laptop.space).unwrap();
+    let before = forged(&id, &world.key(1), 1, &grace, inside);
+    world.carrier().push(&id, &[before]).unwrap();
+    mac.sync(&world.carrier());
     let out = Entry::Remove {
         account: grace.account_id(),
+        last: Vec::new(),
     };
     mac.members(&world.carrier(), &[out]);
     let log = world.log(&id);
@@ -758,7 +766,7 @@ fn whoever_leaves_reads_and_writes_nothing_new() {
     mac.sync(&world.carrier());
     round(&world.carrier(), &mut [&mut laptop, &mut mac]);
     for device in [&laptop, &mac] {
-        assert_eq!(device.space.node_count().unwrap(), 2);
+        assert_eq!(device.space.node_count().unwrap(), 3);
     }
     let newest = files(&world.folder())
         .into_iter()
@@ -768,7 +776,6 @@ fn whoever_leaves_reads_and_writes_nothing_new() {
     // What she wrote before is taken; anything that says it is later is not.
     let team = world.team(Lies {
         extra: vec![
-            forged(&id, &old, 1, &grace, inside),
             forged(&id, &old, 1, &grace, log.head()),
             forged(&id, &old, 1, &world.person(), log.head()),
         ],
@@ -791,6 +798,7 @@ fn a_log_that_goes_back_is_noticed_and_given_back() {
     let mut fork = world.log(&id);
     let out = Entry::Remove {
         account: grace.account_id(),
+        last: Vec::new(),
     };
     mac.members(&world.carrier(), std::slice::from_ref(&out));
     let good = world.log(&id);

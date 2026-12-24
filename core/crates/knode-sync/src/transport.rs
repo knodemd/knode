@@ -219,10 +219,8 @@ pub struct RemoteMember {
     pub role: Option<Role>,
     /// The epochs whose key it has for them.
     pub epochs: Vec<u32>,
-    /// The invitation they used, while they wait.
-    pub invite: Option<[u8; 32]>,
-    /// What shows that they had the whole link of the invitation.
-    pub proof: Option<Vec<u8>>,
+    /// While they wait, what whoever invited them noted for their own devices.
+    pub record: Option<Vec<u8>>,
 }
 
 /// A read-only link.
@@ -241,13 +239,16 @@ pub struct SharedLink {
 pub trait Teams: Send + Sync {
     /// Its address, that links start with.
     fn address(&self) -> &str;
-    /// Makes an invitation. Returns its code too.
+    /// Makes an invitation, named by the hash of a code the carrier is not told. `expires_in` is
+    /// in seconds. `record` goes back to its maker's devices with whoever uses it.
     fn invite(
         &self,
         space: &str,
+        id: &[u8; 32],
         role: Role,
-        expires_in: Option<u64>,
-    ) -> TransportResult<(String, Invite)>;
+        expires_in: i64,
+        record: &[u8],
+    ) -> TransportResult<()>;
     /// The open invitations of a space.
     fn invites(&self, space: &str) -> TransportResult<Vec<Invite>>;
     /// Cancels one.
@@ -257,7 +258,7 @@ pub trait Teams: Send + Sync {
     /// The log of the space of an invitation, for its guest.
     fn invitation_log(&self, code: &str) -> TransportResult<Vec<Vec<u8>>>;
     /// Uses an invitation: adds the guest's entry to the log.
-    fn accept(&self, code: &str, entry: &[u8], proof: Option<&[u8; 32]>) -> TransportResult<()>;
+    fn accept(&self, code: &str, entry: &[u8]) -> TransportResult<()>;
     /// Everyone who is or was in a space, or waits.
     fn members(&self, space: &str) -> TransportResult<Vec<RemoteMember>>;
     /// Drops a key of this account that is not the one of the log, so that it gets another.

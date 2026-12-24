@@ -8,9 +8,10 @@
 //! The space is locked for writing only a moment at a time: what a round does is cut into
 //! transactions, and the carrier is never asked inside one.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -21,8 +22,8 @@ use serde_json::json;
 
 use crate::LoroBodies;
 use crate::copies::Copies;
-use crate::keys::{Header, KeyError, Person, SpaceKey, SpaceKeys, put};
-use crate::log::{Entry, Log, LogError, Position, commit};
+use crate::keys::{Header, KeyError, Person, SpaceKey, SpaceKeys, plain_text, put};
+use crate::log::{Entry, Log, LogError, MAX_DEVICES, Position, commit, ends_writing, is_device};
 use crate::transport::{
     RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate, SpaceState, Transport,
     TransportError,
@@ -48,6 +49,14 @@ const SNAPSHOT_AFTER: u64 = 500;
 const CURSOR: &str = "cursor";
 const KEYS: &str = "keys";
 const LOG: &str = "log";
+/// The epochs whose key was not here in the last round.
+const LACKED: &str = "lacked";
+/// How often someone could write no more, and the entry that last did it to this person.
+const ENDED: &str = "ended";
+/// Marks what is queued without the key of the space: see [`Work::queue`].
+const HELD: u32 = 0;
+/// A carrier that sends more than this that cannot be applied, in one round, is not heard further.
+const MAX_REFUSED: usize = 100_000;
 const SNAPSHOT_AT: &str = "snapshot_at";
 const RECHECK: &str = "recheck";
 /// When the carrier came back from a backup last, as far as this device knows.
@@ -154,10 +163,25 @@ pub struct Report {
     pub changed: bool,
     /// The carrier had lost the end of the log of the space, and this device gave it back.
     pub log_restored: bool,
-    /// Updates that are only here because the person may only read the space now.
+    /// Updates that are only here because the person may only read the space now, or because the
+    /// key it uses now is not here.
     pub kept_here: u64,
+    /// The keys of the space that are not here. What is locked with them cannot be read, and
+    /// while the last one is missing nothing is sent.
+    pub keys_missing: Vec<MissingKey>,
     /// Whether who is in the space, or what they may do, changed.
     pub team_changed: bool,
+}
+
+/// A key of the space this device does not have: the carrier does not give it, or gave one that is
+/// not what the log names. Only the carrier or whoever made it can be to blame, and nothing here
+/// tells which.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingKey {
+    /// The epoch.
+    pub epoch: u32,
+    /// The account that made it.
+    pub made_by: String,
 }
 
 /// A space of the carrier, as its log and its keys show it.
@@ -194,7 +218,7 @@ impl Trust {
         log: &Log,
         person: &Person,
         wrapped: impl IntoIterator<Item = (u32, &'a [u8])>,
-    ) -> Result<SpaceKeys> {
+    ) -> SpaceKeys {
         let mut keys = SpaceKeys::default();
         for (epoch, wrapped) in wrapped {
             if let Ok(key) = person.unwrap(wrapped)
@@ -203,10 +227,24 @@ impl Trust {
                 keys.insert(epoch, key);
             }
         }
-        if (1..=log.epoch()).any(|epoch| keys.get(epoch).is_none()) {
-            return Err(LogError::Key.into());
-        }
-        Ok(keys)
+        keys
+    }
+
+    /// Whether the key new content is encrypted with is here.
+    fn has_key(&self) -> bool {
+        self.keys.get(self.log.epoch()).is_some()
+    }
+
+    /// The keys the log names that are not here.
+    pub(crate) fn missing(&self) -> Vec<MissingKey> {
+        let lacks = |epoch: &u32| self.keys.get(*epoch).is_none();
+        (1..=self.log.epoch())
+            .filter(lacks)
+            .map(|epoch| MissingKey {
+                epoch,
+                made_by: self.log.epoch_by(epoch).unwrap_or_default().to_owned(),
+            })
+            .collect()
     }
 }
 
@@ -234,6 +272,8 @@ pub struct Engine {
     stop: Arc<AtomicBool>,
     /// How long the space has been locked since others had their turn, and when it ended.
     held: (Duration, Option<Instant>),
+    /// How far the log of each space was checked already.
+    checked: Mutex<BTreeMap<String, Position>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -283,6 +323,7 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
+            checked: Mutex::default(),
         }
     }
 
@@ -317,7 +358,7 @@ impl Engine {
         let trust = self.first_trust(remote, transport)?;
         Ok(Carried {
             id: remote.id.clone(),
-            name: trust.keys.open_name(&remote.id, &remote.name_ct)?,
+            name: plain_text(&trust.keys.open_name(&remote.id, &remote.name_ct)?),
             role: self.role(&trust.log)?,
         })
     }
@@ -331,26 +372,21 @@ impl Engine {
     fn first_trust(&self, remote: &RemoteSpace, transport: &dyn Transport) -> Result<Trust> {
         let log = Log::read(&remote.id, transport.log(&remote.id, 0)?)?;
         log.trusted_by(&self.person)?;
-        let keys = self.keys_of(&log, remote, transport)?;
+        let keys = self.keys_of(&log, remote, transport);
+        if keys.newest().is_none() {
+            return Err(LogError::Key.into());
+        }
         Ok(Trust { log, keys })
     }
 
     /// Opens the keys the carrier has for this person. One that is not the key of the log is
     /// dropped there, so that an owner or an admin sends the good one.
-    fn keys_of(
-        &self,
-        log: &Log,
-        remote: &RemoteSpace,
-        transport: &dyn Transport,
-    ) -> Result<SpaceKeys> {
+    fn keys_of(&self, log: &Log, remote: &RemoteSpace, transport: &dyn Transport) -> SpaceKeys {
         let wrapped = remote.keys.iter().map(|(e, k)| (*e, k.as_slice()));
         let opened = Trust::open_keys(log, &self.person, wrapped);
-        if opened.is_err()
-            && let Some(teams) = transport.teams()
-        {
-            for (epoch, key) in &remote.keys {
-                let good = self.person.unwrap(key);
-                if !good.is_ok_and(|key| log.check_key(*epoch, &key).is_ok()) {
+        if let Some(teams) = transport.teams() {
+            for (epoch, _) in &remote.keys {
+                if opened.get(*epoch).is_none() {
                     let _ = teams.drop_key(&remote.id, *epoch);
                 }
             }
@@ -395,7 +431,8 @@ impl Engine {
         space.enable_sync(&name_of(&self.person.account_id(), &device), founder)?;
         space.set_sync_value(MARK, Some(&mark))?;
         keep_log(space, &trust.log)?;
-        keep_keys(space, &remote)?;
+        keep_keys(space, &trust.keys, &remote)?;
+        space.set_sync_value(ENDED, Some(&self.ended(&trust.log)))?;
         Ok(())
     }
 
@@ -406,8 +443,22 @@ impl Engine {
             .sync_value(LOG)?
             .and_then(|text| serde_json::from_str(&text).ok())
             .ok_or_else(none)?;
-        let entries = kept.iter().map(|e| BASE64.decode(e).unwrap_or_default());
-        let log = Log::read(&space.manifest().id, entries)?;
+        let entries: Vec<_> = kept
+            .iter()
+            .map(|e| BASE64.decode(e).unwrap_or_default())
+            .collect();
+        let id = &space.manifest().id;
+        let checked = |engine: &Engine| {
+            let known = engine.checked.lock().unwrap_or_else(|e| e.into_inner());
+            known.get(id).copied()
+        };
+        let log = match checked(self) {
+            Some(known) => Log::read_again(id, &entries, &known)?,
+            None => Log::read(id, &entries)?,
+        };
+        let mut known = self.checked.lock().unwrap_or_else(|e| e.into_inner());
+        known.insert(id.clone(), log.head());
+        drop(known);
         log.trusted_by(&self.person)?;
         let kept: Vec<(u32, String)> = space
             .sync_value(KEYS)?
@@ -418,7 +469,7 @@ impl Engine {
             .filter_map(|(epoch, key)| Some((epoch, BASE64.decode(key).ok()?)))
             .collect();
         let wrapped = wrapped.iter().map(|(e, k)| (*e, k.as_slice()));
-        let keys = Trust::open_keys(&log, &self.person, wrapped)?;
+        let keys = Trust::open_keys(&log, &self.person, wrapped);
         Ok(Trust { log, keys })
     }
 
@@ -455,33 +506,64 @@ impl Engine {
         if trust.log.entries().last() != Some(last) {
             return Err(LogError::Changed.into());
         }
-        if new.is_empty() {
-            return Ok(trust);
-        }
-        report.team_changed = true;
-        let mut log = trust.log;
-        for entry in new {
-            log.push(entry)?;
-        }
-        if let Err(e) = log.trusted_by(&self.person) {
-            // Kept, so an older log cannot bring the person back in.
+        let Trust { mut log, mut keys } = trust;
+        if !new.is_empty() {
+            report.team_changed = true;
+            for entry in new {
+                log.push(entry)?;
+            }
+            // Before anything else, and whatever becomes of the keys: an older log cannot bring
+            // someone back in, and a key nobody can open cannot stop who takes its maker out.
             keep_log(space, &log)?;
-            return Err(e.into());
+            log.trusted_by(&self.person)?;
         }
-        let keys = if log.epoch() == trust.keys.newest().map_or(0, |(epoch, _)| epoch) {
-            trust.keys
-        } else {
-            let remote = transport
-                .spaces()?
-                .into_iter()
-                .find(|s| s.id == id)
-                .ok_or(TransportError::NotFound)?;
-            let keys = self.keys_of(&log, &remote, transport)?;
-            keep_keys(space, &remote)?;
-            keys
-        };
-        keep_log(space, &log)?;
+        let lacks = |keys: &SpaceKeys| (1..=log.epoch()).any(|epoch| keys.get(epoch).is_none());
+        if lacks(&keys)
+            && let Some(remote) = transport.spaces()?.into_iter().find(|s| s.id == id)
+        {
+            let given = self.keys_of(&log, &remote, transport);
+            keep_keys(space, &given, &remote)?;
+            for epoch in 1..=log.epoch() {
+                if let Some(key) = given.get(epoch) {
+                    keys.insert(epoch, key.clone());
+                }
+            }
+        }
         Ok(Trust { log, keys })
+    }
+
+    /// Counts how often someone could write no more, and says when it last was this person.
+    fn ended(&self, log: &Log) -> String {
+        json!([log.ends(), log.ended(&self.person.account_id())]).to_string()
+    }
+
+    /// The keys of the space this device does not have, and who made them.
+    pub fn missing_keys(&self, space: &Space) -> Result<Vec<MissingKey>> {
+        Ok(self.trust(space)?.missing())
+    }
+
+    /// Notes which keys are missing. When one came that was not here, what it opens is asked for
+    /// again.
+    fn keep_lacked(
+        &self,
+        space: &mut Space,
+        transport: &dyn Transport,
+        trust: &Trust,
+    ) -> Result<()> {
+        let lacks: Vec<u32> = trust.missing().iter().map(|key| key.epoch).collect();
+        let before: Vec<u32> = space
+            .sync_value(LACKED)?
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        if lacks == before {
+            return Ok(());
+        }
+        if before.iter().any(|epoch| !lacks.contains(epoch)) {
+            self.start_over(space, transport)?;
+        }
+        let lacks = (!lacks.is_empty()).then(|| json!(lacks).to_string());
+        space.set_sync_value(LACKED, lacks.as_deref())?;
+        Ok(())
     }
 
     /// The carrier does not have the space. Whoever made it can bring it back, with its log, to a
@@ -497,7 +579,9 @@ impl Engine {
         let first = &trust.log.entries()[0];
         match transport.create_space(id, &name, &wrapped, first) {
             Ok(()) => self.give_back(id, trust, 1, transport),
-            Err(TransportError::Refused { code, .. }) if code == "space_exists" => {
+            Err(TransportError::Refused { code, .. })
+                if ["space_exists", "space_deleted"].contains(&code.as_str()) =>
+            {
                 Err(SyncError::Gone)
             }
             Err(e) => Err(e.into()),
@@ -532,7 +616,7 @@ impl Engine {
                 0
             };
             for epoch in from + 1..=trust.log.epoch() {
-                keys.push(sealed(trust, account, &member.box_key, epoch)?);
+                keys.extend(sealed(trust, account, &member.box_key, epoch)?);
             }
         }
         transport.append_log(id, have as u64, missing, &keys)?;
@@ -547,8 +631,95 @@ impl Engine {
         transport: &dyn Transport,
         changes: &[Entry],
     ) -> Result<()> {
-        self.amend(space, transport, |_| Ok(changes.to_vec()))?;
+        self.amend(space, transport, false, |_| Ok(changes.to_vec()))?;
         Ok(())
+    }
+
+    /// Changes the key of a space although nobody left: when the one in use cannot be opened, or
+    /// others may have it. Everyone in the space gets the new one.
+    pub fn change_key(&self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
+        self.amend(space, transport, true, |_| Ok(Vec::new()))?;
+        Ok(())
+    }
+
+    /// The change, with the last number of each device of someone who will not write any more, as
+    /// the signatures of their updates show it. `whole` looks at every update, and not only at
+    /// what came since the last round.
+    fn with_last(
+        &self,
+        space: &Space,
+        transport: &dyn Transport,
+        log: &Log,
+        change: &Entry,
+        whole: bool,
+    ) -> Result<Entry> {
+        let mut change = change.clone();
+        let (account, then, last) = match &mut change {
+            Entry::Remove { account, last } => (account, None, last),
+            Entry::Member {
+                account,
+                role,
+                last,
+                ..
+            } => (account, Some(*role), last),
+            _ => return Ok(change),
+        };
+        let before = log.member(account).map(|member| member.role);
+        let Some(sign_key) = log.sign_key(account) else {
+            return Ok(change);
+        };
+        if !ends_writing(before, then) {
+            return Ok(change);
+        }
+        let id = &space.manifest().id;
+        let mut found = BTreeMap::<String, u64>::new();
+        let mut cursor = String::new();
+        if !whole {
+            cursor = space.sync_value(CURSOR)?.unwrap_or_default();
+            for (name, seq) in space
+                .sync_applied()?
+                .into_iter()
+                .chain(space.sync_waiting_of()?)
+            {
+                if name.split_once('.').is_some_and(|(who, _)| who == account) {
+                    *found.entry(id_of(&name).to_owned()).or_default() += seq;
+                }
+            }
+        }
+        loop {
+            self.go_on()?;
+            let page = transport.pull(id, &cursor, PULL_COUNT)?;
+            for update in page.updates.iter().filter(|u| u.account == *account) {
+                let header = Header {
+                    space: id,
+                    device: &update.device,
+                    seq: update.seq,
+                    epoch: update.epoch,
+                };
+                let next = found.get(&update.device).copied().unwrap_or(0) + 1;
+                if update.seq == next
+                    && header
+                        .verify(sign_key, &update.ct, &update.signature)
+                        .is_ok()
+                {
+                    found.insert(update.device.clone(), next);
+                }
+            }
+            if !page.more || page.updates.is_empty() || page.cursor == cursor {
+                break;
+            }
+            cursor = page.cursor;
+        }
+        let mut found: Vec<(String, u64)> = found
+            .into_iter()
+            .filter(|(device, seq)| *seq > 0 && is_device(device))
+            .collect();
+        // Nobody has that many. Of someone who does, the ones that wrote most count.
+        found.sort_by_key(|(_, seq)| std::cmp::Reverse(*seq));
+        found.truncate(MAX_DEVICES);
+        found.sort();
+        *last = found;
+        Ok(change)
     }
 
     /// Adds to the log what `plan` makes of it, again from the start when someone else adds
@@ -558,10 +729,12 @@ impl Engine {
         &self,
         space: &mut Space,
         transport: &dyn Transport,
+        new_key: bool,
         plan: impl Fn(&Log) -> Result<Vec<Entry>>,
     ) -> Result<Trust> {
         let id = space.manifest().id.clone();
         let me = self.person.account_id();
+        let mut whole = false;
         for _ in 0..5 {
             let trust = self.refresh(space, transport, &mut Report::default())?;
             let after = trust.at().n;
@@ -569,19 +742,22 @@ impl Engine {
             let mut log = trust.log.clone();
             let mut entries = Vec::new();
             for change in &changes {
-                entries.push(log.add(&self.person, change)?);
+                let change = self.with_last(space, transport, &log, change, whole)?;
+                entries.push(log.add(&self.person, &change)?);
             }
             let mut keys = Vec::new();
             for (account, member) in log.members() {
                 if trust.log.member(account).is_none() {
                     for epoch in 1..=trust.log.epoch() {
-                        keys.push(sealed(&trust, account, &member.box_key, epoch)?);
+                        keys.extend(sealed(&trust, account, &member.box_key, epoch)?);
                     }
                 }
             }
-            // A plan with nothing in it is about the key.
+            // A plan with nothing in it is about the key. One that is missing here may be missing
+            // everywhere, so whoever changes something mends that too.
             let stays = log.member(&me).is_some_and(|m| m.role >= Role::Admin);
-            if stays && log.needs_epoch() {
+            let mends = !trust.has_key() && !entries.is_empty();
+            if stays && (log.needs_epoch() || new_key || mends) {
                 let key = SpaceKey::generate();
                 let epoch = log.epoch() + 1;
                 let commit = commit(&id, epoch, &key);
@@ -605,6 +781,12 @@ impl Engine {
                 }
                 Ok(()) => return self.refresh(space, transport, &mut Report::default()),
                 Err(TransportError::LogConflict) => {}
+                // They sent more meanwhile, or something this device never saw.
+                Err(TransportError::Refused { code, .. })
+                    if code == "updates_missing" && !whole =>
+                {
+                    whole = true;
+                }
                 Err(e) => return Err(e.into()),
             }
         }
@@ -724,12 +906,14 @@ impl Engine {
         let id = space.manifest().id.clone();
         let mut report = Report::default();
         let mut trust = self.refresh(space, transport, &mut report)?;
+        self.keep_lacked(space, transport, &trust)?;
         let state = self.mend(space, transport)?;
         self.keep_role(space, &trust)?;
         if let Some(changed) = self.tend(space, transport, &trust, state.as_ref())? {
             trust = changed;
             report.team_changed = true;
         }
+        report.keys_missing = trust.missing();
         self.capture_all(space, &trust)?;
         // What waits may have what it needed since.
         self.drain(space, &trust, &mut report)?;
@@ -741,7 +925,13 @@ impl Engine {
         let mut heads;
         let mut variants;
         loop {
+            self.go_on()?;
             let page = transport.pull(&id, &cursor, PULL_COUNT)?;
+            let stuck = page.more && (page.updates.is_empty() || page.cursor == cursor);
+            if (stuck && !page.gap) || report.refused.len() > MAX_REFUSED {
+                let why = "the updates of this space do not end";
+                return Err(TransportError::refused("bad_answer", why).into());
+            }
             if page.gap && page.updates.is_empty() && !tried_snapshots {
                 tried_snapshots = true;
                 self.apply_snapshots(space, transport, &trust, &mut report)?;
@@ -842,14 +1032,28 @@ impl Engine {
     /// Makes the space on this device refuse changes while the person may only read it. Someone
     /// who can write again sends all they have, with what they had not sent.
     fn keep_role(&mut self, space: &mut Space, trust: &Trust) -> Result<()> {
-        let reads = self.role(&trust.log)? == Role::Reader;
-        if space.is_read_only()? == reads {
-            return Ok(());
-        }
-        if !reads {
+        let role = self.role(&trust.log)?;
+        let reads = role == Role::Reader;
+        let ended = self.ended(&trust.log);
+        let before = space.sync_value(ENDED)?;
+        let was = |text: &str| serde_json::from_str::<(u64, u64)>(text).unwrap_or_default();
+        let (known, now) = (was(before.as_deref().unwrap_or_default()), was(&ended));
+        let changes = space.is_read_only()? != reads;
+        // What was queued before does not count any more, also when this device was away while
+        // the person was out, or could only read, and saw none of it.
+        if !reads && (changes || known.1 != now.1) {
             self.send_everything(space)?;
         }
-        space.set_read_only(reads)?;
+        if changes {
+            space.set_read_only(reads)?;
+        }
+        if known != now {
+            // The last snapshot may be of someone who does not count now.
+            if known.0 != now.0 && role >= Role::Admin {
+                space.set_sync_value(SNAPSHOT_DUE, Some("1"))?;
+            }
+            space.set_sync_value(ENDED, Some(&ended))?;
+        }
         Ok(())
     }
 
@@ -1031,6 +1235,7 @@ impl Engine {
             let batch: Vec<Outgoing> = space
                 .sync_outbox(PUSH_COUNT)?
                 .into_iter()
+                .take_while(|u| u.epoch != HELD)
                 .take_while(|u| {
                     let first = size == 0;
                     size += u.ct.len();
@@ -1038,7 +1243,18 @@ impl Engine {
                 })
                 .collect();
             let Some(last) = batch.last().map(|u| u.seq) else {
-                return Ok(());
+                if space.sync_outbox(1)?.is_empty() {
+                    return Ok(());
+                }
+                if !trust.has_key() {
+                    report.kept_here = space.sync_waiting()?.0;
+                    return Ok(());
+                }
+                // The key came: what waited for it goes out under it.
+                self.write(space, trust, |replica, with, _| {
+                    with.go_on_as_new_device(replica, false)
+                })?;
+                continue;
             };
             let updates: Vec<SealedUpdate> = batch
                 .into_iter()
@@ -1071,7 +1287,8 @@ impl Engine {
         trust: &Trust,
         report: &mut Report,
     ) -> Result<()> {
-        if self.role(&trust.log)? == Role::Reader {
+        let ready = trust.has_key() && trust.keys.get(1).is_some();
+        if self.role(&trust.log)? == Role::Reader || !ready {
             return Ok(());
         }
         for hash in space.blobs_to_send()? {
@@ -1254,6 +1471,9 @@ impl Engine {
         if self.role(&trust.log)? == Role::Reader {
             return Ok(true);
         }
+        if !trust.has_key() {
+            return Ok(false);
+        }
         let update = space.sync_snapshot()?;
         let covers: Vec<(String, u64)> = update
             .covers
@@ -1297,19 +1517,21 @@ pub(crate) fn now_seconds() -> i64 {
     now.map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The key of an epoch, for someone in the space.
+/// The key of an epoch, for someone in the space, if it is here.
 pub(crate) fn sealed(
     trust: &Trust,
     account: &str,
     box_key: &[u8; 32],
     epoch: u32,
-) -> Result<SealedKey> {
-    let key = trust.keys.get(epoch).ok_or(KeyError::Locked)?;
-    Ok(SealedKey {
+) -> Result<Option<SealedKey>> {
+    let Some(key) = trust.keys.get(epoch) else {
+        return Ok(None);
+    };
+    Ok(Some(SealedKey {
         account: account.to_owned(),
         epoch,
         key: key.wrap(box_key)?,
-    })
+    }))
 }
 
 /// Whether everything the carrier gave is applied.
@@ -1349,13 +1571,20 @@ fn keep_log(space: &mut Space, log: &Log) -> Result<()> {
 }
 
 /// Keeps the sealed keys in the space, to work without asking the carrier. Only the person's
-/// secret, which is never there, opens them.
-fn keep_keys(space: &mut Space, remote: &RemoteSpace) -> Result<()> {
-    let keys: Vec<(u32, String)> = remote
+/// secret, which is never there, opens them. One that is here stays, whatever the carrier gives.
+fn keep_keys(space: &mut Space, good: &SpaceKeys, remote: &RemoteSpace) -> Result<()> {
+    let kept: Vec<(u32, String)> = space
+        .sync_value(KEYS)?
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let mut keys: BTreeMap<u32, String> = remote
         .keys
         .iter()
+        .filter(|(epoch, _)| good.get(*epoch).is_some())
         .map(|(epoch, key)| (*epoch, BASE64.encode(key)))
         .collect();
+    keys.extend(kept);
+    let keys: Vec<_> = keys.into_iter().collect();
     space.set_sync_value(KEYS, Some(&json!(keys).to_string()))?;
     Ok(())
 }
@@ -1392,6 +1621,12 @@ fn check(
         .map_err(|e| e.to_string())?;
     let (at, payload) = Position::split(&plain).ok_or("it is not well formed")?;
     may_write(trust, &update.account, &at, update.epoch)?;
+    if !trust
+        .log
+        .counts(&update.account, &update.device, update.seq, at.n)
+    {
+        return Err("its author was taken out, or could only read, before it was sent".into());
+    }
     Ok(payload.to_vec())
 }
 
@@ -1407,6 +1642,10 @@ fn open_snapshot(
     let plain = opened.ok()?;
     let (at, rest) = Position::split(&plain)?;
     may_write(trust, &snapshot.account, &at, epoch).ok()?;
+    // Nothing says when a snapshot was made, so it takes an author who could write ever since.
+    if !trust.log.held(&snapshot.account, Role::Editor, at.n) {
+        return None;
+    }
     let (len, rest) = rest.split_first_chunk::<4>()?;
     let (cursor, update) = rest.split_at_checked(u32::from_be_bytes(*len) as usize)?;
     let cursor = String::from_utf8(cursor.to_vec()).ok()?;
@@ -1485,7 +1724,8 @@ impl Work<'_> {
     }
 
     fn queue(&self, replica: &mut Replica<'_>, update: &Update) -> Result<()> {
-        let (epoch, key) = self.trust.key()?;
+        let key = self.trust.key().ok();
+        let epoch = key.map_or(HELD, |(epoch, _)| epoch);
         let seq = replica.next_seq()?;
         let device = replica.device().to_owned();
         let header = Header {
@@ -1494,7 +1734,13 @@ impl Work<'_> {
             seq,
             epoch,
         };
-        let ct = key.seal_update(&header, &self.trust.at().before(&update.encode()?));
+        let plain = self.trust.at().before(&update.encode()?);
+        // Without the key in use it waits here, locked for this person only: under an older key
+        // whoever was taken out could read it.
+        let ct = match key {
+            Some((_, key)) => key.seal_update(&header, &plain),
+            None => self.person.hold(&header, &plain),
+        };
         let signature = self.person.sign_update(&header, &ct).to_vec();
         replica.queue(&Outgoing {
             seq,
@@ -1541,8 +1787,13 @@ impl Work<'_> {
                 seq: update.seq,
                 epoch: update.epoch,
             };
-            let key = self.trust.keys.get(update.epoch).ok_or(KeyError::Locked)?;
-            let plain = key.open_update(&header, &update.ct)?;
+            let plain = match update.epoch {
+                HELD => self.person.open_held(&header, &update.ct)?,
+                epoch => {
+                    let key = self.trust.keys.get(epoch).ok_or(KeyError::Locked)?;
+                    key.open_update(&header, &update.ct)?
+                }
+            };
             let (_, plain) = Position::split(&plain).ok_or(KeyError::Locked)?;
             queued.push(Update::decode(plain)?);
         }
