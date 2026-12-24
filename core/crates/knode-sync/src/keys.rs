@@ -15,6 +15,7 @@ use curve25519_dalek::montgomery::MontgomeryPoint;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
@@ -27,7 +28,8 @@ const NAME_LABEL: &[u8] = b"knode-name-v1";
 const ACCOUNT_LABEL: &[u8] = b"knode-account-v1";
 const SESSION_LABEL: &[u8] = b"knode-session-v1";
 
-const INVITE_LABEL: &[u8] = b"knode-invite-v1";
+const RECORD_LABEL: &[u8] = b"knode-record-key-v1";
+const INVITE_LABEL: &[u8] = b"knode-invite-record-v1";
 const PROOF_LABEL: &[u8] = b"knode-invite-proof-v1";
 
 const NONCE: usize = 24;
@@ -378,14 +380,130 @@ pub fn invite_id(code: &str) -> [u8; 32] {
     Sha256::digest(code).into()
 }
 
-/// The secret in the link of an invitation. An owner or admin makes it again from the space key
-/// of the current epoch; the server never can.
-pub fn invite_secret(key: &SpaceKey, space: &str, invite: &[u8; 32], role: u8) -> [u8; 32] {
+/// The code of a new invitation.
+pub fn invite_code() -> String {
+    base32(&random::<20>())
+}
+
+/// What whoever made an invitation notes about it. Only their own devices can read it or make one:
+/// it is locked with a key that comes from their secret, for one invitation to one space.
+#[derive(Clone, PartialEq, Eq)]
+pub struct InviteRecord {
+    /// The secret of its link: random, and nowhere else.
+    pub secret: [u8; 32],
+    /// What it is for: `reader`, `editor` or `admin`.
+    pub role: String,
+    /// When it was made and when it ends, by the clock of the device that made it.
+    pub made_at: i64,
+    /// See `made_at`.
+    pub expires_at: i64,
+    /// How long the log of the space was then.
+    pub position: u64,
+}
+
+impl fmt::Debug for InviteRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InviteRecord")
+            .field("role", &self.role)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InviteRecord {
+    /// With a new secret.
+    pub fn new(role: &str, made_at: i64, expires_at: i64, position: u64) -> InviteRecord {
+        InviteRecord {
+            secret: random(),
+            role: role.to_owned(),
+            made_at,
+            expires_at,
+            position,
+        }
+    }
+}
+
+fn invite_bound(space: &str, invite: &[u8; 32]) -> Vec<u8> {
     let mut out = INVITE_LABEL.to_vec();
     put(&mut out, space.as_bytes());
     out.extend_from_slice(invite);
-    out.push(role);
-    mac(key.bytes(), &out)
+    out
+}
+
+impl Person {
+    fn record_key(&self) -> SpaceKey {
+        let mut key = Zeroizing::new([0u8; 32]);
+        Hkdf::<Sha256>::new(None, self.secret.as_ref())
+            .expand(RECORD_LABEL, key.as_mut())
+            .expect("32 bytes is a valid length");
+        SpaceKey(key)
+    }
+
+    /// Locks the record of an invitation for the other devices of this person.
+    pub fn seal_invite(&self, space: &str, invite: &[u8; 32], record: &InviteRecord) -> Vec<u8> {
+        let plain = json!({
+            "secret": hex(&record.secret),
+            "role": record.role,
+            "made_at": record.made_at,
+            "expires_at": record.expires_at,
+            "position": record.position,
+        });
+        let plain = Zeroizing::new(plain.to_string());
+        let bound = invite_bound(space, invite);
+        self.record_key()
+            .encrypt(plain.as_bytes(), &bound, random())
+    }
+
+    /// Opens a record one of this person's devices made for this very invitation.
+    pub fn open_invite(&self, space: &str, invite: &[u8; 32], ct: &[u8]) -> Result<InviteRecord> {
+        let bound = invite_bound(space, invite);
+        let plain = Zeroizing::new(self.record_key().decrypt(ct, &bound)?);
+        let read = || -> Option<InviteRecord> {
+            let value: Value = serde_json::from_slice(&plain).ok()?;
+            let secret = value["secret"].as_str().filter(|text| text.len() == 64)?;
+            let byte = |i: usize| u8::from_str_radix(secret.get(i * 2..i * 2 + 2)?, 16).ok();
+            let secret: Vec<u8> = (0..32).map(byte).collect::<Option<_>>()?;
+            Some(InviteRecord {
+                secret: secret.try_into().ok()?,
+                role: value["role"].as_str()?.to_owned(),
+                made_at: value["made_at"].as_i64()?,
+                expires_at: value["expires_at"].as_i64()?,
+                position: value["position"].as_u64()?,
+            })
+        };
+        read().ok_or(KeyError::Locked)
+    }
+
+    /// Locks what waits on this device for a key of the space that is not here.
+    pub(crate) fn hold(&self, header: &Header<'_>, plain: &[u8]) -> Vec<u8> {
+        self.record_key().seal_update(header, plain)
+    }
+
+    /// Opens what [`hold`](Self::hold) locked.
+    pub(crate) fn open_held(&self, header: &Header<'_>, ct: &[u8]) -> Result<Vec<u8>> {
+        self.record_key().open_update(header, ct)
+    }
+}
+
+/// Text someone else wrote, as it is safe to show: on one line, without what moves the cursor of a
+/// terminal, turns the order of the letters round or cannot be seen, and not without end.
+pub fn plain_text(text: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(
+                c,
+                '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{feff}'
+            )
+            || ('\u{2028}'..='\u{202e}').contains(&c)
+            || ('\u{2060}'..='\u{206f}').contains(&c)
+    };
+    text.chars().filter(|c| !hidden(*c)).take(500).collect()
+}
+
+/// The part of an account id people compare: 80 bits, in four groups.
+pub fn account_code(account: &str) -> String {
+    let letters: Vec<char> = account.chars().take(16).collect();
+    let groups: Vec<String> = letters.chunks(4).map(|c| c.iter().collect()).collect();
+    groups.join("-")
 }
 
 /// Shows that an account and its box key come from someone who had the whole link.
@@ -566,12 +684,9 @@ mod tests {
             let hex = v.as_str().unwrap();
             std::array::from_fn(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap())
         };
-        let key = SpaceKey::from_bytes(array(&invite["space_key"]));
-        let space = all["space_id"].as_str().unwrap();
         let id: [u8; 32] = Sha256::digest(invite["code"].as_str().unwrap()).into();
         assert_eq!(id, array(&invite["invite_id"]));
-        let secret = invite_secret(&key, space, &id, 2);
-        assert_eq!(secret, array(&invite["secret"]));
+        let secret = array(&invite["secret"]);
         let account = invite["account_id"].as_str().unwrap();
         let box_key = array(&grace["box_key"]);
         let mut proof = invite_proof(&secret, account, &box_key);
@@ -580,6 +695,30 @@ mod tests {
         assert!(!is_invite_proof(&secret, account, &[9; 32], &proof));
         proof[0] ^= 1;
         assert!(!is_invite_proof(&secret, account, &box_key, &proof));
+    }
+
+    #[test]
+    fn only_its_maker_opens_the_record_of_an_invitation() {
+        let (one, two) = ([1; 32], [2; 32]);
+        let record = InviteRecord::new("editor", 5, 9, 3);
+        let sealed = ada().seal_invite("space", &one, &record);
+        assert_eq!(ada().open_invite("space", &one, &sealed), Ok(record));
+        assert!(ada().open_invite("space", &two, &sealed).is_err());
+        assert!(ada().open_invite("other", &one, &sealed).is_err());
+        let other = Person::generate();
+        assert!(other.open_invite("space", &one, &sealed).is_err());
+    }
+
+    #[test]
+    fn text_of_others_moves_nothing() {
+        let odd = "\u{1b}[2JAda\r\n\u{202e}ecarG\u{200b}";
+        assert_eq!(plain_text(odd), "[2JAdaecarG");
+        assert_eq!(plain_text("Zoë 👩‍👧 Ægir"), "Zoë 👩‍👧 Ægir");
+        assert_eq!(plain_text(&"a".repeat(900)).len(), 500);
+        assert_eq!(
+            account_code("abcdefghijklmnopqrstuvwxyz"),
+            "abcd-efgh-ijkl-mnop"
+        );
     }
 
     #[test]

@@ -355,6 +355,7 @@ fn agents_cannot_touch_sync() {
         "team.let_in",
         "team.set_role",
         "team.remove",
+        "team.change_key",
         "team.leave",
         "team.pass_ownership",
         "team.authors",
@@ -446,23 +447,29 @@ fn after_an_error_it_waits_and_a_person_need_not() {
 fn what_has_not_arrived_is_not_up_to_date() {
     let (dir, _, one, two, _) = two();
     two.client.sync_remove(two.space()).unwrap();
-    one.write("Second", "");
-    one.write("Third", "");
-    until("sent", || {
-        one.state() == SyncState::UpToDate
-            && one.client.sync_status().unwrap().spaces[0].to_send == 0
-    });
-    // Another program is still downloading one of the updates.
-    let mut files = vec![dir.path().join("shared")];
-    let mut updates = Vec::new();
-    while let Some(path) = files.pop() {
-        if path.is_dir() {
-            files.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
-        } else if path.components().any(|c| c.as_os_str() == "updates") {
-            updates.push(path);
+    let updates = || {
+        let mut files = vec![dir.path().join("shared")];
+        let mut updates = Vec::new();
+        while let Some(path) = files.pop() {
+            if path.is_dir() {
+                files.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else if path.components().any(|c| c.as_os_str() == "updates") {
+                updates.push(path);
+            }
         }
+        updates.sort();
+        updates
+    };
+    // What the service says is not enough: right after a change it has not seen it yet.
+    for title in ["Second", "Third"] {
+        let before = updates().len();
+        one.write(title, "");
+        until("sent", || {
+            updates().len() > before && one.state() == SyncState::UpToDate
+        });
     }
-    updates.sort();
+    // Another program is still downloading one of the updates.
+    let updates = updates();
     let late = updates.first().unwrap();
     let whole = fs::read(late).unwrap();
     fs::write(late, &whole[..whole.len() / 2]).unwrap();
@@ -588,4 +595,27 @@ fn a_service_that_is_killed_goes_on_when_it_starts_again() {
     });
     let space = knode_format::Space::open(one.space()).unwrap();
     assert_eq!(space.sync_device().unwrap(), before, "it is no copy");
+}
+
+#[test]
+fn a_damaged_setup_keeps_the_account() {
+    let (_dir, carrier, mut one, _two, phrase) = two();
+    one.service.take().unwrap().stop().unwrap();
+    fs::write(one.home.join(SYNC_FILE), "{ damaged").unwrap();
+    let (service, client) = serve(&one.home, &one.secrets);
+    (one.service, one.client) = (Some(service), client);
+
+    let status = one.client.sync_status().unwrap();
+    assert!(status.error.unwrap().contains("cannot be read"));
+    let refused = error(one.client.sync_set_up(&carrier, None, None));
+    assert!(refused.message.contains("cannot be read"), "{refused:?}");
+    error(one.client.sync_join(&carrier, &phrase));
+    assert_eq!(one.client.sync_phrase().unwrap(), phrase);
+
+    one.client.sync_stop().unwrap();
+    assert_eq!(one.client.sync_status().unwrap(), SyncStatus::default());
+    one.client.sync_join(&carrier, &phrase).unwrap();
+    one.client.sync_add(one.space()).unwrap();
+    until("the round after", || one.state() == SyncState::UpToDate);
+    assert_eq!(one.titles(), ["Harvest plan"]);
 }

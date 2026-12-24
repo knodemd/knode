@@ -2,9 +2,10 @@
 //!
 //! Who is in a space is in its [`Log`], and every change is an entry signed by whoever may make
 //! it. The carrier hands invitations out and says what each person is called; nothing it says
-//! lets anyone in. Whoever accepts an invitation proves that they had the whole link, which the
-//! server never sees, and then the device of an owner or an admin lets them in by itself. Without
-//! that proof a person has to say yes.
+//! lets anyone in. Each invitation has a random secret that is only in its link and in the record
+//! its maker keeps, with the role and the end. Whoever accepts it proves in the log that they had
+//! the secret, and a device of its maker lets them in by itself, once, if the record is still
+//! good. In every other case a person has to say yes.
 
 use std::collections::BTreeMap;
 
@@ -14,12 +15,20 @@ use knode_format::{ChangeId, NodeId, Space};
 use serde_json::json;
 
 use crate::engine::{Engine, Result, SyncError, Trust, now_seconds, sealed};
-use crate::keys::{invite_id, invite_proof, invite_secret, is_invite_proof, seal_link};
+use crate::keys::{
+    InviteRecord, account_code, invite_code, invite_id, invite_proof, is_invite_proof, seal_link,
+};
 use crate::log::{Entry, Log};
 use crate::transport::{Invite, RemoteMember, Role, SpaceState, Teams, Transport, TransportError};
 
 /// What the carrier said last of the people of the space, to show it with no connection.
 const PEOPLE: &str = "people";
+/// The invitations this device made or cancelled: see [`Noted`].
+const INVITES: &str = "invites";
+/// How long an invitation is good for unless someone says otherwise, in seconds.
+const WEEK: i64 = 7 * 24 * 60 * 60;
+/// How long a cancelled one is remembered: longer than any lasts.
+const REMEMBERED: i64 = 60 * 24 * 60 * 60;
 /// The end of the log and the moment when they were asked for last.
 const TENDED: &str = "tended";
 /// How long the names and the keys of others are good for, in seconds.
@@ -44,6 +53,11 @@ pub enum Standing {
 pub struct Person {
     /// Their account: the only thing nobody else can take.
     pub account: String,
+    /// The part of the account to compare with what they see on their own device.
+    pub code: String,
+    /// What they were called when this device first saw them, when that was something else. The
+    /// carrier says the names, so it could give someone the name of another.
+    pub known_as: Option<String>,
     /// The name they chose, as the carrier says it. Empty when it is not known.
     pub name: String,
     /// What they may do or, while they wait, what their invitation says, if it is known.
@@ -52,6 +66,26 @@ pub struct Person {
     pub standing: Standing,
     /// Whether it is the person of this device.
     pub you: bool,
+}
+
+/// What this device knows of an invitation without asking the carrier.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Noted {
+    /// Its record, sealed: the secret of the link is in it.
+    record: Option<String>,
+    cancelled: bool,
+    /// When this can be forgotten.
+    until: i64,
+}
+
+/// What the carrier said of someone.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Known {
+    name: String,
+    /// What they were called when this device first saw them.
+    first: String,
+    /// The role of the invitation they used, while they wait.
+    role: Option<String>,
 }
 
 /// An invitation just made.
@@ -82,7 +116,7 @@ pub struct InviteLink {
     /// The code the server knows it by.
     pub code: String,
     root: [u8; 32],
-    secret: Option<[u8; 32]>,
+    secret: [u8; 32],
 }
 
 /// What a link of an invitation is for.
@@ -128,10 +162,7 @@ impl InviteLink {
         let read = || -> Option<InviteLink> {
             let (address, hidden) = link.trim().split_once('#')?;
             let (server, code) = address.rsplit_once("/i/")?;
-            let (root, secret) = match hidden.split_once('.') {
-                Some((root, secret)) => (root, Some(secret)),
-                None => (hidden, None),
-            };
+            let (root, secret) = hidden.split_once('.')?;
             let bytes =
                 |text: &str| -> Option<[u8; 32]> { BASE64.decode(text).ok()?.try_into().ok() };
             let good = |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_';
@@ -142,10 +173,7 @@ impl InviteLink {
                 server: server.to_owned(),
                 code: code.to_owned(),
                 root: bytes(root)?,
-                secret: match secret {
-                    Some(secret) => Some(bytes(secret)?),
-                    None => None,
-                },
+                secret: bytes(secret)?,
             })
         };
         match read() {
@@ -155,15 +183,6 @@ impl InviteLink {
                 "this is not the whole link of an invitation: copy all of it, also what follows the #",
             ),
         }
-    }
-}
-
-fn number(role: Role) -> u8 {
-    match role {
-        Role::Reader => 1,
-        Role::Editor => 2,
-        Role::Admin => 3,
-        Role::Owner => 4,
     }
 }
 
@@ -178,11 +197,32 @@ fn teams(transport: &dyn Transport) -> Result<&dyn Teams> {
 }
 
 /// What the carrier said last of the people of a space.
-fn people(space: &Space) -> Result<BTreeMap<String, (String, Option<String>)>> {
+fn people(space: &Space) -> Result<BTreeMap<String, Known>> {
     let kept = space.sync_value(PEOPLE)?;
     Ok(kept
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default())
+}
+
+fn noted(space: &Space) -> Result<BTreeMap<String, Noted>> {
+    let kept = space.sync_value(INVITES)?;
+    Ok(kept
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default())
+}
+
+/// Notes something about an invitation, and forgets those of long ago.
+fn note(space: &mut Space, id: &[u8; 32], change: impl FnOnce(&mut Noted)) -> Result<()> {
+    let mut all = noted(space)?;
+    let now = now_seconds();
+    all.retain(|_, one| one.until > now);
+    change(all.entry(invite_name(id)).or_insert(Noted {
+        record: None,
+        cancelled: false,
+        until: now + REMEMBERED,
+    }));
+    space.set_sync_value(INVITES, Some(&json!(all).to_string()))?;
+    Ok(())
 }
 
 impl Engine {
@@ -222,13 +262,22 @@ impl Engine {
         let log = self.trust(space)?.log;
         let known = people(space)?;
         let me = self.me();
-        let name = |account: &str| known.get(account).map(|p| p.0.clone()).unwrap_or_default();
+        let name = |account: &str| {
+            let known = known.get(account);
+            known.map(|p| p.name.clone()).unwrap_or_default()
+        };
+        let before = |account: &str| {
+            let known = known.get(account)?;
+            (known.first != known.name).then(|| known.first.clone())
+        };
         let mut out: Vec<Person> = log
             .members()
             .iter()
             .map(|(account, member)| Person {
                 account: account.clone(),
                 name: name(account),
+                code: account_code(account),
+                known_as: before(account),
                 role: Some(member.role),
                 standing: Standing::Active,
                 you: *account == me,
@@ -239,9 +288,11 @@ impl Engine {
             Person {
                 account: account.to_owned(),
                 name: name(account),
+                code: account_code(account),
+                known_as: before(account),
                 role: known
                     .get(account)
-                    .and_then(|p| p.1.as_deref())
+                    .and_then(|p| p.role.as_deref())
                     .and_then(Role::parse),
                 standing: Standing::Waiting,
                 you: account == me,
@@ -262,7 +313,10 @@ impl Engine {
         Ok(found
             .filter_map(|(change, device)| {
                 let account = device.split_once('.')?.0.to_owned();
-                let name = known.get(&account).map(|p| p.0.clone()).unwrap_or_default();
+                let name = known
+                    .get(&account)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default();
                 Some((change, account, name))
             })
             .collect())
@@ -300,15 +354,12 @@ impl Engine {
         self.keep_people(space, &there)?;
         let mut changed = None;
         if manages {
-            let let_in = self.proved(&id, trust, &there)?;
-            if !let_in.is_empty() || (trust.log.needs_epoch() && settled) {
-                let plan = |log: &Log| {
-                    let still = let_in.iter().filter(|(who, _)| log.member(who).is_none());
-                    Ok(still
-                        .filter_map(|(who, role)| log.with_role(who, *role))
-                        .collect())
-                };
-                changed = Some(self.amend(space, transport, plan)?);
+            let records = self.records(space, trust, &there)?;
+            let let_in = !self.proved(&trust.log, &records).is_empty();
+            if let_in || (trust.log.needs_epoch() && settled) {
+                // Looked at again with every log it is about: the invitation may be used by then.
+                let plan = |log: &Log| Ok(self.proved(log, &records));
+                changed = Some(self.amend(space, transport, false, plan)?);
             }
             self.give_missing_keys(&id, changed.as_ref().unwrap_or(trust), &there, transport)?;
         }
@@ -317,36 +368,63 @@ impl Engine {
         Ok(changed)
     }
 
-    /// Those who wait and proved that they had the whole link: made with a key of the space, it
-    /// says that someone in it invited them, to that role. No server can make one up.
-    fn proved(
+    /// The records of this person's invitations that someone waits with. One this device cancelled
+    /// is left out, and one it made is as it was made, whatever the carrier says.
+    fn records(
         &self,
-        id: &str,
+        space: &Space,
         trust: &Trust,
         there: &[RemoteMember],
-    ) -> Result<Vec<(String, Role)>> {
-        let (_, key) = trust.key()?;
-        let mine = self.role(&trust.log)?;
-        let mut out = Vec::new();
-        for (account, box_key) in trust.log.waiting() {
-            let Some(RemoteMember {
-                role: Some(role),
-                invite: Some(invite),
-                proof: Some(proof),
-                ..
-            }) = there.iter().find(|m| m.account == account)
-            else {
+    ) -> Result<BTreeMap<[u8; 32], InviteRecord>> {
+        let id = &space.manifest().id;
+        let noted = noted(space)?;
+        let mut out = BTreeMap::new();
+        for (account, _) in trust.log.waiting() {
+            let Some(join) = trust.log.joins().iter().rfind(|j| j.account == account) else {
                 continue;
             };
-            if *role >= mine {
+            let ours = noted.get(&invite_name(&join.invite));
+            if ours.is_some_and(|one| one.cancelled) {
                 continue;
             }
-            let secret = invite_secret(key, id, invite, number(*role));
-            if is_invite_proof(&secret, account, box_key, proof) {
-                out.push((account.to_owned(), *role));
+            let ours = ours.and_then(|one| BASE64.decode(one.record.as_ref()?).ok());
+            let theirs = there.iter().find(|m| m.account == account);
+            let sealed = ours.or_else(|| theirs?.record.clone());
+            // One of another person does not open.
+            if let Some(record) =
+                sealed.and_then(|s| self.person().open_invite(id, &join.invite, &s).ok())
+            {
+                out.insert(join.invite, record);
             }
         }
         Ok(out)
+    }
+
+    /// Lets in those who wait and proved that they had the link of a live invitation of this
+    /// person. One is live between its two moments, while its maker could make it without a break,
+    /// and for the first and only one who ever proved it: whoever was taken out does not come back
+    /// with it, and when two people have the link a person decides.
+    fn proved(&self, log: &Log, records: &BTreeMap<[u8; 32], InviteRecord>) -> Vec<Entry> {
+        let (me, now) = (self.me(), now_seconds());
+        let let_in = |account: &str| {
+            let join = log.joins().iter().rfind(|j| j.account == account)?;
+            let record = records.get(&join.invite)?;
+            let role = Role::parse(&record.role).filter(|role| *role < Role::Owner)?;
+            let needed = match role {
+                Role::Admin => Role::Owner,
+                _ => Role::Admin,
+            };
+            let proves = |j: &&crate::log::Join| {
+                j.invite == join.invite
+                    && is_invite_proof(&record.secret, &j.account, &j.box_key, &j.proof)
+            };
+            let live = (record.made_at..record.expires_at).contains(&now)
+                && log.held(&me, needed, record.position)
+                && proves(&join)
+                && log.joins().iter().filter(proves).count() == 1;
+            live.then(|| log.with_role(account, role))?
+        };
+        log.waiting().filter_map(|(who, _)| let_in(who)).collect()
     }
 
     fn keep_people(&self, space: &mut Space, there: &[RemoteMember]) -> Result<()> {
@@ -355,9 +433,12 @@ impl Engine {
             let entry = known.entry(member.account.clone()).or_default();
             // The name of someone whose account is gone stays for the history.
             if !member.name.is_empty() {
-                entry.0.clone_from(&member.name);
+                entry.name.clone_from(&member.name);
+                if entry.first.is_empty() {
+                    entry.first.clone_from(&member.name);
+                }
             }
-            entry.1 = member.role.map(|r| r.as_str().to_owned());
+            entry.role = member.role.map(|r| r.as_str().to_owned());
         }
         space.set_sync_value(PEOPLE, Some(&json!(known).to_string()))?;
         Ok(())
@@ -377,11 +458,11 @@ impl Engine {
                 continue;
             };
             // Whoever came in just now has them all.
-            if found.epochs.is_empty() && found.proof.is_some() {
+            if found.epochs.is_empty() && found.role.is_some() {
                 continue;
             }
             for epoch in (1..=trust.log.epoch()).filter(|e| !found.epochs.contains(e)) {
-                keys.push(sealed(trust, account, &member.box_key, epoch)?);
+                keys.extend(sealed(trust, account, &member.box_key, epoch)?);
             }
         }
         if keys.is_empty() {
@@ -409,7 +490,7 @@ impl Engine {
         space: &mut Space,
         transport: &dyn Transport,
         role: Role,
-        expires_in: Option<u64>,
+        expires_in: Option<i64>,
     ) -> Result<NewInvite> {
         let teams = teams(transport)?;
         if role == Role::Owner {
@@ -421,15 +502,28 @@ impl Engine {
         let trust = self.refresh(space, transport, &mut Default::default())?;
         self.may_change(&trust.log, None, Some(role))?;
         let id = space.manifest().id.clone();
-        let (code, invite) = teams.invite(&id, role, expires_in)?;
-        let (_, key) = trust.key()?;
-        let secret = invite_secret(key, &id, &invite.id, number(role));
+        let code = invite_code();
+        let invite = invite_id(&code);
+        let (now, lasts) = (now_seconds(), expires_in.unwrap_or(WEEK));
+        let ends = now.saturating_add(lasts);
+        let record = InviteRecord::new(role.as_str(), now, ends, trust.log.head().n);
+        let sealed = self.person().seal_invite(&id, &invite, &record);
+        note(space, &invite, |one| {
+            one.record = Some(BASE64.encode(&sealed));
+        })?;
+        teams.invite(&id, &invite, role, lasts, &sealed)?;
         let link = format!(
             "{}/i/{code}#{}.{}",
             teams.address(),
             BASE64.encode(trust.log.root()),
-            BASE64.encode(secret)
+            BASE64.encode(record.secret)
         );
+        let invite = Invite {
+            id: invite,
+            role,
+            created_by: self.me(),
+            expires_at: ends,
+        };
         // Whoever comes in reads what is written from now on: nothing writes by itself any more.
         let first = space.meet_others(false)?;
         Ok(NewInvite {
@@ -445,15 +539,23 @@ impl Engine {
         Ok(teams(transport)?.invites(&space.manifest().id)?)
     }
 
-    /// Cancels an invitation.
+    /// Cancels an invitation. This device never lets anyone in with it from now on, whatever the
+    /// carrier says.
     pub fn cancel_invite(
         &self,
-        space: &Space,
+        space: &mut Space,
         transport: &dyn Transport,
         id: &[u8; 32],
     ) -> Result<()> {
         self.manages(&self.trust(space)?.log)?;
-        Ok(teams(transport)?.cancel_invite(&space.manifest().id, id)?)
+        let teams = teams(transport)?;
+        let ours = noted(space)?.contains_key(&invite_name(id));
+        note(space, id, |one| one.cancelled = true)?;
+        match teams.cancel_invite(&space.manifest().id, id) {
+            // Used, over or never there: what counts for one of ours is the note.
+            Err(TransportError::NotFound) if ours => Ok(()),
+            done => Ok(done?),
+        }
     }
 
     /// What an invitation is for, checked as far as a guest can: the server shows the space of
@@ -496,15 +598,13 @@ impl Engine {
         Ok(log)
     }
 
-    /// Accepts an invitation. The person is in once a device of an owner or an admin lets them
-    /// in, which it does by itself when it next syncs, unless the link had no proof.
+    /// Accepts an invitation. The person is in once a device of whoever invited them lets them in,
+    /// which it does by itself when it next syncs, or another owner or admin does.
     pub fn accept_invite(&self, link: &InviteLink, transport: &dyn Transport) -> Result<Invited> {
         let teams = teams(transport)?;
         let invited = self.look_at_invite(link, transport)?;
         let person = self.person();
-        let proof = link
-            .secret
-            .map(|secret| invite_proof(&secret, &self.me(), &person.box_key()));
+        let proof = invite_proof(&link.secret, &self.me(), &person.box_key());
         for _ in 0..5 {
             let mut log = self.guest_log(link, teams, &invited.space)?;
             if log.member(&self.me()).is_some() {
@@ -516,9 +616,11 @@ impl Engine {
                     sign_key: person.sign_key(),
                     box_key: person.box_key(),
                     root: link.root,
+                    invite: link.id(),
+                    proof,
                 },
             )?;
-            match teams.accept(&link.code, &entry, proof.as_ref()) {
+            match teams.accept(&link.code, &entry) {
                 Ok(()) => return Ok(invited),
                 Err(TransportError::LogConflict) => {}
                 Err(e) => return Err(e.into()),
@@ -536,6 +638,12 @@ impl Engine {
         role: Role,
     ) -> Result<()> {
         teams(transport)?;
+        if role == Role::Owner {
+            return refuse(
+                "bad_role",
+                "let them in as something else, and make them owner once they are in",
+            );
+        }
         let plan = |log: &Log| {
             self.may_change(log, None, Some(role))?;
             if log.member(account).is_some() {
@@ -546,7 +654,7 @@ impl Engine {
                 None => refuse("not_waiting", "nobody with that account waits to be let in"),
             }
         };
-        self.amend(space, transport, plan).map(|_| ())
+        self.amend(space, transport, false, plan).map(|_| ())
     }
 
     /// Gives someone another role.
@@ -568,7 +676,7 @@ impl Engine {
             }
             Ok(log.with_role(account, role).into_iter().collect())
         };
-        self.amend(space, transport, plan).map(|_| ())
+        self.amend(space, transport, false, plan).map(|_| ())
     }
 
     /// Takes someone out and changes the key of the space. What they had stays with them; what
@@ -588,9 +696,10 @@ impl Engine {
             };
             self.may_change(log, Some(now), None)?;
             let account = account.to_owned();
-            Ok(vec![Entry::Remove { account }])
+            let last = Vec::new();
+            Ok(vec![Entry::Remove { account, last }])
         };
-        self.amend(space, transport, plan).map(|_| ())
+        self.amend(space, transport, false, plan).map(|_| ())
     }
 
     /// Leaves a space. What is on this device stays. Someone else's device changes the key.
@@ -598,9 +707,10 @@ impl Engine {
         let plan = |log: &Log| {
             let account = self.me();
             last_owner_stays(log, &account, None)?;
-            Ok(vec![Entry::Remove { account }])
+            let last = Vec::new();
+            Ok(vec![Entry::Remove { account, last }])
         };
-        self.amend(space, transport, plan).map(|_| ())
+        self.amend(space, transport, false, plan).map(|_| ())
     }
 
     /// Makes someone in the space its owner, and the person of this device an admin, in one step.
@@ -627,7 +737,7 @@ impl Engine {
                 .filter_map(|(who, role)| log.with_role(who, *role))
                 .collect())
         };
-        self.amend(space, transport, plan).map(|_| ())
+        self.amend(space, transport, false, plan).map(|_| ())
     }
 
     /// Makes a link that shows one note as it is now to whoever has it, with no account. The

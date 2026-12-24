@@ -48,11 +48,9 @@ fn a_space_goes_to_another_device_with_the_recovery_phrase() {
     one.fails(&["sync", "setup"]);
 
     let out = one.ok(&["sync", "setup", "--folder", folder.to_str().unwrap()]);
-    let phrase = out
-        .lines()
-        .find(|l| l.split(' ').count() == 24 && l.chars().all(|c| c == ' ' || c.is_lowercase()))
-        .unwrap_or_else(|| panic!("no phrase in {out}"))
-        .to_owned();
+    let service = knode_service::Client::connect(one.knode_home().join("service.sock")).unwrap();
+    let phrase = service.sync_phrase().unwrap();
+    assert!(out.contains("knode sync phrase") && !out.contains(&phrase));
     one.ok(&["sync", "add", "work"]);
     until("the first round", || {
         one.ok(&["sync", "status"]).contains("up to date")

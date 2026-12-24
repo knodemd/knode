@@ -330,7 +330,7 @@ fn roles_removal_leaving_and_passing_it_on() {
     let denied = laptop.team(|e, s, t| e.remove_person(s, t, &ada));
     assert_eq!(code(denied), "owners_only");
 
-    // A link without its last part proves nothing: a person has to say yes.
+    // A link with another last part proves nothing: a person has to say yes.
     let hal = Somebody::new();
     let mut hals = hal.device(dir, &server.url(), "Hal", "hal");
     let made = laptop
@@ -339,7 +339,9 @@ fn roles_removal_leaving_and_passing_it_on() {
     assert!(!format!("{made:?}").contains(&made.link));
     let open = laptop.team(|e, s, t| e.invites(s, t)).unwrap();
     assert_eq!(open, [made.invite]);
-    let bare = InviteLink::parse(made.link.rsplit_once('.').unwrap().0).unwrap();
+    let (open, _) = made.link.rsplit_once('.').unwrap();
+    assert!(InviteLink::parse(open).is_err());
+    let bare = InviteLink::parse(&format!("{open}.{}", "A".repeat(43))).unwrap();
     register("Hal", &hals);
     hals.engine.accept_invite(&bare, &hals.carrier).unwrap();
     for device in [&mut mac, &mut laptop] {
@@ -536,8 +538,7 @@ fn a_server_that_lies_is_found_out() {
                     v.as_array_mut().unwrap().push(json!({
                         "account_id": eve, "name": "Eve", "role": "owner", "status": "active",
                         "sign_key": BASE64.encode(sign_key), "box_key": BASE64.encode(box_key),
-                        "epochs": [], "proof": BASE64.encode([1; 32]),
-                        "invite_id": BASE64.encode([2; 32]),
+                        "epochs": [], "record": BASE64.encode([1; 32]),
                     }));
                 });
             }
@@ -561,6 +562,8 @@ fn a_server_that_lies_is_found_out() {
             sign_key: person.sign_key(),
             box_key: person.box_key(),
             root: forged.root(),
+            invite: [2; 32],
+            proof: [1; 32],
         };
         let planted = forged.add(&person, &join).unwrap();
         let (is_log, n) = (is_log.clone(), entries.len());
@@ -757,6 +760,7 @@ fn an_old_log_or_snapshot_and_a_fork_are_refused_or_harmless() {
     let person = grace.person();
     let gone = Entry::Remove {
         account: grace.account(),
+        last: Vec::new(),
     };
     let forked = fork.add(&person, &gone).unwrap();
     mac.team(|e, s, t| e.set_role(s, t, &grace.account(), Role::Admin))

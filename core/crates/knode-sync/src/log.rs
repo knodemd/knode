@@ -6,11 +6,17 @@
 //! "knode-log-v1" | lp(space id) | n u64 | previous 32 | lp(actor) | kind u8 | body | signature 64
 //!
 //! 1 create   signing key 32 | box key 32 | commit of the key of epoch 1, 32
-//! 2 join     signing key 32 | box key 32 | hash of entry 1, 32
-//! 3 member   lp(account) | role u8 | signing key 32 | box key 32
-//! 4 remove   lp(account)
+//! 2 join     signing key 32 | box key 32 | hash of entry 1, 32 | invitation 32 | proof 32
+//! 3 member   lp(account) | role u8 | signing key 32 | box key 32 | last
+//! 4 remove   lp(account) | last
 //! 5 epoch    epoch u32 | commit 32
+//!
+//! last       count u16 | count times: lp(device) | seq u64
 //! ```
+//!
+//! `last` comes with an entry that ends what someone could write: the number of the last update of
+//! each of their devices, in the order of the ids. Without it, whoever left could go on writing as
+//! if it had been before, with a carrier that helps.
 //!
 //! `lp` is a big-endian u32 length and the bytes; numbers are big-endian. `previous` is the
 //! SHA-256 of the whole entry before, zeros for the first. The role is 1 reader, 2 editor,
@@ -31,7 +37,9 @@ use crate::transport::Role;
 
 const LABEL: &[u8] = b"knode-log-v1";
 /// More than any entry takes.
-const MAX_ENTRY: usize = 512;
+const MAX_ENTRY: usize = 40_000;
+/// The most devices an entry names.
+pub(crate) const MAX_DEVICES: usize = 1000;
 
 /// Why the log of a space cannot be believed. The space stops syncing until a person looks.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -81,6 +89,10 @@ pub enum Entry {
         box_key: [u8; 32],
         /// The hash of entry 1, which came with the invitation.
         root: [u8; 32],
+        /// Which invitation: [`invite_id`](crate::keys::invite_id) of its code.
+        invite: [u8; 32],
+        /// That they had all of its link: [`invite_proof`](crate::keys::invite_proof).
+        proof: [u8; 32],
     },
     /// Lets someone in, or changes what they may do.
     Member {
@@ -92,11 +104,16 @@ pub enum Entry {
         sign_key: [u8; 32],
         /// Their box key.
         box_key: [u8; 32],
+        /// See [`Entry::Remove`]: only when someone who could write becomes a reader.
+        last: Vec<(String, u64)>,
     },
     /// Takes someone out, or its actor leaves.
     Remove {
         /// Who.
         account: String,
+        /// The number of the last update of each of their devices, by the id carriers know it by.
+        /// The engine fills it in.
+        last: Vec<(String, u64)>,
     },
     /// Changes the key of the space.
     Epoch {
@@ -155,6 +172,15 @@ pub struct Member {
     pub box_key: [u8; 32],
 }
 
+/// Someone who accepted an invitation, now or before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Join {
+    pub(crate) account: String,
+    pub(crate) box_key: [u8; 32],
+    pub(crate) invite: [u8; 32],
+    pub(crate) proof: [u8; 32],
+}
+
 /// A log that was checked from its first entry.
 #[derive(Debug, Clone)]
 pub struct Log {
@@ -168,8 +194,12 @@ pub struct Log {
     signers: BTreeMap<String, [u8; 32]>,
     /// Every change of a role, by entry.
     roles: Vec<(u64, String, Option<Role>)>,
-    /// The commits, by epoch, with the entry each one is in.
-    epochs: Vec<(u64, [u8; 32])>,
+    /// Every time someone could write no more, by entry, with how far their devices got.
+    ended: Vec<(u64, String, BTreeMap<String, u64>)>,
+    /// Everyone who ever accepted an invitation, in order.
+    joins: Vec<Join>,
+    /// The commits, by epoch, with the entry each one is in and who made it.
+    epochs: Vec<(u64, [u8; 32], String)>,
     /// Someone left and the key has not changed since.
     needs_epoch: bool,
 }
@@ -198,9 +228,38 @@ impl<'a> Reader<'a> {
             .filter(|text| text.len() == 26 && text.bytes().all(ok))
     }
 
+    /// Devices in order, each once, with a number they did reach.
+    fn last(&mut self) -> Option<Vec<(String, u64)>> {
+        let count = u16::from_be_bytes(self.array()?) as usize;
+        let mut out: Vec<(String, u64)> = Vec::new();
+        for _ in 0..count {
+            let device = self.text().filter(|text| is_device(text))?;
+            let seq = u64::from_be_bytes(self.array()?);
+            if seq == 0 || out.last().is_some_and(|(before, _)| *before >= device) {
+                return None;
+            }
+            out.push((device, seq));
+        }
+        (count <= MAX_DEVICES).then_some(out)
+    }
+
     /// A key a space key may be sealed to.
     fn box_key(&mut self) -> Option<[u8; 32]> {
         self.array().filter(is_box_key)
+    }
+}
+
+/// A ULID as carriers write it.
+pub(crate) fn is_device(text: &str) -> bool {
+    let letter = |b: u8| b.is_ascii_digit() || (b.is_ascii_uppercase() && !b"ILOU".contains(&b));
+    text.len() == 26 && text.as_bytes()[0] <= b'7' && text.bytes().all(letter)
+}
+
+fn put_last(out: &mut Vec<u8>, last: &[(String, u64)]) {
+    out.extend_from_slice(&(last.len() as u16).to_be_bytes());
+    for (device, seq) in last {
+        put(out, device.as_bytes());
+        out.extend_from_slice(&seq.to_be_bytes());
     }
 }
 
@@ -241,15 +300,19 @@ fn parse(space: &str, message: &[u8]) -> Option<Parsed> {
             sign_key: r.array()?,
             box_key: r.box_key()?,
             root: r.array()?,
+            invite: r.array()?,
+            proof: r.array()?,
         },
         3 => Entry::Member {
             account: r.account()?,
             role: role_of(r.array::<1>()?[0])?,
             sign_key: r.array()?,
             box_key: r.box_key()?,
+            last: r.last()?,
         },
         4 => Entry::Remove {
             account: r.account()?,
+            last: r.last()?,
         },
         5 => Entry::Epoch {
             epoch: u32::from_be_bytes(r.array()?),
@@ -266,10 +329,10 @@ fn write(space: &str, at: Position, person: &Person, entry: &Entry) -> Vec<u8> {
     out.extend_from_slice(&(at.n + 1).to_be_bytes());
     out.extend_from_slice(&at.hash);
     put(&mut out, person.account_id().as_bytes());
-    let mut fixed = |kind: u8, parts: [&[u8; 32]; 3]| {
+    let mut fixed = |kind: u8, parts: &[&[u8; 32]]| {
         out.push(kind);
         for part in parts {
-            out.extend_from_slice(part);
+            out.extend_from_slice(*part);
         }
     };
     match entry {
@@ -277,27 +340,32 @@ fn write(space: &str, at: Position, person: &Person, entry: &Entry) -> Vec<u8> {
             sign_key,
             box_key,
             commit,
-        } => fixed(1, [sign_key, box_key, commit]),
+        } => fixed(1, &[sign_key, box_key, commit]),
         Entry::Join {
             sign_key,
             box_key,
             root,
-        } => fixed(2, [sign_key, box_key, root]),
+            invite,
+            proof,
+        } => fixed(2, &[sign_key, box_key, root, invite, proof]),
         Entry::Member {
             account,
             role,
             sign_key,
             box_key,
+            last,
         } => {
             out.push(3);
             put(&mut out, account.as_bytes());
             out.push(role_number(*role));
             out.extend_from_slice(sign_key);
             out.extend_from_slice(box_key);
+            put_last(&mut out, last);
         }
-        Entry::Remove { account } => {
+        Entry::Remove { account, last } => {
             out.push(4);
             put(&mut out, account.as_bytes());
+            put_last(&mut out, last);
         }
         Entry::Epoch { epoch, commit } => {
             out.push(5);
@@ -308,6 +376,11 @@ fn write(space: &str, at: Position, person: &Person, entry: &Entry) -> Vec<u8> {
     let signature = person.sign_entry(&out);
     out.extend_from_slice(&signature);
     out
+}
+
+/// Whether a change of role ends what someone could write.
+pub(crate) fn ends_writing(before: Option<Role>, then: Option<Role>) -> bool {
+    before >= Some(Role::Editor) && then < Some(Role::Editor)
 }
 
 impl Log {
@@ -327,7 +400,18 @@ impl Log {
 
     /// Checks a whole log.
     pub fn read<B: AsRef<[u8]>>(space: &str, entries: impl IntoIterator<Item = B>) -> Result<Log> {
-        let mut log = Log {
+        let mut log = Log::empty(space);
+        for entry in entries {
+            log.push(entry.as_ref())?;
+        }
+        if log.entries.is_empty() {
+            return Err(LogError::Broken(1));
+        }
+        Ok(log)
+    }
+
+    fn empty(space: &str) -> Log {
+        Log {
             space: space.to_owned(),
             entries: Vec::new(),
             hashes: Vec::new(),
@@ -335,14 +419,28 @@ impl Log {
             joined: BTreeMap::new(),
             signers: BTreeMap::new(),
             roles: Vec::new(),
+            ended: Vec::new(),
+            joins: Vec::new(),
             epochs: Vec::new(),
             needs_epoch: false,
-        };
-        for entry in entries {
-            log.push(entry.as_ref())?;
         }
-        if log.entries.is_empty() {
-            return Err(LogError::Broken(1));
+    }
+
+    /// Checks a whole log that went through `known` when this program last checked it. The hash
+    /// there stands for every entry before, so their signatures are not checked again.
+    pub(crate) fn read_again(space: &str, entries: &[Vec<u8>], known: &Position) -> Result<Log> {
+        let count = usize::try_from(known.n).unwrap_or(usize::MAX);
+        let mut log = Log::empty(space);
+        for entry in entries.iter().take(count) {
+            if log.push_unsigned(entry).is_err() {
+                return Log::read(space, entries);
+            }
+        }
+        if log.head() != *known || count == 0 {
+            return Log::read(space, entries);
+        }
+        for entry in &entries[count..] {
+            log.push(entry)?;
         }
         Ok(log)
     }
@@ -370,6 +468,14 @@ impl Log {
 
     /// Checks the next entry and adds it. One that is not right changes nothing.
     pub fn push(&mut self, bytes: &[u8]) -> Result<()> {
+        self.take(bytes, true)
+    }
+
+    fn push_unsigned(&mut self, bytes: &[u8]) -> Result<()> {
+        self.take(bytes, false)
+    }
+
+    fn take(&mut self, bytes: &[u8], signed: bool) -> Result<()> {
         let n = self.entries.len() as u64 + 1;
         let broken = LogError::Broken(n);
         if bytes.len() > MAX_ENTRY {
@@ -393,7 +499,8 @@ impl Log {
                     .sign_key
             }
         };
-        if account_id(&sign_key) != actor || verify(&sign_key, message, signature).is_err() {
+        let good = || verify(&sign_key, message, signature).is_ok();
+        if account_id(&sign_key) != actor || (signed && !good()) {
             return Err(broken);
         }
         self.apply(n, &actor, entry)?;
@@ -423,13 +530,15 @@ impl Log {
                 box_key,
                 commit,
             } => {
-                self.epochs.push((n, commit));
+                self.epochs.push((n, commit, actor.to_owned()));
                 self.set(n, actor, Role::Owner, sign_key, box_key);
             }
             Entry::Join {
                 sign_key,
                 box_key,
                 root,
+                invite,
+                proof,
             } => {
                 if root != self.hashes[0] {
                     return rule("it joins another space");
@@ -438,12 +547,19 @@ impl Log {
                     return rule("its author is already in the space");
                 }
                 self.joined.insert(actor.to_owned(), (sign_key, box_key));
+                self.joins.push(Join {
+                    account: actor.to_owned(),
+                    box_key,
+                    invite,
+                    proof,
+                });
             }
             Entry::Member {
                 account,
                 role,
                 sign_key,
                 box_key,
+                last,
             } => {
                 let before = theirs(&account);
                 if !manages || !below(before) || !below(Some(role)) {
@@ -462,10 +578,11 @@ impl Log {
                 if before == Some(Role::Owner) && role != Role::Owner && self.owners() == 1 {
                     return rule("the last owner stays");
                 }
+                self.end(n, &account, before, Some(role), last)?;
                 self.joined.remove(&account);
                 self.set(n, &account, role, sign_key, box_key);
             }
-            Entry::Remove { account } => {
+            Entry::Remove { account, last } => {
                 let Some(before) = theirs(&account) else {
                     return rule("who it removes is not in the space");
                 };
@@ -475,6 +592,7 @@ impl Log {
                 if before == Role::Owner && self.owners() == 1 {
                     return rule("the last owner stays");
                 }
+                self.end(n, &account, Some(before), None, last)?;
                 self.members.remove(&account);
                 self.roles.push((n, account, None));
                 self.needs_epoch = true;
@@ -486,9 +604,27 @@ impl Log {
                 if epoch != self.epoch() + 1 {
                     return rule("an epoch follows the one before");
                 }
-                self.epochs.push((n, commit));
+                self.epochs.push((n, commit, actor.to_owned()));
                 self.needs_epoch = false;
             }
+        }
+        Ok(())
+    }
+
+    /// Notes how far the devices of someone got who could write until now.
+    fn end(
+        &mut self,
+        n: u64,
+        account: &str,
+        before: Option<Role>,
+        then: Option<Role>,
+        last: Vec<(String, u64)>,
+    ) -> Result<()> {
+        if ends_writing(before, then) {
+            let last = last.into_iter().collect();
+            self.ended.push((n, account.to_owned(), last));
+        } else if !last.is_empty() {
+            return Err(LogError::Broken(n));
         }
         Ok(())
     }
@@ -565,6 +701,48 @@ impl Log {
             .and_then(|(_, _, role)| *role)
     }
 
+    /// Whether an update that says it was made when the log had `n` entries may be from then. The
+    /// next entry that ended what its author could write says how far each of their devices got.
+    pub fn counts(&self, account: &str, device: &str, seq: u64, n: u64) -> bool {
+        let end = self
+            .ended
+            .iter()
+            .find(|(at, who, _)| *at > n && who == account);
+        end.is_none_or(|(_, _, last)| last.get(device).is_some_and(|last| seq <= *last))
+    }
+
+    /// The last entry that ended what someone could write, or 0.
+    pub fn ended(&self, account: &str) -> u64 {
+        let mut ends = self.ended.iter().rev();
+        ends.find(|(_, who, _)| who == account)
+            .map_or(0, |(at, ..)| *at)
+    }
+
+    /// How often someone could write no more.
+    pub fn ends(&self) -> u64 {
+        self.ended.len() as u64
+    }
+
+    /// Whether someone could do at least this ever since the log had `n` entries.
+    pub fn held(&self, account: &str, role: Role, n: u64) -> bool {
+        let mut later = self
+            .roles
+            .iter()
+            .filter(|(at, who, _)| *at > n && who == account);
+        self.role_at(account, n) >= Some(role) && later.all(|(_, _, then)| *then >= Some(role))
+    }
+
+    /// Everyone who ever accepted an invitation, in order.
+    pub(crate) fn joins(&self) -> &[Join] {
+        &self.joins
+    }
+
+    /// Who made the key of an epoch.
+    pub fn epoch_by(&self, epoch: u32) -> Option<&str> {
+        let at = (epoch as usize).checked_sub(1)?;
+        self.epochs.get(at).map(|(_, _, who)| who.as_str())
+    }
+
     /// Who accepted an invitation and waits to be let in: their account and box key.
     pub fn waiting(&self) -> impl Iterator<Item = (&str, &[u8; 32])> {
         self.joined
@@ -582,6 +760,7 @@ impl Log {
             role,
             sign_key,
             box_key,
+            last: Vec::new(),
         })
     }
 
@@ -602,7 +781,7 @@ impl Log {
 
     /// The epoch when the log had `n` entries.
     pub fn epoch_at(&self, n: u64) -> u32 {
-        self.epochs.iter().filter(|(at, _)| *at <= n).count() as u32
+        self.epochs.iter().filter(|(at, ..)| *at <= n).count() as u32
     }
 
     /// Checks that a key is the one of an epoch.
@@ -610,7 +789,7 @@ impl Log {
         let named = (epoch as usize)
             .checked_sub(1)
             .and_then(|i| self.epochs.get(i));
-        if named.is_some_and(|(_, c)| *c == commit(&self.space, epoch, key)) {
+        if named.is_some_and(|(_, c, _)| *c == commit(&self.space, epoch, key)) {
             Ok(())
         } else {
             Err(LogError::Key)
@@ -642,12 +821,14 @@ mod tests {
             role,
             sign_key: who.sign_key(),
             box_key: who.box_key(),
+            last: Vec::new(),
         }
     }
 
     fn remove(who: &Person) -> Entry {
         Entry::Remove {
             account: who.account_id(),
+            last: Vec::new(),
         }
     }
 
@@ -667,6 +848,11 @@ mod tests {
             hex(&log.entries()[1]),
             hex(&log.head().hash)
         );
+        if std::env::var_os("UPDATE_VECTORS").is_some() {
+            let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/log-vectors.txt");
+            std::fs::write(file, found).unwrap();
+            return;
+        }
         assert_eq!(found, expected);
     }
 
@@ -721,6 +907,8 @@ mod tests {
             sign_key: grace.sign_key(),
             box_key: grace.box_key(),
             root: [1; 32],
+            invite: [2; 32],
+            proof: [3; 32],
         };
         assert!(matches!(log.add(&grace, &join), Err(LogError::Rule(..))));
         if let Entry::Join { root, .. } = &mut join {
@@ -739,6 +927,7 @@ mod tests {
             role: Role::Editor,
             sign_key: grace.sign_key(),
             box_key: [9; 32],
+            last: Vec::new(),
         };
         assert!(matches!(log.add(&ada, &other), Err(LogError::Rule(..))));
         log.add(&ada, &member(&grace, Role::Editor)).unwrap();
@@ -758,6 +947,7 @@ mod tests {
                 role: Role::Editor,
                 sign_key: grace.sign_key(),
                 box_key,
+                last: Vec::new(),
             };
             assert_eq!(log.add(&ada, &entry), Err(LogError::Broken(2)));
         }
@@ -820,6 +1010,45 @@ mod tests {
             let done = log.clone().push(&bytes(&step["entry"]));
             assert!(done.is_err(), "{}", step["what"]);
         }
+    }
+
+    #[test]
+    fn a_log_checked_before_is_only_believed_if_it_is_the_same() {
+        let (ada, grace) = (person(0), person(64));
+        let mut log = started(&ada);
+        log.add(&ada, &member(&grace, Role::Reader)).unwrap();
+        let known = log.head();
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        let good = log.entries().to_vec();
+        let again = Log::read_again(SPACE, &good, &known).unwrap();
+        assert_eq!(again.head(), log.head());
+        for entry in 0..good.len() {
+            let mut bad = good.clone();
+            *bad[entry].last_mut().unwrap() ^= 1;
+            assert!(Log::read_again(SPACE, &bad, &known).is_err(), "{entry}");
+        }
+        assert!(Log::read_again(SPACE, &good[..1], &known).is_ok());
+    }
+
+    #[test]
+    fn whoever_left_wrote_no_more_than_was_said() {
+        let (ada, grace) = (person(0), person(64));
+        let who = grace.account_id();
+        let (one, two) = ("01JFDEV1CE000000000000000B", "01JFDEV1CE000000000000000C");
+        let mut log = started(&ada);
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        let mut reader = member(&grace, Role::Reader);
+        if let Entry::Member { last, .. } = &mut reader {
+            last.push((one.into(), 5));
+        }
+        log.add(&ada, &reader).unwrap();
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        assert!(log.counts(&who, one, 5, 2) && !log.counts(&who, one, 6, 2));
+        assert!(!log.counts(&who, two, 1, 2), "a device nobody knew of");
+        assert!(log.counts(&who, one, 6, 4) && log.counts(&who, two, 1, 4));
+        assert_eq!((log.ended(&who), log.ended(&ada.account_id())), (3, 0));
+        assert!(log.held(&who, Role::Reader, 2) && !log.held(&who, Role::Editor, 2));
+        assert!(log.held(&who, Role::Editor, 4) && !log.held(&who, Role::Reader, 1));
     }
 
     #[test]

@@ -63,7 +63,7 @@ use knode_format::{Node, NodeId, Provenance, Space};
 use loro::{ExportMode, LoroDoc, LoroText, UpdateOptions};
 
 pub use bodies::LoroBodies;
-pub use engine::{Carried, Engine, Refusal, Report, SyncError};
+pub use engine::{Carried, Engine, MissingKey, Refusal, Report, SyncError};
 pub use error::{Error, Result};
 pub use files::{EXTENSION, SNAPSHOT_FILE, UPDATES_DIR};
 pub use folder::FolderTransport;

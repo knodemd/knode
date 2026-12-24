@@ -78,7 +78,12 @@ pub(crate) fn named_path(paths: &Paths, arg: &str) -> Result<PathBuf> {
     let path = if looks_like_path {
         crate::absolute(Path::new(arg))?
     } else {
-        paths.space_path(arg)
+        // One made before some characters were left out of file names.
+        let literal = paths.spaces_dir.join(format!("{arg}.knode"));
+        match literal.exists() {
+            true => literal,
+            false => paths.space_path(arg),
+        }
     };
     Ok(path)
 }

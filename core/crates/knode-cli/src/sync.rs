@@ -20,7 +20,7 @@ pub enum Action {
         carrier: CarrierArgs,
         /// A code that lets you open an account on a server that asks for one.
         #[arg(long, requires = "server")]
-        invite: Option<String>,
+        invite: bool,
         /// The name others on the server see you with.
         #[arg(long, requires = "server")]
         name: Option<String>,
@@ -119,13 +119,16 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             invite,
             name,
         } => {
-            let done =
-                client.sync_set_up(&carrier.carrier()?, name.as_deref(), invite.as_deref())?;
-            println!("Sync is on. This is your recovery phrase:\n");
-            show_phrase(&done.phrase);
+            let carrier = carrier.carrier()?;
+            let invite = match invite {
+                true => Some(sign_in::ask_hidden("Invitation code of the server")?),
+                false => None,
+            };
+            let done = client.sync_set_up(&carrier, name.as_deref(), invite.as_deref())?;
+            println!("Sync is on.");
+            show_new_phrase(&done.phrase);
             println!(
-                "\nWrite it down and keep it safe. Whoever has it reads all that syncs, and nobody \
-                 can give it back to you.\nChoose what syncs with `knode sync add <space>`, and on \
+                "Choose what syncs with `knode sync add <space>`, and on \
                  another device run `knode sync join`."
             );
         }
@@ -217,8 +220,10 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
         Action::SignOut { device } => {
             client.sync_sign_out(&device)?;
             println!(
-                "It is signed out. Whoever has it could still join again with your recovery \
-                 phrase, if it is written there."
+                "It is signed out of the server. The key of your account is still on it: whoever \
+                 can unlock that device can use your account and read your spaces. If that may \
+                 happen, set sync up again as a new account, with your spaces in it, and stop \
+                 using this one."
             );
         }
         Action::Name { name } => println!("{}", client.sync_name(name.as_deref())?),
@@ -239,12 +244,26 @@ fn find_synced(client: &Client, paths: &Paths, target: &str) -> Result<PathBuf> 
     spaces::find(paths, target)
 }
 
-pub fn show_phrase(phrase: &str) {
-    let words: Vec<&str> = phrase.split(' ').collect();
+/// The phrase of an account that was made just now. What another program reads may be kept in a
+/// log or sent to a model, so it is not told there.
+pub fn show_new_phrase(phrase: &str) {
     if !std::io::stdout().is_terminal() {
-        println!("{phrase}");
+        println!(
+            "Your recovery phrase is only shown in a terminal: run `knode sync phrase` in one and \
+             write it down. Another device needs it, and nobody can give it back to you."
+        );
         return;
     }
+    println!("This is your recovery phrase:\n");
+    show_phrase(phrase);
+    println!(
+        "\nWrite it down and keep it safe. Another device needs it, whoever has it reads all that \
+         syncs, and nobody can give it back to you."
+    );
+}
+
+fn show_phrase(phrase: &str) {
+    let words: Vec<&str> = phrase.split(' ').collect();
     for (row, line) in words.chunks(6).enumerate() {
         let first = row * 6 + 1;
         let cells: Vec<String> = (first..)
@@ -281,6 +300,7 @@ fn list(client: &Client) -> Result<()> {
 
 fn show(status: &SyncStatus) {
     match &status.carrier {
+        None if status.error.is_some() => {}
         None => {
             println!("Sync is off. Set it up with `knode sync setup`.");
             return;
@@ -290,6 +310,12 @@ fn show(status: &SyncStatus) {
     }
     if let Some(error) = &status.error {
         println!("Nothing syncs: {error}");
+    }
+    if status.carrier.is_none() {
+        return;
+    }
+    if let Some(code) = &status.code {
+        println!("Your account is {code}");
     }
     if status.spaces.is_empty() {
         println!("No space of this device syncs yet: `knode sync add <space>`.");
@@ -345,6 +371,17 @@ fn show(status: &SyncStatus) {
                 "  \"{}\" was erased by someone who had not seen your last changes: they are in a \
                  new note, {}, only on this device until you change it",
                 note.title, note.id
+            );
+        }
+        for key in &space.keys_missing {
+            let who = match key.name.as_str() {
+                "" => &key.made_by,
+                name => name,
+            };
+            println!(
+                "  key {} of this space is missing or wrong: it was made by {who}, and what is \
+                 locked with it waits. An owner or an admin can change it with `knode team new-key`",
+                key.epoch
             );
         }
         for refused in &space.refused {

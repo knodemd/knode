@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use ureq::http::{Method, Request, Response, StatusCode};
 use ureq::{Agent, Body, SendBody};
 
-use crate::keys::Person;
+use crate::keys::{Person, plain_text};
 use crate::transport::{
     Invitation, Invite, Page, RemoteMember, RemoteSpace, Role, SealedKey, SealedSnapshot,
     SealedUpdate, SharedLink, SpaceState, Teams, Transport, TransportError, TransportResult,
@@ -27,7 +27,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// The slowest a file may go, in bytes a second: the server gives up below 4 KiB.
 const SLOWEST: u64 = 8 * 1024;
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
-const MAX_FILE: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_FILE: u64 = 1024 * 1024 * 1024;
 /// How many times a download goes on from where it stopped without a single byte more.
 const RESUMES: u32 = 4;
 /// A sign-in lasts 30 days. One this old is changed for a new one.
@@ -36,6 +36,10 @@ const RENEW_AFTER: Duration = Duration::from_secs(10 * 24 * 60 * 60);
 const QUIET: Duration = Duration::from_secs(70);
 /// More entries than any log of the server has.
 const MAX_LOG: usize = 200_000;
+/// And how many bytes, the same as the largest file.
+const MAX_LOG_BYTES: usize = 256 * 1024 * 1024;
+/// The longest line of news that is read.
+const MAX_LINE: u64 = 64 * 1024;
 /// How much a log may ask for in one request.
 const LOG_PAGE: usize = 1000;
 
@@ -165,7 +169,7 @@ fn failure(status: StatusCode, retry_after: Option<u64>, said: &Value) -> Transp
     let code = said["error"]["code"].as_str().unwrap_or_default();
     let message = said["error"]["message"]
         .as_str()
-        .map_or_else(|| format!("the server answered {status}"), str::to_owned);
+        .map_or_else(|| format!("the server answered {status}"), plain_text);
     match (status, code) {
         (_, "seq_conflict") => TransportError::Conflict,
         (_, "log_conflict") => TransportError::LogConflict,
@@ -640,7 +644,7 @@ impl HttpTransport {
             if !more || page.is_empty() {
                 return Ok(out);
             }
-            if out.len() > MAX_LOG {
+            if out.len() > MAX_LOG || out.iter().map(Vec::len).sum::<usize>() > MAX_LOG_BYTES {
                 return Err(odd("an end of the log"));
             }
         }
@@ -658,8 +662,14 @@ impl HttpTransport {
         std::thread::Builder::new()
             .name("knode-sync-events".into())
             .spawn(move || {
-                for line in BufReader::new(reader.take(u64::MAX)).lines() {
-                    let Ok(line) = line else { return };
+                let mut reader = BufReader::new(reader);
+                loop {
+                    let mut line = String::new();
+                    // One that does not end is not news: connect again.
+                    match reader.by_ref().take(MAX_LINE).read_line(&mut line) {
+                        Ok(_) if line.ends_with('\n') => {}
+                        _ => return,
+                    }
                     // `ready` too: something may have changed while nobody listened.
                     let news = line
                         .strip_prefix("event:")
@@ -958,27 +968,19 @@ impl Teams for HttpTransport {
     fn invite(
         &self,
         space: &str,
+        id: &[u8; 32],
         role: Role,
-        expires_in: Option<u64>,
-    ) -> TransportResult<(String, Invite)> {
-        let mut body = json!({ "role": role.as_str() });
-        if let Some(seconds) = expires_in {
-            body["expires_in"] = seconds.into();
-        }
-        let answer = self.ask(Method::POST, &format!("/v1/spaces/{space}/invites"), body)?;
-        let code = text(&answer["code"], "a code")?;
-        if !code_is_safe(&code) {
-            return Err(odd("a code"));
-        }
-        // What the secret is made for: not what the server says it is.
-        let id = crate::keys::invite_id(&code);
-        let invite = Invite {
-            id,
-            role,
-            created_by: self.person.account_id(),
-            expires_at: time(&answer["expires_at"], "a time")?,
-        };
-        Ok((code, invite))
+        expires_in: i64,
+        record: &[u8],
+    ) -> TransportResult<()> {
+        let body = json!({
+            "invite_id": BASE64.encode(id),
+            "role": role.as_str(),
+            "expires_in": expires_in,
+            "record": BASE64.encode(record),
+        });
+        self.ask(Method::POST, &format!("/v1/spaces/{space}/invites"), body)?;
+        Ok(())
     }
 
     fn invites(&self, space: &str) -> TransportResult<Vec<Invite>> {
@@ -1016,7 +1018,7 @@ impl Teams for HttpTransport {
             space: space_id(&found["space_id"])?,
             role: role(&found["role"])?,
             account: text(&by["account_id"], "an account")?,
-            name: text(&by["name"], "a name")?,
+            name: plain_text(&text(&by["name"], "a name")?),
             expires_at: time(&found["expires_at"], "a time")?,
         })
     }
@@ -1025,11 +1027,8 @@ impl Teams for HttpTransport {
         self.entries(&format!("/v1/invites/{code}/log"), 0)
     }
 
-    fn accept(&self, code: &str, entry: &[u8], proof: Option<&[u8; 32]>) -> TransportResult<()> {
-        let mut body = json!({ "entry": BASE64.encode(entry) });
-        if let Some(proof) = proof {
-            body["proof"] = BASE64.encode(proof).into();
-        }
+    fn accept(&self, code: &str, entry: &[u8]) -> TransportResult<()> {
+        let body = json!({ "entry": BASE64.encode(entry) });
         let path = format!("/v1/invites/{code}/accept");
         let done = self.ask(Method::POST, &path, body);
         done.map(|_| ()).map_err(|e| match e {
@@ -1046,11 +1045,10 @@ impl Teams for HttpTransport {
             let epochs = member["epochs"].as_array().into_iter().flatten();
             Ok(RemoteMember {
                 account: text(&member["account_id"], "an account")?,
-                name: text(&member["name"], "a name")?,
+                name: plain_text(&text(&member["name"], "a name")?),
                 role: waiting.then(|| role(&member["role"]).ok()).flatten(),
                 epochs: epochs.map(epoch).collect::<TransportResult<_>>()?,
-                invite: hash(&member["invite_id"], "an invitation").ok(),
-                proof: bytes(&member["proof"], "a proof").ok(),
+                record: bytes(&member["record"], "a record").ok(),
             })
         })
         .collect()

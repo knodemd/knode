@@ -28,6 +28,11 @@ belongs to, newest first.
 - **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
   Changes arrive within seconds. If the server is put back from an old backup, your devices give it
   what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.
+- **Nobody comes into a space with the name of another**: each account has a short code, and Knode asks you to
+  compare it before you let someone in, make them an admin or pass the space on. An invitation lets in one
+  person, with the role you chose, whatever the server says.
+- **No single admin and no server can lock you out of a space**: a missing key holds back only what is locked
+  with it, `knode sync status` says who made it, and `knode team new-key` puts a new one.
 - **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
   with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
   out, leave, or pass the space on. Whoever is taken out gets nothing that comes next, which has a new

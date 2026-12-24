@@ -80,6 +80,8 @@ pub use install::{
     launch_agent_plist, systemd_unit, systemd_unit_path,
 };
 pub use knode_ingest::{Agent, WatchOptions};
+/// Text of others without what moves the cursor or hides: what a terminal can print.
+pub use knode_sync::keys::plain_text;
 pub use maps::{
     AttachmentContent, ConversationImport, MAX_INLINE_ATTACHMENT, PositionInput, SkippedItem,
 };
@@ -96,7 +98,8 @@ pub use server::{Config, ServiceHandle, run, run_with, start, start_with};
 pub use sources::{SourceSetting, SourceState, SourceStatus, SourcesOptions};
 pub use spaces::{FolderInfo, FolderInput, SpaceEvent, SpaceEventKind};
 pub use sync::{
-    CarriedSpace, Carrier, SYNC_FILE, SyncOptions, SyncSetUp, SyncState, SyncStatus, SyncedSpace,
+    CarriedSpace, Carrier, MissingKey, SYNC_FILE, SyncOptions, SyncSetUp, SyncState, SyncStatus,
+    SyncedSpace,
 };
 pub use team::{
     ChangeAuthor, InviteAccepted, InviteCapture, InviteLook, NewNoteLink, NewTeamInvite, NoteLink,

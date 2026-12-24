@@ -64,7 +64,7 @@ struct InviteParams {
     space: PathBuf,
     role: String,
     #[serde(default)]
-    expires_in: Option<u64>,
+    expires_in: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -198,6 +198,10 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         methods::TEAM_REMOVE => {
             let p: PersonParams = params(method, raw)?;
             to_value(sync.remove_person(&p.space, &p.account)?)
+        }
+        methods::TEAM_CHANGE_KEY => {
+            let p: SpaceParams = params(method, raw)?;
+            to_value(sync.change_key(&p.space)?)
         }
         methods::TEAM_LEAVE => {
             let p: SpaceParams = params(method, raw)?;

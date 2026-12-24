@@ -381,6 +381,18 @@ pub struct SyncReport {
     /// Things that do not travel, because another program wrote in them something Knode never
     /// would.
     pub left_out: u64,
+    /// The keys of the space this device did not get, or got wrong. What was locked with them is
+    /// held back until they come, or until an owner or an admin calls `change_key`.
+    pub keys_missing: Vec<MissingSpaceKey>,
+}
+
+/// A key of a space that this device does not have.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MissingSpaceKey {
+    /// Which key.
+    pub epoch: u32,
+    /// The account that made it: they, or the server, are to blame.
+    pub made_by: String,
 }
 
 /// Someone in a space, or who waits to be let in.
@@ -390,6 +402,12 @@ pub struct TeamPerson {
     pub account: String,
     /// The name they chose, as the server says it. Empty while it is not known.
     pub name: String,
+    /// The part of the account to compare with what they see on their own device, before letting
+    /// them in, making them an admin or passing the space on: the server says the names, so it
+    /// could give someone the name of another.
+    pub code: String,
+    /// What this device knew them as, when that was something else.
+    pub known_as: Option<String>,
     /// What they may do or, while they wait, what their invitation says, if it is known.
     pub role: Option<String>,
     /// Whether they accepted an invitation and nobody has let them in.
@@ -745,6 +763,8 @@ impl KnodeSync {
             .map(|p| TeamPerson {
                 account: p.account,
                 name: p.name,
+                code: p.code,
+                known_as: p.known_as,
                 role: p.role.map(|r| r.as_str().into()),
                 waiting: p.standing == Standing::Waiting,
                 you: p.you,
@@ -758,7 +778,7 @@ impl KnodeSync {
         &self,
         space: &KnodeSpace,
         role: String,
-        expires_in: Option<u64>,
+        expires_in: Option<i64>,
     ) -> Result<NewTeamInvite, KnodeError> {
         let role = read_role(&role)?;
         let made = self.on(space, |engine, space, carrier| {
@@ -834,6 +854,14 @@ impl KnodeSync {
     pub fn remove_person(&self, space: &KnodeSpace, account: String) -> Result<(), KnodeError> {
         self.on(space, |engine, space, carrier| {
             engine.remove_person(space, carrier, &account)
+        })
+    }
+
+    /// Locks what comes next in a space with a new key. For owners and admins, when a round says
+    /// that a key is missing.
+    pub fn change_key(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.change_key(space, carrier)
         })
     }
 
@@ -1022,6 +1050,14 @@ impl KnodeSync {
             kept_notes,
             snapshot_refused: report.snapshot_refused,
             left_out: report.left_out,
+            keys_missing: report
+                .keys_missing
+                .into_iter()
+                .map(|key| MissingSpaceKey {
+                    epoch: key.epoch,
+                    made_by: key.made_by,
+                })
+                .collect(),
         })
     }
 

@@ -29,6 +29,14 @@ pub struct TeamPerson {
     /// The name they chose, as the server says it. Empty while it is not known.
     #[serde(default)]
     pub name: String,
+    /// The part of the account to compare with what they see on their own device, before letting
+    /// them in or giving them more: the server says the names, so it could give someone the name
+    /// of another.
+    #[serde(default)]
+    pub code: String,
+    /// What this device knew them as, when that was something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_as: Option<String>,
     /// What they may do or, while they wait, what their invitation says, if it is known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
