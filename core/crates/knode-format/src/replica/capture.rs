@@ -856,6 +856,11 @@ impl Replica<'_> {
                 },
             );
         }
+        if entity == Entity::Node {
+            // It was deleted and brought back, and the others may not know of that deletion: the
+            // next one says only what this one did not.
+            ops.extend(self.deletions_of(update, id)?);
+        }
         let ops = self.merged(update, ops, bodies)?;
         if !ops.is_empty() {
             let author = self.author_of(entity, id, shown)?;

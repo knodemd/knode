@@ -57,6 +57,27 @@ fn a_note_erased_from_recently_deleted_is_told() {
     assert_eq!(trash(&phone).len(), 1);
 }
 
+/// is about everything the first one had seen too.
+#[test]
+fn a_note_deleted_and_brought_back_while_off_can_be_deleted_again() {
+    for captured in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut mac, mut phone, plan) = two(dir.path());
+        phone.space.delete_node(&plan, &ada()).unwrap();
+        if captured {
+            phone.engine.capture(&mut phone.space).unwrap();
+        }
+        stop(&mut phone);
+        restore(&mut phone, &plan);
+        start(&mut phone);
+        settle(&mut mac, &mut phone);
+        assert_eq!((texts(&mac).len(), texts(&phone).len()), (1, 1));
+        phone.space.delete_node(&plan, &ada()).unwrap();
+        settle(&mut mac, &mut phone);
+        assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+    }
+}
+
 /// The days are counted while Knode runs: neither a clock that jumps nor an old backup ends them.
 #[test]
 fn the_days_of_a_copy_are_counted_and_not_read_from_the_clock() {
