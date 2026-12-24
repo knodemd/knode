@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -59,16 +61,153 @@ test("brings an earlier space up to date, and refuses a newer one", () => {
   }
 });
 
-test("refuses a space in use, in this program and in another", () => {
-  const path = join(folder, "Busy.knode");
-  const space = Space.create(path, "Busy");
-  assert.throws(() => Space.open(path), { code: "storage" });
-  space.close();
+/** Another program with a space open: it runs `code` with `db`, says so and waits to be killed. */
+async function program(path, code) {
+  const child = spawn(
+    process.execPath,
+    [
+      "--no-warnings",
+      "--input-type=module",
+      "-e",
+      `import { DatabaseSync } from "node:sqlite";
+       import { Space } from ${JSON.stringify(new URL("./index.js", import.meta.url))};
+       const path = ${JSON.stringify(path)};
+       const ada = { name: "Ada" };
+       ${code}
+       console.log("ready");
+       setInterval(() => {}, 1000);`,
+    ],
+    { stdio: ["ignore", "pipe", "inherit"] },
+  );
+  const [said] = await Promise.race([once(child.stdout, "data"), once(child, "exit")]);
+  assert.equal(String(said), "ready\n");
+  return async () => {
+    child.kill("SIGKILL");
+    await once(child, "exit");
+  };
+}
+
+const native = 'const db = new DatabaseSync(path + "/knode.db"); db.prepare("SELECT count(*) FROM nodes").get();';
+const busy = { code: "busy" };
+
+function check(path, nodes) {
   const db = new DatabaseSync(join(path, "knode.db"));
-  db.prepare("SELECT count(*) FROM nodes").get();
-  assert.throws(() => Space.open(path), { code: "busy" });
+  assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
+  assert.equal(db.prepare("SELECT count(*) AS n FROM nodes").get().n, nodes);
   db.close();
-  Space.open(path).close();
+  assert.deepEqual(
+    readdirSync(path).filter((name) => name.startsWith(".knode") || name.endsWith(".lock")),
+    [],
+  );
+}
+
+/** Whether a program of its own, with the locks SQLite uses everywhere, can read or write. */
+function shut(path) {
+  for (const sql of ["SELECT count(*) FROM nodes", "DELETE FROM nodes"]) {
+    const { stderr } = spawnSync(
+      process.execPath,
+      [
+        "--no-warnings",
+        "--input-type=module",
+        "-e",
+        `import { DatabaseSync } from "node:sqlite";
+         new DatabaseSync(${JSON.stringify(join(path, "knode.db"))}).exec(${JSON.stringify(sql)});`,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.match(stderr, /database is locked/);
+  }
+}
+
+test("keeps other programs out while it has a space open", () => {
+  const path = join(folder, "Mine.knode");
+  let space = Space.create(path, "Mine");
+  shut(path);
+  assert.throws(() => Space.open(path), busy);
+  shut(path);
+  const ids = [];
+  for (let n = 0; n < 100; n++) ids.push(space.createNode({ title: `Note ${n}`, body: "x".repeat(5000) }, ada).id);
+  space.search("note");
+  space.updateNode(ids[0], { title: "First" }, ada);
+  space.deleteNode(ids[1], ada);
+  space.history(ids[1]);
+  assert.throws(() => space.node("wrong"));
+  shut(path);
+  space.close();
+  space.close();
+  check(path, 99);
+  space = Space.open(path);
+  shut(path);
+  space.recent();
+  shut(path);
+  space.close();
+  check(path, 99);
+});
+
+test("refuses a space another program has open", async () => {
+  const path = join(folder, "Theirs.knode");
+  Space.create(path, "Theirs").close();
+  for (const code of [native, "const space = Space.open(path);"]) {
+    const kill = await program(path, code);
+    assert.throws(() => Space.open(path), busy);
+    await kill();
+    // What it left behind does not get in the way.
+    const space = Space.open(path);
+    space.createNode({ title: "After" }, ada);
+    space.close();
+  }
+  check(path, 2);
+});
+
+test("a program that is killed loses nothing it had written", async () => {
+  const path = join(folder, "Killed.knode");
+  const kill = await program(
+    path,
+    `const space = Space.create(path, "Killed");
+     for (let n = 0; n < 50; n++) space.createNode({ title: "Note " + n }, ada);`,
+  );
+  shut(path);
+  await kill();
+  const db = new DatabaseSync(join(path, "knode.db"));
+  assert.equal(db.prepare("SELECT count(*) AS n FROM nodes").get().n, 50);
+  db.exec("UPDATE nodes SET updated_at = updated_at");
+  db.close();
+  const space = Space.open(path);
+  assert.equal(space.info().count, 50);
+  space.close();
+  check(path, 50);
+});
+
+// With the real Knode: KNODE=core/target/debug/knode npm test
+test("Knode and this library take turns", { skip: !process.env.KNODE && "KNODE is not set" }, async (t) => {
+  const path = join(folder, "Turns.knode");
+  const notes = join(folder, "notes");
+  mkdirSync(notes);
+  for (let n = 0; n < 120; n++) writeFileSync(join(notes, `import-${n}.md`), `# Import ${n}\n\n${"y".repeat(3000)}`);
+  // Knode Service keeps open the spaces it has used.
+  const env = { ...process.env, KNODE_HOME: join(folder, "home"), KNODE_EMBEDDINGS: "off" };
+  const service = spawn(resolve(process.env.KNODE), ["service", "run"], { env, stdio: "ignore" });
+  t.after(() => service.kill());
+  const knode = (...args) =>
+    spawnSync(resolve(process.env.KNODE), ["--space", path, ...args], { encoding: "utf8", env });
+  let space = Space.create(path, "Turns");
+  const write = (from) => {
+    for (let n = from; n < from + 100; n++) space.createNode({ title: `Mine ${n}`, body: "x".repeat(3000) }, ada);
+  };
+  write(0);
+  assert.notEqual(knode("import", notes).status, 0);
+  write(100);
+  space.close();
+  check(path, 200);
+  const done = knode("import", notes);
+  assert.equal(done.status, 0, done.stderr);
+  assert.throws(() => Space.open(path), busy);
+  service.kill("SIGKILL");
+  await once(service, "exit");
+  space = Space.open(path);
+  write(200);
+  space.close();
+  check(path, 420);
 });
 
 test("names its errors", () => {

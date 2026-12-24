@@ -31,15 +31,17 @@ space.close();
 
 ## Good to know
 
-- **Node.js 22 or newer.** It uses `node:wasi`, which Node marks as experimental and says so when it
-  starts. There is no build for browsers yet.
-- **One program at a time, and you take care of it.** Do not open here a space that Knode or another
-  program is using, nor open it there until you `close()` it here: WebAssembly has no file locks that
-  they see, and two programs writing at once can damage the space. A space that is in use is refused
-  with the code `busy` when it is opened here, but nothing stops Knode from opening it later. To work
-  with a space Knode is using, connect to Knode with its [MCP server](https://knode.md/docs).
-- A program that ends without `close()` leaves a folder `knode.db.lock` in the space. Remove it when
-  no program uses the space.
+- **Node.js 22.13 or newer, on macOS or Linux.** It uses `node:wasi` and `node:sqlite`, and Node may
+  say when it starts that they are experimental. There is no build for browsers yet.
+- **One program at a time.** While a space is open here, Knode and any other program that uses SQLite
+  find it locked; `close()` it soon. A space that is open in another program is refused with the code
+  `busy`. To work with a space Knode is using, connect to Knode with its
+  [MCP server](https://knode.md/docs).
+- **Do not open `knode.db` yourself while the space is open here**, with `fs` or another SQLite
+  library in the same program: when a program closes a file, the system drops all its locks on it.
+- The lock needs a disk with hard links and file locks, as any local one of macOS or Linux. Where
+  hard links do not exist, such as exFAT, the space is refused. Do not use it on a network disk.
+- A program that ends without `close()` loses nothing it had written, and its lock goes with it.
 - **Calls are synchronous**, as SQLite is.
 - It sees only the folder the space is in, not the rest of the disk.
 - Not here yet: attachments, search by meaning, canvases, spaces' folders and permissions. They are

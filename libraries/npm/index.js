@@ -1,8 +1,10 @@
 // The Rust library of Knode, compiled to WebAssembly. WASI gives it the folder a space is in, and
 // nothing else of the disk.
 
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, linkSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { WASI } from "node:wasi";
 
 const module = new WebAssembly.Module(readFileSync(new URL("./knode.wasm", import.meta.url)));
@@ -17,10 +19,62 @@ export class KnodeError extends Error {
   }
 }
 
-/** A function that calls the library, which sees `folder` as `/spaces`. */
-function start(folder) {
+/**
+ * Takes `knode.db` for this program alone, with the locks every other program that uses SQLite
+ * sees, and WebAssembly does not have. Answers with the function that lets it go.
+ */
+function lock(space) {
+  const database = join(space, "knode.db");
+  // Another name for the same file has the same locks, but a write-ahead log of its own: closing
+  // it can never touch the log the library is writing.
+  const name = join(space, `.knode.db-${randomUUID()}`);
+  let db;
+  try {
+    linkSync(database, name);
+    db = new DatabaseSync(name);
+    db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT");
+  } catch (error) {
+    db?.close();
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+      throw new KnodeError("not-a-space", `${space} is not a space`);
+    }
+    if (error.errcode === 5) {
+      throw new KnodeError("busy", `${space} is open in another program, or already here`);
+    }
+    throw new KnodeError("storage", `cannot lock ${space}: ${error.message}`);
+  } finally {
+    // The lock is on the open file, not on its name.
+    for (const end of ["", "-wal", "-journal"]) rmSync(name + end, { force: true });
+  }
+  return () => db.close();
+}
+
+/**
+ * A function that calls the library, which sees `folder` as `/spaces`. Files called `knode.db` that
+ * the library closes go to `kept`: the system forgets every lock a program has on a file when the
+ * program closes it once, however many times it has it open.
+ */
+function start(folder, kept) {
   const wasi = new WASI({ version: "preview1", preopens: folder ? { "/spaces": folder } : {} });
-  const instance = new WebAssembly.Instance(module, wasi.getImportObject());
+  const { path_open, fd_close } = wasi.wasiImport;
+  const databases = new Set();
+  const imports = {
+    ...wasi.wasiImport,
+    path_open(at, look, path, size, ...rest) {
+      const result = path_open(at, look, path, size, ...rest);
+      const { buffer } = instance.exports.memory;
+      if (result === 0 && decoder.decode(new Uint8Array(buffer, path, size)).endsWith("knode.db")) {
+        databases.add(new DataView(buffer).getUint32(rest.at(-1), true));
+      }
+      return result;
+    },
+    fd_close(file) {
+      if (!kept || !databases.delete(file)) return fd_close(file);
+      kept.push(() => fd_close(file));
+      return 0;
+    },
+  };
+  const instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: imports });
   wasi.initialize(instance);
   const { memory, knode_alloc, knode_call, knode_free } = instance.exports;
   return (method, args) => {
@@ -51,6 +105,7 @@ export function wikiLinks(markdown) {
 export class Space {
   #call;
   #space;
+  #release;
 
   constructor(method, path, args) {
     const full = resolve(path);
@@ -60,13 +115,35 @@ export class Space {
     } catch {
       throw new KnodeError("not-a-space", `the folder ${dirname(full)} does not exist`);
     }
-    // The locks of WebAssembly and of other programs do not see each other. SQLite keeps this file
-    // while another program has the space open.
-    if (existsSync(join(full, "knode.db-shm"))) {
-      throw new KnodeError("busy", `${full} is open in another program, or was not closed well`);
+    const inside = { path: `/spaces/${basename(full)}` };
+    if (method === "create") {
+      // Made where nobody looks, so nobody opens it before it has its lock.
+      const draft = `.knode-${randomUUID()}`;
+      const call = start(folder);
+      try {
+        const path = existsSync(full) ? inside.path : `/spaces/${draft}/${basename(full)}`;
+        call("close", { space: call("create", { path, ...args }) });
+        renameSync(join(folder, draft, basename(full)), full);
+      } finally {
+        rmSync(join(folder, draft), { recursive: true, force: true });
+      }
     }
-    this.#call = start(folder);
-    this.#space = this.#call(method, { path: `/spaces/${basename(full)}`, ...args });
+    const unlock = lock(full);
+    const kept = [];
+    this.#release = () => {
+      this.#release = () => {};
+      unlock();
+      for (const close of kept) close();
+    };
+    try {
+      // Nobody else has the space, so this is from a program that ended without closing it.
+      rmSync(join(full, "knode.db.lock"), { recursive: true, force: true });
+      this.#call = start(folder, kept);
+      this.#space = this.#call("open", inside);
+    } catch (error) {
+      this.#release();
+      throw error;
+    }
   }
 
   static create(path, name) {
@@ -83,6 +160,7 @@ export class Space {
 
   close() {
     this.#ask("close");
+    this.#release();
   }
 
   info() {

@@ -19,6 +19,7 @@ permissions:
 
 env:
   WASI_SDK: "35"
+  WASI_SDK_SHA256: 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72
 
 jobs:
   crates:
@@ -49,12 +50,14 @@ jobs:
           workspaces: core
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.13.0 # The oldest one the package accepts.
       - name: Get wasi-sdk
         run: |
           name="wasi-sdk-$WASI_SDK.0-x86_64-linux"
-          curl -sSfL "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WASI_SDK/$name.tar.gz" \
-            | tar xz -C "$RUNNER_TEMP"
+          curl -sSfL -o "$RUNNER_TEMP/wasi-sdk.tar.gz" \
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-$WASI_SDK/$name.tar.gz"
+          echo "$WASI_SDK_SHA256  $RUNNER_TEMP/wasi-sdk.tar.gz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/wasi-sdk.tar.gz" -C "$RUNNER_TEMP"
           echo "WASI_SDK_PATH=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
       - name: Build, test and pack
         working-directory: libraries/npm
@@ -62,7 +65,8 @@ jobs:
           version="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' ../../core/Cargo.toml)"
           npm version --no-git-tag-version --allow-same-version "$version"
           ./build.sh
-          npm test
+          cargo build --locked --manifest-path ../../core/Cargo.toml -p knode-cli
+          KNODE="${CARGO_TARGET_DIR:-../../core/target}/debug/knode" npm test
           node example.js
           npm pack
       - uses: actions/upload-artifact@v4

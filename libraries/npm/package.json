@@ -21,8 +21,9 @@
   },
   "files": ["index.js", "index.d.ts", "knode.wasm", "example.js", "LICENSE", "NOTICE"],
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
+  "os": ["darwin", "linux"],
   "scripts": {
     "build": "./build.sh",
     "test": "node --test"
