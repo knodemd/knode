@@ -293,3 +293,62 @@ fn reports_a_file_that_was_cut() {
         Err(Error::Truncated { offset: 6, len: 3 })
     ));
 }
+
+/// Two spaces, one of which refuses everything.
+struct OneRefuses {
+    good: std::sync::Mutex<knode_format::Space>,
+}
+
+impl knode_ingest::Destinations for OneRefuses {
+    fn routing(&self) -> String {
+        "both".into()
+    }
+
+    fn route(&self, conversation: &knode_ingest::Conversation, _: &Path) -> Vec<String> {
+        let to_both = conversation.session_id == "a";
+        match to_both {
+            true => vec!["refuses".into(), "good".into()],
+            false => vec!["good".into()],
+        }
+    }
+
+    fn with_space(
+        &self,
+        key: &str,
+        write: &mut dyn FnMut(&mut knode_format::Space) -> Result<(), knode_ingest::CaptureError>,
+    ) -> Result<(), knode_ingest::CaptureError> {
+        match key {
+            "good" => write(&mut self.good.lock().unwrap()),
+            _ => Err(knode_format::Error::ReadOnly.into()),
+        }
+    }
+}
+
+#[test]
+fn a_space_that_refuses_does_not_keep_the_rest_from_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("projects");
+    fs::create_dir_all(root.join("app")).unwrap();
+    for (file, session) in [("a", "first"), ("b", "second")] {
+        let line = serde_json::json!({
+            "type": "user", "sessionId": session, "cwd": "/Users/example/app",
+            "isSidechain": false, "uuid": session, "timestamp": "2026-01-02T10:00:00.000Z",
+            "message": { "role": "user", "content": format!("Talk {session}") },
+        });
+        let path = root.join(format!("app/{file}.jsonl"));
+        fs::write(path, format!("{line}\n")).unwrap();
+    }
+    let space = knode_format::Space::create(dir.path().join("S.knode"), "S").unwrap();
+    let spaces = OneRefuses {
+        good: std::sync::Mutex::new(space),
+    };
+    let mut capture = knode_ingest::Capture::open(dir.path().join("state.json"))
+        .unwrap()
+        .with_roots([(Agent::ClaudeCode, root)]);
+    for _ in 0..2 {
+        let report = capture.sync_all_to(&spaces).unwrap();
+        assert_eq!(report.failed.len(), 1, "{report:?}");
+    }
+    let good = spaces.good.into_inner().unwrap();
+    assert_eq!(good.recent(10).unwrap().len(), 2);
+}

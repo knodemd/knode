@@ -495,9 +495,17 @@ impl Capture {
         let mut outcome = Ok(());
         for file in files {
             report.files += 1;
-            if let Err(error) = self.sync_file(destinations, file, &mut report) {
-                outcome = Err(error);
-                break;
+            match self.sync_file(destinations, file, &mut report) {
+                Ok(()) => {}
+                // One space that refuses it, or is busy, does not keep the rest from theirs. The
+                // file is read again next time.
+                Err(CaptureError::Space(error)) => {
+                    report.failed.push((file.path.clone(), error.to_string()));
+                }
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
             }
         }
         // Save what was done even when a write failed, so it is not done twice.
@@ -632,20 +640,30 @@ impl Capture {
         if conversation.is_empty() {
             report.empty += 1;
         } else {
+            let mut refused = None;
             for key in targets {
                 let known = nodes.get(&key).copied();
                 if progress.records == 0 && known.is_some() {
                     report.unchanged += 1;
                     continue;
                 }
-                let (written, redacted) = write_to(
+                let done = write_to(
                     destinations,
                     &key,
                     conversation,
                     &file.path,
                     known,
                     self.redact,
-                )?;
+                );
+                let (written, redacted) = match done {
+                    Ok(done) => done,
+                    // The other spaces it goes to still get it.
+                    Err(error @ CaptureError::Space(_)) => {
+                        refused = Some(error);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
                 match written {
                     Written::Changed(captured) => {
                         report.redacted += redacted;
@@ -659,6 +677,9 @@ impl Capture {
                     Written::Deleted => report.deleted += 1,
                     Written::Rerouted => return Ok(()),
                 }
+            }
+            if let Some(error) = refused {
+                return Err(error);
             }
         }
         let state = FileState {
