@@ -1128,3 +1128,33 @@ fn lists_what_was_deleted_until_it_is_back_or_purged() {
     space.purge(&b.id, &me()).unwrap();
     assert!(space.deleted_nodes(10).unwrap().is_empty());
 }
+
+#[test]
+fn links_by_path_with_a_leading_slash_or_dot_resolve_when_the_file_comes() {
+    let (_dir, mut space) = new_space();
+    let source = space
+        .create_node(NewNode::note("Source", "[[./x/a]] and [[/w/b]]"), &me())
+        .unwrap();
+    assert_eq!(space.unresolved_links(&source.id).unwrap().len(), 2);
+    for path in ["Vault/x/a.md", "Vault/w/b.md"] {
+        let at = Properties::from([("markdown.path".to_string(), path.to_string())]);
+        space
+            .create_node_with_properties(NewNode::note(path.replace('/', " "), ""), &at, &me())
+            .unwrap();
+    }
+    assert_eq!(space.unresolved_links(&source.id).unwrap().len(), 0);
+    let links = space.links_from(&source.id).unwrap();
+    assert_eq!(links.len(), 2);
+
+    // The same as when the text is read again.
+    let update = NodeUpdate {
+        body: Some("[[./x/a]] and [[/w/b]].".into()),
+        ..NodeUpdate::default()
+    };
+    space.update_node(&source.id, update, &me()).unwrap();
+    let again = space.links_from(&source.id).unwrap();
+    assert_eq!(
+        links.iter().map(|l| l.to).collect::<Vec<_>>(),
+        again.iter().map(|l| l.to).collect::<Vec<_>>()
+    );
+}

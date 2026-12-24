@@ -544,13 +544,20 @@ fn alone(dir: &Path) -> (Engine, FolderTransport, Space) {
 
 #[test]
 fn what_cannot_travel_is_counted() {
+    // The last two are the shape of an attached file in the state of sync.
+    for tag in ["not a tag", "a\u{1f}b", "\u{1f}h\u{1f}n", "\u{1f}\u{1f}"] {
+        cannot_travel(tag);
+    }
+}
+
+fn cannot_travel(tag: &str) {
     let dir = tempfile::tempdir().unwrap();
     let (mut engine, carrier, mut space) = alone(dir.path());
     let who = Provenance::person("Ada");
     let node = space.create_node(NewNode::note("One", ""), &who).unwrap();
     let id = node.id.to_string();
-    let add = "INSERT INTO tags (node_id, tag) VALUES (?1, 'not a tag')";
-    common::raw(&space).execute(add, [&id]).unwrap();
+    let add = "INSERT INTO tags (node_id, tag) VALUES (?1, ?2)";
+    common::raw(&space).execute(add, [&id, tag]).unwrap();
     let report = engine.sync(&mut space, &carrier).unwrap();
     assert_eq!((report.left_out, report.sent), (1, 1));
     let away = "DELETE FROM tags WHERE node_id = ?1";
