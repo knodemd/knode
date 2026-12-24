@@ -31,6 +31,16 @@ Sync is not in yet: a space stays on the device it was made on.
 
 #### Fixed
 
+- **Several programs can write to a space at once**: a write no longer fails at times with "database
+  is locked" when another program writes at the same moment, and a space made by an older version can
+  be opened by several programs at once. When two of them write over the same note, what each wrote
+  stays.
+- **Gemini exports in other languages**: a Google Takeout in Spanish or another language is found,
+  and its dates are read. The words Google puts before each prompt stay in it when Knode does not
+  know them, so that nothing you wrote is taken for one of them.
+- `knode mcp --space` takes the name of a space, as its help says, and not only a path. A folder
+  with the name of a space no longer hides it from `--space`.
+- `knode history` names the graph views it lists instead of calling them deleted.
 - Knode Service no longer stops answering when a project folder changes while a new conversation is
   being captured.
 - **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
@@ -142,6 +152,14 @@ Sync is not in yet: a space stays on the device it was made on.
   after it was brought in keeps the text it had then. If Messages numbers its messages again (a
   rebuilt database, or one moved to a new Mac), the connector notices and brings in only what
   each conversation is missing. People show as their phone number or email address.
+- **WhatsApp connector**, on macOS: `knode sources connect whatsapp` brings the chats WhatsApp for
+  Mac keeps into the same `chat` nodes a chat export makes, so an export and the connector never
+  write a message twice, with the photos, voice notes and files sent attached when the Mac has
+  them. It reads a copy of WhatsApp's database, never the database itself, and needs Full Disk
+  Access, which it asks for by name when it is missing. Every chat comes in, except those you
+  exclude, which are never read. Only what your phone synced to the Mac is there, and disappearing
+  messages are gone. If a new version of WhatsApp changes its database, the connector writes
+  nothing and says it needs an update.
 - **Voice Memos connector**, on macOS: `knode sources connect voice-memos` brings every memo of
   Voice Memos on the Mac, and those of your iPhone synced through iCloud, into one `voice-memo`
   recording each, with its title (or its date when it has none), when it was recorded and for

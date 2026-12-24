@@ -48,7 +48,7 @@ fn sandbox() -> Sandbox {
 fn a_project_moves_to_another_space_and_the_move_is_undone() {
     let sb = sandbox();
     let out = sb.ok(&["projects"]);
-    assert!(out.contains("acme  (1 notes)"), "{out}");
+    assert!(out.contains("acme  (1 note)"), "{out}");
 
     let out = sb.ok(&["projects", "move", "acme", "--to", "Team", "--dry-run"]);
     assert!(
@@ -71,7 +71,7 @@ fn a_project_moves_to_another_space_and_the_move_is_undone() {
     );
     let change = number_after(&out, "It is change");
     let out = sb.ok(&["projects", "--space", "Team"]);
-    assert!(out.contains("acme  (1 notes)"), "{out}");
+    assert!(out.contains("acme  (1 note)"), "{out}");
     let out = sb.ok(&["folders", "list", "--space", "Team"]);
     assert!(out.contains("~/work/acme"), "{out}");
     assert!(sb.ok(&["projects"]).contains("no projects"));
@@ -83,7 +83,7 @@ fn a_project_moves_to_another_space_and_the_move_is_undone() {
     // Undone from the space it left: back there, gone from Team.
     let out = sb.ok(&["undo", &change]);
     assert!(out.contains("Undid the move of 2 nodes"), "{out}");
-    assert!(sb.ok(&["projects"]).contains("acme  (1 notes)"));
+    assert!(sb.ok(&["projects"]).contains("acme  (1 note)"));
     assert!(
         sb.ok(&["projects", "--space", "Team"])
             .contains("no projects")
@@ -104,7 +104,7 @@ fn a_project_is_reparented_with_unlink_and_link() {
     sb.ok(&["link", "acme", "org", "--kind", "part-of"]);
     let out = sb.ok(&["projects"]);
     assert!(out.contains("org  (0 notes)"), "{out}");
-    assert!(out.contains("\n  acme  (1 notes)"), "{out}");
+    assert!(out.contains("\n  acme  (1 note)"), "{out}");
 
     let out = sb.ok(&["unlink", "acme", "org", "--kind", "part-of"]);
     assert_eq!(
@@ -114,7 +114,7 @@ fn a_project_is_reparented_with_unlink_and_link() {
     let out = sb.ok(&["unlink", "acme", "org", "--kind", "part-of"]);
     assert!(out.contains("There is no part-of link"), "{out}");
     let out = sb.ok(&["projects"]);
-    assert!(out.starts_with("acme  (1 notes)"), "{out}");
+    assert!(out.starts_with("acme  (1 note)"), "{out}");
     let err = sb.fails(&["unlink", "Plan", "Brand", "--kind", "mentions"]);
     assert!(err.contains("mentions"), "{err}");
 }

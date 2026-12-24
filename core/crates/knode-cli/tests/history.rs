@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use common::Sandbox;
-use knode_format::{NewNode, NodeUpdate, Provenance, Space};
+use knode_format::{GraphViewSpec, NewNode, NodeUpdate, Provenance, Space};
 use serde_json::Value;
 
 /// The number after `word` in `text`, such as the change in "change 12".
@@ -349,4 +349,28 @@ fn delete_asks_first_and_undo_brings_the_note_back() {
     let space = Space::open(sb.space("work")).unwrap();
     assert!(space.get_node(&other).unwrap().is_none());
     assert!(space.get_node(&goal).unwrap().is_some());
+}
+
+#[test]
+fn history_names_the_views_it_changed() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "work"]);
+    let by = Provenance::person("Ada");
+    let mut space = Space::open(sb.space("work")).unwrap();
+    let mut add = |name: &str| {
+        let spec = GraphViewSpec {
+            id: None,
+            name: name.into(),
+            filter: None,
+        };
+        space.set_graph_view(&spec, &by).unwrap().id
+    };
+    add("Decisions");
+    let gone = add("Ideas");
+    space.remove_view(&gone, &by).unwrap();
+    let out = sb.ok(&["history"]);
+    let set = line_with(&out, "\"Decisions\"");
+    assert!(set.contains("view.set"), "{out}");
+    let removed = line_with(&out, "view.remove");
+    assert!(removed.contains(&format!("{gone} (deleted)")), "{out}");
 }

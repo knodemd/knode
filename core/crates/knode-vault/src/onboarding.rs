@@ -784,8 +784,8 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
             let shown: Vec<_> = unchecked.iter().take(3).copied().collect();
             let more = unchecked.len() - shown.len();
             let message = format!(
-                "Unchecked {} documents tracked by git in the repositories inside this folder ({}{}): they live with their code, where agents read them, and a copy here would not follow their changes. Check any you want to bring anyway.",
-                unchecked.len(),
+                "Unchecked {} tracked by git in the repositories inside this folder ({}{}): what lives with its code is read there by agents, and a copy here would not follow its changes. Check any you want to bring anyway.",
+                plural(unchecked.len(), "document"),
                 shown.join(", "),
                 if more > 0 {
                     format!(" and {more} more")
@@ -827,8 +827,8 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
             let shown: Vec<_> = missing.iter().take(5).map(String::as_str).collect();
             let more = missing.len() - shown.len();
             let message = format!(
-                "{} attachment references were not found in the source, or match several files, and stay as written: {}{}.",
-                missing.len(),
+                "{} not found in the source, or matching several files, left as written: {}{}.",
+                plural(missing.len(), "attachment reference"),
                 shown.join("; "),
                 if more > 0 {
                     format!(" and {more} more")
@@ -1278,8 +1278,8 @@ fn fill(
     let attachment_links = attach_source_references(space, input, plan, &mut import, before, by)?;
     if !import.skipped.is_empty() {
         return Err(invalid(format!(
-            "Import could not preserve {} items. Nothing was published. Review source warnings and excluded documents.",
-            import.skipped.len()
+            "Import could not preserve {}. Nothing was published. Review source warnings and excluded documents.",
+            plural(import.skipped.len(), "item")
         )));
     }
     let nodes: Vec<_> = space
@@ -1375,8 +1375,8 @@ fn fill(
             body.push_str("A folder of projects. ");
         } else {
             body.push_str(&format!(
-                "Index of the {} notes imported from {}. ",
-                mine.len(),
+                "Index of the {} imported from {}. ",
+                plural(mine.len(), "note"),
                 folders
                     .iter()
                     .map(|f| if *f == "shared" || *f == "project" {
@@ -1655,6 +1655,14 @@ pub fn archive(path: &Path) -> Result<PathBuf> {
     }
     fs::rename(&path, &target).map_err(io_error(&path))?;
     Ok(target)
+}
+
+fn plural(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
 }
 
 #[cfg(test)]
