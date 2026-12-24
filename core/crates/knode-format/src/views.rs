@@ -761,6 +761,28 @@ pub(crate) fn set_aside(conn: &Connection, id: &str, copy: &str) -> Result<()> {
             "UPDATE positions SET node_id = ?3 WHERE view_id = ?2 AND node_id = ?1",
             [id, &new, copy],
         )?;
+        // Its groups are its own too: the same ones may come back on the canvas of a copy that was
+        // restored on another device.
+        let groups: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT id FROM view_groups WHERE view_id = ?1")?;
+            let rows = stmt.query_map([&new], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for group in groups {
+            let own = crate::space::new_id().to_string();
+            conn.execute(
+                "INSERT INTO view_groups (id, view_id, label, x, y, width, height, display,
+                                          updated_at, updated_by)
+                 SELECT ?2, view_id, label, x, y, width, height, display, updated_at, updated_by
+                 FROM view_groups WHERE id = ?1",
+                [&group, &own],
+            )?;
+            conn.execute(
+                "UPDATE positions SET group_id = ?2 WHERE group_id = ?1",
+                [&group, &own],
+            )?;
+            conn.execute("DELETE FROM view_groups WHERE id = ?1", [&group])?;
+        }
         conn.execute("DELETE FROM views WHERE id = ?1", [&view])?;
     }
     conn.execute("DELETE FROM positions WHERE node_id = ?1", [id])?;
