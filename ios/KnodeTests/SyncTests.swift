@@ -109,6 +109,7 @@ struct SyncTests {
         _ = try await app.sync.setUpServer("a.example.com", name: "", typed: newRecoveryPhrase())
         _ = try await app.sync.bring(#require(app.sync.offers.first))
         #expect(!app.sync.canWrite(in: garden.id))
+        #expect(app.library.settings.readOnlySpaces == [garden.id])
         app.library.settings.welcomed = false
         await app.welcome(person: "Ada")
         #expect(app.space.id == garden.id)

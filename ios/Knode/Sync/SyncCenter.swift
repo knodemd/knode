@@ -596,6 +596,7 @@ final class SyncCenter {
         failures[space] = nil
         book.spaces[space] = .init(carrier: carrier)
         book.spaces[space]?.role = role
+        noteReadOnly()
     }
 
     /// Stops syncing a space here. Its notes stay, here and there.
