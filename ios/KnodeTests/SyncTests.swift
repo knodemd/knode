@@ -444,6 +444,23 @@ struct ICloudSyncTests {
         return app
     }
 
+    @Test func theWelcomeOpensTheSpaceBroughtFromAnotherDevice() async throws {
+        let one = try TestLibrary(), two = try TestLibrary()
+        let (cloud, shared) = (MemoryCloud(), MemorySecrets())
+        let phone = try await device(one, cloud, shared: shared)
+        try await phone.sync.setUpICloud()
+        try await phone.sync.turnOn(phone.space.id, through: #require(phone.sync.iCloud))
+        await phone.sync.syncAll()
+
+        let pad = try await device(two, cloud, shared: shared)
+        try await pad.sync.setUpICloud()
+        await pad.sync.becomeActive()
+        _ = try await pad.sync.bring(#require(pad.sync.offers.first))
+        await pad.welcome(person: "Ada")
+        #expect(pad.space.id == phone.space.id)
+        #expect(pad.sheet == nil)
+    }
+
     @Test func theNextDeviceTypesNothingAndBothWrite() async throws {
         let one = try TestLibrary(), two = try TestLibrary()
         let (cloud, shared) = (MemoryCloud(), MemorySecrets())

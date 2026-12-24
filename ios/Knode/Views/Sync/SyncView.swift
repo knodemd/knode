@@ -60,7 +60,7 @@ struct SyncScreen: View {
                     NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
                 } header: { Text("iCloud") }
             }
-            offers
+            OffersSection(isLooking: isLooking, problem: $problem)
             Section {
                 ForEach(model.spaces) { space in
                     NavigationLink { SpaceSyncScreen(space: space) } label: { SpaceSyncRow(space: space) }
@@ -102,24 +102,6 @@ struct SyncScreen: View {
         } footer: { Group { Text("You have not kept it yet. Without it, nobody can open your notes if you lose your devices.") }.kMeta() }
     }
 
-    @ViewBuilder private var offers: some View {
-        if isLooking || !sync.offers.isEmpty || problem != nil {
-            Section {
-                if isLooking {
-                    HStack(spacing: 12) { ProgressView(); Text("Looking for the spaces of your other devices…").foregroundStyle(Color.kMuted) }
-                }
-                ForEach(sync.offers) { offer in OfferRow(offer: offer, problem: $problem) }
-                ProblemRow(problem: problem)
-            } header: { Text("On your other devices") } footer: {
-                Group {
-                if sync.offers.contains(where: \.space.waiting), let code = sync.myCode {
-                    Text("You come in when a device of an owner or an admin is on. If they ask for your code, it is \(code).")
-                }
-                }.kMeta()
-            }
-        }
-    }
-
     private var ways: some View {
         Section {
             if let carrier = sync.iCloud {
@@ -141,6 +123,32 @@ struct SyncScreen: View {
             Text("iCloud is for your own devices. A Knode server is a computer that you or someone you trust runs, and it is the way to share a space with other people.")
                 }.kMeta()
             }
+    }
+}
+
+/// The spaces of the person's other devices and of other people, to bring here.
+struct OffersSection: View {
+    @Environment(AppModel.self) private var model
+    var isLooking: Bool
+    @Binding var problem: SyncProblem?
+
+    var body: some View {
+        let sync = model.sync
+        if isLooking || !sync.offers.isEmpty || problem != nil {
+            Section {
+                if isLooking {
+                    HStack(spacing: 12) { ProgressView(); Text("Looking for the spaces of your other devices…").foregroundStyle(Color.kMuted) }
+                }
+                ForEach(sync.offers) { offer in OfferRow(offer: offer, problem: $problem) }
+                ProblemRow(problem: problem)
+            } header: { Text("On your other devices") } footer: {
+                Group {
+                if sync.offers.contains(where: \.space.waiting), let code = sync.myCode {
+                    Text("You come in when a device of an owner or an admin is on. If they ask for your code, it is \(code).")
+                }
+                }.kMeta()
+            }
+        }
     }
 }
 

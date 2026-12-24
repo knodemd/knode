@@ -150,6 +150,31 @@ struct ShotTests {
         try await shoot("38-other-icloud", app, NavigationStack { CarrierScreen(carrier: app.sync.iCloud!) })
     }
 
+    /// The first run and Recently Deleted: `-only-testing:KnodeTests/ShotTests/firstRun`.
+    @Test func firstRun() async throws {
+        let test = try TestLibrary()
+        var services = SyncServices.fake(FakeSync())
+        let bare = try await AppModel.start(library: test.library, services: services)
+        try await shoot("40-welcome", bare, WelcomeView())
+        try await shoot("41-welcome-choice", bare, WelcomeView(path: [.choice]))
+        try await shoot("42-welcome-new", bare, WelcomeView(path: [.choice, .new]))
+        try await shoot("43-welcome-server", bare, WelcomeView(path: [.choice, .mine]))
+        try await shoot("44-welcome-invited", bare, WelcomeView(path: [.choice, .invited]))
+        try await shoot("45-welcome-choice-large-text", bare, size: .accessibility2, WelcomeView(path: [.choice]))
+        services.sharedPhrase = MemorySecrets()
+        let other = try TestLibrary()
+        let app = try await AppModel.start(library: other.library, services: services)
+        try await shoot("46-welcome-icloud", app, WelcomeView(path: [.choice, .mine]))
+        let node = try await app.store.create(title: "Plums", body: "Ripe in September.\n\nMake jam.")
+        _ = try await app.store.delete(node.id)
+        app.section = .deleted
+        try await shoot("47-recently-deleted", app, NavigationStack { NoteListView() })
+        var note = try #require(try await app.store.deleted().first)
+        try await shoot("48-deleted-note", app, DeletedNoteView(note: note))
+        note.until = note.deletedAt + 30 * 86_400_000
+        try await shoot("49-erased-elsewhere", app, List { DeletedRow(note: note) }.listStyle(.plain))
+    }
+
     /// Search by meaning: `-only-testing:KnodeTests/ShotTests/searchByMeaning`.
     @Test func searchByMeaning() async throws {
         let test = try TestLibrary()

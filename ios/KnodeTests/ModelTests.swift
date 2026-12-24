@@ -18,9 +18,26 @@ struct ModelTests {
         #expect(app.spaces.count == 1)
         #expect(try await app.store.recent().isEmpty)
         #expect(app.sync.status(of: app.space.id) == .localOnly)
-        await app.welcome(person: " Grace ")
+        await app.welcome(person: " Grace ", space: "Ideas")
+        #expect(app.space.name == "Ideas")
+        #expect(app.spaces.count == 1)
+        #expect(app.library.settings.welcomed)
         #expect(app.sheet == nil)
         #expect(app.store.author.actor == "Grace")
+    }
+
+    @Test func recentlyDeletedShowsTheTextAndBringsItBack() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let node = try await app.store.create(title: "Plums", body: "ripe")
+        _ = try await app.store.delete(node.id)
+        let gone = try #require(try await app.store.deleted().first)
+        #expect(gone.until == nil && gone.mayErase)
+        #expect(try await app.store.history(of: gone.id).first { $0.seq == gone.version }?.body == "ripe")
+        await app.bringBack(gone)
+        #expect(app.error == nil)
+        #expect(try await app.store.deleted().isEmpty)
+        #expect(try await app.store.recent().map(\.node.title) == ["Plums"])
     }
 
     @Test func aDraftIsWrittenOnlyWhenItSaysSomething() async throws {

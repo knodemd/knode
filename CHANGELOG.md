@@ -25,6 +25,12 @@ belongs to, newest first.
 - **A copy is never taken for the original**: a space put back from a backup, a package copied to
   another computer, or a folder that is still downloading neither brings old text back nor loses new
   one. `knode sync status` says up to date only when everything the other devices made is here.
+- **Recently Deleted on the Mac and in the command**: Space > Recently Deleted lists the notes you
+  deleted, with their text, and brings one back or erases it for good. `knode deleted` lists them
+  and `knode restore <note>` brings one back. When someone erases for good a note you had changed on
+  this device, Knode tells you and your copy is there for 30 days.
+- **A first run on the iPhone for people new to Knode**: start a space with the name you want, bring
+  the one of your Mac, or open an invitation.
 - **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the
   Mac, or the sync of a space on the iPhone. It opens in a browser without an account and shows a copy of the
   notes of that moment, never files. It says how many notes go before it is made, and conversations,

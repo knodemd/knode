@@ -102,12 +102,15 @@ final class AppModel {
         return model
     }
 
-    /// The person read the welcome: the app writes under their name from now on.
-    func welcome(person: String) async {
+    /// The person is done with the welcome: the app writes under their name from now on, in the
+    /// space they named or in the one they brought.
+    func welcome(person: String, space name: String? = nil) async {
         setPerson(person)
+        if let name { await rename(space, to: name) }
+        reloadSpaces()
+        if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) { await open(brought) }
         library.settings.welcomed = true
-        // Another device of theirs syncs through iCloud: its spaces are offered at once.
-        sheet = sync.canJoinICloud ? .sync : nil
+        sheet = nil
     }
 
     func setPerson(_ name: String) {
@@ -271,7 +274,7 @@ final class AppModel {
 
     func bringBack(_ note: DeletedNote) async {
         do {
-            try await store.undo(note.change)
+            _ = try await store.restore(note.id, to: note.version)
             changed()
             toast = Toast(message: "“\(note.title)” is back")
         } catch { show(error) }

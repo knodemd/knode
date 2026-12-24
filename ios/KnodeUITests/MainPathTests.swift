@@ -71,7 +71,11 @@ final class MainPathTests: XCTestCase {
 
     @MainActor func testTheFirstLaunchWelcomes() {
         let app = launch()
-        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["continue"].waitForExistence(timeout: 10))
+        app.buttons["continue"].tap()
+        XCTAssertTrue(app.buttons["new-space"].waitForExistence(timeout: 5))
+        app.buttons["new-space"].tap()
+        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 5))
         app.buttons["start"].tap()
         XCTAssertTrue(app.staticTexts["Your memory starts here"].waitForExistence(timeout: 5))
     }

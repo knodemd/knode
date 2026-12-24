@@ -59,7 +59,7 @@ struct ServerSetupView: View {
     @State private var name = ""
     @State private var code = ""
     @State private var phrase = ""
-    @State private var isBack = false
+    @State var isBack = false
     @State private var problem: SyncProblem?
     @State private var showsPhrase = false
 

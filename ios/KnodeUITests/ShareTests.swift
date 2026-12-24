@@ -9,7 +9,12 @@ final class ShareTests: XCTestCase {
         let knode = XCUIApplication()
         knode.launchArguments = ["-AppleLanguages", "(en)"]
         knode.launch()
-        if knode.buttons["start"].waitForExistence(timeout: 5) { knode.buttons["start"].tap() }
+        if knode.buttons["continue"].waitForExistence(timeout: 5) {
+            for step in ["continue", "new-space", "start"] {
+                _ = knode.buttons[step].waitForExistence(timeout: 5)
+                knode.buttons[step].tap()
+            }
+        }
         knode.terminate()
 
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
