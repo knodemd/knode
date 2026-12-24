@@ -1236,7 +1236,7 @@ struct SetupGuideArgs {
 fn setup_guide<B: Backend + ?Sized>(backend: &B, args: SetupGuideArgs) -> ToolOutput {
     let source = non_empty(args.source)
         .map(|s| crate::backend::resolve_folder(&s).unwrap_or_else(|| s.into()));
-    let mut guide = knode_vault::onboarding::agent_guide(source.as_deref());
+    let mut guide = knode_vault::onboarding::agent_guide(source.as_slice());
     if let Some(space) = backend.space_path() {
         guide = guide.replacen(
             "\nSource folder:",

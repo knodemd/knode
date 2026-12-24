@@ -296,6 +296,16 @@ pub mod methods {
     pub const STORAGE_CHECK: &str = "storage.check";
     /// Changes the limits of a space.
     pub const STORAGE_CONFIGURE: &str = "storage.configure";
+    /// The photos, videos and audio of a space, or those a source added, and what can be done.
+    pub const STORAGE_FILES: &str = "storage.files";
+    /// Keeps a smaller copy of a media file, or only its text.
+    pub const STORAGE_KEEP: &str = "storage.keep";
+    /// Puts back a file that was not kept, while it is still in the space.
+    pub const STORAGE_RESTORE: &str = "storage.restore";
+    /// The files that can still be put back.
+    pub const STORAGE_DISCARDED: &str = "storage.discarded";
+    /// Frees at once every file that was discarded or removed.
+    pub const STORAGE_FREE: &str = "storage.free";
 
     // Sources: importers and connectors, people only.
 

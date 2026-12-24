@@ -75,6 +75,7 @@ enum RecordingSummariesSetting {
 struct RecordingEngine: Hashable, Sendable {
     static let actor = "recordings"
     static let speech = RecordingEngine(name: "Apple SpeechAnalyzer", id: "apple-speech")
+    static let whisper = RecordingEngine(name: "Whisper", id: "whisper")
     static let minutes = RecordingEngine(name: "Apple Foundation Models", id: "apple-foundation-models")
 
     /// The name written into the transcript, such as `Apple SpeechAnalyzer`.

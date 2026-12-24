@@ -675,6 +675,26 @@ final class AppModel {
         exampleSpaceIDs.contains(space) ? exampleStore : store
     }
 
+    /// The audio of a note: its own when it is a recording, that of the recording it was made from
+    /// when it is a transcript.
+    func recordingAudio(of node: Node.ID, kind: String, in space: Space.ID) async -> PlayableAudio? {
+        guard let backend = store(for: space) as? any RecordingsBackend else { return nil }
+        var recording = node
+        if kind == PlayableAudio.transcriptKind {
+            let links = (try? await mapStore(for: space)?.links(of: node, in: space)) ?? []
+            guard let source = links.first(where: { $0.outgoing && $0.kind == "derived-from" })?.to else { return nil }
+            recording = source
+        } else if StoredRecording.Kind(rawValue: kind) == nil {
+            return nil
+        }
+        guard let stored = try? await backend.recording(recording, in: space) else { return nil }
+        var tracks: [(name: String, url: URL)] = []
+        for track in stored.tracks {
+            if let url = try? await backend.attachmentURL(named: track.name, of: recording, in: space) { tracks.append((track.name, url)) }
+        }
+        return tracks.isEmpty ? nil : PlayableAudio(tracks: tracks)
+    }
+
     // MARK: Nodes
 
     /// Reloads the list: every node, or the results for the current search.
@@ -769,10 +789,16 @@ final class AppModel {
     /// Opens the note a `[[Title]]` link points to, if there is one.
     func openLinkedNode(titled title: String) async {
         guard let space = selectedSpaceID else { return }
+        // `[[Transcript#00:12:03]]` opens the transcript at that moment of the audio.
+        let (title, moment) = Moment.split(title)
+        func open(_ id: Node.ID) async {
+            requestedMoment = moment.map { RequestedMoment(node: id, milliseconds: $0) }
+            await openNode(id)
+        }
         do {
             let all = try await store(for: space).listNodes(in: space)
             if let exact = all.first(where: { $0.id == title }) {
-                await openNode(exact.id)
+                await open(exact.id)
                 return
             }
             if let url = selectedSpace?.url, let from = editor?.nodeID,
@@ -781,14 +807,14 @@ final class AppModel {
                 let command = KnodeCommand(executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/knode"))
                 let text = try await command.run(["onboard", "resolve-link", "--target", url.path(percentEncoded: false), "--from", from, "--reference", title])
                 if let id = try JSONDecoder().decode(Resolved.self, from: Data(text.utf8)).node_id {
-                    await openNode(id)
+                    await open(id)
                     return
                 }
             }
             // A project goes first, as the space resolves links.
             let named = all.filter { $0.title.caseInsensitiveCompare(title) == .orderedSame }
             if let match = named.first(where: { $0.kind == NodeKind.project }) ?? named.first {
-                await openNode(match.id)
+                await open(match.id)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -993,6 +1019,14 @@ final class AppModel {
         isShowingLinks.toggle()
     }
 
+    struct RequestedMoment: Equatable {
+        var node: Node.ID
+        var milliseconds: Int
+    }
+
+    /// The moment of its audio a link asked a note for, until its player takes it.
+    var requestedMoment: RequestedMoment?
+
     // MARK: Attachments
 
     private func makeAttachments() {
@@ -1167,7 +1201,7 @@ final class AppModel {
             let space = try await openedSpace(at: url)
             let store = store(for: space.id)
             guard let storage = store as? any SpaceStorage else { return nil }
-            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore) { [weak self] node in
+            return SpaceStorageModel(space: space.id, storage: storage, attachments: store as? any AttachmentStore, media: store as? any SpaceMediaStore) { [weak self] node in
                 await self?.selectSpace(at: url)
                 await self?.openNode(node)
             }

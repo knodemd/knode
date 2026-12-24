@@ -45,6 +45,9 @@ final class RecordingsProcessor {
 
     private(set) var current: Job?
     private(set) var failures: [Failure] = []
+    /// Whether the person paused the work. The recording being worked on is left to do and starts
+    /// again on `resume()`; nothing is lost if the app quits.
+    private(set) var isPaused = false
 
     @ObservationIgnored private let store: any RecordingsBackend
     @ObservationIgnored private let transcriber: any Transcriber
@@ -61,12 +64,19 @@ final class RecordingsProcessor {
     @ObservationIgnored private var observers: [Node.ID: @MainActor (Job) -> Void] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var job: Task<Outcome, Never>?
+    /// Whether a pause cancelled `job`: its work is left to do, also when the person resumed before
+    /// it stopped.
+    @ObservationIgnored private var jobIsPaused = false
     @ObservationIgnored private var changesTask: Task<Void, Never>?
     @ObservationIgnored private var rescanTask: Task<Void, Never>?
     /// How often every space is looked at again, so minutes Apple's model could not write yet
     /// (still downloading, Apple Intelligence off) are written once it can.
     @ObservationIgnored private let rescanInterval: Duration
     @ObservationIgnored private var stopped = false
+    /// The language the person chose for a recording, until it is transcribed.
+    @ObservationIgnored private var languages: [Node.ID: Locale] = [:]
+    /// The recording handed over whose work a pause stopped: whoever waits for it goes on waiting.
+    @ObservationIgnored private var interrupted: [(recording: Node.ID, space: Space.ID)] = []
 
     init(
         store: any RecordingsBackend,
@@ -153,9 +163,12 @@ final class RecordingsProcessor {
     /// so the person can retry it.
     func cancel(_ recording: Node.ID) {
         if current?.recording == recording {
+            jobIsPaused = false
             job?.cancel()
-        } else if let index = handedOver.firstIndex(where: { $0.recording == recording }) {
-            let space = handedOver.remove(at: index).space
+        } else if let waiting = (interrupted + handedOver).first(where: { $0.recording == recording }) {
+            let space = waiting.space
+            interrupted.removeAll { $0.recording == recording }
+            handedOver.removeAll { $0.recording == recording }
             Task {
                 _ = try? await store.failRecording(recording, stage: .transcript, failure: .failed, error: Self.cancelled, by: .speech, in: space)
                 finish(recording, .failed(Self.cancelled))
@@ -172,10 +185,30 @@ final class RecordingsProcessor {
 
     /// Transcribes a recording again from the start, as the person: the language spoken is listened
     /// for again and minutes already written are made again from the new transcript.
-    func transcribeAgain(_ recording: Node.ID, in space: Space.ID) async throws {
+    func transcribeAgain(_ recording: Node.ID, in space: Space.ID, language: Locale? = nil) async throws {
+        languages[recording] = language
         _ = try await store.retryRecording(recording, stage: .transcript, in: space)
         failures.removeAll { $0.id == recording }
         if let url = known[space] { schedule(url) } else { scanAll() }
+    }
+
+    /// Stops the work until `resume()`. What is under way is left pending in its space.
+    func pause() {
+        guard !isPaused else { return }
+        isPaused = true
+        guard let job else { return }
+        jobIsPaused = true
+        job.cancel()
+    }
+
+    /// Goes on with everything left to do.
+    func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        handedOver = interrupted + handedOver
+        interrupted = []
+        scanAll()
+        wake()
     }
 
     static let cancelled = "Cancelled"
@@ -211,13 +244,13 @@ final class RecordingsProcessor {
     }
 
     private func wake() {
-        guard worker == nil, !stopped else { return }
+        guard worker == nil, !stopped, !isPaused else { return }
         worker = Task { await self.work() }
     }
 
     private func work() async {
         defer { worker = nil }
-        while !stopped {
+        while !stopped, !isPaused {
             if !handedOver.isEmpty {
                 let next = handedOver.removeFirst()
                 await run(next.recording, in: next.space)
@@ -229,12 +262,13 @@ final class RecordingsProcessor {
             known[space.id] = url
             await refreshFailures(in: space.id, at: url)
             guard let pending = try? await store.pendingRecordings(in: space.id) else { continue }
-            for recording in pending where !stopped {
+            for recording in pending where !stopped && !isPaused {
                 // A recording handed over meanwhile goes first.
-                while !handedOver.isEmpty, !stopped {
+                while !handedOver.isEmpty, !stopped, !isPaused {
                     let next = handedOver.removeFirst()
                     await run(next.recording, in: next.space)
                 }
+                guard !isPaused else { break }
                 await run(recording.id, in: space.id)
             }
         }
@@ -262,10 +296,17 @@ final class RecordingsProcessor {
 
     private func run(_ recording: Node.ID, in space: Space.ID) async {
         let task = Task { await self.handle(recording, in: space) }
+        jobIsPaused = false
         job = task
         let outcome = await task.value
+        let wasPaused = jobIsPaused
         job = nil
+        jobIsPaused = false
         current = nil
+        if wasPaused, !stopped, case .deferred = outcome {
+            if isPaused { interrupted.append((recording, space)) } else { handedOver.insert((recording, space), at: 0) }
+            return
+        }
         finish(recording, outcome)
     }
 
@@ -304,13 +345,14 @@ final class RecordingsProcessor {
             } catch let failure as StoreFailure {
                 return .deferred(failure.error.localizedDescription)
             } catch {
-                if stopped { return .deferred(Self.cancelled) }
+                if stopped || (jobIsPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
                 let message = error is CancellationError ? Self.cancelled : error.localizedDescription
                 await fail(recording, in: space, stage: .transcript, failure: .failed, message: message, engine: .speech)
                 return .failed(message)
             }
             do {
-                recording = try await store.setTranscript(transcript!, by: .speech, of: id, in: space)
+                recording = try await store.setTranscript(transcript!, by: transcript!.engine, of: id, in: space)
+                languages[id] = nil
             } catch {
                 return .deferred(error.localizedDescription)
             }
@@ -347,7 +389,7 @@ final class RecordingsProcessor {
             }
             try Task.checkCancellation()
         } catch {
-            if stopped { return .deferred(Self.cancelled) }
+            if stopped || (jobIsPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
             if error is CancellationError {
                 await fail(recording, in: space, stage: .summary, failure: .failed, message: Self.cancelled, engine: .minutes)
                 return .done(note: "Minutes were cancelled. The transcript is kept.")
@@ -386,7 +428,7 @@ final class RecordingsProcessor {
             tracks.append(RecordedTrack(role: track.role, url: link))
         }
         let id = recording.id
-        return try await transcriber.transcribe(tracks, locale: recording.language.map(Locale.init(identifier:))) { value in
+        return try await transcriber.transcribe(tracks, locale: languages[id] ?? recording.language.map(Locale.init(identifier:))) { value in
             Task { @MainActor in self.report(progress: value, of: id, step: .transcribing) }
         }
     }

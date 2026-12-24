@@ -59,6 +59,9 @@ const LIVE_TICK: std::time::Duration = std::time::Duration::from_secs(1);
 /// How often the service checks that its socket is still there. A service whose socket was
 /// removed cannot be reached, so it stops.
 const SOCKET_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+/// How often the service counts the days of the files people discarded in the open spaces, and
+/// frees those whose days are over ([`Space::free_expired`]).
+const FREE_TICK: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Where the service keeps its socket and lock, and whether it captures conversations.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -326,6 +329,9 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     let mut live = tokio::time::interval(LIVE_TICK);
     live.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut flushing: Option<tokio::task::JoinHandle<()>> = None;
+    let mut free = tokio::time::interval(FREE_TICK);
+    free.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut freeing: Option<tokio::task::JoinHandle<()>> = None;
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
@@ -335,6 +341,12 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
                 if flushing.as_ref().is_none_or(|f| f.is_finished()) {
                     let state = state.clone();
                     flushing = Some(tokio::task::spawn_blocking(move || state.flush_live(false)));
+                }
+            }
+            _ = free.tick() => {
+                if freeing.as_ref().is_none_or(|f| f.is_finished()) {
+                    let state = state.clone();
+                    freeing = Some(tokio::task::spawn_blocking(move || state.free_expired()));
                 }
             }
             _ = check.tick() => {
@@ -373,6 +385,9 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     }
     if let Some(flushing) = flushing {
         let _ = flushing.await;
+    }
+    if let Some(freeing) = freeing {
+        let _ = freeing.await;
     }
     // Writes already running finish in their blocking threads; wait for them before closing
     // the spaces and releasing the lock. Live Markdown folders are written one last time.
@@ -623,6 +638,24 @@ impl State {
                     // What was read before the failure is announced too.
                     let _ = self.notify_since(&space, mark);
                 }
+            }
+        }
+    }
+
+    /// Frees the discarded files whose days are over in every open space.
+    fn free_expired(&self) {
+        let spaces: Vec<_> = lock_ignoring_poison(&self.spaces)
+            .values()
+            .cloned()
+            .collect();
+        for space in spaces {
+            let mut space = lock_ignoring_poison(&space);
+            let system = Provenance::system();
+            if let Err(e) = space.free_expired(knode_format::Timestamp::now(), &system) {
+                eprintln!(
+                    "Knode Service: cannot free the discarded files of {}: {e}",
+                    space.path().display()
+                );
             }
         }
     }

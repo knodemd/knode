@@ -347,3 +347,45 @@ fn storage_summary_check_and_limits() {
             .is_err()
     );
 }
+
+#[test]
+fn a_photo_kept_as_text_can_be_put_back_until_it_is_freed() {
+    let f = Fixture::new();
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&[7u8; 400]);
+    let path = f.file("board.png", &png);
+    let made = f.call(
+        "photos.create",
+        json!({ "title": "", "path": path, "by": me() }),
+    );
+    let node = made["id"].as_str().unwrap();
+    let keep = json!({ "node": node, "name": "board.png", "keep": "text", "by": me() });
+
+    // Not read yet: there is no text to keep.
+    let files = f.call("storage.files", json!({}));
+    assert_eq!(files[0]["name"], "board.png");
+    assert_eq!(files[0]["has_text"], false);
+    assert!(f.try_call("storage.keep", keep.clone()).is_err());
+
+    f.call(
+        "photos.reading",
+        json!({ "id": node, "reading": { "engine": "Apple Vision", "text": "Ship on Friday", "labels": [] }, "by": me() }),
+    );
+    f.call("storage.keep", keep.clone());
+    assert_eq!(f.call("storage.files", json!({})), json!([]));
+    assert_eq!(
+        f.call("storage.discarded", json!({}))[0]["name"],
+        "board.png"
+    );
+    f.call(
+        "storage.restore",
+        json!({ "node": node, "name": "board.png", "by": me() }),
+    );
+    assert_eq!(f.call("storage.files", json!({}))[0]["size"], png.len());
+
+    f.call("storage.keep", keep);
+    f.call("storage.free", json!({ "by": me() }));
+    assert_eq!(f.call("storage.discarded", json!({})), json!([]));
+    assert_eq!(f.call("storage.summary", json!({}))["kinds"]["photos"], 0);
+    assert!(path.exists(), "the person's own file is never touched");
+}

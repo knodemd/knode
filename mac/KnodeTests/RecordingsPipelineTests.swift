@@ -180,6 +180,7 @@ final class RecordingTranscriber: Transcriber {
     struct State {
         var calls: [[RecordedTrack.Role]] = []
         var readable: [Bool] = []
+        var locales: [String?] = []
         var error: TranscriptionError?
     }
 
@@ -194,6 +195,7 @@ final class RecordingTranscriber: Transcriber {
     func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
         let error = state.withLock { state in
             state.calls.append(tracks.map(\.role))
+            state.locales.append(locale?.identifier(.bcp47))
             state.readable.append(contentsOf: tracks.map { FileManager.default.isReadableFile(atPath: $0.url.path(percentEncoded: false)) })
             return state.error
         }
@@ -298,6 +300,76 @@ struct RecordingsProcessorTests {
         #expect(await store.retried == [id])
         #expect(processor.failures.isEmpty)
         #expect(try await eventually { await store.recordings[id]?.summary == .done })
+        await processor.stop()
+    }
+
+    @Test func aPauseLeavesTheWorkToDoAndResumeFinishesIt() async throws {
+        let store = try FakeRecordingsBackend()
+        let id = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .microphone)])
+        let transcriber = RecordingTranscriber()
+        transcriber.during.withLock { $0 = { try? await Task.sleep(for: .seconds(60)) } }
+        let processor = processor(store, transcriber: transcriber)
+        // As a meeting just recorded: someone waits for its outcome through the pause.
+        let outcome = Task { await processor.process(id, in: store.space.id, spaceURL: store.spaceURL) { _ in } }
+        #expect(try await eventually { await processor.current?.progress == 0.5 })
+        processor.pause()
+        #expect(try await eventually { await processor.current == nil })
+        #expect(processor.isPaused)
+        #expect(await store.recordings[id]?.transcript == .pending, "Nothing is marked failed.")
+        #expect(await store.failed.isEmpty)
+        processor.scanAll()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transcriber.state.withLock { $0.calls.count } == 1, "It waits while paused.")
+
+        transcriber.during.withLock { $0 = nil }
+        processor.resume()
+        #expect(await outcome.value == .done(note: nil))
+        #expect(await store.recordings[id]?.summary == .done)
+        #expect(transcriber.state.withLock { $0.calls.count } == 2)
+        await processor.stop()
+    }
+
+    @Test func resumingBeforeTheWorkStoppedStartsItAgain() async throws {
+        let store = try FakeRecordingsBackend()
+        let id = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .microphone)])
+        let transcriber = RecordingTranscriber()
+        // Like Whisper, it goes on for a while after it is cancelled.
+        let release = AsyncStream<Void>.makeStream()
+        transcriber.during.withLock { $0 = { await Task { for await _ in release.stream { return } }.value } }
+        let processor = processor(store, transcriber: transcriber)
+        let outcome = Task { await processor.process(id, in: store.space.id, spaceURL: store.spaceURL) { _ in } }
+        #expect(try await eventually { await processor.current?.progress == 0.5 })
+        processor.pause()
+        processor.resume()
+        transcriber.during.withLock { $0 = nil }
+        release.continuation.yield()
+        #expect(await outcome.value == .done(note: nil))
+        #expect(await store.failed.isEmpty, "Nothing is marked cancelled.")
+        #expect(transcriber.state.withLock { $0.calls.count } == 2)
+
+        // Cancelling is still cancelling, also just after a pause.
+        let other = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .microphone)])
+        let again = AsyncStream<Void>.makeStream()
+        transcriber.during.withLock { $0 = { await Task { for await _ in again.stream { return } }.value } }
+        let cancelled = Task { await processor.process(other, in: store.space.id, spaceURL: store.spaceURL) { _ in } }
+        #expect(try await eventually { await processor.current?.recording == other && processor.current?.progress == 0.5 })
+        processor.pause()
+        processor.cancel(other)
+        again.continuation.yield()
+        #expect(await cancelled.value == .failed(RecordingsProcessor.cancelled))
+        await processor.stop()
+    }
+
+    @Test func aRecordingIsTranscribedAgainInTheLanguageChosen() async throws {
+        let store = try FakeRecordingsBackend()
+        let id = try await store.add(kind: .voiceMemo, tracks: [("Memo.m4a", .mixed)])
+        let transcriber = RecordingTranscriber()
+        let processor = processor(store, transcriber: transcriber)
+        processor.start()
+        #expect(try await eventually { await store.recordings[id]?.summary == .done })
+        try await processor.transcribeAgain(id, in: store.space.id, language: Locale(identifier: "eu"))
+        #expect(try await eventually { transcriber.state.withLock { $0.locales.count } == 2 })
+        #expect(transcriber.state.withLock { $0.locales } == [nil, "eu"])
         await processor.stop()
     }
 

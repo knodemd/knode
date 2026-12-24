@@ -37,6 +37,7 @@ struct NoteView: View {
     @AppStorage("editorLayout") private var layout: EditorLayout = .split
     @AppStorage("editorSplit") private var split = 0.5
     @State private var isDropTargeted = false
+    @State private var player = RecordingPlayer()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -77,6 +78,12 @@ struct NoteView: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             KDivider()
+            if player.isReady {
+                RecordingPlayerBar(player: player, copyLink: copyMoment)
+                KDivider()
+            } else if let error = player.errorMessage {
+                KErrorText(error).padding(.horizontal, 28).padding(.vertical, KSpace.x2)
+            }
             switch layout {
             case .edit: source
             case .preview: preview
@@ -84,6 +91,7 @@ struct NoteView: View {
                 KSplit(fraction: $split) { source } trailing: { preview }
             }
         }
+        .modifier(RecordingPlayback(player: player, editor: editor))
         // Files dropped on the note, outside the text, are attached and shown where it ends.
         .overlay {
             if isDropTargeted { DropHighlight() }
@@ -93,6 +101,12 @@ struct NoteView: View {
             Task { await model.attachFilesAtEnd(await DroppedItems.fileURLs(providers)) }
             return true
         }
+    }
+
+    /// A link to this moment of the audio, to paste in another note.
+    private func copyMoment(_ milliseconds: Int) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("[[\(editor.title)#\(Moment.text(milliseconds))]]", forType: .string)
     }
 
     private var header: some View {
@@ -286,6 +300,44 @@ private struct InspectorSlot: View {
     }
 }
 
+/// Opens the audio of the note shown, when it is a recording, and plays the moment asked for.
+private struct RecordingPlayback: ViewModifier {
+    let player: RecordingPlayer
+    let editor: NoteEditorModel
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.playMoment, play)
+            .task(id: editor.nodeID) { await load() }
+            .onChange(of: model.requestedMoment) { _, _ in goToRequested() }
+            .onDisappear { player.close() }
+    }
+
+    private var play: (@MainActor @Sendable (Int) -> Void)? {
+        guard player.isReady else { return nil }
+        return { [player] moment in player.play(from: moment) }
+    }
+
+    private func load() async {
+        player.close()
+        guard let audio = await model.recordingAudio(of: editor.nodeID, kind: editor.kind, in: editor.spaceID) else {
+            // Without audio there is no moment to go to, now or when the note is opened again.
+            if model.requestedMoment?.node == editor.nodeID { model.requestedMoment = nil }
+            return
+        }
+        await player.load(audio)
+        goToRequested()
+    }
+
+    /// A link to a moment, of this note or of the one it opened.
+    private func goToRequested() {
+        guard let moment = model.requestedMoment, moment.node == editor.nodeID, player.isReady else { return }
+        model.requestedMoment = nil
+        player.seek(to: moment.milliseconds)
+    }
+}
+
 /// Draws a Markdown body as it reads, in the prose of knode.md. `[[links]]` open the note they
 /// name.
 struct MarkdownPreview: View {
@@ -295,6 +347,7 @@ struct MarkdownPreview: View {
     @Environment(AppModel.self) private var model
     @Environment(\.kTheme) private var theme
     @Environment(\.openURL) private var openURL
+    @Environment(\.playMoment) private var playMoment
 
     static let bodySize: CGFloat = 15
 
@@ -307,6 +360,10 @@ struct MarkdownPreview: View {
         .textSelection(.enabled)
         .tint(theme.isDark ? theme.indigo : theme.fg)
         .environment(\.openURL, OpenURLAction { url in
+            if let moment = Moment.milliseconds(of: url) {
+                playMoment?(moment)
+                return .handled
+            }
             if let title = InlineMarkdown.linkedTitle(url) {
                 // `[[name]]` opens the note's attachment of that name, else the note so titled.
                 if model.openAttachment(named: title) { return .handled }
@@ -323,7 +380,8 @@ struct MarkdownPreview: View {
         case .heading(let level, let text):
             heading(level, text)
         case .paragraph(let text):
-            Text(prose(text))
+            // In a note with audio, the time each turn starts at plays it.
+            Text(prose(playMoment == nil ? text : Moment.linked(text)))
                 .lineSpacing(6)
                 .fixedSize(horizontal: false, vertical: true)
         case .quote(let text):

@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use knode_format::{Provenance, Space};
+use knode_ingest::storage;
 use knode_service::import::{self, ImportResult, ImportSource};
+use knode_service::protocol::methods;
 use knode_service::{ImportOutcome, ImportedNode};
 use knode_vault::mail::MailOptions;
 use knode_vault::migration::{DELETED_REASON, FileStatus, MigrationReport};
@@ -57,6 +59,8 @@ pub struct Request<'a> {
     pub report: Option<&'a Path>,
     /// `--include-deleted`: import again the notes of a Markdown folder deleted in Knode.
     pub include_deleted: bool,
+    /// Whether to import past the size limit of the space without asking.
+    pub yes: bool,
 }
 
 /// The mail options of `knode import`.
@@ -119,6 +123,13 @@ pub fn run(space: &Path, request: Request<'_>, by: &Provenance) -> Result<()> {
         (None, ImportSource::ClaudeCodeMemory) => Some(PathBuf::from(what.from())),
         _ => path,
     };
+    // Mail keeps only its text unless its files are asked for: its size says little then.
+    if !request.yes
+        && let Some(path) = &path
+        && (!what.is_mail() || request.mail.attachments)
+    {
+        check_size(space, path)?;
+    }
     // The token of this machine; without one, Knode Service reads its own.
     let token = if what.needs_readwise_token() {
         knode_service::readwise::token(request.home)?
@@ -181,6 +192,29 @@ pub fn run(space: &Path, request: Request<'_>, by: &Provenance) -> Result<()> {
     }
     if result.read() == 0 && !result.skipped.is_empty() {
         bail!("nothing could be imported");
+    }
+    Ok(())
+}
+
+/// Stops an import that would take the space past the size a person set for it.
+fn check_size(space: &Path, source: &Path) -> Result<()> {
+    let size = storage::size_of(source);
+    let check: storage::Check = match service::client() {
+        Some(client) => {
+            let params = serde_json::json!({ "space": space, "size": size });
+            serde_json::from_value(client.call(methods::STORAGE_CHECK, params)?)?
+        }
+        None => storage::check(&Space::open(space)?, size)?,
+    };
+    if check.warn {
+        bail!(
+            "this could add up to {} and take the space to {}, past its limit of {}. Nothing was \
+             imported. Run it again with --yes to import it anyway, or change the limit with \
+             `knode spaces storage <space> --warn-at <GB>`",
+            storage::human(size),
+            storage::human(check.after),
+            storage::human(check.warn_at)
+        );
     }
     Ok(())
 }
