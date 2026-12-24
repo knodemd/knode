@@ -572,6 +572,12 @@ impl<'a> Replica<'a> {
     /// Takes some of the notes the triggers left: the ones `filter` allows, at most `limit`.
     /// What they say about links is kept apart.
     fn take_dirty(&mut self, filter: &str, limit: usize) -> Result<Vec<(Entity, String)>> {
+        // The canvas of a copy that was set aside never travels, whatever changes in it.
+        self.tx.execute(
+            "DELETE FROM sync_dirty WHERE entity = 'view' AND id IN (
+                 SELECT v.id FROM views v JOIN sync_aside a ON a.node_id = v.node_id)",
+            [],
+        )?;
         let rows: Vec<(String, String)> = {
             let mut stmt = self.tx.prepare_cached(&format!(
                 "SELECT entity, id FROM sync_dirty WHERE {filter} LIMIT ?1"

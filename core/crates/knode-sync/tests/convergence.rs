@@ -564,8 +564,9 @@ fn devices_converge_whatever_happens() {
             let (from, to) = range.split_once("..").expect("from..to");
             (from.parse().unwrap()..to.parse().unwrap()).collect()
         }
-        // 710: a copy restored on one device while another keeps its own.
-        Err(_) => (1..25).chain([710]).collect(),
+        // 710: a copy restored on one device while another keeps its own. 1204: a canvas set aside
+        // that had a node erased later; it depends on the time, so not every run has it.
+        Err(_) => (1..25).chain([710, 1204]).collect(),
     };
     for seed in seeds {
         run(seed, 2 + (seed % 3) as usize, 60);
