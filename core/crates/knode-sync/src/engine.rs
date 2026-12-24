@@ -1807,8 +1807,14 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         let id = space.manifest().id.clone();
+        let mut keeps_all = false;
+        if transport.teams().is_some() {
+            let device = space.sync_device()?.unwrap_or_default();
+            let state = transport.state(&id, id_of(&device))?;
+            keeps_all = state.is_some_and(|state| state.restored_at.is_none());
+        }
         for snapshot in transport.snapshots(&id)? {
-            let Some((cursor, update)) = open_snapshot(&id, &snapshot, trust) else {
+            let Some((cursor, mut update)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
                     seq: 0,
@@ -1836,7 +1842,13 @@ impl Engine {
                 }
                 Ok(new)
             })?;
-            if let Some(before) = owed(space)? {
+            // A server keeps every update. So nobody has to believe that an editor's snapshot has
+            // them all: what is in it is merged, and the updates are read too.
+            let role = Role::Admin;
+            let believed = snapshot.account == self.person.account_id()
+                || trust.log.held(&snapshot.account, role, trust.at().n)
+                || !keeps_all;
+            if let Some(before) = owed(space)?.filter(|_| believed) {
                 let has = |(device, seq): (&String, &u64)| {
                     covers.iter().any(|(d, s)| d == device && s >= seq)
                 };
@@ -1845,6 +1857,9 @@ impl Engine {
                 owe(&mut owed, covers.iter().cloned());
                 let owed = json!(owed).to_string();
                 space.set_sync_value(SNAPSHOT_DUE, (!all).then_some(owed.as_str()))?;
+            }
+            if !believed {
+                update.covers.clear();
             }
             // In parts, each whole nodes. The last one says what it covers, so one that is not
             // applied to the end is applied again.
@@ -1865,6 +1880,10 @@ impl Engine {
                     seq: 0,
                     reason: "a snapshot has only part of a text".into(),
                 });
+                continue;
+            }
+            if !believed {
+                self.drain(space, trust, report)?;
                 continue;
             }
             let ids: Vec<_> = covers

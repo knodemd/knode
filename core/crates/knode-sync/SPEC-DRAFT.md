@@ -250,6 +250,11 @@ applies it, also when nothing later of that device is left. A new device starts 
 there are and goes on from their cursor. Only what is inside the signed bytes is believed. An editor makes no
 snapshot of a state with purges, which nobody would take from them: an owner or an admin does.
 
+A server keeps every update. So what a snapshot of an editor covers is not believed there, unless it is of the
+person's own account: its content is merged, and the updates are read as well. One that leaves something out hides it from nobody.
+A snapshot of an owner or an admin is believed, and so is any after the server was put back from a backup
+(4.1), when it may be the only place left with what was lost.
+
 A carrier may keep only the newest one, so a device merges the snapshot there is before it makes
 another: a new one never covers less. If the carrier does not take a snapshot, the updates go on and it
 is tried again after an hour.
@@ -383,6 +388,8 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
   each other, so those of one are gone when those of the other come, or if one leaves sync before
   it knows, the devices may stay different and miss what one of the two sent. Each still has its
   own. A copied package, a backup put back and a computer set up from another are always told apart.
+- A snapshot of an owner or an admin with a changed program can leave out content and say that it covers it. A
+  new device then lacks it and does not know. So can one of an editor after the server came back from a backup.
 - A member can send updates that wait for something that never comes. They stop no other update, but the
   devices say that something is waiting, and make no new snapshot meanwhile.
 - If two devices add the same space at the same moment to a folder that lags, one of the two

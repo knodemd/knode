@@ -720,9 +720,16 @@ fn an_editor_erases_nothing_with_a_snapshot() {
             rusqlite::params![note.to_string(), value, fake],
         )
         .unwrap();
+        conn.execute(
+            "INSERT INTO sync_fields (entity, id, field, value, clock, device)
+             SELECT 'link_kind', 'was-read', 'other', NULL, 9, id FROM sync_devices
+             WHERE device = ?1",
+            [&fake],
+        )
+        .unwrap();
         drop(conn);
-        send_snapshot(&mut laptop, &grace.person(), &id);
         for device in [&mut mac, &mut phone] {
+            send_snapshot(&mut laptop, &grace.person(), &id);
             let Device {
                 engine,
                 carrier,
@@ -730,8 +737,12 @@ fn an_editor_erases_nothing_with_a_snapshot() {
                 ..
             } = device;
             engine.compact(space.as_mut().unwrap(), carrier).unwrap();
-            let read = device.space().sync_applied().unwrap();
-            assert!(read.iter().any(|(d, _)| *d == fake), "it was not read");
+            let read = raw(device)
+                .prepare("SELECT 1 FROM sync_fields WHERE id = 'was-read'")
+                .unwrap()
+                .exists([])
+                .unwrap();
+            assert!(read, "it was not read");
             assert_eq!(device.body(&note).as_deref(), Some("EVERY WORD OF ADA"));
             assert!(device.space().sync_kept().unwrap().is_empty());
         }
@@ -1400,4 +1411,30 @@ fn a_change_is_of_the_account_that_signed_it() {
         let authors = phone.engine.authors(space, &[last.change_id.unwrap()]);
         assert_eq!(authors.unwrap()[0].1, garden.grace.account(), "{action}");
     }
+}
+
+/// A snapshot of an editor that leaves a note out hides it from nobody.
+#[test]
+fn a_note_left_out_of_a_snapshot_still_arrives() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "text");
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    let conn = raw(&mut laptop);
+    for sql in [
+        "DELETE FROM sync_fields WHERE id = ?1",
+        "DELETE FROM sync_members WHERE id = ?1",
+        "DELETE FROM sync_docs WHERE node_id = ?1",
+    ] {
+        conn.execute(sql, [note.to_string()]).unwrap();
+    }
+    drop(conn);
+    send_snapshot(&mut laptop, &garden.grace.person(), &garden.id);
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    fresh.sync();
+    assert_eq!(fresh.body(&note).as_deref(), Some("text"));
+    settle(&mut [&mut mac, &mut fresh]);
 }
