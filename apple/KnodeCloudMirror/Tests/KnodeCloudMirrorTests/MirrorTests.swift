@@ -392,6 +392,25 @@ private func pair(_ cloud: MemoryCloud) async throws -> (Device, Device) {
         #expect(await cloud.names == Set(all.keys))
     }
 
+    @Test func startingAgainAsksForTheBigFilesThatWereAway() async throws {
+        let cloud = MemoryCloud()
+        let (one, other) = try await pair(cloud)
+        let blob = "blobs/ab/abcdef"
+        one.write(blob, "a big file")
+        await settle(one, other)
+        #expect(one.read(blob + ".away") == "")
+        let mark = try Data(contentsOf: one.folder.appending(path: ".mirror"))
+        await cloud.erase()
+        await settle(one, other)
+        try await one.mirror.startAgain()
+        // Without them, and with another mark, the core writes the file again.
+        #expect(one.read(blob + ".away") == nil)
+        #expect(try Data(contentsOf: one.folder.appending(path: ".mirror")) != mark)
+        one.write(blob, "a big file")
+        await one.mirror.syncNow()
+        #expect(await cloud.bytes(one.path(blob)) == Data("a big file".utf8))
+    }
+
     @Test func pathsThatLeaveTheFolderAreNotTaken() async throws {
         let cloud = MemoryCloud()
         let (one, _) = try await pair(cloud)

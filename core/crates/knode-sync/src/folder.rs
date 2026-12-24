@@ -46,6 +46,9 @@ use crate::transport::{
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// The endings of the marks beside a file that is away: see the head of this module.
 const AWAY: &str = "away";
+/// Written by a program that mirrors the folder: another content when it starts again in a place that
+/// may be empty.
+const MIRROR: &str = ".mirror";
 const WANT: &str = "want";
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// How much is read at a time, unless a single update is bigger.
@@ -527,6 +530,11 @@ impl Transport for FolderTransport {
             *at = seq.max(*at);
         }
         write_cursor(&out)
+    }
+
+    fn files_in(&self) -> TransportResult<Option<String>> {
+        let mark = read(&self.root.join(MIRROR))?;
+        Ok(mark.map(|m| String::from_utf8_lossy(&m).into_owned()))
     }
 
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool> {

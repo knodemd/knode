@@ -574,6 +574,12 @@ public actor CloudMirror: RemoteStoreDelegate {
         journal = Journal()
         journal.account = account
         try journal.write(journalFile)
+        // Nothing says that the store of now has the big files the other one had. With another
+        // mark the core offers them again.
+        let root = folder.appending(path: "spaces")
+        for name in FileManager.default.subpaths(atPath: root.path) ?? [] where name.hasSuffix(".away") {
+            try FileManager.default.removeItem(at: root.appending(path: name))
+        }
         try write(Data(journal.id.utf8), to: mark)
     }
 

@@ -623,3 +623,21 @@ fn a_damaged_setup_keeps_the_account() {
     until("the round after", || one.state() == SyncState::UpToDate);
     assert_eq!(one.titles(), ["Harvest plan"]);
 }
+
+#[test]
+fn a_space_left_half_way_syncs_again() {
+    let (_dir, _, mut one, two, _) = two();
+    one.service.take().unwrap().stop().unwrap();
+    // It was starting again from the log of another device when the program was killed.
+    let mut space = knode_format::Space::open(one.space()).unwrap();
+    space.set_starts_sync_again(true).unwrap();
+    space.disable_sync().unwrap();
+    drop(space);
+    let (service, client) = serve(&one.home, &one.secrets);
+    (one.service, one.client) = (Some(service), client);
+    one.write("After that", "");
+    until("the note on the second device", || {
+        two.titles() == ["After that", "Harvest plan"]
+    });
+    until("up to date", || one.state() == SyncState::UpToDate);
+}

@@ -340,6 +340,12 @@ pub trait Transport: Send + Sync {
         None
     }
 
+    /// Names the place its files are in, for a carrier that may go on in an empty one: with another
+    /// name, every file is offered to it again.
+    fn files_in(&self) -> TransportResult<Option<String>> {
+        Ok(None)
+    }
+
     /// Whether it has a file.
     fn has_blob(&self, space: &str, id: &str) -> TransportResult<bool>;
 

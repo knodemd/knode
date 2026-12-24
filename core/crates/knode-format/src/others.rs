@@ -82,7 +82,20 @@ pub(crate) fn folder_capture(conn: &Connection, id: &str) -> Result<Option<Folde
     }))
 }
 
+/// Present from before sync stops in a space to start again at once, until it has.
+const AGAIN: &str = "sync.again";
+
 impl Space {
+    /// Whether sync stopped in the middle of starting again.
+    pub fn starts_sync_again(&self) -> Result<bool> {
+        Ok(get(&self.conn, AGAIN)?.is_some())
+    }
+
+    /// Notes that sync stops to start again, or that it has.
+    pub fn set_starts_sync_again(&mut self, again: bool) -> Result<()> {
+        set(&self.conn, AGAIN, again.then_some("1"))
+    }
+
     /// Whether the person of this device turned capture on for a space other people have, or
     /// `None` when nobody else has it.
     pub fn capture_among_others(&self) -> Result<Option<bool>> {

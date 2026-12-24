@@ -1180,6 +1180,8 @@ fn open_space(entry: &Entry) -> Result<Space, String> {
     }
     match space.sync_device() {
         Ok(Some(_)) => Ok(space),
+        // It stopped in the middle, and the engine goes on from there.
+        Ok(None) if space.starts_sync_again().unwrap_or(false) => Ok(space),
         Ok(None) => Err("sync is off inside the space: stop syncing it and add it again".into()),
         Err(e) => Err(e.to_string()),
     }

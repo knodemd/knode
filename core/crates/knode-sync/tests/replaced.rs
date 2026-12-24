@@ -370,3 +370,30 @@ fn a_file_that_is_away_is_asked_for() {
     assert!(!there.with_extension("want").exists());
     assert_eq!(phone.space.read_blob(&hash).unwrap().unwrap(), bytes);
 }
+
+#[test]
+fn a_mirror_that_starts_again_gets_the_files_that_were_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, _, plan) = two(dir.path());
+    let ada = Provenance::person("Ada");
+    mac.space
+        .attach(&plan, "map.txt", &b"North is up"[..], &ada)
+        .unwrap();
+    let mark = mac.here().ancestors().nth(2).unwrap().join(".mirror");
+    fs::write(&mark, "one").unwrap();
+    assert_eq!(mac.sync().blobs_sent, 1);
+    let blobs = mac.here().join("blobs");
+    let folder = fs::read_dir(&blobs).unwrap().next().unwrap().unwrap();
+    let file = fs::read_dir(folder.path()).unwrap().next().unwrap();
+    let file = file.unwrap().path();
+    fs::write(file.with_extension("away"), b"").unwrap();
+    fs::remove_file(&file).unwrap();
+    assert_eq!(mac.sync().blobs_sent, 0);
+
+    // What it mirrored to was erased.
+    fs::remove_file(file.with_extension("away")).unwrap();
+    fs::write(&mark, "two").unwrap();
+    assert_eq!(mac.sync().blobs_sent, 1);
+    assert!(file.is_file());
+    assert_eq!(mac.sync().blobs_sent, 0);
+}

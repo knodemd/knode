@@ -68,6 +68,8 @@ const RECHECK: &str = "recheck";
 /// When the carrier came back from a backup last, as far as this device knows.
 const RESTORED: &str = "restored";
 /// When this device last sent again what the carrier had lost, in seconds since 1970.
+const FILES_IN: &str = "files_in";
+/// See [`Engine::mend`].
 const MENDED: &str = "mended";
 /// Present after the carrier came back from a backup, until its snapshot has everything in here:
 /// the last update of each device, as JSON. The carrier may have lost those.
@@ -476,7 +478,15 @@ impl Engine {
         keep_log(space, &trust.log)?;
         keep_keys(space, &trust.keys, &remote)?;
         space.set_sync_value(ENDED, Some(&self.ended(&trust.log)))?;
+        space.set_starts_sync_again(false)?;
         Ok(())
+    }
+
+    fn start_again(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
+        if space.sync_device()?.is_some() {
+            space.disable_sync()?;
+        }
+        self.set_up(space, transport)
     }
 
     /// What this device knows of the log and the keys, checked again.
@@ -939,6 +949,9 @@ impl Engine {
 
     /// One round: takes what others sent, then sends what changed here, then the files.
     pub fn sync(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
+        if space.starts_sync_again()? {
+            self.start_again(space, transport)?;
+        }
         let mut report = self.rounds(space, transport)?;
         report.kept = std::mem::take(&mut self.kept);
         report.left_out = space.sync_left_out()?;
@@ -996,8 +1009,9 @@ impl Engine {
         let mut checked = self.checked.lock().unwrap_or_else(|e| e.into_inner());
         checked.remove(&id);
         drop(checked);
-        space.disable_sync()?;
-        self.set_up(space, transport)?;
+        // Whatever stops it from here on, the next round goes on.
+        space.set_starts_sync_again(true)?;
+        self.start_again(space, transport)?;
         Ok(true)
     }
 
@@ -1122,6 +1136,12 @@ impl Engine {
     /// is.
     fn mend(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Option<SpaceState>> {
         let id = space.manifest().id.clone();
+        if let Some(place) = transport.files_in()? {
+            if space.sync_value(FILES_IN)?.as_ref() != Some(&place) {
+                space.forget_sent_blobs()?;
+                space.set_sync_value(FILES_IN, Some(&place))?;
+            }
+        }
         let device = space.sync_device()?.unwrap_or_default();
         let Some(state) = transport.state(&id, id_of(&device))? else {
             return Ok(None);
