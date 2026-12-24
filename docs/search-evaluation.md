@@ -244,8 +244,43 @@ every word.**
 ### What it means for Knode
 
 - Search by meaning was unusable on a real space before #174.
-- **Latency**: 41 ms for 20,000 chunks with a brute-force vector search. The v0.9 goal of
-  10,000 nodes in under 10 ms needs an approximate index or a smaller vector type (#176).
+- **Latency**: 41 ms for 20,000 chunks with a brute-force vector search. It is now about 1 ms:
+  see [Ten thousand notes](#ten-thousand-notes).
 - **Indexing** at 2.4 notes/s takes about 20 minutes for 2,700 long notes, at about 2 GB of
   memory. Fine in the background, slow the first time (#177).
 - **File names** should be found by words: worth indexing the file name of imported notes (#175).
+
+## Ten thousand notes
+
+The goal for v0.9 is a search of 10,000 notes in under 10 ms (#48, #176). Measured with
+[`examples/search-bench.rs`](../core/crates/knode-embed/examples/search-bench.rs) on public
+Markdown, the documentation of the Rust packages on a computer: **10,000 notes, 41,765 chunks**. The
+model embeds 800 of them; the rest are copies with every vector moved a little.
+
+```sh
+cd core
+cargo run -p knode-embed --release --features accelerate,metal --example search-bench -- \
+    ~/.cargo/registry/src --embed 800
+```
+
+| Search by meaning | p50 | p95 |
+|---|---|---|
+| Before | 108 ms | 129 ms |
+| With the chunks found joined in a fixed order | 25 ms | 27 ms |
+| **And the vectors in memory, one byte a number** | **1.1 ms** | **1.5 ms** |
+
+By words it takes 1.6 ms (p50) and 2.9 ms (p95), and hybrid **2.8 ms and 4.3 ms**. Measured on an Apple
+M5 in use by other programs. Embedding the query comes before and is not in the table: 6 to 8 ms.
+
+- **The join was most of the time.** With the statistics of a large space, SQLite went through every
+  chunk of the model for the 100 that sqlite-vec had found. The query now says the order.
+- **The vectors in memory** are read on the first search after the space opens (0.3 s for this space)
+  and take 16 MB. New chunks are added before each search and those that are gone are left out.
+  Below 4,096 chunks sqlite-vec is used as before, and nothing stays in memory.
+- **What it costs**: of the notes an exact search puts in the first 50, it finds 98.4%; those it
+  misses are as far as others that take their place. The space itself does not change.
+- **One bit a number**, 32 times smaller, was tried on made-up vectors: it found 47% of the 100 nearest chunks.
+  Comparing again more of them with the whole vectors took longer than sqlite-vec takes for all.
+
+[`tests/speed.rs`](../core/crates/knode-format/tests/speed.rs) checks the goal on every change, with
+made-up vectors: it fails when half of the searches take 10 ms or more.
