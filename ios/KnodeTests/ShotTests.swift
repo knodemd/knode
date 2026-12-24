@@ -107,6 +107,9 @@ struct ShotTests {
         try await shoot("19-note-links", app, NavigationStack { NoteLinksScreen(carrier: server) })
         let note = try #require(try await app.store.recent().first?.node)
         try await shoot("20-new-link", app, NewLinkView(note: try await app.store.node(note.id)))
+        try await shoot("20-new-space-link", app, NewSpaceLinkView(space: garden))
+        fake.set { $0.storage = CloudStorage(space: 740_000_000, yours: 700_000_000, countsForYou: true, used: 940_000_000, limit: 1_000_000_000, almostFull: true) }
+        try await shoot("20-space-almost-full", app, NavigationStack { SpaceSyncScreen(space: garden) })
         try await shoot("21-invitation-paste", app, OpenInvitationView())
         try await shoot("22-invitation-known", app, NavigationStack { OpenInvitationForm(invitation: .known(FakeSync.invited)) })
         try await shoot("23-invitation-new-server", app, NavigationStack { OpenInvitationForm(invitation: .newServer(name: "other.example.com", address: "https://other.example.com")) })
