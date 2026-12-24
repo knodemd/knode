@@ -776,6 +776,9 @@ impl Replica<'_> {
         };
         if life && !state.alive && !state.fields.is_empty() && shown.newest() <= state.newest() {
             let mut had = true;
+            for file in shown.members.keys().filter(|m| file_of(m).is_some()) {
+                had &= state.members.contains_key(file) || self.was_removed(entity, id, file)? > 0;
+            }
             for doc in &docs {
                 had &= self.said(update, id, doc, bodies)?.is_none();
             }
@@ -809,18 +812,12 @@ impl Replica<'_> {
         }
         for (member, held) in &shown.members {
             let added = clock_of(held.at);
-            let removed: i64 = self
-                .tx
-                .prepare_cached(
-                    "SELECT coalesce(max(removed), 0) FROM sync_members
-                     WHERE entity = ?1 AND id = ?2 AND member = ?3",
-                )?
-                .query_row([entity.as_str(), id, member], |r| r.get(0))?;
+            let removed = self.was_removed(entity, id, member)?;
             // One that others had and took out is not added again by an old copy.
             if state.members.contains_key(member) {
                 continue;
             }
-            if added <= removed as u64 {
+            if added <= removed {
                 // It goes from here too.
                 met = true;
             } else {
@@ -857,11 +854,19 @@ impl Replica<'_> {
         }
         let ops = self.merged(update, ops, bodies)?;
         if !ops.is_empty() {
-            let author = self.author_of(entity, id, &shown)?;
+            let author = self.author_of(entity, id, shown)?;
             let group = group_of(update, id, &author);
             update.groups[group].ops.extend(ops);
         }
         Ok(met)
+    }
+
+    /// When a member of a set was taken out last, or 0.
+    fn was_removed(&self, entity: Entity, id: &str, member: &str) -> Result<u64> {
+        let sql = "SELECT coalesce(max(removed), 0) FROM sync_members
+                   WHERE entity = ?1 AND id = ?2 AND member = ?3";
+        let mut stmt = self.tx.prepare_cached(sql)?;
+        Ok(stmt.query_row([entity.as_str(), id, member], |r| r.get::<_, i64>(0))? as u64)
     }
 
     /// Whether a note was deleted here with this text on screen.

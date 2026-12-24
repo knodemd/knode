@@ -498,3 +498,108 @@ fn a_canvas_is_set_aside_with_its_note() {
     }
     assert_eq!(texts(&mac).len(), 2, "{plan}");
 }
+
+/// A note deleted while the space did not sync comes back from the others with what was written in
+/// it here.
+#[test]
+fn what_was_written_before_a_deletion_while_off_comes_back_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    phone.write(&plan, "One. Two. PLUMS");
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "PLUMS"), with(&phone, "PLUMS")), (1, 1));
+}
+
+/// Restored as it was before and deleted again: the text another device wrote meanwhile stays.
+#[test]
+fn an_old_version_put_back_and_deleted_hides_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    phone.write(&plan, "Plums");
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    phone.sync();
+    mac.write(&plan, "One. Two. PEARS");
+    let first = phone.space.history(&plan).unwrap()[0].seq;
+    phone.space.restore(&plan, first, &ada()).unwrap();
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "PEARS"), with(&phone, "PEARS")), (1, 1));
+}
+
+/// Recently Deleted has the text the note had when it was deleted, also where it was not seen.
+#[test]
+fn a_deleted_note_has_the_last_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    phone.write(&plan, "One. Two. PEARS");
+    phone.sync();
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    assert_eq!(trash_with(&mac, "PEARS"), 1);
+    restore(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "PEARS"), with(&phone, "PEARS")), (1, 1));
+}
+
+/// A file attached and its note deleted before anything was sent, while another device writes in it.
+#[test]
+fn a_file_of_a_note_deleted_at_once_comes_back_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    mac.write(&plan, "One. Two. PEARS");
+    phone
+        .space
+        .attach(&plan, "a.txt", &b"ONLY COPY"[..], &ada())
+        .unwrap();
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert_eq!(with(device, "PEARS"), 1);
+        assert_eq!(device.space.attachments(&plan).unwrap().len(), 1);
+    }
+}
+
+/// A file that arrives for a note deleted here is not taken out by restoring the note.
+#[test]
+fn a_file_that_arrives_for_a_deleted_note_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let attach = |device: &mut Device| {
+        let bytes = &b"ONLY COPY"[..];
+        device.space.attach(&plan, "a.txt", bytes, &ada()).unwrap();
+    };
+    attach(&mut phone);
+    phone.space.delete_node(&plan, &ada()).unwrap();
+    phone.sync();
+    mac.space.delete_node(&plan, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    restore(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert_eq!(device.space.attachments(&plan).unwrap().len(), 1);
+    }
+}
+
+/// A file attached while the space did not sync, in a note others deleted after.
+#[test]
+fn a_file_attached_while_off_brings_its_note_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
+    let bytes = &b"ONLY COPY"[..];
+    phone.space.attach(&plan, "a.txt", bytes, &ada()).unwrap();
+    nap();
+    mac.write(&plan, "One. Two. PEARS");
+    mac.space.delete_node(&plan, &ada()).unwrap();
+    mac.sync();
+    mirror(&mac, &phone);
+    start(&mut phone);
+    settle(&mut mac, &mut phone);
+    for device in [&mac, &phone] {
+        assert_eq!(texts(device).len(), 1);
+        assert_eq!(device.space.attachments(&plan).unwrap().len(), 1);
+    }
+}

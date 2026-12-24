@@ -110,6 +110,8 @@ fn a_key_two_devices_changed_at_once_ends_as_one() {
         mirror(&mac, &phone);
         mac.sync();
         assert_eq!(mac.body(&after), "x");
+        // Nobody waits for what the phone sent under the key that lost.
+        settle(&mut mac, &mut phone);
     }
 }
 
@@ -757,4 +759,20 @@ fn only_the_first_line_of_the_mark_names_the_files() {
         fs::write(&mark, text).unwrap();
         assert_eq!(carrier.files_in().unwrap().as_deref(), Some("one"));
     }
+}
+
+/// The folder is replaced after the phone sent something, stopped and started again: what it sent
+/// under its old id reaches the others all the same.
+#[test]
+fn what_an_old_id_sent_and_the_folder_lost_is_sent_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    phone.write(&plan, "One. Two. PLUMS");
+    phone.sync();
+    stop(&mut phone);
+    start(&mut phone);
+    phone.sync();
+    replace(&mac, &phone);
+    settle(&mut mac, &mut phone);
+    assert_eq!((with(&mac, "PLUMS"), with(&phone, "PLUMS")), (1, 1));
 }

@@ -869,3 +869,33 @@ pub(super) fn snapshot(conn: &Connection) -> Result<Update> {
     });
     Ok(update)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_purge_says_so_and_nothing_else_is_one() {
+        let purge = |value: Option<&str>| Op::Field {
+            entity: Entity::Node,
+            id: NodeId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+                .unwrap()
+                .to_string(),
+            field: PURGE.into(),
+            value: value.map(str::to_owned),
+            clock: 1,
+            device: 0,
+        };
+        assert!(valid(&purge(Some(r#"[true,1,["person","Ada","",""]]"#))));
+        for bad in [
+            None,
+            Some("true"),
+            Some("not JSON"),
+            Some(r#"[null,1,["person","Ada","",""]]"#),
+            Some(r#"[false,1,["person","Ada","",""]]"#),
+            Some(r#"[{"seen":[]},1,["person","Ada","",""]]"#),
+        ] {
+            assert!(!valid(&purge(bad)), "{bad:?}");
+        }
+    }
+}

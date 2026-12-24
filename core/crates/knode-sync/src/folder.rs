@@ -176,11 +176,31 @@ fn is_newer(path: &Path, than: Option<SystemTime>) -> bool {
     than.zip(written).is_none_or(|(than, at)| at >= than)
 }
 
-/// What follows the mark of a snapshot, when it is all as it was written.
-fn unmark(bytes: &[u8]) -> Option<&[u8]> {
-    let end = bytes.iter().position(|b| *b == b'\n')?;
-    let (mark, rest) = (&bytes[..end], &bytes[end + 1..]);
-    (mark_of(rest).as_bytes() == mark).then_some(rest)
+/// The file of a snapshot: a line for the account, one for the cursor and one for the mark of all
+/// the rest, and the bytes.
+fn write_snapshot(snapshot: &SealedSnapshot) -> Vec<u8> {
+    let mut head = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
+    let mark = mark_of(&[&head[..], &snapshot.bytes].concat());
+    head.extend_from_slice(format!("{mark}\n").as_bytes());
+    head.extend_from_slice(&snapshot.bytes);
+    head
+}
+
+fn read_snapshot(file: &[u8]) -> Option<SealedSnapshot> {
+    let mut parts = file.splitn(4, |b| *b == b'\n');
+    let text = |part: &[u8]| String::from_utf8_lossy(part).into_owned();
+    let (account, cursor) = (text(parts.next()?), text(parts.next()?));
+    let _mark = parts.next()?;
+    Some(SealedSnapshot {
+        account,
+        cursor,
+        bytes: parts.next()?.to_vec(),
+    })
+}
+
+/// Whether the file of a snapshot is all as it was written.
+fn is_whole_snapshot(file: &[u8]) -> bool {
+    read_snapshot(file).is_some_and(|snapshot| write_snapshot(&snapshot) == file)
 }
 
 /// What an update has, from the first of its files that has arrived whole.
@@ -337,9 +357,7 @@ impl FolderTransport {
             let path = folder.join(name);
             let read = || -> io::Result<Cursor> {
                 let mut lines = io::BufReader::new(fs::File::open(&path)?).split(b'\n');
-                for _ in ["mark", "account"] {
-                    lines.next().transpose()?;
-                }
+                lines.next().transpose()?;
                 let cursor = lines.next().transpose()?.unwrap_or_default();
                 Ok(parse_cursor(&String::from_utf8_lossy(&cursor)))
             };
@@ -370,7 +388,7 @@ impl FolderTransport {
                 continue;
             }
             let Some(bytes) = read(&path)? else { continue };
-            if unmark(&bytes).is_none() {
+            if !is_whole_snapshot(&bytes) {
                 fs::remove_file(&path).map_err(unreachable)?;
             }
         }
@@ -709,10 +727,7 @@ impl Transport for FolderTransport {
         snapshot: &SealedSnapshot,
     ) -> TransportResult<()> {
         let file = self.space(space)?.join("snapshots").join(part(device)?);
-        let mut rest = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
-        rest.extend_from_slice(&snapshot.bytes);
-        let mut bytes = format!("{}\n", mark_of(&rest)).into_bytes();
-        bytes.extend_from_slice(&rest);
+        let bytes = write_snapshot(snapshot);
         write(&file, &bytes)?;
         if read(&file)?.as_ref() != Some(&bytes) {
             return Ok(());
@@ -762,16 +777,7 @@ impl Transport for FolderTransport {
             let Some(bytes) = read(&folder.join(name))? else {
                 continue;
             };
-            let mut parts = bytes.splitn(4, |b| *b == b'\n').skip(1);
-            if let (Some(account), Some(cursor), Some(rest)) =
-                (parts.next(), parts.next(), parts.next())
-            {
-                out.push(SealedSnapshot {
-                    account: String::from_utf8_lossy(account).into_owned(),
-                    cursor: String::from_utf8_lossy(cursor).into_owned(),
-                    bytes: rest.to_vec(),
-                });
-            }
+            out.extend(read_snapshot(&bytes));
         }
         Ok(out)
     }

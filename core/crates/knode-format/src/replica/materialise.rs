@@ -253,6 +253,12 @@ impl Replica<'_> {
         Ok(())
     }
 
+    fn has_history(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM history WHERE node_id = ?1)";
+        let mut stmt = self.tx.prepare_cached(sql)?;
+        Ok(stmt.query_row([id], |r| r.get(0))?)
+    }
+
     fn write_node(
         &mut self,
         key: &str,
@@ -273,6 +279,10 @@ impl Replica<'_> {
                 delete_in(&self.tx, &id, &node.title, &write)?;
             }
             self.deleted_with(key, bodies)?;
+            // Its files too, so whoever restores it here does not take one out without knowing.
+            if self.has_history(key)? {
+                self.write_attachments(key, &shown, log)?;
+            }
             return Ok(false);
         }
         let (Some(kind), Some(title)) = (shown.text("kind"), shown.text("title")) else {

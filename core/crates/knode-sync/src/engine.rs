@@ -1266,8 +1266,29 @@ impl Engine {
         self.send_blobs(space, transport, &id, &trust, &mut report)?;
         report.waiting = space.sync_waiting()?.1;
         report.missing = missing(space, &heads)? + unseen;
+        if state.is_none() {
+            self.owe_lost(space, &heads)?;
+        }
         self.snapshot_if_due(space, transport, &id, &trust, &mut report)?;
         Ok(report)
+    }
+
+    /// A folder may lose what another device sent, or this one under an id it had before: whoever has
+    /// it makes a snapshot.
+    fn owe_lost(&self, space: &mut Space, heads: &[(String, u64)]) -> Result<()> {
+        let heads: BTreeMap<_, _> = heads.iter().cloned().collect();
+        let ours = space.sync_device()?;
+        let mut lost = space.sync_applied()?;
+        lost.retain(|(device, seq)| {
+            let there = heads.get(id_of(device)).copied().unwrap_or(0);
+            Some(device) != ours.as_ref() && there < *seq
+        });
+        if !lost.is_empty() {
+            let mut due = owed(space)?.unwrap_or_default();
+            owe(&mut due, lost);
+            space.set_sync_value(SNAPSHOT_DUE, Some(&json!(due).to_string()))?;
+        }
+        Ok(())
     }
 
     /// Compares what a carrier that keeps track of it has with what was sent. One that came back

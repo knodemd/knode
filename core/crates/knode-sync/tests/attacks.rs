@@ -4,12 +4,17 @@
 use std::path::Path;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::{NewNode, NodeId, Provenance, Space};
-use knode_sync::keys::{InviteRecord, Person, SpaceKey, account_code, invite_id, invite_proof};
+use knode_sync::keys::{
+    InviteRecord, Person, SpaceKey, SpaceKeys, account_code, invite_id, invite_proof,
+};
 use knode_sync::log::{Entry, Log, LogError};
 use knode_sync::teams::{InviteLink, Standing};
 use knode_sync::{
-    Engine, HttpTransport, Report, Role, SyncError, Teams, Transport, TransportError,
+    Engine, HttpTransport, Report, Role, SealedSnapshot, SyncError, Teams, Transport,
+    TransportError,
 };
 use ulid::Ulid;
 
@@ -652,4 +657,136 @@ fn a_deleted_space_stays_deleted() {
     conn.execute("INSERT INTO deleted_spaces VALUES (?1, 0)", [&id])
         .unwrap();
     assert!(matches!(mac.try_sync(), Err(SyncError::Deleted)));
+}
+
+fn raw(device: &mut Device) -> rusqlite::Connection {
+    rusqlite::Connection::open(device.space().path().join("knode.db")).unwrap()
+}
+
+/// Sends the state of a device as its snapshot, whatever it says, as a changed program would.
+fn send_snapshot(device: &mut Device, who: &Person, id: &str) {
+    let update = device.space().sync_snapshot().unwrap();
+    let cursor = device.space().sync_value("cursor").unwrap().unwrap();
+    let ours = device.space().sync_device().unwrap().unwrap();
+    let kept = device.space().sync_value("keys").unwrap().unwrap();
+    let kept: Vec<(u32, String)> = serde_json::from_str(&kept).unwrap();
+    let mut keys = SpaceKeys::default();
+    for (epoch, key) in &kept {
+        let key = who.unwrap(&BASE64.decode(key).unwrap()).unwrap();
+        keys.insert(*epoch, key);
+    }
+    let log = Log::read(id, device.carrier.log(id, 0).unwrap()).unwrap();
+    let mut plain = (cursor.len() as u32).to_be_bytes().to_vec();
+    plain.extend_from_slice(cursor.as_bytes());
+    plain.extend_from_slice(&update.encode().unwrap());
+    let plain = log.head().before(&plain);
+    let sealed = SealedSnapshot {
+        account: who.account_id(),
+        cursor,
+        bytes: keys.seal_snapshot(id, who, &plain).unwrap(),
+    };
+    let (_, ours) = ours.split_once('.').unwrap();
+    device
+        .carrier
+        .put_snapshot(id, ours, log.epoch(), &sealed)
+        .unwrap();
+}
+
+/// An editor puts a purge in a snapshot, with a value or without: nobody takes it.
+#[test]
+fn an_editor_erases_nothing_with_a_snapshot() {
+    let Some(program) = program() else { return };
+    for value in [Some(r#"[true,1,["person","Grace","",""]]"#), None] {
+        let dir = tempfile::tempdir().unwrap();
+        let server = Server::start(&program, &dir.path().join("data"));
+        let (_ada, grace, devices, id) = two_people(dir.path(), &server.url());
+        let [mut mac, mut phone, mut laptop, _pad] = devices;
+        let note = mac.write("Plan", "EVERY WORD OF ADA");
+        settle(&mut [&mut mac, &mut phone, &mut laptop]);
+        let by = Provenance::person("Grace");
+        assert!(laptop.space().purge(&note, &by).is_err());
+        let conn = raw(&mut laptop);
+        // It says it covers an update nobody has, so that the others read it.
+        let fake = format!("{}.{}", grace.account(), Ulid::generate());
+        conn.execute(
+            "INSERT INTO sync_devices (device, applied) VALUES (?1, 1)",
+            [&fake],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO sync_fields (entity, id, field, value, clock, device)
+             SELECT 'node', ?1, 'purged', ?2, 9, id FROM sync_devices WHERE device = ?3",
+            rusqlite::params![note.to_string(), value, fake],
+        )
+        .unwrap();
+        drop(conn);
+        send_snapshot(&mut laptop, &grace.person(), &id);
+        for device in [&mut mac, &mut phone] {
+            let Device {
+                engine,
+                carrier,
+                space,
+                ..
+            } = device;
+            engine.compact(space.as_mut().unwrap(), carrier).unwrap();
+            let read = device.space().sync_applied().unwrap();
+            assert!(read.iter().any(|(d, _)| *d == fake), "it was not read");
+            assert_eq!(device.body(&note).as_deref(), Some("EVERY WORD OF ADA"));
+            assert!(device.space().sync_kept().unwrap().is_empty());
+        }
+    }
+}
+
+/// An editor says in a snapshot that it has updates of Ada that do not exist yet: they are not
+/// taken for known when they come.
+#[test]
+fn a_snapshot_of_updates_to_come_hides_nothing() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(&program, &dir.path().join("data"));
+    let (_ada, _grace, devices, _id) = two_people(dir.path(), &server.url());
+    let [mut mac, mut phone, mut laptop, _pad] = devices;
+    let theirs = phone.space().sync_device().unwrap().unwrap();
+    raw(&mut laptop)
+        .execute(
+            "UPDATE sync_devices SET applied = applied + 50 WHERE device = ?1",
+            [&theirs],
+        )
+        .unwrap();
+    for device in [&mut laptop, &mut mac] {
+        let Device {
+            engine,
+            carrier,
+            space,
+            ..
+        } = device;
+        let _ = engine.compact(space.as_mut().unwrap(), carrier);
+    }
+    let note = phone.write("New", "WRITTEN AFTER");
+    phone.sync();
+    mac.sync();
+    assert_eq!(mac.body(&note).as_deref(), Some("WRITTEN AFTER"));
+}
+
+/// An editor may not erase for good from the moment the space syncs, before the first round too.
+#[test]
+fn an_editor_erases_nothing_right_after_sync_starts() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(&program, &dir.path().join("data"));
+    let (_ada, _grace, devices, _id) = two_people(dir.path(), &server.url());
+    let [mut mac, _phone, mut laptop, _pad] = devices;
+    let note = mac.write("Plan", "EVERY WORD OF ADA");
+    mac.sync();
+    laptop.sync();
+    laptop.space().disable_sync().unwrap();
+    let Device {
+        engine,
+        carrier,
+        space,
+        ..
+    } = &mut laptop;
+    engine.set_up(space.as_mut().unwrap(), carrier).unwrap();
+    let grace = Provenance::person("Grace");
+    assert!(laptop.space().purge(&note, &grace).is_err());
 }

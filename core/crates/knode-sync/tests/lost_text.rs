@@ -64,7 +64,7 @@ fn files(root: &Path) -> BTreeSet<PathBuf> {
 /// How many updates a snapshot says it covers.
 fn covered(snapshot: &Path) -> u64 {
     let bytes = fs::read(snapshot).unwrap();
-    let cursor = bytes.split(|b| *b == b'\n').nth(2).unwrap_or_default();
+    let cursor = bytes.split(|b| *b == b'\n').nth(1).unwrap_or_default();
     let cursor = String::from_utf8_lossy(cursor);
     let numbers = cursor.split(|c: char| !c.is_ascii_alphanumeric());
     numbers.filter_map(|n| n.parse::<u64>().ok()).sum()
@@ -127,7 +127,7 @@ fn exchange(store: &Path, folder: &Path, mut skip: impl FnMut() -> bool) {
 /// How a device reaches the others.
 enum Way {
     Folder(PathBuf),
-    Server(HttpTransport),
+    Server(Box<HttpTransport>),
 }
 
 struct Device {
@@ -148,7 +148,7 @@ impl Device {
     fn with<T>(&mut self, work: impl FnOnce(&mut Engine, &mut Space, &dyn Transport) -> T) -> T {
         let folder;
         let carrier: &dyn Transport = match &self.way {
-            Way::Server(server) => server,
+            Way::Server(server) => server.as_ref(),
             Way::Folder(at) => {
                 let person = Person::from_phrase(&self.phrase).unwrap();
                 folder = FolderTransport::new(at, &person).keeping(Duration::ZERO);
@@ -257,14 +257,6 @@ fn show(text: &str) -> String {
     text.chars().map(one).collect()
 }
 
-fn unshow(w: &str) -> String {
-    match w[1..w.len() - 1].parse() {
-        Ok(n) if w.starts_with('<') => word(n),
-        Ok(n) => file(n),
-        _ => w.into(),
-    }
-}
-
 struct World {
     dir: tempfile::TempDir,
     devices: Vec<Device>,
@@ -312,7 +304,9 @@ fn device(
     let way = match url {
         Some(url) => {
             let id = Ulid::generate().to_string();
-            Way::Server(HttpTransport::new(url, person(), &id, "device").unwrap())
+            Way::Server(Box::new(
+                HttpTransport::new(url, person(), &id, "device").unwrap(),
+            ))
         }
         None => {
             let folder = dir.join(format!("{i}-carrier"));
@@ -369,12 +363,12 @@ fn world(seed: u64) -> (World, bool) {
         let space = Space::create_with_id(root.join(format!("{i}.knode")), "Garden", &id).unwrap();
         let mut one = match &grace {
             Some((phrase, link)) if i == 2 => {
-                let mut one = device(&root, i, phrase, "Grace", url, space);
+                let one = device(&root, i, phrase, "Grace", url, space);
                 let Way::Server(server) = &one.way else {
                     unreachable!()
                 };
                 server.register("Grace", Some(&link.code)).unwrap();
-                one.engine.accept_invite(link, server).unwrap();
+                one.engine.accept_invite(link, server.as_ref()).unwrap();
                 world.devices[0].round().unwrap();
                 one
             }
@@ -593,19 +587,6 @@ fn run(seed: u64) -> Result<(), String> {
             _ => continue,
         };
         steps.push(format!("<{step}> {i} {did}"));
-        if let Ok(word) = std::env::var("KNODE_SYNC_WORD") {
-            let word = unshow(&word);
-            let has = |d: &Device| {
-                d.on.to_string()
-                    + if d.everything().contains(&word) {
-                        " yes"
-                    } else {
-                        " no"
-                    }
-            };
-            let all: Vec<_> = world.devices.iter().map(has).collect();
-            println!("<{step}> {i} {did}: {}", all.join(", "));
-        }
         std::thread::sleep(Duration::from_millis(2));
     }
     let trace = std::env::var("KNODE_SYNC_TRACE").is_ok();
@@ -637,19 +618,6 @@ fn run(seed: u64) -> Result<(), String> {
             for j in 0..3 {
                 if !server {
                     world.meet(i, j, || false);
-                }
-            }
-        }
-    }
-    if let Ok(word) = std::env::var("KNODE_SYNC_WORD") {
-        let word = unshow(&word);
-        for (i, d) in world.devices.iter().enumerate() {
-            for id in d.alive().into_iter().chain(d.gone()) {
-                let h = d.space.history(&id).unwrap();
-                if h.iter().any(|v| v.body.contains(&word)) || word == id.to_string()[22..] {
-                    let node = d.space.get_node(&id).unwrap().map(|n| n.body);
-                    let h: Vec<_> = h.iter().map(|v| v.body.as_str()).collect();
-                    println!("{}", show(&format!("= {i} {id} {node:?} {h:?}")));
                 }
             }
         }
