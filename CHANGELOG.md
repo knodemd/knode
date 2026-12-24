@@ -14,6 +14,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- Knode Service no longer stops answering when a project folder changes while a new conversation is
+  being captured.
 - **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
   `$KNODE_HOME/spaces`, not `~/Knode`. `KNODE_SPACES_DIR` names another folder. Both are kept by
   `knode service install`, so the service started at login uses them too.
