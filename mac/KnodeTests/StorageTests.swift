@@ -74,7 +74,7 @@ struct SpaceStorageModelTests {
         let storage = FakeSpaceStorage(summary: summary())
         let attachments = FakeAttachmentRemover(storage: storage)
         let shown = ShownNodes()
-        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: attachments) { await shown.add($0) }
+        let model = SpaceStorageModel(space: "space-1", storage: storage, attachments: attachments, show: { await shown.add($0) })
         await model.load()
         #expect(model.summary?.total == 3_000)
         #expect(model.kinds.map(\.name) == ["Photos", "Notes", "Audio"])
