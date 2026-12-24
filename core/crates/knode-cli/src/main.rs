@@ -317,7 +317,7 @@ enum Command {
         #[command(subcommand)]
         action: team::Action,
     },
-    /// Links that show one note to whoever has them.
+    /// Links that show a note, a project or a space to whoever has them.
     Share {
         #[command(subcommand)]
         action: team::ShareAction,
