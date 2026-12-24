@@ -320,6 +320,34 @@ fn imports_gemini_activity_from_takeout_html() {
 }
 
 #[test]
+fn imports_gemini_activity_from_a_takeout_in_spanish() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut space = space(&dir);
+    let export = dir.path().join("Takeout");
+    let folder = export.join("Mi actividad/Aplicaciones de Gemini");
+    fs::create_dir_all(&folder).unwrap();
+    let cells: String = ["Uno", "Dos", "Tres", "Cuatro", "Cinco"]
+        .iter()
+        .enumerate()
+        .map(|(n, prompt)| {
+            format!(
+                "<div class=\"outer-cell\"><p class=\"mdl-typography--title\">Aplicaciones de \
+                 Gemini<br></p><div class=\"content-cell mdl-typography--body-1\">Has \
+                 escrito&nbsp;{prompt}<br>6 mar 2025, 9:0{n}:00 UTC<br><p>Vale.</p></div></div>"
+            )
+        })
+        .collect();
+    fs::write(folder.join("gemas.html"), "<html></html>").unwrap();
+    fs::write(folder.join("MiActividad.html"), cells).unwrap();
+    let report = import_export(&mut space, &export, &by()).unwrap();
+    assert_eq!(report.format, ExportFormat::GeminiTakeout);
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    assert_eq!(report.created().count(), 1);
+    assert_eq!(report.conversations[0].title, "Uno");
+    assert_eq!(report.conversations[0].export_id, "takeout-1741251600000");
+}
+
+#[test]
 fn rejects_what_is_not_an_export() {
     let dir = tempfile::tempdir().unwrap();
     let mut space = space(&dir);

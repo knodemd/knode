@@ -34,6 +34,8 @@ Sync is not in yet: a space stays on the device it was made on.
 - **Several programs can write to a space at once**: a write no longer fails at times with "database
   is locked" when another program writes at the same moment, and a space made by an older version can
   be opened by several programs at once.
+- **Gemini exports in other languages**: a Google Takeout in Spanish or another language is found,
+  its dates are read, and the words Google puts before each prompt are left out of it.
 - Knode Service no longer stops answering when a project folder changes while a new conversation is
   being captured.
 - **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
