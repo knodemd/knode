@@ -180,12 +180,16 @@ struct AgentOnThisMachine: Decodable, Equatable, Identifiable, Sendable {
     var connected: Bool
     /// Knode can be added to it (Aider has no MCP client).
     var canConnect: Bool
+    /// The person revoked its key or took its access away: connecting all detected leaves it so.
+    /// Nil when Knode Service is not running, or from a `knode` older than this field.
+    var takenAway: Bool?
 
     var id: String { agent }
 
     enum CodingKeys: String, CodingKey {
         case agent, title, detected, connected
         case canConnect = "can_connect"
+        case takenAway = "taken_away"
     }
 
     /// The list `knode connect --list --json` printed. Anything printed before the JSON, such
@@ -282,7 +286,7 @@ final class ConnectAgentsModel {
     /// The shown agents that are on this machine and not connected yet: what Connect all
     /// detected connects.
     var detectedNotConnected: [AgentOnThisMachine] {
-        agents.filter { $0.detected && !$0.connected }
+        agents.filter { $0.detected && !$0.connected && $0.takenAway != true }
     }
 
     func load() async {
@@ -334,7 +338,8 @@ final class ConnectAgentsModel {
     /// Connects every shown agent on this machine that is not connected yet, one after another.
     func connectAllDetected(space: URL?, defaultSpace: URL?) async {
         guard refusal == nil else { return }
-        for agent in detectedNotConnected {
+        // The list is read again after each: one may turn out to be taken away.
+        for agent in detectedNotConnected where detectedNotConnected.contains(where: { $0.agent == agent.agent }) {
             await connect(agent, space: space, defaultSpace: defaultSpace)
         }
     }

@@ -637,7 +637,12 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
     println!("Created space \"{name}\" at {}", path.display());
 
     let mut config = Config::load(paths)?;
-    let current = config.default_space.clone().filter(|p| p.exists());
+    // One whose folder is not here may be on a disk that is not connected now: it stays the
+    // default. One deleted from a folder that is here is replaced.
+    let current = config
+        .default_space
+        .clone()
+        .filter(|p| p.exists() || p.parent().is_some_and(|folder| !folder.exists()));
     if make_default || current.is_none() {
         config.set_default_space(&path);
         config.save(paths)?;

@@ -304,6 +304,67 @@ fn agents_connected_before_there_is_a_space_get_it_afterwards() {
     assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
 }
 
+fn taken_away(sb: &Sandbox, arg: &str) -> bool {
+    let list: Value = serde_json::from_str(&sb.ok(&["connect", "--list", "--json"])).unwrap();
+    let agents = list["agents"].as_array().unwrap();
+    let agent = agents.iter().find(|a| a["agent"] == arg).unwrap();
+    agent["taken_away"].as_bool().unwrap()
+}
+
+#[test]
+fn access_taken_away_stays_so_when_the_default_space_changes() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    let a = sb.space("A");
+    sb.ok(&["connect", "gemini"]);
+    assert!(!taken_away(&sb, "gemini"));
+    sb.ok(&["agents", "grant", "gemini-cli", a.to_str().unwrap(), "none"]);
+    sb.ok(&["init", "B", "--default"]);
+
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+    assert!(taken_away(&sb, "gemini"));
+}
+
+#[test]
+fn a_revoked_agent_without_settings_is_not_connected_again() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    sb.ok(&["connect", "gemini"]);
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    let settings = sb.home().join(".gemini/settings.json");
+    fs::remove_file(&settings).unwrap();
+
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(out.contains("Its key was revoked."), "{out}");
+    assert!(!settings.exists());
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+    assert!(taken_away(&sb, "gemini"));
+    // By name, the person asks for it again.
+    sb.ok(&["connect", "gemini"]);
+    assert!(access_lines(&sb, "gemini-cli").contains("write"));
+    assert!(!taken_away(&sb, "gemini"));
+}
+
+#[test]
+fn a_new_space_does_not_replace_a_default_that_is_on_a_disk_away() {
+    let sb = Sandbox::new();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    let away = sb.home().join("away");
+    fs::rename(&disk, &away).unwrap();
+    let out = sb.ok(&["init", "B"]);
+    assert!(out.contains("Your default space is still"), "{out}");
+    fs::rename(&away, &disk).unwrap();
+    // One deleted from a folder that is here leaves its place to the next.
+    fs::remove_dir_all(disk.join("A.knode")).unwrap();
+    let out = sb.ok(&["init", "C"]);
+    assert!(out.contains("It is now your default space."), "{out}");
+}
+
 #[test]
 fn a_step_says_the_access_it_gives_and_the_access_left() {
     let sb = Sandbox::new();

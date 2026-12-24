@@ -318,12 +318,26 @@ fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
     })
 }
 
+/// Whether the person took Knode away from this agent: every key it had was revoked, or it was
+/// told that it may see nothing in some space and may see no other. Connecting the agents found
+/// on this machine leaves it so, whichever space is the default now and whatever its settings
+/// say; only connecting it by name starts over.
+fn taken_away(agent: &AgentInfo) -> bool {
+    if !agent.has_valid_key() {
+        return !agent.keys.is_empty();
+    }
+    let levels = || agent.spaces.iter().filter_map(|g| g.level);
+    levels().any(|l| l == GrantLevel::None) && levels().all(|l| l == GrantLevel::None)
+}
+
 /// Whether an agent whose settings already run Knode is still to be given its first access, such
 /// as one connected before there was a space. One whose key was revoked is not, nor one whose
 /// access cannot be read now: its space may be on a disk that is not here.
 fn waits_for_access(paths: &Paths, agent: Agent, known: &[AgentInfo], flag: Option<&Path>) -> bool {
     let info = known.iter().find(|a| a.name == agent.name());
-    if info.is_some_and(|i| !i.has_valid_key() || i.spaces.iter().any(|g| g.level.is_none())) {
+    if info.is_some_and(|i| {
+        !i.has_valid_key() || taken_away(i) || i.spaces.iter().any(|g| g.level.is_none())
+    }) {
         return false;
     }
     let pin = current_pin(agent).map(PathBuf::from);
@@ -345,22 +359,25 @@ pub fn run_detected(paths: &Paths, print: bool, space: Option<&Path>) -> Result<
         );
         return Ok(());
     }
-    let known = if found.iter().any(|&agent| connected(agent)) {
-        crate::service::client().and_then(|c| c.agents().ok())
-    } else {
-        None
-    };
+    let known = crate::service::client().and_then(|c| c.agents().ok());
     let flag = space.map(crate::absolute).transpose()?;
     let mut missed = Vec::new();
     for agent in found {
         println!("{}", agent.title());
-        if connected(agent)
-            && !known
-                .as_deref()
-                .is_some_and(|known| waits_for_access(paths, agent, known, flag.as_deref()))
+        let info = known.iter().flatten().find(|a| a.name == agent.name());
+        let connected_before = connected(agent);
+        if info.is_some_and(taken_away)
+            || connected_before
+                && !known
+                    .as_deref()
+                    .is_some_and(|known| waits_for_access(paths, agent, known, flag.as_deref()))
         {
-            println!("Already connected.");
-            if let Some(info) = known.iter().flatten().find(|a| a.name == agent.name()) {
+            if connected_before {
+                println!("Already connected.");
+            } else {
+                println!("Left as it is.");
+            }
+            if let Some(info) = info {
                 if !info.has_valid_key() {
                     println!(
                         "Its key was revoked. `knode connect {}` gives it a new one.",
@@ -476,6 +493,17 @@ pub fn list() -> Result<()> {
 /// is on this machine, whether its settings already run Knode as itself, and whether Knode can be
 /// added to it at all (Aider has no MCP client). For the apps: they show and decide nothing else.
 pub fn list_json() -> Result<()> {
+    // Listing starts nothing: when Knode Service is not running, this is not known (`null`).
+    let known = knode_service::Client::connect_default()
+        .and_then(|c| c.agents())
+        .ok();
+    let taken_away = |agent: Agent| {
+        known.as_ref().map(|known| {
+            known
+                .iter()
+                .any(|a| a.name == agent.name() && taken_away(a))
+        })
+    };
     let agents: Vec<Value> = Agent::ALL
         .into_iter()
         .map(|agent| {
@@ -486,6 +514,7 @@ pub fn list_json() -> Result<()> {
                 "detected": places::detected(agent),
                 "connected": connected(agent),
                 "can_connect": agent != Agent::Aider,
+                "taken_away": taken_away(agent),
             })
         })
         .collect();
