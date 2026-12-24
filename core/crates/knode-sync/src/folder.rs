@@ -42,6 +42,8 @@ use crate::transport::{
     TransportResult,
 };
 
+/// How long a snapshot of another device may take to arrive whole.
+const ARRIVING: Duration = Duration::from_secs(24 * 60 * 60);
 /// How long update files stay after a snapshot covers them, so a device that was away for a few
 /// days still gets every version and not only the last one.
 const KEEP: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -165,6 +167,40 @@ fn device_of(folder: &str) -> Option<&str> {
 fn mark_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether a file was written after a moment. Some disks only keep even seconds.
+fn is_newer(path: &Path, than: Option<SystemTime>) -> bool {
+    let than = than.and_then(|at| at.checked_sub(Duration::from_secs(2)));
+    let written = fs::metadata(path).and_then(|found| found.modified()).ok();
+    than.zip(written).is_none_or(|(than, at)| at >= than)
+}
+
+/// The file of a snapshot: a line for the account, one for the cursor and one for the mark of all
+/// the rest, and the bytes.
+fn write_snapshot(snapshot: &SealedSnapshot) -> Vec<u8> {
+    let mut head = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
+    let mark = mark_of(&[&head[..], &snapshot.bytes].concat());
+    head.extend_from_slice(format!("{mark}\n").as_bytes());
+    head.extend_from_slice(&snapshot.bytes);
+    head
+}
+
+fn read_snapshot(file: &[u8]) -> Option<SealedSnapshot> {
+    let mut parts = file.splitn(4, |b| *b == b'\n');
+    let text = |part: &[u8]| String::from_utf8_lossy(part).into_owned();
+    let (account, cursor) = (text(parts.next()?), text(parts.next()?));
+    let _mark = parts.next()?;
+    Some(SealedSnapshot {
+        account,
+        cursor,
+        bytes: parts.next()?.to_vec(),
+    })
+}
+
+/// Whether the file of a snapshot is all as it was written.
+fn is_whole_snapshot(file: &[u8]) -> bool {
+    read_snapshot(file).is_some_and(|snapshot| write_snapshot(&snapshot) == file)
 }
 
 /// What an update has, from the first of its files that has arrived whole.
@@ -334,6 +370,31 @@ impl FolderTransport {
         Ok(out)
     }
 
+    /// Removes the snapshots that are not as they were written: what they say they cover is nowhere.
+    /// One of another device may still be arriving, for a day.
+    fn drop_damaged_snapshots(
+        &self,
+        space: &str,
+        device: &str,
+        checked: Option<SystemTime>,
+    ) -> TransportResult<()> {
+        let folder = self.space(space)?.join("snapshots");
+        for name in names(&folder)? {
+            let path = folder.join(&name);
+            if name != device && is_newer(&path, SystemTime::now().checked_sub(ARRIVING)) {
+                continue;
+            }
+            if checked.is_some() && !is_newer(&path, checked) {
+                continue;
+            }
+            let Some(bytes) = read(&path)? else { continue };
+            if !is_whole_snapshot(&bytes) {
+                fs::remove_file(&path).map_err(unreachable)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Something that changes when a file arrives anywhere in the folder.
     fn mark(&self) -> u64 {
         let mut mark = 0xcbf2_9ce4_8422_2325u64;
@@ -501,6 +562,7 @@ impl Transport for FolderTransport {
         if of_those == sent {
             return Ok(0);
         }
+        self.drop_damaged_snapshots(space, device, checked)?;
         let covers = self.snapshot_files(space)?;
         let covers = covers.iter().filter_map(|(_, covers)| covers.get(device));
         let covered = covers.max().copied().unwrap_or(0).min(sent);
@@ -665,8 +727,7 @@ impl Transport for FolderTransport {
         snapshot: &SealedSnapshot,
     ) -> TransportResult<()> {
         let file = self.space(space)?.join("snapshots").join(part(device)?);
-        let mut bytes = format!("{}\n{}\n", snapshot.account, snapshot.cursor).into_bytes();
-        bytes.extend_from_slice(&snapshot.bytes);
+        let bytes = write_snapshot(snapshot);
         write(&file, &bytes)?;
         if read(&file)?.as_ref() != Some(&bytes) {
             return Ok(());
@@ -716,16 +777,7 @@ impl Transport for FolderTransport {
             let Some(bytes) = read(&folder.join(name))? else {
                 continue;
             };
-            let mut parts = bytes.splitn(3, |b| *b == b'\n');
-            if let (Some(account), Some(cursor), Some(rest)) =
-                (parts.next(), parts.next(), parts.next())
-            {
-                out.push(SealedSnapshot {
-                    account: String::from_utf8_lossy(account).into_owned(),
-                    cursor: String::from_utf8_lossy(cursor).into_owned(),
-                    bytes: rest.to_vec(),
-                });
-            }
+            out.extend(read_snapshot(&bytes));
         }
         Ok(out)
     }

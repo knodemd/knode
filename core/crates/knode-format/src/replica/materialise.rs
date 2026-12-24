@@ -5,14 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
-use super::left::At;
 use super::state::{
     LINK_SEPARATOR, Shown, capture_choice, capture_field, file_of, in_state, in_tables,
     shared_view_settings, value_field,
 };
 use super::wire::Held;
-use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, keys, store};
-use crate::history::purge_in;
+use super::{Bodies, Entity, Group, Replica, Update, Who, is_device, store};
 use crate::others::{folder_capture, folder_chosen, folder_unasked, has_others};
 use crate::space::{
     Content, Fields, Write, add_change_with_detail, apply_fields, delete_in, insert_link,
@@ -43,7 +41,6 @@ impl Replica<'_> {
         self.tx.execute_batch("SAVEPOINT apply")?;
         let name = (self.name.clone(), self.renamed.clone());
         let purged = (self.purged_blobs.len(), self.purged_nodes.len());
-        let kept = self.kept.len();
         self.pending = false;
         for group in &update.groups {
             let mut touched = BTreeSet::new();
@@ -56,7 +53,6 @@ impl Replica<'_> {
                 (self.name, self.renamed) = name;
                 self.purged_blobs.truncate(purged.0);
                 self.purged_nodes.truncate(purged.1);
-                self.kept.truncate(kept);
                 return Ok(false);
             }
             self.materialise(&touched, Some(group), bodies)?;
@@ -69,44 +65,9 @@ impl Replica<'_> {
                 self.set_applied(&device.clone(), *seq)?;
             }
         }
-        self.write_all_kept()?;
         store::mark_seen(&self.tx)?;
         self.tx.execute_batch("RELEASE apply")?;
         Ok(true)
-    }
-
-    pub(super) fn write_all_kept(&mut self) -> Result<()> {
-        for kept in std::mem::take(&mut self.kept) {
-            self.write_kept(kept)?;
-        }
-        Ok(())
-    }
-
-    /// Makes a note of what a purge had not seen. It is in the tables and not in the state, so it
-    /// goes nowhere until the person changes it.
-    fn write_kept(&mut self, kept: super::Kept) -> Result<()> {
-        let id = NodeId::parse(&ulid::Ulid::generate().to_string())?;
-        let content = Content {
-            kind: crate::kinds::NOTE.into(),
-            title: kept.title,
-            body: kept.body,
-            tags: Vec::new(),
-        };
-        let now = Timestamp::now();
-        insert_node(&self.tx, &id, &content, (now, kept.by), kept.by, now)?;
-        let subject = id.to_string();
-        let action = actions::NODE_CREATE;
-        let change = add_change_with_detail(&self.tx, now, kept.by, action, &subject, None, "{}")?;
-        record(&self.tx, &id, ChangeOp::Create, kept.by, now, change, None)?;
-        self.stale.nodes.insert(subject.clone());
-        store::set(&self.tx, &format!("{}{subject}", keys::KEPT), Some("1"))?;
-        self.written.push(id);
-        Ok(())
-    }
-
-    /// The notes made here, in this transaction, of what purges had not seen.
-    pub fn kept(&self) -> &[NodeId] {
-        &self.written
     }
 
     pub(super) fn materialise(
@@ -262,10 +223,42 @@ impl Replica<'_> {
         let prov = self.author(&by)?;
         let now = Timestamp(at);
         let change = add_change_with_detail(&self.tx, now, prov, action, id, None, "{}")?;
+        // Whoever it was, it was not written here now.
+        self.tx.execute(
+            "INSERT OR IGNORE INTO sync_changes (uid, change_id)
+             SELECT d.device || ':state-' || ?2, ?2 FROM sync_fields f
+             JOIN sync_devices d ON d.id = f.device
+             WHERE f.entity = 'node' AND f.id = ?1 AND f.field = 'updated'",
+            params![id, change],
+        )?;
         Ok(Write { prov, now, change })
     }
 
     /// Writes a node as the state has it. Returns whether it is new in the tables.
+    /// Leaves in Recently Deleted the text a note had when all had deleted it: this device may
+    /// have shown an older one.
+    fn deleted_with(&self, id: &str, bodies: &mut dyn Bodies) -> Result<()> {
+        let Some((_, _, doc)) = self.doc(id)? else {
+            return Ok(());
+        };
+        self.tx
+            .prepare_cached(
+                "INSERT INTO history (node_id, op, changed_at, changed_by, kind, title, body, tags,
+                                      change_id)
+                 SELECT node_id, op, changed_at, changed_by, kind, title, ?2, tags, change_id
+                 FROM (SELECT * FROM history WHERE node_id = ?1 ORDER BY seq DESC LIMIT 1)
+                 WHERE op = 'delete' AND body <> ?2",
+            )?
+            .execute(params![id, bodies.text(&doc)?])?;
+        Ok(())
+    }
+
+    fn has_history(&self, id: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM history WHERE node_id = ?1)";
+        let mut stmt = self.tx.prepare_cached(sql)?;
+        Ok(stmt.query_row([id], |r| r.get(0))?)
+    }
+
     fn write_node(
         &mut self,
         key: &str,
@@ -275,10 +268,7 @@ impl Replica<'_> {
         let id = NodeId::parse(key)?;
         let current = read_node(&self.tx, &id)?;
         if self.is_purged(key)? {
-            let blobs = purge_in(&self.tx, &id, current.as_ref())?;
-            self.purged_blobs.extend(blobs);
-            self.purged_nodes.push(id);
-            // The record that it was erased stays, as on the device that did it.
+            // What was here is in Recently Deleted by now. The record that it was erased stays, as on the device that did it.
             self.change(log)?;
             return Ok(false);
         }
@@ -288,16 +278,18 @@ impl Replica<'_> {
                 let write = self.node_change(log, actions::NODE_DELETE, key, &shown)?;
                 delete_in(&self.tx, &id, &node.title, &write)?;
             }
+            self.deleted_with(key, bodies)?;
+            // Its files too, so whoever restores it here does not take one out without knowing.
+            if self.has_history(key)? {
+                self.write_attachments(key, &shown, log)?;
+            }
             return Ok(false);
         }
         let (Some(kind), Some(title)) = (shown.text("kind"), shown.text("title")) else {
             return Ok(false);
         };
         let body = match self.doc(key)? {
-            Some((clock, device, doc)) => {
-                self.show(key, At(clock, device, bodies.version(&doc)?))?;
-                bodies.text(&doc)?
-            }
+            Some((_, _, doc)) => bodies.text(&doc)?,
             None => String::new(),
         };
         let content = Content {

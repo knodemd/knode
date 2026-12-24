@@ -224,11 +224,15 @@ impl Space {
     /// hashes in the change's `detail`). The changes made to it stay, without content. A purged node cannot be restored, and undoing a change
     /// that needs its versions fails. Only a person can purge: any other provenance fails with
     /// [`Error::PersonOnly`].
+    ///
+    /// In a space that syncs the node is over on every device, where what each one had goes to
+    /// its Recently Deleted for 30 days. Purging it there is about that device only.
     pub fn purge(&mut self, id: &NodeId, by: &Provenance) -> Result<Change> {
         if by.kind != ActorKind::Person {
             return Err(Error::PersonOnly("purge a node and its history".into()));
         }
-        if !self.may_purge()? {
+        let copy = crate::replica::is_copy(&self.conn, id)?;
+        if !copy && !self.may_purge()? {
             return Err(Error::Invalid(
                 "in a space with other people only its owners and admins erase a note for good: \
                  delete it instead"
@@ -249,6 +253,9 @@ impl Space {
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_PURGE, &id.to_string(), None)?;
         let blobs = purge_in(&tx, id, node.as_ref())?;
+        if !copy {
+            crate::replica::note_purge(&tx, id, now, by)?;
+        }
         if !blobs.is_empty() {
             tx.execute(
                 "UPDATE changes SET detail = ?2 WHERE id = ?1",
@@ -603,6 +610,7 @@ pub(crate) fn put_version(
                 write.now,
             )?;
             write_properties(tx, id, &properties, write.prov, write.now)?;
+            crate::replica::restored(tx, id)?;
             record(
                 tx,
                 id,

@@ -46,7 +46,7 @@ private struct Device {
     }
 
     func snapshot(_ device: String, covers: String, _ text: String = "sealed") {
-        write("snapshots/\(device)", "ada\n\(covers)\n\(text)")
+        write("snapshots/\(device)", "ada\n\(covers)\nmark\n\(text)")
     }
 
     func read(_ rest: String) -> String? {

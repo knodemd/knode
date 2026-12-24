@@ -146,7 +146,8 @@ impl Space {
     pub fn blobs_to_send(&self) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare_cached(
             "SELECT DISTINCT a.hash FROM attachments a
-             WHERE a.hash NOT IN (SELECT hash FROM sync_blobs) ORDER BY a.hash",
+             WHERE a.hash NOT IN (SELECT hash FROM sync_blobs)
+                 AND a.node_id NOT IN (SELECT node_id FROM sync_aside) ORDER BY a.hash",
         )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut out = Vec::new();
@@ -179,9 +180,10 @@ impl Space {
 
     /// The attachments whose file is not on this device yet.
     pub fn missing_blobs(&self) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT DISTINCT hash FROM attachments ORDER BY hash")?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT DISTINCT hash FROM attachments
+                 WHERE node_id NOT IN (SELECT node_id FROM sync_aside) ORDER BY hash",
+        )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         let mut out = Vec::new();
         for hash in rows {

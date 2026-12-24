@@ -1,16 +1,25 @@
-//! What a purge or a deletion had not seen stays, and what it had goes: the cases a review found.
+//! What a device had of a note erased elsewhere is in its Recently Deleted, whole, whatever became of
+//! sync before, and a deletion takes only what it had seen: the cases the reviews found.
 
 mod folders;
 
 use std::fs;
 use std::time::Duration;
 
-use knode_format::{NewNode, Provenance, Space};
+use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space};
 
 use folders::*;
 
+/// The note is over for everyone, the one who erased it has nothing of it, and the other has its copy:
+/// how many of those have the edit.
+fn over(mac: &Device, phone: &Device, erased: &NodeId) -> usize {
+    assert_eq!((texts(mac), texts(phone)), (vec![], vec![]));
+    assert!(mac.space.history(erased).unwrap().is_empty());
+    trash_with(phone, "A WEEK")
+}
+
 /// Deleted before sync (re)starts, restored, edited; another erases it without having seen the edit.
-fn restored(write: bool, restart: bool) -> (usize, usize, usize) {
+fn restored(write: bool, restart: bool) -> usize {
     let dir = tempfile::tempdir().unwrap();
     let (mut mac, mut phone, plan) = two(dir.path());
     phone
@@ -33,24 +42,20 @@ fn restored(write: bool, restart: bool) -> (usize, usize, usize) {
     mac.sync();
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    (
-        with(&phone, "A WEEK"),
-        texts(&phone).len(),
-        texts(&mac).len(),
-    )
+    over(&mac, &phone, &plan)
 }
 #[test]
 fn control_restored_no_restart() {
-    assert_eq!(restored(true, false).0, 1);
-    assert_eq!(restored(false, false).1, 0);
+    assert_eq!(restored(true, false), 1);
+    assert_eq!(restored(false, false), 0);
 }
 #[test]
 fn unseen_edit_of_a_restored_note_after_a_restart() {
-    assert_eq!(restored(true, true).0, 1);
+    assert_eq!(restored(true, true), 1);
 }
 #[test]
 fn untouched_restored_note_stays_erased_after_a_restart() {
-    assert_eq!(restored(false, true).1, 0);
+    assert_eq!(restored(false, true), 0);
 }
 
 /// The Mac edits, then the phone deletes without having seen it.
@@ -105,7 +110,7 @@ fn later_entries_of_the_winner_that_arrive_first_are_not_cut() {
     );
 }
 /// As above, but the note was edited and deleted while sync was off.
-fn restored_off(write: bool) -> (usize, usize, usize) {
+fn restored_off(write: bool) -> usize {
     let dir = tempfile::tempdir().unwrap();
     let (mut mac, mut phone, plan) = two(dir.path());
     phone
@@ -136,23 +141,19 @@ fn restored_off(write: bool) -> (usize, usize, usize) {
     mac.sync();
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    (
-        with(&phone, "A WEEK"),
-        texts(&phone).len(),
-        texts(&mac).len(),
-    )
+    over(&mac, &phone, &other)
 }
 #[test]
 fn off_unseen_edit() {
-    assert_eq!(restored_off(true).0, 1);
+    assert_eq!(restored_off(true), 1);
 }
 #[test]
 fn off_untouched() {
-    assert_eq!(restored_off(false).1, 0);
+    assert_eq!(restored_off(false), 0);
 }
 
 /// A note deleted before the space ever synced, restored once it does.
-fn first_time(write: bool) -> (usize, usize) {
+fn first_time(write: bool) -> usize {
     let dir = tempfile::tempdir().unwrap();
     let phrase = phrase();
     let ada = Provenance::person("Ada");
@@ -179,15 +180,15 @@ fn first_time(write: bool) -> (usize, usize) {
     mac.sync();
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    (with(&phone, "A WEEK"), texts(&phone).len())
+    over(&mac, &phone, &plan)
 }
 #[test]
 fn first_unseen_edit() {
-    assert_eq!(first_time(true).0, 1);
+    assert_eq!(first_time(true), 1);
 }
 #[test]
 fn first_untouched() {
-    assert_eq!(first_time(false).1, 0);
+    assert_eq!(first_time(false), 0);
 }
 
 /// The same, to its end: the winner is gone, so nobody gives the entry back.
@@ -265,7 +266,7 @@ fn off_on(before: bool, after: bool) -> usize {
     mac.sync();
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    with(&phone, "A WEEK")
+    over(&mac, &phone, &plan)
 }
 #[test]
 fn offon_none() {
@@ -307,7 +308,7 @@ fn same_run(long: bool) -> usize {
     mac.sync();
     mirror(&mac, &phone);
     settle(&mut mac, &mut phone);
-    with(&phone, "A WEEK OF WORK")
+    trash_with(&phone, "A WEEK OF WORK")
 }
 #[test]
 fn control_a_long_edit_in_the_same_run() {
@@ -338,9 +339,9 @@ fn files_of_the_trash_are_brought_before_the_carrier_goes() {
     assert_eq!(files, 0, "said that all was here, and it is not");
 }
 
-/// Two texts of one note, written apart: the one that is not shown stays with its author.
+/// Two texts of one note, written apart while sync was off, are edits of one text.
 #[test]
-fn a_text_that_was_never_on_screen_is_kept_by_its_author() {
+fn what_two_devices_wrote_while_off_is_all_in_the_note() {
     let dir = tempfile::tempdir().unwrap();
     let (mut mac, mut phone, plan) = two(dir.path());
     phone.write(&plan, "One. Two. FROM THE PHONE");
@@ -348,24 +349,57 @@ fn a_text_that_was_never_on_screen_is_kept_by_its_author() {
     start(&mut phone);
     std::thread::sleep(Duration::from_millis(5));
     stop(&mut mac);
-    mac.write(&plan, "One. Two. FROM THE MAC");
+    mac.write(&plan, "FROM THE MAC One. Two.");
     start(&mut mac);
     settle(&mut mac, &mut phone);
-    let on_screen = texts(&mac);
-    assert_eq!((on_screen.len(), &on_screen), (1, &texts(&phone)));
-    let hidden = ["FROM THE PHONE", "FROM THE MAC"]
-        .into_iter()
-        .find(|text| with(&mac, text) == 0)
-        .unwrap();
-    let (author, other) = match hidden {
-        "FROM THE MAC" => (&mut mac, &mut phone),
-        _ => (&mut phone, &mut mac),
+    for text in ["FROM THE PHONE", "FROM THE MAC"] {
+        assert_eq!((with(&mac, text), with(&phone, text)), (1, 1), "{text}");
+    }
+}
+
+/// Two texts of one note from before sync: when it is erased elsewhere, the one that was not on
+/// screen is in Recently Deleted too.
+#[test]
+fn every_text_of_a_note_is_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let phrase = phrase();
+    let ada = Provenance::person("Ada");
+    let mut space = Space::create(dir.path().join("Mac.knode"), "Garden").unwrap();
+    let id = space.manifest().id.clone();
+    let plan = space
+        .create_node(NewNode::note("Plan", "Same."), &ada)
+        .unwrap()
+        .id;
+    copy(
+        &dir.path().join("Mac.knode"),
+        &dir.path().join("Phone.knode"),
+    );
+    let mut mac = Device::new(dir.path(), &phrase, "Mac", space);
+    mac.write(&plan, "FROM THE MAC");
+    mac.sync();
+    copy(&mac.folder, &dir.path().join("Phone-carrier"));
+    let mut space = Space::open(dir.path().join("Phone.knode")).unwrap();
+    assert_eq!(space.manifest().id, id);
+    let phones = NodeUpdate {
+        body: Some("ON THE PHONE".into()),
+        ..NodeUpdate::default()
     };
-    erase(other, &plan);
-    other.sync();
-    settle(author, other);
-    assert_eq!((with(author, hidden), texts(author).len()), (1, 1));
-    assert_eq!(texts(other).len(), 0);
+    space.update_node(&plan, phones, &ada).unwrap();
+    let mut phone = Device::new(dir.path(), &phrase, "Phone", space);
+    settle(&mut mac, &mut phone);
+    assert_eq!(texts(&mac), texts(&phone));
+    erase(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    assert_eq!((texts(&mac).len(), texts(&phone).len()), (0, 0));
+    for text in ["FROM THE MAC", "ON THE PHONE"] {
+        assert_eq!(
+            (trash_with(&mac, text), trash_with(&phone, text)),
+            (0, 1),
+            "{text}"
+        );
+    }
+    // The person is told once.
+    assert_eq!(phone.space.sync_kept().unwrap().len(), 1);
 }
 
 /// What was known when sync stopped is still known after it stops again before its turn or after.
@@ -389,8 +423,11 @@ fn a_second_stop_forgets_nothing() {
         mac.sync();
         mirror(&mac, &phone);
         settle(&mut mac, &mut phone);
-        assert_eq!(texts(&phone).len(), usize::from(write), "{round} {write}");
-        assert_eq!(with(&phone, "A WEEK"), usize::from(write));
+        assert_eq!(
+            over(&mac, &phone, &plan),
+            usize::from(write),
+            "{round} {write}"
+        );
     }
 }
 
@@ -413,8 +450,8 @@ fn an_erased_note_leaves_nothing_in_the_state() {
         let left: i64 = db
             .query_row(
                 "SELECT (SELECT count(*) FROM sync_state WHERE instr(key, ?1) > 0)
-                      + (SELECT count(*) FROM sync_texts WHERE node_id = ?1)
-                      + (SELECT count(*) FROM sync_shown WHERE node_id = ?1)
+                      + (SELECT count(*) FROM sync_aside WHERE node_id = ?1)
+                      + (SELECT count(*) FROM sync_left WHERE node_id = ?1)
                       + (SELECT count(*) FROM sync_docs WHERE node_id = ?1)",
                 [id.to_string()],
                 |r| r.get(0),

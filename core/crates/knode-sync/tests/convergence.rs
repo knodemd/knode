@@ -233,7 +233,7 @@ fn act(space: &mut Space, by: &Provenance, dice: &mut Dice) {
 /// Everything a reader can see that must be the same everywhere, by table.
 fn state(space: &Space) -> BTreeMap<String, Vec<String>> {
     let conn = common::raw(space);
-    common::without_kept(space, &conn);
+    common::without_copies(&conn);
     let mut out = BTreeMap::new();
     let by = |alias: &str| {
         format!("(SELECT actor_kind || actor || session FROM provenance WHERE id = {alias})")
