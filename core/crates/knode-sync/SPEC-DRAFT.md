@@ -67,8 +67,8 @@ over, so nobody has to work out what its author had seen.
 1. On that device the node goes at once: its text, its history, its files, its canvas and its words in the
    search index. What stays is its id, that it was erased, when and by whom. `knode.db` is written with
    `secure_delete` on, and its journal is emptied after a purge, or when the last program that reads the space
-   closes it. A backup, a snapshot of the disk or the free blocks of the disk may still have it, and so may
-   a space from before `secure_delete`.
+   closes it. A backup, a snapshot of the disk or the free blocks of the disk may still have it. The first
+   purge in a space from before `secure_delete` writes the whole database again.
 2. Every other device moves its own copy, whole, to Recently Deleted: the text as it was on screen, edits
    not sent yet, the history, the files and the canvas. The text of each other document of the node that
    differs goes there too, in a node of its own.
@@ -97,6 +97,11 @@ others wrote in the node before they knew may be nowhere but in the carrier.
 A project that moves to a space where some of its nodes were erased for good gets new ids for those, made
 from the old ones as for an import, and the bodies that name them by id name the new ones. The `project.move`
 change says which in `renamed`, by the id each had in the space it left.
+
+A move stays on the device that made it, which can undo it in both spaces. The others may not have the other
+space, nor should they learn its name: in the space the project left they get a `node.delete` with the detail
+`{"moved": true}`, whose nodes are in Recently Deleted and can be restored, and in the space it went to a
+`node.create`. With `moved`, a device that has both spaces lets the project come back.
 
 A device writes the purge down in the same step that erases the node, also while sync stops only to start
 again, and says it again whenever it starts.

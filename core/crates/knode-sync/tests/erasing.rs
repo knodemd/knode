@@ -393,3 +393,37 @@ fn a_link_removed_before_its_note_was_deleted_stays_removed() {
         assert_eq!(device.space.links_from(&note).unwrap().len(), 1);
     }
 }
+
+/// The move back may be made on a device that did not make the first one.
+#[test]
+fn a_project_comes_back_from_another_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (one, other) = (dir.path().join("one"), dir.path().join("other"));
+    std::fs::create_dir_all(&one).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let (mut mac, mut imac, plan) = two(&one);
+    let (mut mac_work, mut imac_work, _) = two(&other);
+    let mut project = NewNode::note("Shed", "x");
+    project.kind = kinds::PROJECT.into();
+    let project = mac.space.create_node(project, &ada()).unwrap().id;
+    let part_of = link_kinds::PART_OF;
+    mac.space.link(&plan, &project, part_of, &ada()).unwrap();
+    settle(&mut mac, &mut imac);
+    mac.space
+        .move_project(&project, &mut mac_work.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut imac);
+    settle(&mut mac_work, &mut imac_work);
+    imac_work.write(&plan, "Changed at work");
+    imac_work
+        .space
+        .move_project(&project, &mut imac.space, &ada())
+        .unwrap();
+    settle(&mut mac, &mut imac);
+    settle(&mut mac_work, &mut imac_work);
+    for (home, work) in [(&mac, &mac_work), (&imac, &imac_work)] {
+        assert_eq!(with(home, "Changed at work"), 1);
+        assert_eq!(texts(home).len(), 2);
+        assert_eq!(texts(work).len(), 1);
+    }
+}

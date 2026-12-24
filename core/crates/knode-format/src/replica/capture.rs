@@ -231,13 +231,12 @@ impl Replica<'_> {
                     ],
                     |r| r.get(0),
                 )?;
-                group.action = if into {
-                    actions::NODE_CREATE
+                (group.action, group.detail) = if into {
+                    (actions::NODE_CREATE.into(), "{}".into())
                 } else {
-                    actions::NODE_DELETE
-                }
-                .into();
-                group.detail = "{}".into();
+                    let detail = json!({ (crate::moving::MOVED): true });
+                    (actions::NODE_DELETE.into(), detail.to_string())
+                };
             }
             if group.action == actions::NODE_PURGE {
                 if self.is_purged(&group.subject)? {
