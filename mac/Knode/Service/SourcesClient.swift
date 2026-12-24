@@ -280,9 +280,11 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? id
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "connector"
-        reads = try c.decodeIfPresent(String.self, forKey: .reads) ?? ""
+        // A connector and an importer of the same app share its id.
+        let key = kind == "importer" ? "importer.\(id)" : "source.\(id)"
+        name = CoreText.text(key, fallback: try c.decodeIfPresent(String.self, forKey: .name) ?? id)
+        reads = CoreText.text("\(key).reads", fallback: try c.decodeIfPresent(String.self, forKey: .reads) ?? "")
         permissions = try c.decodeIfPresent([SourcePermission].self, forKey: .permissions) ?? []
         container = try c.decodeIfPresent(String.self, forKey: .container)
         media = try c.decodeIfPresent(Bool.self, forKey: .media) ?? false

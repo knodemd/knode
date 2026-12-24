@@ -29,7 +29,11 @@ public struct ProjectMovePreview: Decodable, Hashable, Sendable {
     /// Something that stays in the space it is in, and why.
     public struct Staying: Decodable, Hashable, Sendable {
         public var what: String
-        public var reason: String
+        var reason: String
+        var notice: CoreNotice?
+
+        /// Why it stays, in the app's language.
+        var reasonText: String { notice?.text ?? reason }
     }
 
     public var project: Item
@@ -47,6 +51,10 @@ public struct ProjectMovePreview: Decodable, Hashable, Sendable {
     public var stays: [Staying]
     /// Why it cannot move now; empty when it can.
     public var conflicts: [String]
+    var conflictNotices: [CoreNotice]?
+
+    /// The conflicts in the app's language.
+    var conflictTexts: [String] { conflictNotices.map { $0.map(\.text) } ?? conflicts }
 }
 
 /// A project that moved. The move is one change in each of the two spaces; undoing takes either.
@@ -125,7 +133,7 @@ extension RoutingSpaceStore: ProjectMovingStore {
     private func moving<T: Sendable>(_ space: Space.ID, _ work: (any ProjectMovingStore) async throws -> T) async throws -> T {
         try await route(space, retry: false) { store in
             guard let store = store as? any ProjectMovingStore else {
-                throw SpaceStoreError.invalid("moving a project needs Knode Service, which is not running. Start it from the Knode menu")
+                throw SpaceStoreError.invalid(String(localized: "moving a project needs Knode Service, which is not running. Start it from the Knode menu"))
             }
             return try await work(store)
         }

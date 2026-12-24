@@ -348,7 +348,7 @@ final class AppModel {
     func createSpace(named name: String, in folder: URL, makeDefault: Bool = false, setupProjects: Bool = false) async {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            errorMessage = SpaceStoreError.invalid("a space needs a name").localizedDescription
+            errorMessage = SpaceStoreError.invalid(String(localized: "a space needs a name")).localizedDescription
             return
         }
         // A file name cannot hold `/` or `:`; the space keeps the name as typed.
@@ -523,7 +523,7 @@ final class AppModel {
     func setRecordingSummaries(_ enabled: Bool, inSpaceAt url: URL) async throws {
         let space: Space = if let open = space(at: url) { open } else { try await store.openSpace(at: url) }
         guard let recordings = store(for: space.id) as? any RecordingStore else {
-            throw SpaceStoreError.unsupported("this space keeps no recordings")
+            throw SpaceStoreError.unsupported(String(localized: "this space keeps no recordings"))
         }
         try await recordings.setRecordingSummariesEnabled(enabled, in: space.id)
     }
@@ -595,7 +595,7 @@ final class AppModel {
         let target = URL(filePath: url.path(percentEncoded: false), directoryHint: .isDirectory).standardizedFileURL
         await removeFromList(target, forget: true)
         guard space(at: target) == nil else {
-            throw SpaceStoreError.invalid("The imported space could not be closed. It has not been archived.")
+            throw SpaceStoreError.invalid(String(localized: "The imported space could not be closed. It has not been archived."))
         }
         recentSpaces?.remove(target)
         recentSpaceURLs = recentSpaces?.urls ?? []
@@ -776,7 +776,7 @@ final class AppModel {
     func createNode() async {
         guard let space = selectedSpaceID else { return }
         do {
-            let node = try await store(for: space).createNode(in: space, title: "Untitled", body: "")
+            let node = try await store(for: space).createNode(in: space, title: String(localized: "Untitled"), body: "")
             searchText = ""
             pendingSearch?.cancel()
             await reload()
@@ -882,7 +882,7 @@ final class AppModel {
 
     private func title(of id: Node.ID) -> String {
         let title = (nodes + projectNotes).first { $0.id == id }?.title ?? (editor?.nodeID == id ? editor?.title : nil) ?? ""
-        return title.isEmpty ? "Untitled" : title
+        return title.isEmpty ? String(localized: "Untitled") : title
     }
 
     // MARK: History
@@ -982,7 +982,7 @@ final class AppModel {
     func createCanvas() async {
         guard let space = selectedSpaceID, let store = mapStore(for: space) else { return }
         do {
-            let view = try await store.createCanvas(title: "Untitled Canvas", in: space)
+            let view = try await store.createCanvas(title: String(localized: "Untitled Canvas"), in: space)
             searchText = ""
             pendingSearch?.cancel()
             mode = .notes
@@ -1107,7 +1107,7 @@ final class AppModel {
                 }
                 notes.append(shown.summary)
             } catch {
-                errorMessage = "\(url.lastPathComponent) could not be added: \(error.localizedDescription)"
+                errorMessage = String(localized: "\(url.lastPathComponent) could not be added: \(error.localizedDescription)")
             }
         }
         if let message = refused.first { errorMessage = message }

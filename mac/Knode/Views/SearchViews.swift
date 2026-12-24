@@ -24,7 +24,7 @@ struct SearchModeMenu: View {
                   options: SearchMode.allCases.map { KOption($0, $0.title, icon: $0.glyph) },
                   size: .small)
             .fixedSize()
-            .kTooltip("Search by \(model.searchMode.title.lowercased()): \(model.searchMode.explanation)")
+            .kTooltip(String(localized: "Search by \(model.searchMode.title.lowercased()): \(model.searchMode.explanation)"))
             .accessibilityLabel("Search by")
             .disabled(model.selectedSpace == nil)
     }
@@ -61,7 +61,7 @@ struct SearchResultRow: View {
                 if hit.summary.kind == NodeKind.canvas {
                     KIcon(.canvas, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
                 }
-                Text(hit.summary.title.isEmpty ? "Untitled" : hit.summary.title)
+                Text(hit.summary.title.isEmpty ? String(localized: "Untitled") : hit.summary.title)
                     .font(KFont.ui(13, .semibold))
                     .foregroundStyle(theme.fg)
                     .lineLimit(1)
@@ -74,12 +74,12 @@ struct SearchResultRow: View {
             }
             HStack(spacing: 6) {
                 if let rank = hit.wordRank {
-                    MatchBadge(title: "Words", rank: rank, glyph: SearchMode.words.glyph)
-                        .kTooltip("Found by words: place \(rank) among the notes with the words you typed")
+                    MatchBadge(title: String(localized: "Words"), rank: rank, glyph: SearchMode.words.glyph)
+                        .kTooltip(String(localized: "Found by words: place \(rank) among the notes with the words you typed"))
                 }
                 if let rank = hit.meaningRank {
-                    MatchBadge(title: "Meaning", rank: rank, glyph: SearchMode.meaning.glyph)
-                        .kTooltip("Found by meaning: place \(rank) among the notes nearest to what you typed")
+                    MatchBadge(title: String(localized: "Meaning"), rank: rank, glyph: SearchMode.meaning.glyph)
+                        .kTooltip(String(localized: "Found by meaning: place \(rank) among the notes nearest to what you typed"))
                 }
                 Spacer(minLength: 4)
                 Text(hit.summary.updatedAt, format: .relative(presentation: .named))
@@ -136,17 +136,17 @@ struct SearchSettingsView: View {
 
     var body: some View {
         KSettingsPane {
-            KSettingsSection("Search") {
-                KExplanation("Knode finds notes by the words they contain and by what they mean. Search by meaning runs on this Mac, in Knode Service, with a small model: nothing is sent anywhere.")
+            KSettingsSection(SettingsTab.search.title) {
+                KExplanation(String(localized: "Knode finds notes by the words they contain and by what they mean. Search by meaning runs on this Mac, in Knode Service, with a small model: nothing is sent anywhere."))
                 KHairline()
-                KSettingToggle("Search by meaning",
-                               detail: "The first time, Knode downloads its search model once, about 490 MB. Off, it downloads and indexes nothing, and search is by words.",
+                KSettingToggle(String(localized: "Search by meaning"),
+                               detail: String(localized: "The first time, Knode downloads its search model once, about 490 MB. Off, it downloads and indexes nothing, and search is by words."),
                                isOn: Binding(get: { index.isEnabled }, set: { on in Task { await index.setEnabled(on) } }))
                     .disabled(index.isBusy)
             }
             switch index.state {
             case .loading:
-                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Asking Knode Service") }
+                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Asking Knode Service")) }
             case .serviceStopped:
                 SearchServiceStoppedNotice()
             case .loaded:
@@ -169,7 +169,7 @@ struct SearchIndexSections: View {
     let status: IndexStatus
 
     var body: some View {
-        KSettingsSection("Search model") {
+        KSettingsSection(String(localized: "Search model")) {
             HStack(spacing: KSpace.x2) {
                 KIcon(status.isActive ? SearchMode.meaning.glyph : SearchMode.words.glyph, size: .sm,
                       color: status.isActive ? (theme.isDark ? theme.indigo : theme.fg) : theme.muted)
@@ -177,9 +177,9 @@ struct SearchIndexSections: View {
             }
             if status.isActive {
                 KHairline()
-                KSettingRow("Model") { Text(status.model.name).font(KFont.mono(12)).foregroundStyle(theme.muted) }
+                KSettingRow(String(localized: "Model")) { Text(status.model.name).font(KFont.mono(12)).foregroundStyle(theme.muted) }
                 VStack(alignment: .leading, spacing: KSpace.x2) {
-                    KSettingRow("State") {
+                    KSettingRow(String(localized: "State")) {
                         Text(status.model.summary).font(KFont.ui(12)).foregroundStyle(theme.muted)
                             .multilineTextAlignment(.trailing)
                     }
@@ -188,27 +188,27 @@ struct SearchIndexSections: View {
                     }
                 }
                 if let paused = status.paused {
-                    KSettingRow("Paused") {
+                    KSettingRow(String(localized: "Paused")) {
                         Text(paused.prefix(1).uppercased() + paused.dropFirst()).font(KFont.ui(12)).foregroundStyle(theme.muted)
                     }
                 }
             }
         }
         if status.isActive {
-            KSettingsSection("Open spaces") {
-                KButton("Index now", icon: .refresh, size: .small) { Task { await index.indexNow() } }
+            KSettingsSection(String(localized: "Open spaces")) {
+                KButton(String(localized: "Index now"), icon: .refresh, size: .small) { Task { await index.indexNow() } }
                     .disabled(index.isBusy)
-                    .kTooltip("Index every open space now, even on battery, and try a failed download again")
+                    .kTooltip(String(localized: "Index every open space now, even on battery, and try a failed download again"))
             } content: {
                 if status.spaces.isEmpty {
-                    KExplanation("No spaces open in Knode Service.")
+                    KExplanation(String(localized: "No spaces open in Knode Service."))
                 }
                 ForEach(Array(status.spaces.enumerated()), id: \.element.id) { offset, space in
                     if offset > 0 { KHairline() }
                     SpaceIndexRow(space: space)
                 }
                 KHairline()
-                KExplanation("Knode indexes each open space in the background, and waits while this Mac runs on battery.")
+                KExplanation(String(localized: "Knode indexes each open space in the background, and waits while this Mac runs on battery."))
             }
         }
     }
@@ -237,9 +237,9 @@ struct SearchServiceStoppedNotice: View {
     @Environment(SearchIndexModel.self) private var index
 
     var body: some View {
-        KBanner(.warning, title: "Knode Service is not running",
-                message: "Search by meaning runs in Knode Service. Until it runs, the app searches by words.", actions: {
-            KButton("Start", icon: .play, kind: .primary, size: .small) {
+        KBanner(.warning, title: String(localized: "Knode Service is not running"),
+                message: String(localized: "Search by meaning runs in Knode Service. Until it runs, the app searches by words."), actions: {
+            KButton(String(localized: "Start"), icon: .play, kind: .primary, size: .small) {
                 Task { await index.startServiceAndLoad() }
             }
             .disabled(index.isBusy)
@@ -257,8 +257,8 @@ struct SearchIndexMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Search") {
-                KButton("Index now", icon: .refresh, kind: .ghost, size: .small) { Task { await index.indexNow() } }
+            KSectionLabel(SettingsTab.search.title) {
+                KButton(String(localized: "Index now"), icon: .refresh, kind: .ghost, size: .small) { Task { await index.indexNow() } }
                     .disabled(index.isBusy || !status.isActive)
             }
             VStack(alignment: .leading, spacing: KSpace.x2) {
@@ -279,7 +279,7 @@ struct SearchIndexMenu: View {
                         }
                     }
                 }
-                KToggle("Search by meaning", isOn: Binding(
+                KToggle(String(localized: "Search by meaning"), isOn: Binding(
                     get: { index.isEnabled },
                     set: { on in Task { await index.setEnabled(on) } }
                 ))

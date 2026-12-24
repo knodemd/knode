@@ -109,7 +109,7 @@ final class WhisperEngine: @unchecked Sendable {
         if let context { return context }
         whisper_log_set({ _, _, _ in }, nil)
         guard let made = whisper_init_from_file_with_params(model.path(percentEncoded: false), whisper_context_default_params()) else {
-            throw TranscriptionError.assetsUnavailable("the Whisper model could not be opened. Remove it in Settings > Recordings and download it again")
+            throw TranscriptionError.assetsUnavailable(String(localized: "the Whisper model could not be opened. Remove it in Settings > Recordings and download it again"))
         }
         context = made
         return made
@@ -174,7 +174,7 @@ final class WhisperEngine: @unchecked Sendable {
             }
         }
         if run.stopped.load(ordering: .relaxed) { throw CancellationError() }
-        guard status == 0 else { throw TranscriptionError.unreadableAudio("Whisper error \(status)") }
+        guard status == 0 else { throw TranscriptionError.unreadableAudio(String(localized: "Whisper error \(String(status))")) }
         return (0..<whisper_full_n_segments(context)).compactMap { index in
             guard let text = whisper_full_get_segment_text(context, index) else { return nil }
             let said = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -201,7 +201,7 @@ final class SampleReader {
         self.file = file
         output = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, channels: 1, interleaved: false)!
         guard let converter = AVAudioConverter(from: file.processingFormat, to: output) else {
-            throw TranscriptionError.unreadableAudio("the audio cannot be converted")
+            throw TranscriptionError.unreadableAudio(String(localized: "the audio cannot be converted"))
         }
         self.converter = converter
     }

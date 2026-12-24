@@ -18,10 +18,10 @@ struct SourceFoldersField: View {
                     KIcon(.folder, size: .sm, color: theme.muted)
                     Text(source.path(percentEncoded: false)).font(KFont.mono(12)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: KSpace.x2)
-                    KIconButton(.close, title: "Leave \(source.lastPathComponent) out", size: .small) { sources.removeAll { $0 == source } }
+                    KIconButton(.close, title: String(localized: "Leave \(source.lastPathComponent) out"), size: .small) { sources.removeAll { $0 == source } }
                 }
             }
-            KButton(sources.isEmpty ? "Choose folder" : "Add another folder", icon: sources.isEmpty ? .folder : .add, size: .small) {
+            KButton(sources.isEmpty ? String(localized: "Choose folder") : String(localized: "Add another folder"), icon: sources.isEmpty ? .folder : .add, size: .small) {
                 guard let folder = SpacePanels.chooseFolder(title: title, message: message) else { return }
                 sources = ImportPlan.adding(folder, to: sources)
             }
@@ -38,7 +38,7 @@ struct ProjectDestinationsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             Text("Where each project goes").font(KFont.ui(13))
-            KExplanation("The notes of every project go to \u{201C}\(spaceName)\u{201D}. This does not change where new conversations go: that depends on the project folders of each space.")
+            KExplanation(String(localized: "The notes of every project go to \u{201C}\(spaceName)\u{201D}. This does not change where new conversations go: that depends on the project folders of each space."))
             ForEach(destinations) { destination in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
@@ -90,15 +90,15 @@ struct FolderOverlapsView: View {
     var body: some View {
         switch overlaps {
         case nil:
-            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Looking at the folders of your other spaces") }
+            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Looking at the folders of your other spaces")) }
         case .failure:
-            KWarningText("Could not check whether another space has this folder.")
+            KWarningText(String(localized: "Could not check whether another space has this folder."))
         case .success(let found) where found.isEmpty:
-            KExplanation("No other project folder overlaps this one: its conversations go to \u{201C}\(spaceName)\u{201D} only.")
+            KExplanation(String(localized: "No other project folder overlaps this one: its conversations go to \u{201C}\(spaceName)\u{201D} only."))
         case .success(let found):
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                KExplanation("Once added:")
-                ForEach(found, id: \.self) { KWarningText($0.message) }
+                KExplanation(String(localized: "Once added:"))
+                ForEach(found, id: \.self) { KWarningText($0.text) }
             }
         }
     }

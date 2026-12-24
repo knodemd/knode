@@ -9,7 +9,7 @@ enum PhotoReadingError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .unreadableImage(let name): "\(name) could not be read as an image."
+        case .unreadableImage(let name): String(localized: "\(name) could not be read as an image.")
         }
     }
 }

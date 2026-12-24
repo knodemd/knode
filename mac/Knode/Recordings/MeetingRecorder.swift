@@ -18,23 +18,23 @@ enum RecordingError: Error, LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .microphonePermissionDenied:
-            "Knode cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone."
+            String(localized: "Knode cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone.")
         case .audioCapturePermissionDenied:
-            "Knode cannot record the system audio. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording."
+            String(localized: "Knode cannot record the system audio. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording.")
         case .noInputDevice:
-            "There is no microphone to record from."
+            String(localized: "There is no microphone to record from.")
         case .systemAudioUnavailable(let reason):
-            "The system audio cannot be recorded: \(reason)."
+            String(localized: "The system audio cannot be recorded: \(reason).")
         case .alreadyRecording:
-            "A recording is already running."
+            String(localized: "A recording is already running.")
         case .notRecording:
-            "Nothing is being recorded."
+            String(localized: "Nothing is being recorded.")
         case .writeFailed(let reason):
-            "The recording could not be written: \(reason)."
+            String(localized: "The recording could not be written: \(reason).")
         case .tooLarge(let file, let size, let limit, let folder):
-            "The recording is too long to keep: \(file) is \(size.formatted(.byteCount(style: .file))), and a space keeps files up to \(limit.formatted(.byteCount(style: .file))) (about three hours of a meeting). Nothing was saved; the audio is still in \(folder)."
+            String(localized: "The recording is too long to keep: \(file) is \(size.formatted(.byteCount(style: .file))), and a space keeps files up to \(limit.formatted(.byteCount(style: .file))) (about three hours of a meeting). Nothing was saved; the audio is still in \(folder).")
         case .notStored(let files, let folder):
-            "The space did not keep every audio file of the recording (\(files.joined(separator: ", ")) missing). The audio is still in \(folder), and Knode can save it again."
+            String(localized: "The space did not keep every audio file of the recording (\(files.joined(separator: ", ")) missing). The audio is still in \(folder), and Knode can save it again.")
         }
     }
 }
@@ -387,7 +387,7 @@ final class Resampler {
 
     init(from input: AVAudioFormat, to output: AVAudioFormat) throws {
         guard let converter = AVAudioConverter(from: input, to: output) else {
-            throw RecordingError.writeFailed("no converter from \(Int(input.sampleRate)) Hz to \(Int(output.sampleRate)) Hz")
+            throw RecordingError.writeFailed(String(localized: "no converter from \(Int(input.sampleRate)) Hz to \(Int(output.sampleRate)) Hz"))
         }
         converter.sampleRateConverterQuality = AVAudioQuality.high.rawValue
         self.converter = converter
@@ -422,7 +422,7 @@ final class Resampler {
             status.pointee = .haveData
             return input
         }
-        if status == .error { throw RecordingError.writeFailed(error?.localizedDescription ?? "the audio could not be resampled") }
+        if status == .error { throw RecordingError.writeFailed(error?.localizedDescription ?? String(localized: "the audio could not be resampled")) }
         return buffer.frameLength > 0 ? buffer : nil
     }
 }
@@ -514,7 +514,7 @@ final class SystemAudioTap: @unchecked Sendable {
                 guard let id = (try? process.bundleID).flatMap({ $0 }) else { return false }
                 return bundleIDs.contains(id)
             }
-            guard !processes.isEmpty else { throw RecordingError.systemAudioUnavailable("the meeting app is not running") }
+            guard !processes.isEmpty else { throw RecordingError.systemAudioUnavailable(String(localized: "the meeting app is not running")) }
             description = CATapDescription(stereoMixdownOfProcesses: processes.map(\.id))
         }
         description.uuid = UUID()
@@ -529,7 +529,7 @@ final class SystemAudioTap: @unchecked Sendable {
             self.tap = tap
             var streamDescription = try tap.format
             guard let format = AVAudioFormat(streamDescription: &streamDescription) else {
-                throw RecordingError.systemAudioUnavailable("the audio format is not supported")
+                throw RecordingError.systemAudioUnavailable(String(localized: "the audio format is not supported"))
             }
             self.format = format
             let tapOnly = Self.composition(tap: description.uuid, clock: nil)
@@ -538,7 +538,7 @@ final class SystemAudioTap: @unchecked Sendable {
                 aggregate = try system.makeAggregateDevice(description: Self.composition(tap: description.uuid, clock: uid))
             }
             guard let aggregate else {
-                throw RecordingError.systemAudioUnavailable("the aggregate device could not be made")
+                throw RecordingError.systemAudioUnavailable(String(localized: "the aggregate device could not be made"))
             }
             self.aggregate = aggregate
             return format
@@ -574,7 +574,7 @@ final class SystemAudioTap: @unchecked Sendable {
 
     /// Starts reading; each buffer is only valid during the call.
     func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
-        guard let aggregate, let format else { throw RecordingError.systemAudioUnavailable("the tap is not prepared") }
+        guard let aggregate, let format else { throw RecordingError.systemAudioUnavailable(String(localized: "the tap is not prepared")) }
         let selector = TapBufferSelector(format: format)
         var procID: AudioDeviceIOProcID?
         let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate.id, queue) { _, input, _, _, _ in
@@ -584,7 +584,7 @@ final class SystemAudioTap: @unchecked Sendable {
         }
         guard status == noErr, let procID else {
             stop()
-            throw RecordingError.systemAudioUnavailable("Core Audio error \(status)")
+            throw RecordingError.systemAudioUnavailable(String(localized: "Core Audio error \(String(status))"))
         }
         self.procID = procID
         do {

@@ -234,4 +234,25 @@ enum Screens {
             window.close()
         }
     }
+
+    /// The same once what the screen loads has come: it waits without holding the main actor.
+    static func renderLoaded<Content: View>(_ name: String, width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) async throws {
+        let view = NSHostingView(rootView: content().frame(width: width, height: height).knodeTheme(background: true))
+        view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        #expect(png.count > 1000)
+        if let folder = ProcessInfo.processInfo.environment["KNODE_SCREENS"] {
+            try png.write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        }
+        window.close()
+    }
 }

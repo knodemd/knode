@@ -69,9 +69,9 @@ enum MediaShrinkError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadable(let name): "\(name) could not be read to make a smaller copy."
-        case .severalImages(let name): "\(name) is animated or has several pages, which a smaller copy would lose."
-        case .transparent(let name): "\(name) has transparent parts, which a smaller copy would lose."
+        case .unreadable(let name): String(localized: "\(name) could not be read to make a smaller copy.")
+        case .severalImages(let name): String(localized: "\(name) is animated or has several pages, which a smaller copy would lose.")
+        case .transparent(let name): String(localized: "\(name) has transparent parts, which a smaller copy would lose.")
         }
     }
 }
@@ -192,12 +192,12 @@ final class SpaceMediaModel: Identifiable {
     func confirmation(of keep: MediaKeep) -> String {
         let files = affected(by: keep)
         let size = StorageText.size(files.reduce(0) { $0 + $1.size })
-        let what = files.count == 1 ? "1 file (\(size))" : "\(files.count) files (\(size))"
+        let what = String(localized: "\(files.count) files (\(size))")
         let effect = switch keep {
-        case .smaller: "A smaller copy takes the place of \(what). Pictures that are animated, have several pages or have transparent parts keep their original."
-        case .text: "Only the text stays of \(what): what was read in photos, and transcripts. You will not be able to see or play them here."
+        case .smaller: String(localized: "A smaller copy takes the place of \(what). Pictures that are animated, have several pages or have transparent parts keep their original.")
+        case .text: String(localized: "Only the text stays of \(what): what was read in photos, and transcripts. You will not be able to see or play them here.")
         }
-        return "\(effect) Your own files outside Knode are not touched. You can put them back for 30 days; then they leave this space for good."
+        return effect + " " + String(localized: "Your own files outside Knode are not touched. You can put them back for 30 days; then they leave this space for good.")
     }
 
     func load() async {
@@ -225,10 +225,11 @@ final class SpaceMediaModel: Identifiable {
         }
         progress = nil
         let changed = files.count - left.count
-        result = changed == 0 ? nil : "\(changed == 1 ? "1 file" : "\(changed) files") changed. \(StorageText.size(freed)) will be freed in 30 days, or now if you choose."
+        result = changed == 0 ? nil : String(localized: "\(changed) files changed. \(StorageText.size(freed)) will be freed in 30 days, or now if you choose.")
         await load()
         if !left.isEmpty {
-            errorMessage = "Left as they were: " + left.prefix(3).joined(separator: " ") + (left.count > 3 ? " And \(left.count - 3) more." : "")
+            errorMessage = String(localized: "Left as they were: \(left.prefix(3).joined(separator: " "))")
+                + (left.count > 3 ? " " + String(localized: "And \(left.count - 3) more.") : "")
         }
         await didChange()
     }
@@ -245,7 +246,7 @@ final class SpaceMediaModel: Identifiable {
     func restore(_ file: DiscardedMedia) async {
         do {
             try await store.restoreMedia(file, in: spaceID)
-            result = "\(file.name) is back."
+            result = String(localized: "\(file.name) is back.")
             await load()
         } catch {
             errorMessage = error.localizedDescription
@@ -256,7 +257,7 @@ final class SpaceMediaModel: Identifiable {
     func free() async {
         do {
             let freed = try await store.freeMedia(in: spaceID)
-            result = "\(StorageText.size(freed)) freed."
+            result = String(localized: "\(StorageText.size(freed)) freed.")
             await load()
         } catch {
             errorMessage = error.localizedDescription
@@ -363,7 +364,7 @@ extension RoutingSpaceStore: SpaceMediaStore {
     private func media<T: Sendable>(_ space: Space.ID, _ work: (any SpaceMediaStore) async throws -> T) async throws -> T {
         try await route(space) { store in
             guard let store = store as? any SpaceMediaStore else {
-                throw SpaceStoreError.unsupported("this space cannot change what it keeps of its media")
+                throw SpaceStoreError.unsupported(String(localized: "this space cannot change what it keeps of its media"))
             }
             return try await work(store)
         }

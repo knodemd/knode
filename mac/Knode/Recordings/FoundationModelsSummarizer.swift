@@ -58,7 +58,7 @@ struct FoundationModelsMinutesModel: MinutesModel {
         switch model.availability {
         case .available:
             guard model.supportsLocale(Locale(identifier: language)) else {
-                return .unavailable(.unsupportedLanguage(MinutesLanguage.name(of: language)))
+                return .unavailable(.unsupportedLanguage(MinutesLanguage.name(of: language, in: .current)))
             }
             return .available
         case .unavailable(.appleIntelligenceNotEnabled):
@@ -76,8 +76,8 @@ struct FoundationModelsMinutesModel: MinutesModel {
         let languageName = MinutesLanguage.name(of: language)
         let session = LanguageModelSession(instructions: """
             You take the minutes of a meeting from part of its transcript. Each line is a turn: \
-            [minutes:seconds] speaker: words. "Me" is the person taking the minutes; "Others" is \
-            everyone on the call. Write in \(languageName), the language of the transcript. \
+            [minutes:seconds] speaker: words. "\(TranscriptSegment.me)" is the person taking the minutes; \
+            "\(TranscriptSegment.others)" is everyone on the call. Write in \(languageName), the language of the transcript. \
             Do not leave anything out: keep every name, number, amount, date, deadline and \
             decision exactly as said. Do not invent anything that is not in the transcript.
             """)

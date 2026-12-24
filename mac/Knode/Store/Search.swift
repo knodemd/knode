@@ -9,9 +9,9 @@ public enum SearchMode: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .hybrid: "Words and Meaning"
-        case .words: "Words"
-        case .meaning: "Meaning"
+        case .hybrid: String(localized: "Words and Meaning")
+        case .words: String(localized: "Words")
+        case .meaning: String(localized: "Meaning")
         }
     }
 
@@ -26,9 +26,9 @@ public enum SearchMode: String, CaseIterable, Identifiable, Sendable {
     /// What the mode finds, in a sentence.
     public var explanation: String {
         switch self {
-        case .hybrid: "Notes with the words you type, and notes about the same thing in other words."
-        case .words: "Only notes with the words you type."
-        case .meaning: "Notes about what you type, even when they use other words."
+        case .hybrid: String(localized: "Notes with the words you type, and notes about the same thing in other words.")
+        case .words: String(localized: "Only notes with the words you type.")
+        case .meaning: String(localized: "Notes about what you type, even when they use other words.")
         }
     }
 }
@@ -86,14 +86,14 @@ public struct SearchResults: Hashable, Sendable {
     }
 
     /// Why a store that cannot search by meaning searched by words.
-    static let noServiceNote = "Knode Service is not running, so this search is by words. Search by meaning runs in Knode Service: start it from the menu bar."
+    static let noServiceNote = String(localized: "Knode Service is not running, so this search is by words. Search by meaning runs in Knode Service: start it from the menu bar.")
 }
 
 extension SpaceStore {
     /// A store that only searches by words runs every mode by words, and says so.
     public func search(_ query: String, mode: SearchMode, in space: Space.ID) async throws -> SearchResults {
         let found = try await search(query, in: space)
-        return .words(found, note: mode == .words ? nil : "Search by meaning is not available here, so this search is by words.")
+        return .words(found, note: mode == .words ? nil : String(localized: "Search by meaning is not available here, so this search is by words."))
     }
 }
 
@@ -146,15 +146,15 @@ public struct IndexStatus: Decodable, Equatable, Sendable {
         public var summary: String {
             let bytes = ByteCountFormatStyle(style: .file)
             switch state {
-            case .unavailable: return "Not available"
-            case .missing: return size > 0 ? "Not downloaded yet (\(size.formatted(bytes)))" : "Not downloaded yet"
+            case .unavailable: return String(localized: "Not available")
+            case .missing: return size > 0 ? String(localized: "Not downloaded yet (\(size.formatted(bytes)))") : String(localized: "Not downloaded yet")
             case .downloading:
                 let percent = Int((progress ?? 0) * 100)
-                return "Downloading \(percent)% (\(downloaded.formatted(bytes)) of \(size.formatted(bytes)))"
-            case .downloaded: return "Downloaded"
-            case .loading: return "Loading"
-            case .ready: return "Ready"
-            case .failed: return "Download failed: \(error ?? "unknown error"). Knode tries again in a few minutes."
+                return String(localized: "Downloading \(percent)% (\(downloaded.formatted(bytes)) of \(size.formatted(bytes)))")
+            case .downloaded: return String(localized: "Downloaded")
+            case .loading: return String(localized: "Loading")
+            case .ready: return String(localized: "Ready")
+            case .failed: return String(localized: "Download failed: \(error ?? String(localized: "unknown error")). Knode tries again in a few minutes.")
             }
         }
     }
@@ -189,11 +189,11 @@ public struct IndexStatus: Decodable, Equatable, Sendable {
 
         /// How far it is, in a few words.
         public var summary: String {
-            if let error { return "Error: \(error)" }
-            let notes = nodes == 1 ? "1 note" : "\(nodes.formatted()) notes"
-            if waiting > 0 { return "\(indexed.formatted()) of \(notes) indexed, \(waiting.formatted()) waiting" }
-            if indexing { return "\(notes), indexing" }
-            return "\(notes), all indexed"
+            if let error { return String(localized: "Error: \(error)") }
+            let notes = String(localized: "\(nodes) notes")
+            if waiting > 0 { return String(localized: "\(indexed) of \(notes) indexed, \(waiting) waiting") }
+            if indexing { return String(localized: "\(notes), indexing") }
+            return String(localized: "\(notes), all indexed")
         }
     }
 
@@ -223,26 +223,26 @@ public struct IndexStatus: Decodable, Equatable, Sendable {
         enabled = try container.decode(Bool.self, forKey: .enabled)
         running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? true
         model = try container.decode(Model.self, forKey: .model)
-        paused = try container.decodeIfPresent(String.self, forKey: .paused)
+        paused = try container.decodeIfPresent(CoreNotice.self, forKey: .pausedNotice)?.text ?? container.decodeIfPresent(String.self, forKey: .paused)
         spaces = try container.decodeIfPresent([SpaceIndex].self, forKey: .spaces) ?? []
     }
 
-    private enum CodingKeys: String, CodingKey { case available, enabled, running, model, paused, spaces }
+    private enum CodingKeys: String, CodingKey { case available, enabled, running, model, paused, pausedNotice, spaces }
 
     /// Whether search by meaning is on and this service indexes.
     public var isActive: Bool { available && enabled && running }
 
     /// The state of search by meaning as a whole, in a sentence.
     public var summary: String {
-        if !available { return "This build of Knode Service has no search by meaning, so search is by words." }
-        if !enabled { return "Search by meaning is off, so search is by words." }
-        if !running { return "Search by meaning is on, but this Knode Service does not index." }
-        if let paused { return "Indexing is paused: \(paused)." }
-        if model.state == .downloading || model.state == .missing { return "Getting the search model ready." }
-        if model.state == .failed { return "The search model could not be downloaded." }
+        if !available { return String(localized: "This build of Knode Service has no search by meaning, so search is by words.") }
+        if !enabled { return String(localized: "Search by meaning is off, so search is by words.") }
+        if !running { return String(localized: "Search by meaning is on, but this Knode Service does not index.") }
+        if let paused { return String(localized: "Indexing is paused: \(paused).") }
+        if model.state == .downloading || model.state == .missing { return String(localized: "Getting the search model ready.") }
+        if model.state == .failed { return String(localized: "The search model could not be downloaded.") }
         let waiting = spaces.reduce(0) { $0 + $1.waiting }
-        if waiting > 0 { return waiting == 1 ? "Indexing: 1 note left." : "Indexing: \(waiting.formatted()) notes left." }
-        return "Search by meaning is ready."
+        if waiting > 0 { return String(localized: "Indexing: \(waiting) notes left.") }
+        return String(localized: "Search by meaning is ready.")
     }
 }
 

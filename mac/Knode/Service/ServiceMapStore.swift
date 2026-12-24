@@ -49,7 +49,7 @@ extension ServiceSpaceStore: MapStore {
         if let id { params["id"] = .string(id) }
         if !filter.isEmpty { params["filter"] = filter.wire }
         guard let view = MapView(try await call("view.set", params, as: WireView.self)) else {
-            throw SpaceStoreError.storage("the view could not be read back")
+            throw SpaceStoreError.storage(String(localized: "the view could not be read back"))
         }
         return view
     }
@@ -100,7 +100,7 @@ extension ServiceSpaceStore: MapStore {
     public func createCanvas(title: String, in space: Space.ID) async throws -> MapView {
         let path = try path(space)
         let view = try await call("canvas.create", ["space": .string(path), "title": .string(title), "by": author], as: WireView.self)
-        guard var canvas = MapView(view) else { throw SpaceStoreError.storage("the canvas could not be read back") }
+        guard var canvas = MapView(view) else { throw SpaceStoreError.storage(String(localized: "the canvas could not be read back")) }
         if canvas.name.isEmpty { canvas.name = title }
         return canvas
     }

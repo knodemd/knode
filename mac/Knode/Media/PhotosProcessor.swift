@@ -125,7 +125,7 @@ final class PhotosProcessor {
             known[space.id] = url
             if let failed = try? await store.failedPhotos(in: space.id) {
                 failures = failures.filter { $0.space != space.id }
-                    + failed.map { Failure(space: space.id, spaceURL: url, photo: $0.id, title: $0.title, message: $0.error ?? "The photo could not be read.") }
+                    + failed.map { Failure(space: space.id, spaceURL: url, photo: $0.id, title: $0.title, message: $0.error ?? String(localized: "The photo could not be read.")) }
             }
             guard let pending = try? await store.pendingPhotos(in: space.id) else { continue }
             for photo in pending where !stopped {
@@ -186,7 +186,7 @@ enum PhotosProcessorError: Error, LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .missingFile(let name): "The photo \(name) is missing from the space."
+        case .missingFile(let name): String(localized: "The photo \(name) is missing from the space.")
         }
     }
 }

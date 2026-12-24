@@ -88,8 +88,8 @@ actor CalendarSyncer {
         guard store.access == .fullAccess else {
             for space in spaces where !deniedReported.contains(space) {
                 let message = store.access == .restricted
-                    ? "Calendar access is restricted on this Mac"
-                    : "Knode may not read your calendars: allow it in System Settings > Privacy & Security > Calendars"
+                    ? String(localized: "Calendar access is restricted on this Mac")
+                    : String(localized: "Knode may not read your calendars: allow it in System Settings > Privacy & Security > Calendars")
                 if (try? await client.fail(kind: "permission", message: message, in: space)) != nil {
                     deniedReported.insert(space)
                 }
@@ -167,7 +167,7 @@ struct CalendarAccessSignIn: SourceSignIn {
         case denied
 
         var errorDescription: String? {
-            "Knode may not read your calendars. Allow it in System Settings > Privacy & Security > Calendars, then check again."
+            String(localized: "Knode may not read your calendars. Allow it in System Settings > Privacy & Security > Calendars, then check again.")
         }
     }
 
@@ -185,9 +185,9 @@ struct CalendarAccessSignIn: SourceSignIn {
             return nil
         case .notDetermined:
             return SourceSignInStep(
-                id: "calendar-access", title: "Allow calendar access",
-                message: "Knode reads the events of the calendars you keep, on this Mac, and writes them into this space. It never changes your calendars and sends nothing anywhere.",
-                continueTitle: "Allow Access"
+                id: "calendar-access", title: String(localized: "Allow calendar access"),
+                message: String(localized: "Knode reads the events of the calendars you keep, on this Mac, and writes them into this space. It never changes your calendars and sends nothing anywhere."),
+                continueTitle: String(localized: "Allow Access")
             )
         case .denied, .restricted:
             return deniedStep
@@ -208,9 +208,9 @@ struct CalendarAccessSignIn: SourceSignIn {
 
     private var deniedStep: SourceSignInStep {
         SourceSignInStep(
-            id: "calendar-denied", title: "Calendar access is off",
-            message: "Allow Knode in System Settings > Privacy & Security > Calendars, then check again.",
-            continueTitle: "Check Again"
+            id: "calendar-denied", title: String(localized: "Calendar access is off"),
+            message: String(localized: "Allow Knode in System Settings > Privacy & Security > Calendars, then check again."),
+            continueTitle: String(localized: "Check Again")
         )
     }
 

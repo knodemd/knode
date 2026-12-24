@@ -48,8 +48,8 @@ final class SpaceStorageModel {
     /// The kinds, largest first, without the empty ones.
     var kinds: [(name: String, size: Int64)] {
         guard let k = summary?.kinds else { return [] }
-        return [("Notes", k.notes), ("Photos", k.photos), ("Videos", k.videos), ("Audio", k.audio),
-                ("Other files", k.other), ("Not used by any note", k.deleted)]
+        return [(String(localized: "Notes"), k.notes), (String(localized: "Photos"), k.photos), (String(localized: "Videos"), k.videos), (String(localized: "Audio"), k.audio),
+                (String(localized: "Other files"), k.other), (String(localized: "Not used by any note"), k.deleted)]
             .filter { $0.1 > 0 }
             .sorted { $0.1 > $1.1 }
     }

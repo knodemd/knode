@@ -23,16 +23,16 @@ struct RecordingCommandState: Equatable {
     var canStart: Bool { !isRecording && !isProcessing }
     var canStop: Bool { isRecording }
     var canPauseOrResume: Bool { isRecording }
-    var pauseTitle: String { isPaused ? "Resume Recording" : "Pause Recording" }
+    var pauseTitle: String { isPaused ? String(localized: "Resume Recording") : String(localized: "Pause Recording") }
 
     /// The first item of the Record menu, Shift-Command-R: it starts a meeting, or stops the one
     /// that runs.
-    var primaryTitle: String { isRecording ? "Stop Recording" : "Record Meeting…" }
+    var primaryTitle: String { isRecording ? String(localized: "Stop Recording") : String(localized: "Record Meeting…") }
 
     /// The badge on the Dock icon for as long as a recording runs, paused or not.
     var dockBadge: String? {
         guard isRecording else { return nil }
-        return isPaused ? "Paused" : "REC"
+        return isPaused ? String(localized: "Paused") : "REC"
     }
 }
 

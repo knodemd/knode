@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use knode_format::{
-    ActorKind, Folder, FolderProject, FolderSpec, NodeId, Provenance, Space, folder_kinds,
+    ActorKind, Folder, FolderProject, FolderSpec, NodeId, Notice, Provenance, Space, folder_kinds,
     link_kinds, property_keys, setting_keys,
 };
 use serde::{Deserialize, Serialize};
@@ -583,6 +583,10 @@ pub struct FolderOverlap {
     pub inner: MappedFolder,
     /// What it means for capture, in a sentence, for people.
     pub message: String,
+    /// The same with a key, for apps in other languages. Its arguments are the path of the inner
+    /// folder, the path of the outer one, and the names of their spaces in the same order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<Notice>,
 }
 
 /// The project folders of `spaces` that overlap: the same folder in two spaces, or a folder
@@ -665,14 +669,22 @@ fn overlap(a: &MappedFolder, b: &MappedFolder) -> Option<FolderOverlap> {
                 b.off()
             ),
         };
+        let message = format!(
+            "{} is a project folder of both {} and {}: {what}.",
+            a.path,
+            a.space_and_project(),
+            b.space_and_project()
+        );
+        let key = match (a.captures(), b.captures()) {
+            (true, true) => "folders.same.both",
+            (true, false) => "folders.same.outer",
+            (false, true) => "folders.same.inner",
+            (false, false) => "folders.same.neither",
+        };
         return Some(FolderOverlap {
             kind: OverlapKind::Same,
-            message: format!(
-                "{} is a project folder of both {} and {}: {what}.",
-                a.path,
-                a.space_and_project(),
-                b.space_and_project()
-            ),
+            notice: Some(overlap_notice(key, a, b, &message)),
+            message,
             outer: a.clone(),
             inner: b.clone(),
         });
@@ -684,39 +696,59 @@ fn overlap(a: &MappedFolder, b: &MappedFolder) -> Option<FolderOverlap> {
     } else {
         return None;
     };
-    let message = if outer.space == inner.space {
-        format!(
-            "{} is inside {}, both in \"{}\": conversations held in it belong to its own \
+    let (key, message) = if outer.space == inner.space {
+        (
+            "folders.nested.one_space",
+            format!(
+                "{} is inside {}, both in \"{}\": conversations held in it belong to its own \
              project, not to the one around it.",
-            inner.named(),
-            outer.named(),
-            inner.space_name
+                inner.named(),
+                outer.named(),
+                inner.space_name
+            ),
         )
     } else if inner.captures() {
-        format!(
-            "{} is inside {}: conversations held in it are captured into \"{}\" only, \
+        (
+            "folders.nested.captured",
+            format!(
+                "{} is inside {}: conversations held in it are captured into \"{}\" only, \
              not into \"{}\".",
-            inner.named_in_space(),
-            outer.named_in_space(),
-            inner.space_name,
-            outer.space_name
+                inner.named_in_space(),
+                outer.named_in_space(),
+                inner.space_name,
+                outer.space_name
+            ),
         )
     } else {
-        format!(
-            "{} is inside {}: conversations held in it are not captured, since {}, and \
+        (
+            "folders.nested.off",
+            format!(
+                "{} is inside {}: conversations held in it are not captured, since {}, and \
              do not go to \"{}\" either.",
-            inner.named_in_space(),
-            outer.named_in_space(),
-            inner.off(),
-            outer.space_name
+                inner.named_in_space(),
+                outer.named_in_space(),
+                inner.off(),
+                outer.space_name
+            ),
         )
     };
     Some(FolderOverlap {
         kind: OverlapKind::Nested,
+        notice: Some(overlap_notice(key, outer, inner, &message)),
         outer: outer.clone(),
         inner: inner.clone(),
         message,
     })
+}
+
+fn overlap_notice(key: &str, outer: &MappedFolder, inner: &MappedFolder, message: &str) -> Notice {
+    let args = [
+        &inner.path,
+        &outer.path,
+        &inner.space_name,
+        &outer.space_name,
+    ];
+    Notice::new(key, args.map(String::clone), message)
 }
 
 /// The project folders a folder on this machine belongs to, as capture routes it: those

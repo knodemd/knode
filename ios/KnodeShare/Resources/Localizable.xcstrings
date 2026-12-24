@@ -233,6 +233,16 @@
           }
         }
       }
+    },
+    "%@ could not be read as an image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer %@ como imagen."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

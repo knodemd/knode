@@ -1971,6 +1971,26 @@
           }
         }
       }
+    },
+    "%@ could not be read as an image." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer %@ como imagen."
+          }
+        }
+      }
+    },
+    "In person" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En persona"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

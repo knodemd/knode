@@ -9,13 +9,13 @@ struct SpaceStorageSection: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        KSettingsSection("Storage") {
+        KSettingsSection(String(localized: "Storage")) {
             if let summary = model.summary {
-                KSettingRow("Total", detail: "\(summary.nodes) nodes, \(summary.files) files. Sizes are computed on this Mac.") {
+                KSettingRow(String(localized: "Total"), detail: String(localized: "\(summary.nodes) nodes, \(summary.files) files. Sizes are computed on this Mac.")) {
                     Text(StorageText.size(summary.total)).font(KFont.ui(13, .semibold)).monospacedDigit()
                 }
                 if summary.over {
-                    KErrorText("This space is past its size limit: imports ask first, and the Photos library adds nothing new until there is room.")
+                    KErrorText(String(localized: "This space is past its size limit: imports ask first, and the Photos library adds nothing new until there is room."))
                 }
                 ForEach(model.kinds, id: \.name) { kind in
                     KHairline()
@@ -25,23 +25,23 @@ struct SpaceStorageSection: View {
                 }
                 if model.canChooseMedia {
                     KHairline()
-                    KSettingRow("Photos, videos and audio", detail: "Keep the originals, smaller copies, or only the text read in them. What you do not keep can be put back for 30 days.") {
-                        KButton("Choose…", icon: .image, size: .small) { overlays?.keepingMedia = model.mediaModel() }
+                    KSettingRow(String(localized: "Photos, videos and audio"), detail: String(localized: "Keep the originals, smaller copies, or only the text read in them. What you do not keep can be put back for 30 days.")) {
+                        KButton(String(localized: "Choose…"), icon: .image, size: .small) { overlays?.keepingMedia = model.mediaModel() }
                     }
                 }
                 if !summary.sources.isEmpty {
                     KHairline()
-                    KSettingRow("Added by", detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", ")) { EmptyView() }
+                    KSettingRow(String(localized: "Added by"), detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", ")) { EmptyView() }
                 }
                 KHairline()
-                KSettingRow("Warn past", detail: "Imports ask first and the Photos library holds back once the space is larger.") {
+                KSettingRow(String(localized: "Warn past"), detail: String(localized: "Imports ask first and the Photos library holds back once the space is larger.")) {
                     KDropdown(selection: Binding(get: { summary.limits.warnAt }, set: { value in Task { await model.setWarnAt(value) } }),
                               options: Self.warnOptions(current: summary.limits.warnAt))
                         .frame(width: 140)
                 }
                 if !summary.largest.isEmpty {
                     KHairline()
-                    KSectionLabel("Largest files")
+                    KSectionLabel(String(localized: "Largest files"))
                     ForEach(summary.largest) { file in
                         StorageFileRow(file: file, canRemove: model.canRemove,
                                        show: { Task { await model.show(file); openWindow(id: "main") } },
@@ -59,14 +59,14 @@ struct SpaceStorageSection: View {
 
     static func warnOptions(current: Int64) -> [KOption<Int64>] {
         let choices = SpaceStorageModel.warnChoices.contains(current) ? SpaceStorageModel.warnChoices : (SpaceStorageModel.warnChoices + [current]).sorted()
-        return choices.map { KOption($0, $0 == 0 ? "Never" : StorageText.size($0)) }
+        return choices.map { KOption($0, $0 == 0 ? String(localized: "Never") : StorageText.size($0)) }
     }
 
     private func confirmRemove(_ file: StorageFile) {
         overlays?.confirmation = KConfirmation(
-            title: "Remove \(file.name)?",
-            message: "\(file.title) keeps its text, such as what was read or transcribed. Undo in the history brings the file back until you free the room.",
-            confirmTitle: "Remove file",
+            title: String(localized: "Remove \(file.name)?"),
+            message: String(localized: "\(file.title) keeps its text, such as what was read or transcribed. Undo in the history brings the file back until you free the room."),
+            confirmTitle: String(localized: "Remove file"),
             isDestructive: true
         ) { [model] in Task { await model.remove(file) } }
     }
@@ -87,9 +87,9 @@ private struct StorageFileRow: View {
                     .font(KFont.ui(11)).foregroundStyle(theme.muted).lineLimit(1)
             }
             Spacer(minLength: KSpace.x2)
-            KButton("Show", icon: .show, size: .small, action: show)
+            KButton(String(localized: "Show"), icon: .show, size: .small, action: show)
             if canRemove {
-                KButton("Remove", icon: .delete, kind: .destructive, size: .small, action: remove)
+                KButton(String(localized: "Remove"), icon: .delete, kind: .destructive, size: .small, action: remove)
             }
         }
         .padding(.horizontal, KSpace.x1)

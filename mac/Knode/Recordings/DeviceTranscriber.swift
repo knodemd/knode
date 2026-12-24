@@ -54,8 +54,9 @@ struct DeviceTranscriber: Transcriber {
         } ?? language
     }
 
+    /// A language as the person calls it.
     static func name(of locale: Locale) -> String {
-        Locale(identifier: "en").localizedString(forIdentifier: locale.identifier) ?? locale.identifier(.bcp47)
+        Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier(.bcp47)
     }
 
     /// The languages a recording can be transcribed in: the person's own, then every other.

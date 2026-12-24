@@ -42,6 +42,10 @@ targetTemplates:
         includes: [Theme.swift]
       - path: ../mac/Knode/DesignSystem/KIcon.swift
         group: FromMac
+      - path: ../mac/Knode/Localization/CoreText.swift
+        group: FromMac
+      - path: ../mac/Knode/Resources/Core.xcstrings
+        group: FromMac
       - path: ../mac/Knode/Media/PhotoReader.swift
         group: FromMac
       - path: "../brand/04 Typography/Geist/ttf/Geist-Regular.ttf"

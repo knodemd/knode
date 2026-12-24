@@ -17,8 +17,8 @@ struct AgentsSettingsView: View {
 
     var body: some View {
         KSettingsPane {
-            KSettingsSection("Agents and access") {
-                KButton("Connect an agent", icon: .connect, kind: .primary, size: .small) { overlays?.connecting = .claudeCode }
+            KSettingsSection(String(localized: "Agents and access")) {
+                KButton(String(localized: "Connect an agent"), icon: .connect, kind: .primary, size: .small) { overlays?.connecting = .claudeCode }
                     .disabled(agents.isBusy)
             } content: {
                 GrantsExplanation()
@@ -27,22 +27,22 @@ struct AgentsSettingsView: View {
                 ServiceStoppedNotice()
             } else if agents.state == .loaded, agents.agents.isEmpty {
                 KCard(padding: 0) {
-                    KEmptyState(icon: .people, title: "No agents yet", message: "Connect one to let it read or write your spaces.")
+                    KEmptyState(icon: .people, title: String(localized: "No agents yet"), message: String(localized: "Connect one to let it read or write your spaces."))
                         .frame(height: 220)
                 }
             } else if agents.state == .loading, agents.agents.isEmpty {
-                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Loading agents") }
+                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Loading agents")) }
             }
             ForEach(agents.agents) { agent in
                 KSettingsSection(agent.name) {
                     if agent.isRemote {
-                        KChip("Remote", icon: .web, kind: .accent)
+                        KChip(String(localized: "Remote"), icon: .web, kind: .accent)
                     } else if agent.kind != agent.name {
                         KChip(agent.kind)
                     }
                 } content: {
                     if agent.isRemote {
-                        KExplanation("It connects from elsewhere, not from this Mac. \(agents.claims[agent.name] ?? "It is not connected now.")")
+                        KExplanation(String(localized: "It connects from elsewhere, not from this Mac.") + " " + (agents.claims[agent.name] ?? String(localized: "It is not connected now.")))
                     }
                     AgentDetails(agent: agent, onConnect: { overlays?.connecting = $0 })
                     if let connectable = ConnectableAgent.checkable(agent) {
@@ -52,7 +52,7 @@ struct AgentsSettingsView: View {
                     KHairline()
                     let spaces = AgentSpaces.rows(for: agent, sidebar: model.sidebarSpaces)
                     if spaces.isEmpty {
-                        KExplanation("No spaces yet.")
+                        KExplanation(String(localized: "No spaces yet."))
                     }
                     ForEach(spaces) { space in
                         GrantPicker(agent: agent, title: space.title, icon: space.icon, url: space.url)
@@ -60,7 +60,7 @@ struct AgentsSettingsView: View {
                     KHairline()
                     HStack {
                         Spacer()
-                        KButton("Revoke", icon: .key, kind: .destructive, size: .small) { confirmRevoke(agent) }
+                        KButton(String(localized: "Revoke"), icon: .key, kind: .destructive, size: .small) { confirmRevoke(agent) }
                             .disabled(agents.isBusy || agent.validKey == nil)
                     }
                 }
@@ -79,9 +79,9 @@ struct AgentsSettingsView: View {
 
     private func confirmRevoke(_ agent: AgentInfo) {
         overlays?.confirmation = KConfirmation(
-            title: "Revoke \(agent.name)?",
-            message: "Its keys stop working on its next call, and it loses access to every space. Its past changes keep its name. Connect it again to give it a new key.",
-            confirmTitle: "Revoke",
+            title: String(localized: "Revoke \(agent.name)?"),
+            message: String(localized: "Its keys stop working on its next call, and it loses access to every space. Its past changes keep its name. Connect it again to give it a new key."),
+            confirmTitle: String(localized: "Revoke"),
             isDestructive: true
         ) { [agents] in Task { await agents.revoke(agent) } }
     }
@@ -97,7 +97,7 @@ struct SpaceAccessSheet: View {
 
     var body: some View {
         KSheetSurface(width: 560) {
-            KSheetTitle(kicker: "Agent access", title: spaceName, close: close)
+            KSheetTitle(kicker: String(localized: "Agent access"), title: spaceName, close: close)
             GrantsExplanation()
             if agents.state == .serviceStopped {
                 ServiceStoppedNotice()
@@ -105,7 +105,7 @@ struct SpaceAccessSheet: View {
                 KCard(padding: KSpace.x4) {
                     VStack(alignment: .leading, spacing: KSpace.x3) {
                         if agents.state == .loaded, agents.agents.isEmpty {
-                            KExplanation("No agents yet.")
+                            KExplanation(String(localized: "No agents yet."))
                         }
                         ForEach(agents.agents) { agent in
                             GrantPicker(agent: agent, title: agent.name, icon: nil, url: url)
@@ -117,12 +117,12 @@ struct SpaceAccessSheet: View {
                 KErrorText(error)
             }
             HStack(spacing: KSpace.x2) {
-                KButton("All agents", icon: .settings, kind: .ghost) {
+                KButton(String(localized: "All agents"), icon: .settings, kind: .ghost) {
                     SettingsTab.select(.agents)
                     openSettings()
                 }
                 Spacer()
-                KButton("Connect an agent", icon: .connect) { overlays?.connecting = .claudeCode }
+                KButton(String(localized: "Connect an agent"), icon: .connect) { overlays?.connecting = .claudeCode }
                     .disabled(agents.isBusy)
                 Button(action: close) { HStack(spacing: 8) { KIcon(.done, size: .sm); Text("Done") } }
                     .buttonStyle(KButtonStyle(kind: .primary))
@@ -159,24 +159,24 @@ struct ConnectAgentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: "Connect an agent", title: "Give an agent a key", close: close)
-            KSettingRow("Agent") {
+            KSheetTitle(kicker: String(localized: "Connect an agent"), title: String(localized: "Give an agent a key"), close: close)
+            KSettingRow(String(localized: "Agent")) {
                 KDropdown(selection: $agent, options: ConnectableAgent.allCases.map { KOption($0, $0.title) })
                     .frame(width: 200)
             }
-            KExplanation("Connecting gives \(agent.title) a key of its own, kept in your Keychain, and adds Knode to its settings with knode connect \(agent.rawValue). The first time, it can read and write only the space for agents. Connecting an agent again gives it a new key; its old one stops working.")
+            KExplanation(String(localized: "Connecting gives \(agent.title) a key of its own, kept in your Keychain, and adds Knode to its settings with knode connect \(agent.rawValue). The first time, it can read and write only the space for agents. Connecting an agent again gives it a new key; its old one stops working."))
 
             if let output = agents.connectOutput, output.agent == agent {
                 VStack(alignment: .leading, spacing: KSpace.x2) {
                     HStack(spacing: KSpace.x2) {
                         KIcon(output.succeeded ? (output.preview ? .show : .done) : .warning, size: .sm,
                               color: output.succeeded ? (theme.isDark ? theme.indigo : theme.fg) : theme.danger)
-                        Text(output.preview ? "What it will do" : (output.succeeded ? "Connected" : "It did not work"))
+                        Text(output.preview ? String(localized: "What it will do") : (output.succeeded ? String(localized: "Connected") : String(localized: "It did not work")))
                             .kLineStyle(11)
                             .foregroundStyle(output.succeeded ? theme.fg : theme.danger)
                     }
                     KScrollView {
-                        Text(output.text.isEmpty ? "No output." : output.text)
+                        Text(output.text.isEmpty ? String(localized: "No output.") : output.text)
                             .font(KFont.mono(12))
                             .foregroundStyle(theme.fg)
                             .textSelection(.enabled)
@@ -190,13 +190,13 @@ struct ConnectAgentView: View {
             }
 
             HStack(spacing: KSpace.x2) {
-                KButton("Show what it will do", icon: .show, kind: .ghost) {
+                KButton(String(localized: "Show what it will do"), icon: .show, kind: .ghost) {
                     Task { await agents.connect(agent, preview: true) }
                 }
                 .disabled(agents.isBusy)
                 Spacer()
                 if agents.isBusy { KSpinner() }
-                KButton("Close", action: close)
+                KButton(String(localized: "Close"), action: close)
                 Button { Task { await agents.connect(agent, preview: false) } } label: {
                     HStack(spacing: 8) { KIcon(.connect, size: .sm); Text("Connect") }
                 }
@@ -219,8 +219,8 @@ struct GrantsExplanation: View {
                 KIcon(.private, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
                 Text("Each agent sees only the spaces you give it").font(KFont.ui(13, .semibold))
             }
-            KExplanation("No Access hides a space from the agent completely. Read lets it read and search. Read and Write also lets it write, and undo its own changes. Changes take effect on the agent's next call.")
-            KExplanation("Grants are not a sandbox: they decide what an agent can do through Knode. A program running as you can still open the files of a space, or run the knode command, which acts for you.")
+            KExplanation(String(localized: "No Access hides a space from the agent completely. Read lets it read and search. Read and Write also lets it write, and undo its own changes. Changes take effect on the agent's next call."))
+            KExplanation(String(localized: "Grants are not a sandbox: they decide what an agent can do through Knode. A program running as you can still open the files of a space, or run the knode command, which acts for you."))
         }
     }
 }
@@ -230,9 +230,9 @@ struct ServiceStoppedNotice: View {
     @Environment(AgentsModel.self) private var agents
 
     var body: some View {
-        KBanner(.warning, title: "Knode Service is not running",
-                message: "Agents and their access are managed through Knode Service. Start it to see and change them.", actions: {
-            KButton("Start", icon: .play, kind: .primary, size: .small) {
+        KBanner(.warning, title: String(localized: "Knode Service is not running"),
+                message: String(localized: "Agents and their access are managed through Knode Service. Start it to see and change them."), actions: {
+            KButton(String(localized: "Start"), icon: .play, kind: .primary, size: .small) {
                 Task { await agents.startServiceAndLoad() }
             }
             .disabled(agents.isBusy)
@@ -257,14 +257,14 @@ struct AgentDetails: View {
                 if let key = agent.validKey {
                     Text("Active, \(key.fingerprint.prefix(15))…")
                         .font(KFont.mono(12))
-                        .kTooltip("Fingerprint \(key.fingerprint). The key itself stays in your Keychain.")
+                        .kTooltip(String(localized: "Fingerprint \(key.fingerprint). The key itself stays in your Keychain."))
                 } else {
                     Text("Revoked").font(KFont.ui(13)).foregroundStyle(theme.muted)
                 }
             }
             Spacer()
             if agent.validKey == nil, let connectable = ConnectableAgent(agent: agent.kind) {
-                KButton("Connect again", icon: .connect, size: .small) { onConnect(connectable) }
+                KButton(String(localized: "Connect again"), icon: .connect, size: .small) { onConnect(connectable) }
             }
         }
     }
@@ -281,14 +281,14 @@ struct GrantPicker: View {
     var body: some View {
         let grant = agent.grant(for: url)
         if grant != nil, !FileManager.default.fileExists(atPath: url.path) {
-            KSettingRow(title, detail: "Missing: this space is not there any more", icon: icon) {
-                KButton("Forget", kind: .ghost, size: .small) { Task { await agents.forget(url, for: agent) } }
+            KSettingRow(title, detail: String(localized: "Missing: this space is not there any more"), icon: icon) {
+                KButton(String(localized: "Forget"), kind: .ghost, size: .small) { Task { await agents.forget(url, for: agent) } }
                     .disabled(agents.isBusy)
             }
         } else if grant != nil, grant?.level == nil {
-            KSettingRow(title, detail: "Space unavailable", icon: icon) { EmptyView() }
+            KSettingRow(title, detail: String(localized: "Space unavailable"), icon: icon) { EmptyView() }
         } else {
-            KSettingRow(title, detail: agent.validKey == nil ? "Revoked: connect it again first." : agent.level(for: url).explanation, icon: icon) {
+            KSettingRow(title, detail: agent.validKey == nil ? String(localized: "Revoked: connect it again first.") : agent.level(for: url).explanation, icon: icon) {
                 KDropdown(selection: Binding(
                     get: { agent.level(for: url) },
                     set: { level in Task { await agents.setLevel(level, for: agent, in: url) } }
@@ -341,18 +341,15 @@ struct ConnectAgentsPanel: View {
     @State private var checks: AgentChecks
     @State private var space: URL?
 
-    init() {
+    /// - Parameter run: runs `knode` with these arguments and returns what it printed.
+    init(run: @escaping @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath) {
         let refusal = ConnectAgentsModel.moveFirst(
             executable: CommandLineTool.forThisApp.executable().resolvingSymlinksInPath(),
             bundle: Bundle.main.bundleURL.resolvingSymlinksInPath(),
             home: FileManager.default.homeDirectoryForCurrentUser
         )
-        _connect = State(initialValue: ConnectAgentsModel(refusal: refusal) { arguments in
-            try await KnodeCommand.withShellPath().run(arguments)
-        })
-        _checks = State(initialValue: AgentChecks { arguments in
-            try await KnodeCommand.withShellPath().run(arguments)
-        })
+        _connect = State(initialValue: ConnectAgentsModel(refusal: refusal, run: run))
+        _checks = State(initialValue: AgentChecks(run: run))
     }
 
     /// What the checks depend on: the chosen space and the agents connected.
@@ -364,36 +361,36 @@ struct ConnectAgentsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation("Connecting gives an agent a key of its own, kept in your Keychain, and adds Knode to its settings. The first time, it can read and write only this space.")
+            KExplanation(String(localized: "Connecting gives an agent a key of its own, kept in your Keychain, and adds Knode to its settings. The first time, it can read and write only this space."))
             if let refusal = connect.refusal {
-                KBanner(.warning, title: "Knode is not in Applications", message: refusal, actions: {
-                    KButton("Move to Applications", icon: .folder, kind: .primary, size: .small) {
+                KBanner(.warning, title: String(localized: "Knode is not in Applications"), message: refusal, actions: {
+                    KButton(String(localized: "Move to Applications"), icon: .folder, kind: .primary, size: .small) {
                         Task { _ = await ApplicationMover().offerToMove(evenIfDeclined: true) }
                     }
                 })
             }
             if spaces.isEmpty {
-                KExplanation("You have no space yet: your agent will make one when it sets up your memory.")
+                KExplanation(String(localized: "You have no space yet: your agent will make one when it sets up your memory."))
             } else {
-                KSettingRow("Space") {
-                    KDropdown(selection: $space, options: spaces.map { KOption(Optional($0.url), $0.isDefault ? "\($0.name) (space for agents)" : $0.name) }, size: .small)
+                KSettingRow(String(localized: "Space")) {
+                    KDropdown(selection: $space, options: spaces.map { KOption(Optional($0.url), $0.isDefault ? String(localized: "\($0.name) (space for agents)") : $0.name) }, size: .small)
                         .frame(width: 260)
                 }
             }
             switch connect.state {
             case .loading:
-                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Looking for your agents") }
+                HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Looking for your agents")) }
             case .failed(let message):
                 KErrorText(message).textSelection(.enabled)
-                KButton("Check again", icon: .search, size: .small) { Task { await connect.load() } }
+                KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await connect.load() } }
             case .loaded where connect.agents.isEmpty:
-                KExplanation("No agents found on this Mac. Install Claude Code or Codex, then check again.")
-                KButton("Check again", icon: .search, size: .small) { Task { await connect.load() } }
+                KExplanation(String(localized: "No agents found on this Mac. Install Claude Code or Codex, then check again."))
+                KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await connect.load() } }
             case .loaded:
                 ForEach(connect.agents) { agent in row(agent) }
                 HStack {
                     Spacer()
-                    KButton("Connect all detected", icon: .connect, kind: .primary, size: .small) {
+                    KButton(String(localized: "Connect all detected"), icon: .connect, kind: .primary, size: .small) {
                         Task { await connect.connectAllDetected(space: space, defaultSpace: model.defaultSpaceURL) }
                     }
                     .disabled(connect.isBusy || connect.refusal != nil || connect.detectedNotConnected.isEmpty)
@@ -420,7 +417,7 @@ struct ConnectAgentsPanel: View {
                 } else if connect.outcomes[agent.agent] == .connecting {
                     KSpinner()
                 } else {
-                    KButton("Connect", icon: .connect, size: .small) {
+                    KButton(String(localized: "Connect"), icon: .connect, size: .small) {
                         Task { await connect.connect(agent, space: space, defaultSpace: model.defaultSpaceURL) }
                     }
                     .disabled(connect.isBusy || connect.refusal != nil)
@@ -434,7 +431,7 @@ struct ConnectAgentsPanel: View {
             }
             switch connect.outcomes[agent.agent] {
             case .notConnected(let text), .failed(let text):
-                KErrorText(text.isEmpty ? "\(agent.title) is not connected yet." : text).textSelection(.enabled)
+                KErrorText(text.isEmpty ? String(localized: "\(agent.title) is not connected yet.") : text).textSelection(.enabled)
             default:
                 EmptyView()
             }
@@ -445,15 +442,16 @@ struct ConnectAgentsPanel: View {
 /// The Connect your agents step on its own, after the `knode` command is installed on the first
 /// run and from the Knode menu.
 struct ConnectAgentsSheet: View {
+    var run: @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath
     @Environment(AppModel.self) private var model
 
     var body: some View {
         KSheetSurface(width: 560) {
-            KSheetTitle(kicker: "Get started", title: "Connect your agents", close: { model.sheet = nil })
-            ConnectAgentsPanel()
+            KSheetTitle(kicker: String(localized: "Get started"), title: String(localized: "Connect your agents"), close: { model.sheet = nil })
+            ConnectAgentsPanel(run: run)
             HStack {
                 Spacer()
-                KButton("Done", icon: .done, kind: .primary) { model.sheet = nil }
+                KButton(String(localized: "Done"), icon: .done, kind: .primary) { model.sheet = nil }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -472,11 +470,11 @@ struct AgentCheckSection: View {
             HStack(spacing: KSpace.x2) {
                 Text("Space it reaches").kLineStyle(10)
                 Spacer()
-                KButton("Check a project", icon: .folder, size: .small) {
-                    guard let project = SpacePanels.chooseFolder(title: "Check a Project", message: "Checks whether \(agent.title) reaches the space this folder's conversations go to. Nothing is changed.") else { return }
+                KButton(String(localized: "Check a project"), icon: .folder, size: .small) {
+                    guard let project = SpacePanels.chooseFolder(title: String(localized: "Check a Project"), message: String(localized: "Checks whether \(agent.title) reaches the space this folder's conversations go to. Nothing is changed.")) else { return }
                     Task { await checks.check(agent.rawValue, project: project) }
                 }
-                KButton("Check again", icon: .search, size: .small) { Task { await checks.check(agent.rawValue) } }
+                KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await checks.check(agent.rawValue) } }
             }
             .disabled(checks.results[agent.rawValue] == .checking)
             AgentCheckView(result: checks.results[agent.rawValue])
@@ -495,7 +493,7 @@ struct AgentCheckView: View {
         case nil:
             EmptyView()
         case .checking:
-            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation("Checking which space it reaches") }
+            HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Checking which space it reaches")) }
         case .failed(let message):
             KErrorText(message)
         case .checked(let check):
@@ -513,9 +511,9 @@ struct AgentCheckView: View {
                         SuggestedCommand(command: command)
                     }
                 }
-                ForEach(check.notes, id: \.self) { note in KExplanation(note) }
+                ForEach(check.noteTexts, id: \.self) { note in KExplanation(note) }
                 if !check.ok {
-                    KExplanation("Nothing was changed. Run the command in Terminal, then check again.")
+                    KExplanation(String(localized: "Nothing was changed. Run the command in Terminal, then check again."))
                 }
             }
         }
@@ -523,10 +521,16 @@ struct AgentCheckView: View {
 
     /// What an OK check says, in one sentence.
     static func okText(_ check: AgentCheck) -> String {
-        let space = check.intended.map { "\u{201C}\($0.shown)\u{201D}" } ?? "its space"
-        let project = check.project.map { ", where the conversations of \(URL(filePath: $0).lastPathComponent) go" } ?? ""
-        let access = check.access == "write" ? ", and may read and write there" : check.access == "read" ? ", and may read there" : ""
-        return "Reaches \(space)\(project)\(access)."
+        let space = check.intended.map { String(localized: "\u{201C}\($0.shown)\u{201D}") } ?? String(localized: "its space")
+        let project = check.project.map { URL(filePath: $0).lastPathComponent }
+        return switch (project, check.access) {
+        case (let project?, "write"): String(localized: "Reaches \(space), where the conversations of \(project) go, and may read and write there.")
+        case (let project?, "read"): String(localized: "Reaches \(space), where the conversations of \(project) go, and may read there.")
+        case (let project?, _): String(localized: "Reaches \(space), where the conversations of \(project) go.")
+        case (nil, "write"): String(localized: "Reaches \(space), and may read and write there.")
+        case (nil, "read"): String(localized: "Reaches \(space), and may read there.")
+        case (nil, _): String(localized: "Reaches \(space).")
+        }
     }
 }
 
@@ -539,7 +543,7 @@ struct SuggestedCommand: View {
         HStack(spacing: KSpace.x2) {
             Text(command).font(KFont.mono(12)).foregroundStyle(theme.fg).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            KIconButton(.copy, title: "Copy command", size: .small) {
+            KIconButton(.copy, title: String(localized: "Copy command"), size: .small) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(command, forType: .string)
             }

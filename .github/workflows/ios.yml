@@ -13,6 +13,8 @@ on:
       - "brand"
       # The files the app takes from the Mac app (FromMac in ios/project.yml).
       - "mac/Knode/DesignSystem/KIcon.swift"
+      - "mac/Knode/Localization/CoreText.swift"
+      - "mac/Knode/Resources/Core.xcstrings"
       - "mac/Knode/Media/PhotoReader.swift"
       - "mac/Knode/Markdown/MarkdownBlock.swift"
       - "mac/Knode/Editor/MarkdownSyntax.swift"

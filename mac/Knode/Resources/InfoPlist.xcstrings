@@ -1,0 +1,108 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSAudioCaptureUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode records the sound of your Mac, such as the other people on a call, only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode graba el sonido de tu Mac, como el de las demás personas de una llamada, solo cuando empiezas a grabar una reunión. El audio se pasa a texto en este Mac y nunca se envía a ningún sitio."
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode reads the events of the calendars you choose, only after you connect the Calendar source to a space. It never changes your calendars, and the events stay on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode lee los eventos de los calendarios que elijas, y solo después de que conectes la fuente Calendario a un espacio. Nunca cambia tus calendarios, y los eventos se quedan en este Mac."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode muestra a las personas de tus conversaciones de Mensajes con su nombre en Contactos en vez de su número o su correo. Los nombres no salen de este Mac."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode records your microphone only when you start recording a meeting. The audio is transcribed on this Mac and is never sent anywhere."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode graba con el micrófono solo cuando empiezas a grabar una reunión. El audio se pasa a texto en este Mac y nunca se envía a ningún sitio."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode reads only the Photos albums you pick, after you connect the Photos library source to a space. It never changes your library, and your photos and videos stay on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode lee solo los álbumes de Fotos que elijas, y solo después de que conectes la fuente Fototeca a un espacio. Nunca cambia tu fototeca, y tus fotos y vídeos se quedan en este Mac."
+          }
+        }
+      }
+    },
+    "Photo, video or audio" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photo, video or audio"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto, vídeo o audio"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

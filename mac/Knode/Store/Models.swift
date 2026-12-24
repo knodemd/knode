@@ -33,7 +33,7 @@ public enum SpaceIcon {
     /// - Throws: `SpaceStoreError.invalid` when it is not exactly one emoji.
     static func normalized(_ text: String?) throws -> String? {
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        guard isEmoji(text) else { throw SpaceStoreError.invalid("an icon is one emoji, such as 🌱") }
+        guard isEmoji(text) else { throw SpaceStoreError.invalid(String(localized: "an icon is one emoji, such as 🌱")) }
         return text
     }
 
@@ -245,6 +245,8 @@ public enum SpaceStoreError: Error, Equatable, LocalizedError {
     case cannotUndo(String)
     /// Only a person may do this, or an agent may not do it in this space.
     case personOnly(String)
+    /// The key used is missing, wrong or taken back.
+    case signedOut(String)
     /// The Knode settings (`config.toml`) could not be read or written.
     case config(String)
     /// The running Knode Service is older than the app and does not know what it was asked.
@@ -253,19 +255,22 @@ public enum SpaceStoreError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .serviceOutdated:
-            "Knode Service is older than this app and can't do this yet. Restart Knode Service from the Knode menu; if the knode command was installed apart from the app, update it first."
-        case .spaceNotFound: "This space is not open."
-        case .nodeNotFound: "This note no longer exists."
-        case .notASpace(let url): "\(url.lastPathComponent) is not a Knode space."
-        case .alreadyExists(let url): "\(url.lastPathComponent) already exists."
-        case .unsupported(let message): "This space can't be opened: \(message)."
+            String(localized: "Knode Service is older than this app and can't do this yet. Restart Knode Service from the Knode menu; if the knode command was installed apart from the app, update it first.")
+        case .spaceNotFound: String(localized: "This space is not open.")
+        case .nodeNotFound: String(localized: "This note no longer exists.")
+        case .notASpace(let url): String(localized: "\(url.lastPathComponent) is not a Knode space.")
+        case .alreadyExists(let url): String(localized: "\(url.lastPathComponent) already exists.")
+        case .unsupported(let message): String(localized: "This space can't be opened: \(message).")
         case .invalid(let message): message.prefix(1).uppercased() + message.dropFirst() + "."
-        case .storage(let message): "The space could not be read or saved: \(message)."
+        case .storage(let message): String(localized: "The space could not be read or saved: \(message).")
         case .undoConflict(_, let later, _):
             later.count == 1
-                ? "Someone changed this note after that change. Undoing it would also undo their later change."
-                : "This note changed \(later.count) times after that change. Undoing it would also undo those later changes."
-        case .cannotUndo(let message), .personOnly(let message), .config(let message):
+                ? String(localized: "Someone changed this note after that change. Undoing it would also undo their later change.")
+                : String(localized: "This note changed \(later.count) times after that change. Undoing it would also undo those later changes.")
+        case .cannotUndo(let message): CoreText.error(kind: "cannot_undo", message: message)
+        case .personOnly(let message): CoreText.error(kind: "forbidden", message: message)
+        case .signedOut(let message): CoreText.error(kind: "unauthenticated", message: message)
+        case .config(let message):
             message.prefix(1).uppercased() + message.dropFirst() + "."
         }
     }

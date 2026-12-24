@@ -79,7 +79,7 @@ struct ContentView: View {
         ))
         .kSheet(isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } }), width: 400) {
             VStack(alignment: .leading, spacing: KSpace.x5) {
-                KSheetHeader(title: "Something went wrong", message: model.errorMessage)
+                KSheetHeader(title: String(localized: "Something went wrong"), message: model.errorMessage)
                 HStack {
                     Spacer()
                     KButton("OK", kind: .primary) { model.errorMessage = nil }
@@ -141,9 +141,9 @@ extension SpaceSheet {
 @MainActor
 private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfirmation {
     KConfirmation(
-        title: "Delete “\(note.title)”?",
-        message: "Its links go with it. Edit > Undo Delete Note or the history brings it back, with its links.",
-        confirmTitle: "Delete",
+        title: String(localized: "Delete “\(note.title)”?"),
+        message: String(localized: "Its links go with it. Edit > Undo Delete Note or the history brings it back, with its links."),
+        confirmTitle: String(localized: "Delete"),
         isDestructive: true,
         confirmIcon: .delete
     ) {
@@ -155,13 +155,13 @@ private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfi
 @MainActor
 func noteMenuEntries(_ id: Node.ID, model: AppModel) -> [KMenuEntry] {
     [
-        .action("Open", icon: .note) { model.selectedNodeID = id },
-        .action("Change project…", icon: .folder, isEnabled: model.canChangeParent) {
-            let title = (model.nodes + model.projectNotes).first { $0.id == id }?.title ?? "this note"
+        .action(String(localized: "Open"), icon: .note) { model.selectedNodeID = id },
+        .action(String(localized: "Change project…"), icon: .folder, isEnabled: model.canChangeParent) {
+            let title = (model.nodes + model.projectNotes).first { $0.id == id }?.title ?? String(localized: "this note")
             Task { await model.askForParent(of: id, title: title) }
         },
         .divider,
-        .action("Delete…", icon: .delete, shortcut: [.command, .char("⌫")], isDestructive: true, isEnabled: model.canDeleteNotes) {
+        .action(String(localized: "Delete…"), icon: .delete, shortcut: [.command, .char("⌫")], isDestructive: true, isEnabled: model.canDeleteNotes) {
             model.askToDeleteNote(id)
         },
     ]
@@ -175,14 +175,14 @@ private struct RemoveSpaceCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(
-                kicker: "Remove space",
-                title: "Remove \(item.name) from the list?",
-                message: "Its files stay where they are. Unless you stop capturing into it, Knode still knows the space and captures the conversations of its folders into it."
+                kicker: String(localized: "Remove space"),
+                title: String(localized: "Remove \(item.name) from the list?"),
+                message: String(localized: "Its files stay where they are. Unless you stop capturing into it, Knode still knows the space and captures the conversations of its folders into it.")
             )
             HStack(spacing: KSpace.x2) {
-                KButton("Cancel") { model.spaceToRemove = nil }
+                KButton(String(localized: "Cancel")) { model.spaceToRemove = nil }
                 Spacer()
-                KButton("Remove and stop capturing", kind: .destructive) {
+                KButton(String(localized: "Remove and stop capturing"), kind: .destructive) {
                     model.spaceToRemove = nil
                     Task { await model.removeFromList(item.url, forget: true) }
                 }
@@ -213,21 +213,21 @@ private struct TopBar: View {
         HStack(spacing: KSpace.x2) {
             if collapsed {
                 Color.clear.frame(width: WindowChrome.trafficLightsWidth - KSpace.x3)
-                KIconButton(.sidebar, title: "Show sidebar", action: expand)
+                KIconButton(.sidebar, title: String(localized: "Show sidebar"), action: expand)
             }
             breadcrumb
             Spacer(minLength: KSpace.x4)
             RecordButton()
             if model.editor != nil, model.canvas == nil, model.mode == .notes {
-                KIconButton(.link, title: "Links (Shift-Command-L)", isActive: model.isShowingLinks) { model.toggleLinks() }
+                KIconButton(.link, title: String(localized: "Links (Shift-Command-L)"), isActive: model.isShowingLinks) { model.toggleLinks() }
                     .disabled(model.links == nil)
-                KIconButton(.attach, title: "Attachments (Shift-Command-A)", isActive: model.isShowingAttachments) {
+                KIconButton(.attach, title: String(localized: "Attachments (Shift-Command-A)"), isActive: model.isShowingAttachments) {
                     model.isShowingAttachments.toggle()
                 }
                 .disabled(!model.canAttach)
-                KIconButton(.history, title: "History (Command-Y)", isActive: model.isShowingHistory) { model.toggleHistory() }
+                KIconButton(.history, title: String(localized: "History (Command-Y)"), isActive: model.isShowingHistory) { model.toggleHistory() }
                 if model.canDeleteNotes {
-                    KIconButton(.delete, title: "Delete Note…") { model.askToDeleteNote() }
+                    KIconButton(.delete, title: String(localized: "Delete Note…")) { model.askToDeleteNote() }
                 }
             }
         }
@@ -254,9 +254,9 @@ private struct TopBar: View {
     }
 
     private var current: String? {
-        if model.mode == .graph { return "Graph" }
+        if model.mode == .graph { return String(localized: "Graph") }
         guard let editor = model.editor else { return model.showsProjects ? model.selectedProject?.title : nil }
-        return editor.title.isEmpty ? "Untitled" : editor.title
+        return editor.title.isEmpty ? String(localized: "Untitled") : editor.title
     }
 }
 
@@ -281,8 +281,8 @@ private struct MainArea: View {
             ProjectPage(project: project)
                 .id(project.id)
         } else {
-            KEmptyState(icon: .note, title: "No note open", message: "Choose a note in the sidebar, or start a new one.") {
-                KButton("New note", icon: .add, kind: .primary) { Task { await model.createNode() } }
+            KEmptyState(icon: .note, title: String(localized: "No note open"), message: String(localized: "Choose a note in the sidebar, or start a new one.")) {
+                KButton(String(localized: "New note"), icon: .add, kind: .primary) { Task { await model.createNode() } }
             }
         }
     }
@@ -303,7 +303,7 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                KIconButton(.sidebar, title: "Hide sidebar", action: collapse)
+                KIconButton(.sidebar, title: String(localized: "Hide sidebar"), action: collapse)
             }
             .padding(.horizontal, KSpace.x3)
             .frame(height: WindowChrome.barHeight)
@@ -349,7 +349,7 @@ private struct SpacesSidebar: View {
                 .padding(.horizontal, KSpace.x5)
                 .padding(.top, KSpace.x1)
                 .padding(.bottom, KSpace.x6)
-            KSectionLabel("Spaces")
+            KSectionLabel(String(localized: "Spaces"))
                 .padding(.horizontal, KSpace.x5)
                 .padding(.bottom, KSpace.x2)
             KScrollView {
@@ -372,16 +372,16 @@ private struct SpacesSidebar: View {
                 if model.isShowingExample {
                     ExampleNotice().padding(.bottom, KSpace.x2)
                 }
-                KButton("Import projects", icon: .folder, kind: .ghost, size: .small) { model.sheet = .onboarding }
-                KButton("New space", icon: .add, kind: .ghost, size: .small) { model.sheet = .newSpace }
-                KButton("Open space", icon: .folder, kind: .ghost, size: .small) {
+                KButton(String(localized: "Import projects"), icon: .folder, kind: .ghost, size: .small) { model.sheet = .onboarding }
+                KButton(String(localized: "New space"), icon: .add, kind: .ghost, size: .small) { model.sheet = .newSpace }
+                KButton(String(localized: "Open space"), icon: .folder, kind: .ghost, size: .small) {
                     if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
                 }
                 HStack(spacing: KSpace.x1) {
-                    KButton("Sources", icon: .import, kind: .ghost, size: .small) { model.showConnectSources() }
-                        .kTooltip("Connect your mail, chats and other apps to a space")
+                    KButton(String(localized: "Sources"), icon: .import, kind: .ghost, size: .small) { model.showConnectSources() }
+                        .kTooltip(String(localized: "Connect your mail, chats and other apps to a space"))
                     Spacer(minLength: 0)
-                    KIconButton(.settings, title: "Settings (Command-Comma)") { openSettings(nil) }
+                    KIconButton(.settings, title: String(localized: "Settings (Command-Comma)")) { openSettings(nil) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -438,19 +438,19 @@ struct SpaceRow: View {
             Spacer(minLength: KSpace.x1)
             if item.isDefault {
                 KIcon(.pin, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
-                    .kTooltip("Default space: agents and capture write here")
+                    .kTooltip(String(localized: "Default space: agents and capture write here"))
                     .accessibilityLabel("Default space for agents")
             }
             if item.isMissing {
                 KIcon(.warning, size: .xs, color: theme.muted)
-                    .kTooltip("Not found where it was")
+                    .kTooltip(String(localized: "Not found where it was"))
             }
             if hovering, number <= 9 {
                 KKeyHint([.command, .char(String(number))])
             }
         }
         .onHover { hovering = $0 }
-        .kTooltip(item.isExample ? "Example space, kept in memory" : item.url.path(percentEncoded: false))
+        .kTooltip(item.isExample ? String(localized: "Example space, kept in memory") : item.url.path(percentEncoded: false))
     }
 }
 
@@ -472,27 +472,27 @@ struct SpaceIconView: View {
 @MainActor
 func spaceMenuEntries(_ item: SpaceItem, model: AppModel) -> [KMenuEntry] {
     var entries: [KMenuEntry] = [
-        .action("Rename", icon: .edit, isEnabled: !item.isMissing) { model.sheet = .rename(item.url) },
-        .action("Choose icon", icon: .image, isEnabled: !item.isMissing) { model.sheet = .icon(item.url) },
+        .action(String(localized: "Rename"), icon: .edit, isEnabled: !item.isMissing) { model.sheet = .rename(item.url) },
+        .action(String(localized: "Choose icon"), icon: .image, isEnabled: !item.isMissing) { model.sheet = .icon(item.url) },
     ]
     if !item.isExample {
         entries.append(.divider)
-        entries.append(.action("Agent access", icon: .`private`, isEnabled: !item.isMissing) { model.sheet = .access(item.url) })
-        entries.append(.action("Folders and capture", icon: .folder, isEnabled: !item.isMissing) { model.sheet = .folders(item.url) })
+        entries.append(.action(String(localized: "Agent access"), icon: .`private`, isEnabled: !item.isMissing) { model.sheet = .access(item.url) })
+        entries.append(.action(String(localized: "Folders and capture"), icon: .folder, isEnabled: !item.isMissing) { model.sheet = .folders(item.url) })
         if FileManager.default.fileExists(atPath: item.url.appending(path: "onboarding.json").path(percentEncoded: false)) {
-            entries.append(.action("Review import / archive", icon: .folder) { model.sheet = .onboardingReview(item.url) })
+            entries.append(.action(String(localized: "Review import / archive"), icon: .folder) { model.sheet = .onboardingReview(item.url) })
         }
         if item.isDefault {
-            entries.append(.action("Stop using for agents and capture", icon: .pin) { model.setDefaultSpace(nil) })
+            entries.append(.action(String(localized: "Stop using for agents and capture"), icon: .pin) { model.setDefaultSpace(nil) })
         } else {
-            entries.append(.action("Use for agents and capture", icon: .pin, isEnabled: !item.isMissing) { model.setDefaultSpace(item.url) })
+            entries.append(.action(String(localized: "Use for agents and capture"), icon: .pin, isEnabled: !item.isMissing) { model.setDefaultSpace(item.url) })
         }
-        entries.append(.action("Show in Finder", icon: .show, isEnabled: !item.isMissing) {
+        entries.append(.action(String(localized: "Show in Finder"), icon: .show, isEnabled: !item.isMissing) {
             NSWorkspace.shared.activateFileViewerSelecting([item.url])
         })
     }
     entries.append(.divider)
-    entries.append(.action("Remove from list", icon: .close, isDestructive: true) {
+    entries.append(.action(String(localized: "Remove from list"), icon: .close, isDestructive: true) {
         if item.isExample {
             Task { await model.removeFromList(item.url) }
         } else {
@@ -571,7 +571,7 @@ private struct SpaceSidebar: View {
         let item = model.sidebarSpaces.first { $0.url == model.selectedSpaceURL }
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: KSpace.x2) {
-                KIconButton(.back, title: "All spaces", action: back)
+                KIconButton(.back, title: String(localized: "All spaces"), action: back)
                 SpaceIconView(icon: item?.icon)
                 Text(model.selectedSpace?.name ?? "")
                     .kBlockStyle(17)
@@ -590,7 +590,7 @@ private struct SpaceSidebar: View {
             .padding(.bottom, KSpace.x3)
 
             HStack(spacing: KSpace.x1) {
-                KSearchField(placeholder: "Search", text: $model.searchText, hint: [.command, .char("F")],
+                KSearchField(placeholder: String(localized: "Search"), text: $model.searchText, hint: [.command, .char("F")],
                              focus: $searchFocused, onSubmit: { enterList() })
                     // Down from the search field goes on to the first result, as Return does.
                     .onKeyPress(.downArrow) { enterList() ? .handled : .ignored }
@@ -619,8 +619,8 @@ private struct SpaceSidebar: View {
 
             if !model.projects.isEmpty, model.searchResults == nil {
                 KSegmented(selection: $model.listMode, options: [
-                    KOption(SidebarListMode.projects, "Projects", icon: .folder),
-                    KOption(SidebarListMode.recent, "Recent", icon: .history),
+                    KOption(SidebarListMode.projects, String(localized: "Projects"), icon: .folder),
+                    KOption(SidebarListMode.recent, String(localized: "Recent"), icon: .history),
                 ])
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, KSpace.x3)
@@ -640,17 +640,18 @@ private struct SpaceSidebar: View {
                 .frame(maxHeight: .infinity)
                 .mediaDropTarget()
 
-            HStack(spacing: KSpace.x1) {
-                KButton("New note", icon: .add, kind: .primary, size: .small) {
+            HStack(spacing: 0) {
+                KButton(String(localized: "New note"), icon: .add, kind: .primary, size: .small) {
                     Task { await model.createNode() }
                 }
-                Spacer()
-                KIconButton(.map, title: "Graph (Shift-Command-M)", isActive: model.mode == .graph) { model.toggleGraph() }
+                .fixedSize()
+                Spacer(minLength: 0)
+                KIconButton(.map, title: String(localized: "Graph (Shift-Command-M)"), isActive: model.mode == .graph) { model.toggleGraph() }
                     .disabled(!model.hasMap)
-                KIconButton(.canvas, title: "New canvas (Option-Command-N)") { Task { await model.createCanvas() } }
+                KIconButton(.canvas, title: String(localized: "New canvas (Option-Command-N)")) { Task { await model.createCanvas() } }
                     .disabled(!model.hasMap)
-                KIconButton(.import, title: "Sources of this space") { openSettings(.sources) }
-                KIconButton(.settings, title: "Settings (Command-Comma)") { openSettings(nil) }
+                KIconButton(.import, title: String(localized: "Sources of this space")) { openSettings(.sources) }
+                KIconButton(.settings, title: String(localized: "Settings (Command-Comma)")) { openSettings(nil) }
             }
             .padding(KSpace.x3)
             .overlay(alignment: .top) { KDivider() }
@@ -679,9 +680,9 @@ extension AppModel {
 
 extension SpaceSidebar {
     private var sectionTitle: String {
-        if model.searchResults != nil { return "Results" }
-        if model.showsProjects { return model.selectedProject?.title ?? "Projects" }
-        return "Notes"
+        if model.searchResults != nil { return String(localized: "Results") }
+        if model.showsProjects { return model.selectedProject?.title ?? String(localized: "Projects") }
+        return String(localized: "Notes")
     }
 
     private var sectionCount: String {
@@ -702,13 +703,13 @@ private struct SearchModeButton: View {
 
     var body: some View {
         KMenuButton(entries: {
-            [.section("Search by")] + SearchMode.allCases.map { mode in
+            [.section(String(localized: "Search by"))] + SearchMode.allCases.map { mode in
                 .action(mode.title, isChecked: model.searchMode == mode) { model.searchMode = mode }
             }
         }) {
             KIcon(.filter, size: .sm)
         }
-        .kTooltip("Search by \(model.searchMode.title.lowercased()): \(model.searchMode.explanation)")
+        .kTooltip(String(localized: "Search by \(model.searchMode.title.lowercased()): \(model.searchMode.explanation)"))
         .accessibilityLabel("Search by \(model.searchMode.title)")
     }
 }
@@ -728,8 +729,8 @@ private struct NoteList: View {
         } else if (model.searchResults == nil ? model.recentNotes : model.nodes).isEmpty {
             VStack(spacing: KSpace.x2) {
                 KIcon(model.searchText.isEmpty ? .note : .search, size: .lg, color: theme.muted)
-                Text(model.searchText.isEmpty ? "No notes yet" : "Nothing found").font(KFont.ui(13, .semibold))
-                Text(model.searchText.isEmpty ? "Notes you and your agents write appear here." : "No note matches “\(model.searchText)”.")
+                Text(model.searchText.isEmpty ? String(localized: "No notes yet") : String(localized: "Nothing found")).font(KFont.ui(13, .semibold))
+                Text(model.searchText.isEmpty ? String(localized: "Notes you and your agents write appear here.") : String(localized: "No note matches “\(model.searchText)”."))
                     .font(KFont.ui(12))
                     .foregroundStyle(theme.muted)
                     .multilineTextAlignment(.center)
@@ -822,7 +823,7 @@ struct NodeRow: View {
                     KIcon(.canvas, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
                         .accessibilityLabel("Canvas")
                 }
-                Text(node.title.isEmpty ? "Untitled" : node.title)
+                Text(node.title.isEmpty ? String(localized: "Untitled") : node.title)
                     .font(KFont.ui(13, .semibold))
                     .foregroundStyle(theme.fg)
                     .lineLimit(1)
@@ -836,7 +837,7 @@ struct NodeRow: View {
                         .help(node.path ?? folder)
                 }
                 Spacer(minLength: KSpace.x1)
-                Text(node.updatedAt, format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                Text(min(node.updatedAt, .now.addingTimeInterval(-1)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
                     .kLineStyle(9.5)
                     .foregroundStyle(theme.muted)
                     .lineLimit(1)
@@ -900,17 +901,17 @@ struct WelcomeActions: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        KButton("Open space", icon: .folder, kind: .primary, size: .large) {
+        KButton(String(localized: "Open space"), icon: .folder, kind: .primary, size: .large) {
             if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
         }
         .fixedSize()
-        KButton("Get started", icon: .add, size: .large) { model.sheet = .onboarding }
+        KButton(String(localized: "Get started"), icon: .add, size: .large) { model.sheet = .onboarding }
             .fixedSize()
         if model.sidebarSpaces.contains(where: { !$0.isExample && !$0.isMissing }) {
-            KButton("Connect your things", icon: .connect, size: .large) { model.showConnectSources() }
+            KButton(String(localized: "Connect your things"), icon: .connect, size: .large) { model.showConnectSources() }
                 .fixedSize()
         }
-        KButton("Try the example space", icon: .knode, kind: .ghost, size: .large) {
+        KButton(String(localized: "Try the example space"), icon: .knode, kind: .ghost, size: .large) {
             Task { await model.openExampleSpace() }
         }
         .fixedSize()
@@ -924,7 +925,7 @@ struct RecentSpacesList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel("Recent")
+            KSectionLabel(String(localized: "Recent"))
             ForEach(model.recentSpaceURLs.prefix(5), id: \.self) { url in
                 Button {
                     Task { await model.openSpace(at: url) }
@@ -965,7 +966,7 @@ private struct ProjectList: View {
                 if let project = model.selectedProject {
                     KRow(action: { Task { await model.selectProject(parent(of: project)?.id) } }) {
                         KIcon(.back, size: .xs, color: theme.muted)
-                        Text(parent(of: project)?.title ?? "Projects")
+                        Text(parent(of: project)?.title ?? String(localized: "Projects"))
                             .font(KFont.ui(12, .medium))
                             .foregroundStyle(theme.muted)
                             .lineLimit(1)
@@ -1031,7 +1032,7 @@ private struct ProjectRow: View {
         }
         .kContextMenu { projectMenuEntries(project, model: model) }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(project.title), \(project.notes) notes\(project.projects > 0 ? ", \(project.projects) projects inside" : "")")
+        .accessibilityLabel([project.title, String(localized: "\(project.notes) notes"), project.projects > 0 ? String(localized: "\(project.projects) projects inside") : nil].compactMap(\.self).joined(separator: ", "))
     }
 }
 
@@ -1052,12 +1053,12 @@ private struct ProjectPage: View {
                     }
                     Text(project.title).kBlockStyle(30).foregroundStyle(theme.fg)
                     HStack(spacing: KSpace.x2) {
-                        KChip("\(project.notes) notes", icon: .note)
+                        KChip(String(localized: "\(project.notes) notes"), icon: .note)
                         if project.projects > 0 {
-                            KChip("\(project.projects) projects", icon: .folder)
+                            KChip(String(localized: "\(project.projects) projects"), icon: .folder)
                         }
                         Spacer(minLength: 0)
-                        KButton("Edit description", icon: .edit, kind: .secondary, size: .small) {
+                        KButton(String(localized: "Edit description"), icon: .edit, kind: .secondary, size: .small) {
                             model.selectedNodeID = project.id
                         }
                         KMenuButton(style: .secondary) {
@@ -1077,7 +1078,7 @@ private struct ProjectPage: View {
 
                 if !inside.isEmpty {
                     VStack(alignment: .leading, spacing: KSpace.x2) {
-                        KSectionLabel("Projects inside")
+                        KSectionLabel(String(localized: "Projects inside"))
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: KSpace.x2)], spacing: KSpace.x2) {
                             ForEach(inside) { child in
                                 Button { Task { await model.selectProject(child.id) } } label: {
@@ -1097,7 +1098,7 @@ private struct ProjectPage: View {
                 }
 
                 VStack(alignment: .leading, spacing: KSpace.x2) {
-                    KSectionLabel("Recent notes")
+                    KSectionLabel(String(localized: "Recent notes"))
                     if model.projectNotes.isEmpty {
                         Text("No notes are part of this project yet.")
                             .font(KFont.ui(13))
