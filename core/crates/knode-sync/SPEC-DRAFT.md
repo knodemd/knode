@@ -297,7 +297,7 @@ at once. An entry is of the branch that lost only when the one it follows is: on
 gave up before, or one that follows those. Only in a log nobody else was ever in, such an entry is moved to
 `cut`, never deleted. That program takes an entry out of where it keeps its copy only when it is in `cut` with
 the same content; one that is missing for any other reason comes back, and one another device took out goes
-to `cut` here too. An entry that follows one that is not known waits, and the device goes on with the log
+to `cut` here too. An entry its person signed that follows one that is not known waits, and the device goes on with the log
 before it. One of a kind the version does not know stops the space until Knode is updated. A device
 gives back every entry of its own log, whatever is in `cut`.
 

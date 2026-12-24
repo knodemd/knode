@@ -548,14 +548,16 @@ impl Log {
         if head.n != n {
             return Err(broken);
         }
-        if head.previous != self.head().hash {
-            return Err(LogError::Apart(n));
-        }
-        if head.is_newer() {
-            // Only someone of the space says that there is something newer.
+        let apart = head.previous != self.head().hash;
+        if apart || head.is_newer() {
+            // Only someone of the space says that there is something newer, or another branch.
             let signer = self.member(&head.actor).map(|m| m.sign_key);
             let real = signer.is_some_and(|key| verify(&key, message, signature).is_ok());
-            return Err(if real { LogError::Newer(n) } else { broken });
+            return Err(match real {
+                true if apart => LogError::Apart(n),
+                true => LogError::Newer(n),
+                false => broken,
+            });
         }
         let (_, _, actor, entry) = parse(&self.space, message).ok_or_else(|| broken.clone())?;
         let sign_key = match &entry {
@@ -1192,6 +1194,8 @@ mod tests {
         };
         let next = write("space", elsewhere, &ada, &entry);
         assert_eq!(log.push(&next), Err(LogError::Apart(2)));
+        let next = write("space", elsewhere, &other, &entry);
+        assert_eq!(log.push(&next), Err(LogError::Broken(2)));
         assert_eq!(log.entries().len(), 1);
     }
 

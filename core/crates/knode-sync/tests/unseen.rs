@@ -443,8 +443,8 @@ fn only_what_follows_the_lost_branch_is_put_aside() {
         }
         replace(&mac, &phone);
         fs::write(phone.here().join(&third), &entry).unwrap();
-        let report = phone.sync();
-        assert_eq!(report.log_waiting, newer);
+        // The changed one has no good signature: it stops the space, and stays where it is.
+        assert_eq!(phone.try_sync().is_err(), newer);
         assert_eq!(phone.here().join(&third).exists(), newer);
         let aside: Vec<_> = fs::read_dir(phone.here().join("cut"))
             .into_iter()
