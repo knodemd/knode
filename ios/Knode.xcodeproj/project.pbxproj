@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0532647E5AAD118BD5C2137A /* DemoNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB759D8863A50F0C2AADF58D /* DemoNotes.swift */; };
 		09AED798083E350A9734EE3B /* SyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8822F06CBAB7E3511443F5C8 /* SyncView.swift */; };
+		0AE65F25FA7DEB02D44C230A /* RealMeaningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1365B0C0A165E218AE593F7 /* RealMeaningTests.swift */; };
 		0CC7DA43F4EE9AAC9F3B32CB /* StoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45D4A149F5524CD1A0807F86 /* StoreTests.swift */; };
 		0DB20D411383100E4F3D4A60 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */; };
 		111C5B059266BFA8E0812253 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A91BB3D075CD1BFCCC06331A /* RootView.swift */; };
@@ -60,6 +61,7 @@
 		763AB80993688F5E36470242 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1D987999307757547FF1FEE2 /* PrivacyInfo.xcprivacy */; };
 		76B8E07308EF44A01FF88EF2 /* SpaceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */; };
 		80DB99AF9229F20BC44BEFE4 /* Geist-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */; };
+		81D7F4CA41D34D40BE5A7DBE /* MeaningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A62A7B0CA19BC28DDD4E2C0 /* MeaningView.swift */; };
 		8225FA64061F87C4DB20B31C /* Geist-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5B581DC28919D88E075136AD /* Geist-Medium.ttf */; };
 		8B8A95EAF126063B3336D39B /* CoreTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B97C38AC1B24FD6C5962754D /* CoreTypes.swift */; };
 		8BFFBD9A48F4C1BFCE7ABA25 /* SpaceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9544C9D6E4005AC1CC09465 /* SpaceGate.swift */; };
@@ -91,26 +93,31 @@
 		B508A4A63B6EA920D42D2E9D /* GeistMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */; };
 		BA46C809308FA2CC6AD8CB9A /* ShareForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = F313C6B51124252935C4C53E /* ShareForm.swift */; };
 		BD6722FCF95504F1965A3C0F /* PhotoReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */; };
+		C1A4BA4E01701564DCDF7B6E /* BackgroundIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A6EA434C8B88F5173536C0 /* BackgroundIndexing.swift */; };
 		C32BECB75321B95C67828664 /* Geist-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0B8486398EB0369D2A8CD207 /* Geist-Bold.ttf */; };
 		C71A8CF369B4A028E474B19B /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1905A6A4D7B0210618C9B6DE /* ModelTests.swift */; };
 		CC5FF89C20BF88E8D0DD6784 /* Geist-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D9B93600DD0FFC83A4BCEE22 /* Geist-SemiBold.ttf */; };
 		CEBFB11E5F929A7F4A1B07CC /* Thumbnail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86E040C8E52F2838D6B9912B /* Thumbnail.swift */; };
 		CEFADFD00FD50BC5A7D28D33 /* KnodeBrand in Frameworks */ = {isa = PBXBuildFile; productRef = 5700DFCB5FC2DCDB188EBDF9 /* KnodeBrand */; };
+		D1FD11D07009FF71D6109B9C /* ModelFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2B17BD41B92DDFA9E3A480C /* ModelFetcher.swift */; };
 		D4318A23CF1A10A90B5A342B /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */; };
 		D53927004BA8DB764A3B6685 /* SyncSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51EDB34A099810236FED4674 /* SyncSecrets.swift */; };
 		DB13BCAB33AE634D7EDC23B7 /* SyncStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98ABB41895240E97751642B0 /* SyncStatus.swift */; };
 		E0A9768893A504D2FFA17D3F /* Transcriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F1269CF814F7C455B497ED /* Transcriber.swift */; };
 		E1CE915710A3A3DE1FF4A88D /* Saver.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0D9F41949C3F21327EE023 /* Saver.swift */; };
 		E8614B23865DF10714A3454F /* libKnodeCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 629294654D2A167C069EEF94 /* libKnodeCore.a */; };
+		E927A4D3C0D01E2244141FDC /* Fixtures in Resources */ = {isa = PBXBuildFile; fileRef = 45FA6C54FE148DC46B09C54C /* Fixtures */; };
 		EA4941CB3CACE10536DD9338 /* SpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE79189A6F29DBC157BD38E /* SpaceStore.swift */; };
 		EA997C8E70E396A815B721DB /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B971112839296C6D47FDC489 /* Components.swift */; };
 		EC582C679861306B8C57AA70 /* Geist-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5BD26471553B9D017F82BB54 /* Geist-Regular.ttf */; };
 		EC9F2A6D6C4893A35AD7E6B3 /* InvitationViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038ABCB99055A8B028D55679 /* InvitationViews.swift */; };
+		ECE41E110E4549DE53A29BCC /* MeaningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBFC15E67FA69D0AB66F98EE /* MeaningTests.swift */; };
 		ED9AC1BAD262D23B25D2A4F0 /* MarkdownSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */; };
 		EE5A044BAE9AF2B73A7B3BA0 /* SpaceSyncScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FF2197C66398D1CBBB7204F /* SpaceSyncScreen.swift */; };
 		F3E1565595E5950F649E7EF7 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F5375E8FE0964270EB37A936 /* Localizable.xcstrings */; };
 		F467DA86B3BE5A2D9DF54233 /* NoteEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */; };
 		F73A1D983ADD7556B430D0CB /* MainPathTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3221D73E40BCD4908483DAE3 /* MainPathTests.swift */; };
+		F74979309D134BE0589AF3F0 /* MeaningCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D17FF572F73FD5314B4CE77E /* MeaningCenter.swift */; };
 		FC34023435375758E499DED5 /* BackgroundSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2238825DFB668CF7B7F902C /* BackgroundSync.swift */; };
 		FD52D91AE248AE5A787BF6EC /* EditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */; };
 /* End PBXBuildFile section */
@@ -178,6 +185,7 @@
 		1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareTests.swift; sourceTree = "<group>"; };
 		2530772FCED2BE8ED2041420 /* DebugLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugLibrary.swift; sourceTree = "<group>"; };
 		2A5AF2638775F2B4184F2EAC /* MarkdownBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownBlock.swift; path = ../mac/Knode/Markdown/MarkdownBlock.swift; sourceTree = "<group>"; };
+		2A62A7B0CA19BC28DDD4E2C0 /* MeaningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeaningView.swift; sourceTree = "<group>"; };
 		2B304EACD149D0EA59B0E4BD /* SyncCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncCenter.swift; sourceTree = "<group>"; };
 		2BAC4197CE15CF9B7F4529DB /* KnodeCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KnodeCore.swift; path = build/KnodeCore/KnodeCore.swift; sourceTree = "<group>"; };
 		2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteModel.swift; sourceTree = "<group>"; };
@@ -194,6 +202,7 @@
 		3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownSyntax.swift; path = ../mac/Knode/Editor/MarkdownSyntax.swift; sourceTree = "<group>"; };
 		402D5727792C1C727EC59F6F /* SpaceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLibrary.swift; sourceTree = "<group>"; };
 		45D4A149F5524CD1A0807F86 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
+		45FA6C54FE148DC46B09C54C /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fixtures; path = KnodeTests/Fixtures; sourceTree = SOURCE_ROOT; };
 		461C31961459603F88068B58 /* ServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerTests.swift; sourceTree = "<group>"; };
 		468649EC2EED11EE0AE574E7 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		509ADE2F0F18A47A7B7079BE /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -228,11 +237,14 @@
 		9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "GeistMono-Regular.ttf"; path = "../brand/04 Typography/Geist Mono/ttf/GeistMono-Regular.ttf"; sourceTree = "<group>"; };
 		9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditor.swift; sourceTree = "<group>"; };
 		9DBF33A298960032FA59EBAE /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A0A6EA434C8B88F5173536C0 /* BackgroundIndexing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundIndexing.swift; sourceTree = "<group>"; };
 		A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEngine.swift; sourceTree = "<group>"; };
 		A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingTypes.swift; path = ../mac/Knode/Recordings/MeetingTypes.swift; sourceTree = "<group>"; };
 		A91BB3D075CD1BFCCC06331A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		AB759D8863A50F0C2AADF58D /* DemoNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoNotes.swift; sourceTree = "<group>"; };
 		AE6E4A2F4819EE2F22C0756B /* KnodeBrand */ = {isa = PBXFileReference; lastKnownFileType = folder; name = KnodeBrand; path = "../brand/12 Code/swift/KnodeBrand"; sourceTree = SOURCE_ROOT; };
+		B1365B0C0A165E218AE593F7 /* RealMeaningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealMeaningTests.swift; sourceTree = "<group>"; };
+		B2B17BD41B92DDFA9E3A480C /* ModelFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelFetcher.swift; sourceTree = "<group>"; };
 		B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentView.swift; sourceTree = "<group>"; };
 		B971112839296C6D47FDC489 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		B97C38AC1B24FD6C5962754D /* CoreTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreTypes.swift; sourceTree = "<group>"; };
@@ -241,7 +253,9 @@
 		C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Summarizer.swift; path = ../mac/Knode/Recordings/Summarizer.swift; sourceTree = "<group>"; };
 		C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		C6215006A6F4F6C076BA8130 /* Core.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Core.xcstrings; path = ../mac/Knode/Resources/Core.xcstrings; sourceTree = "<group>"; };
+		CBFC15E67FA69D0AB66F98EE /* MeaningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeaningTests.swift; sourceTree = "<group>"; };
 		CE2093D55756B2CB89D0263E /* KnodeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnodeApp.swift; sourceTree = "<group>"; };
+		D17FF572F73FD5314B4CE77E /* MeaningCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeaningCenter.swift; sourceTree = "<group>"; };
 		D1EAFF9DAC325C9B0B21945F /* Knode.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Knode.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D2238825DFB668CF7B7F902C /* BackgroundSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSync.swift; sourceTree = "<group>"; };
 		D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = KIcon.swift; path = ../mac/Knode/DesignSystem/KIcon.swift; sourceTree = "<group>"; };
@@ -386,6 +400,7 @@
 			children = (
 				B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */,
 				3C06DED09FB33D61256D56CC /* MarkdownView.swift */,
+				2A62A7B0CA19BC28DDD4E2C0 /* MeaningView.swift */,
 				552B9F61F91EDCAE55989BEC /* NoteListView.swift */,
 				2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */,
 				2EEEAFF84606031C4A8706D9 /* NoteScreen.swift */,
@@ -445,6 +460,7 @@
 			children = (
 				1FB485321E329A147C37C4FF /* App */,
 				9BC6D90434B243ACD5237460 /* Editor */,
+				A28405FEA978A092ECFD608C /* Meaning */,
 				F7D16E79EAF171B5B5E030F5 /* Recordings */,
 				6110C7479BC65FDBBC78D3C5 /* Resources */,
 				D4CDB200C4DFCAD8AB7DFB2E /* Sync */,
@@ -479,6 +495,16 @@
 			path = Editor;
 			sourceTree = "<group>";
 		};
+		A28405FEA978A092ECFD608C /* Meaning */ = {
+			isa = PBXGroup;
+			children = (
+				A0A6EA434C8B88F5173536C0 /* BackgroundIndexing.swift */,
+				D17FF572F73FD5314B4CE77E /* MeaningCenter.swift */,
+				B2B17BD41B92DDFA9E3A480C /* ModelFetcher.swift */,
+			);
+			path = Meaning;
+			sourceTree = "<group>";
+		};
 		A5E23F349B3EFF883D816035 /* KnodeTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -486,7 +512,10 @@
 				FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */,
 				340C85B58F5B26323DA32D63 /* FailureTests.swift */,
 				6C54AE24EA4913AB52F0AE08 /* FakeSync.swift */,
+				45FA6C54FE148DC46B09C54C /* Fixtures */,
+				CBFC15E67FA69D0AB66F98EE /* MeaningTests.swift */,
 				1905A6A4D7B0210618C9B6DE /* ModelTests.swift */,
+				B1365B0C0A165E218AE593F7 /* RealMeaningTests.swift */,
 				BF265585A06D71873BBE0E32 /* SaverTests.swift */,
 				461C31961459603F88068B58 /* ServerTests.swift */,
 				7E3895676CD26F5C1C903836 /* ShotTests.swift */,
@@ -594,6 +623,7 @@
 			buildConfigurationList = BFE12942716CD7502067C8D2 /* Build configuration list for PBXNativeTarget "KnodeTests" */;
 			buildPhases = (
 				176C38DFD81675776E30A405 /* Sources */,
+				431F4037F44456C6BFD19E01 /* Resources */,
 				F9225C0058ED34C1B73E44FD /* Frameworks */,
 			);
 			buildRules = (
@@ -728,6 +758,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		431F4037F44456C6BFD19E01 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E927A4D3C0D01E2244141FDC /* Fixtures in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		963EE4AD9D9A307815A9CAB3 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -823,7 +861,9 @@
 				FD52D91AE248AE5A787BF6EC /* EditorTests.swift in Sources */,
 				9955B6CB7ED0C7CAC9CDD395 /* FailureTests.swift in Sources */,
 				31DA79F41D45047C5114F9E6 /* FakeSync.swift in Sources */,
+				ECE41E110E4549DE53A29BCC /* MeaningTests.swift in Sources */,
 				C71A8CF369B4A028E474B19B /* ModelTests.swift in Sources */,
+				0AE65F25FA7DEB02D44C230A /* RealMeaningTests.swift in Sources */,
 				9A1EC95BB69C7ECE253CE145 /* SaverTests.swift in Sources */,
 				9103E591FA1866A398826FC3 /* ServerTests.swift in Sources */,
 				30E9C4095112FAF9B7D333D6 /* ShotTests.swift in Sources */,
@@ -860,6 +900,7 @@
 			files = (
 				912A5B5D11385F464B797131 /* AppModel.swift in Sources */,
 				D4318A23CF1A10A90B5A342B /* AttachmentView.swift in Sources */,
+				C1A4BA4E01701564DCDF7B6E /* BackgroundIndexing.swift in Sources */,
 				FC34023435375758E499DED5 /* BackgroundSync.swift in Sources */,
 				16DFA71D18E1EE09DF571A95 /* CarrierViews.swift in Sources */,
 				3710FD05A71A0F139088CB2A /* Components.swift in Sources */,
@@ -875,7 +916,10 @@
 				ED9AC1BAD262D23B25D2A4F0 /* MarkdownSyntax.swift in Sources */,
 				2B09495D485F35F919A5AF75 /* MarkdownTextView.swift in Sources */,
 				A337E2336134B2A999F04091 /* MarkdownView.swift in Sources */,
+				F74979309D134BE0589AF3F0 /* MeaningCenter.swift in Sources */,
+				81D7F4CA41D34D40BE5A7DBE /* MeaningView.swift in Sources */,
 				A01DA3A9BFD445DE2BE51EB5 /* MeetingTypes.swift in Sources */,
+				D1FD11D07009FF71D6109B9C /* ModelFetcher.swift in Sources */,
 				F467DA86B3BE5A2D9DF54233 /* NoteEditor.swift in Sources */,
 				93156CCFC4D960DF8A3F0A17 /* NoteLinkViews.swift in Sources */,
 				220F5B6A05A5E2FCE7858BF7 /* NoteListView.swift in Sources */,
@@ -968,7 +1012,7 @@
 					"@executable_path/Frameworks",
 				);
 				OTHER_LDFLAGS = (
-					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate",
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID)";
@@ -991,7 +1035,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				OTHER_LDFLAGS = (
-					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate",
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID).Share";
@@ -1229,7 +1273,7 @@
 					"@executable_path/Frameworks",
 				);
 				OTHER_LDFLAGS = (
-					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate",
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID)";
@@ -1252,7 +1296,7 @@
 					"@executable_path/../../Frameworks",
 				);
 				OTHER_LDFLAGS = (
-					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a",
+					"$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate",
 					"-ObjC",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(KNODE_BUNDLE_ID).Share";

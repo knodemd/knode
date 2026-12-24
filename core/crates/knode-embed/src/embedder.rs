@@ -2,11 +2,11 @@ use std::path::Path;
 
 use candle_core::{DType, Device, Tensor};
 use candle_transformers::models::bert::Config;
-use tokenizers::{Tokenizer, TruncationParams};
 
 use crate::bert::Bert;
 use crate::chunk::Chunk;
 use crate::model::{Manifest, Pooling};
+use crate::words::Words;
 use crate::{Error, Result};
 
 /// The most texts that go through the model at once.
@@ -24,7 +24,7 @@ const MAX_BATCH_TOKENS: usize = 512;
 pub struct Embedder {
     manifest: Manifest,
     model: Bert,
-    tokenizer: Tokenizer,
+    tokenizer: Words,
     device: Device,
 }
 
@@ -76,16 +76,9 @@ impl Embedder {
             )));
         }
 
-        let mut tokenizer = Tokenizer::from_file(model_dir.join("tokenizer.json"))
-            .map_err(|err| invalid(format!("tokenizer.json: {err}")))?;
         let max_tokens = manifest.max_tokens.min(config.max_position_embeddings);
-        tokenizer
-            .with_truncation(Some(TruncationParams {
-                max_length: max_tokens,
-                ..Default::default()
-            }))
+        let tokenizer = Words::load(&model_dir.join("tokenizer.json"), max_tokens)
             .map_err(|err| invalid(format!("tokenizer.json: {err}")))?;
-        tokenizer.with_padding(None);
 
         let weights = model_dir.join("model.safetensors");
         if !weights.is_file() {
@@ -138,7 +131,7 @@ impl Embedder {
     /// The number of tokens the model sees for `text`, without special tokens or prefixes.
     pub fn count_tokens(&self, text: &str) -> usize {
         self.tokenizer
-            .encode_fast(text, false)
+            .encode(text)
             .map(|encoding| encoding.len())
             .unwrap_or_else(|_| crate::estimate_tokens(text))
     }
@@ -149,23 +142,10 @@ impl Embedder {
     }
 
     /// What identifies this model in a space (spec section 19.2): its published name and
-    /// revision (from the manifest's `source`, `repo@revision`), its dimensions, the chunking
-    /// rule `knode-1` and its prefixes.
+    /// revision, its dimensions, the chunking rule `knode-1` and its prefixes. The same as
+    /// [`Manifest::embedding_spec`].
     pub fn model_spec(&self) -> knode_format::EmbeddingModelSpec {
-        let source = self.manifest.source.trim();
-        let (name, revision) = match source.split_once('@') {
-            Some((name, revision)) if !name.is_empty() => (name, revision),
-            _ if !source.is_empty() => (source, ""),
-            _ => (self.manifest.id.as_str(), ""),
-        };
-        knode_format::EmbeddingModelSpec {
-            name: name.to_string(),
-            revision: revision.to_string(),
-            dimensions: self.manifest.dimension as u32,
-            chunking: crate::CHUNKING.to_string(),
-            query_prefix: self.manifest.query_prefix.clone(),
-            document_prefix: self.manifest.passage_prefix.clone(),
-        }
+        self.manifest.embedding_spec()
     }
 
     fn embed_with_prefix(&self, prefix: &str, texts: &[&str]) -> Result<Vec<Vec<f32>>> {
@@ -175,7 +155,7 @@ impl Embedder {
         let inputs: Vec<String> = texts.iter().map(|text| format!("{prefix}{text}")).collect();
         let encodings = self
             .tokenizer
-            .encode_batch_fast(inputs, true)
+            .encode_batch(inputs)
             .map_err(|err| Error::Tokenizer(err.to_string()))?;
 
         let mut order: Vec<usize> = (0..encodings.len()).collect();

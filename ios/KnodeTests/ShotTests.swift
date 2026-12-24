@@ -146,4 +146,40 @@ struct ShotTests {
         await eventually { app.sync.iCloudAsks }
         try await shoot("38-other-icloud", app, NavigationStack { CarrierScreen(carrier: app.sync.iCloud!) })
     }
+
+    /// Search by meaning: `-only-testing:KnodeTests/ShotTests/searchByMeaning`.
+    @Test func searchByMeaning() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let fetcher = FakeFetcher()
+        let app = try await AppModel.start(library: test.library, fetcher: fetcher)
+        app.meaning.settle = .zero
+        app.meaning.isLowPower = { false }
+        try await shoot("20-settings", app, SettingsView())
+        func screen(_ name: String, size: DynamicTypeSize = .large) async throws { try await shoot(name, app, size: size, NavigationStack { MeaningView() }) }
+        try await screen("21-meaning-off")
+        try await screen("21-meaning-off-large-text", size: .accessibility2)
+        app.meaning.turnOn()
+        fetcher.tell?(.progress(piece: "model.safetensors.0", bytes: 16_000_000))
+        try await screen("22-meaning-downloading")
+        fetcher.tell?(.waiting(true))
+        try await screen("23-meaning-waiting")
+        fetcher.tell?(.failed("The server that keeps the search model answered with something else (503). Try again later."))
+        try await screen("24-meaning-failed")
+        app.meaning.stopDownload()
+        try await screen("25-meaning-stopped")
+        await app.meaning.delete()
+
+        let fixture = try #require(Bundle(for: FakeFetcher.self).url(forResource: "tiny-test", withExtension: nil, subdirectory: "Fixtures"))
+        try FileManager.default.copyItem(at: fixture, to: test.library.models.appending(path: "multilingual-e5-small"))
+        try await DemoNotes.fill(app)
+        app.meaning.turnOn()
+        while app.meaning.indexes[app.space.id]?.waiting != 0 { try await Task.sleep(for: .milliseconds(50)) }
+        try await screen("26-meaning-on")
+        app.meaning.isLowPower = { true }
+        for number in 1...3 { _ = try await app.store.create(title: "Trip \(number)", body: "Trains and a map") }
+        app.changed()
+        app.query = "trains"
+        try await shoot("27-search-still-indexing", app, NavigationStack { NoteListView() })
+    }
 }

@@ -38,9 +38,13 @@ saves that fail, calls, spaces deleted meanwhile. One of them records, so allow 
 `xcrun simctl privacy <device> grant microphone md.knode.Knode`. Debug builds take launch
 arguments for a library of their own and example notes: see `Knode/App/DebugLibrary.swift`.
 
-Two suites run only when asked. `ServerTests` takes two people and a second device through a real
+Four suites run only when asked. `ServerTests` takes two people and a second device through a real
 Knode server, with `TEST_RUNNER_KNODE_SERVER=http://127.0.0.1:4747` before `xcodebuild`. `ShotTests`
-puts a picture of every screen of sync in the folder of `TEST_RUNNER_KNODE_SHOTS`.
+puts a picture of every screen of sync and of search by meaning in the folder of
+`TEST_RUNNER_KNODE_SHOTS`. `RealMeaningTests` indexes 200 notes with the real search model, in the
+folder of `TEST_RUNNER_KNODE_MODEL`, and finds notes in English from Spanish. `RealDownloadTests`
+downloads that model from `TEST_RUNNER_KNODE_MODEL_SERVER`, a server that knows `Range`. The other
+tests use a model of a few words, in `KnodeTests/Fixtures`, made by `write_tiny_model` of the core.
 
 ## How it is made
 
@@ -48,13 +52,23 @@ puts a picture of every screen of sync in the folder of `TEST_RUNNER_KNODE_SHOTS
 |---|---|
 | `Theme/` | How it looks: `Theme.swift` has every colour and typeface, `Theme.xcassets` the two colours iOS reads before any code runs. A rebrand is here and in the lines of `project.yml` that name the icon and the fonts |
 | `Shared/` | What the app and the share extension have in common: `SpaceStore` over the core, `SpaceLibrary` (the spaces in the app group), `Saver` (what comes from outside), the components |
-| `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Sync/` sync with other devices and people |
+| `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Meaning/` search by meaning, `Sync/` sync with other devices and people |
 | `KnodeShare/` | The share extension. It writes into the space itself, with the app closed |
 | `scripts/build-xcframework.sh` | Builds the core for devices and the simulator, without its `desktop` feature |
 
 - **The core** is `core/crates/knode-ffi` with `--no-default-features`: no agents, capture or
-  folders. Its records are the models of the app (`Shared/Core/CoreTypes.swift`). Search is by words;
-  search by meaning is not on iOS yet.
+  folders. Its records are the models of the app (`Shared/Core/CoreTypes.swift`).
+- **Search** is by words until the person turns on search by meaning; then it is by both, ranked as on
+  the Mac. The model is the Mac's, from the same place with the same hashes, and each device makes its
+  own vectors: sync does not carry them. `MeaningCenter` (`Knode/Meaning/`) has the state.
+  - The system downloads the model in pieces of 16 MB, so stopping loses little, and the core joins
+    and checks them. It is kept out of backups and out of the app group: only the app loads it, never
+    the share extension. The core then writes its 32-bit weights in 16 bits, which changes none of
+    them: 488 MB to download, 252 MB on the device, about 80 MB of memory.
+  - Notes are read four at a time, one chunk after another, with no space open meanwhile. When the app
+    leaves the screen, when the battery is low, the device is hot, memory is short or something is
+    being recorded, it stops after the chunk it is on and goes on from there later.
+  - It runs on the CPU: iOS stops an app that uses the GPU from the background.
 - **A few files come from the Mac app** as they are (`FromMac` in the project): the Markdown reader,
   the icons, the photo reader and the transcriber. Change them there, for both.
 - **Spaces** live in the app group `group.md.knode`, so the share sheet can write to them. iOS ends

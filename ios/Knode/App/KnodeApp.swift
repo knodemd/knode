@@ -6,7 +6,14 @@ struct KnodeApp: App {
     @State private var launch = Launch()
     @Environment(\.scenePhase) private var phase
 
-    init() { Appearance.apply() }
+    init() {
+        Appearance.apply()
+        let launch = launch
+        BackgroundIndexing.register {
+            await launch.start()
+            await launch.model?.indexInBackground()
+        } stop: { launch.model?.meaning.stopIndexing() }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -38,6 +45,10 @@ struct KnodeApp: App {
         .backgroundTask(.appRefresh(BackgroundSync.id)) {
             await launch.start()
             await launch.model?.syncInBackground()
+        }
+        .backgroundTask(.urlSession(ModelFetcher.id)) {
+            await launch.start()
+            await launch.model?.meaning.finishDownloadInBackground()
         }
         .commands { KnodeCommands(model: launch.model) }
     }
@@ -79,7 +90,7 @@ final class Launch {
             #else
             let library = try SpaceLibrary.shared()
             #endif
-            let model = try await AppModel.start(library: library, services: .live())
+            let model = try await AppModel.start(library: library, services: .live(), fetcher: ModelFetcher())
             #if DEBUG
             await DebugLibrary.arrange(model)
             #endif

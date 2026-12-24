@@ -72,7 +72,8 @@ targetTemplates:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO
-        OTHER_LDFLAGS: "$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a"
+        # Accelerate is the matrix maths of search by meaning.
+        OTHER_LDFLAGS: "$(inherited) $(KNODE_CORE_SLICE)/libknode_ffi.a -framework Accelerate"
 targets:
   Knode:
     type: application
@@ -129,8 +130,9 @@ targets:
         # A recording goes on with the screen locked or another app in front.
         # iCloud tells of changes from other devices with silent notifications.
         # Now and then iOS lets the app sync without opening it.
-        UIBackgroundModes: [audio, remote-notification, fetch]
-        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync]
+        # While the device charges, iOS lets it index notes to search them by meaning.
+        UIBackgroundModes: [audio, remote-notification, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync, md.knode.index]
         UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
         CFBundleURLTypes:
           - CFBundleURLName: md.knode
@@ -223,7 +225,11 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - KnodeTests
+      - path: KnodeTests
+        excludes: [Fixtures]
+      - path: KnodeTests/Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Knode
       - package: KnodeCloudMirror

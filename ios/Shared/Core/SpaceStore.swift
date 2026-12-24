@@ -95,6 +95,12 @@ final class SpaceStore: Sendable {
         try await run { try $0.search(query: query, limit: limit) }
     }
 
+    /// The same by words and by meaning together, when there is a meaning to look for and the space
+    /// is indexed.
+    func search(_ query: String, meaning: MeaningQuery?, limit: UInt32 = searchLimit) async throws -> MeaningResults {
+        try await run { try $0.searchByMeaning(query: query, meaning: meaning, limit: limit) }
+    }
+
     // MARK: Notes
 
     func node(_ id: Node.ID) async throws -> Node {

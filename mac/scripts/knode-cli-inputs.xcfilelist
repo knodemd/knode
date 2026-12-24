@@ -35,10 +35,13 @@ $(SRCROOT)/../core/crates/knode-embed/src/download.rs
 $(SRCROOT)/../core/crates/knode-embed/src/embedder.rs
 $(SRCROOT)/../core/crates/knode-embed/src/error.rs
 $(SRCROOT)/../core/crates/knode-embed/src/indexer.rs
+$(SRCROOT)/../core/crates/knode-embed/src/install.rs
 $(SRCROOT)/../core/crates/knode-embed/src/lib.rs
 $(SRCROOT)/../core/crates/knode-embed/src/model.rs
 $(SRCROOT)/../core/crates/knode-embed/src/rrf.rs
 $(SRCROOT)/../core/crates/knode-embed/src/test_support.rs
+$(SRCROOT)/../core/crates/knode-embed/src/unigram.rs
+$(SRCROOT)/../core/crates/knode-embed/src/words.rs
 $(SRCROOT)/../core/crates/knode-format/Cargo.toml
 $(SRCROOT)/../core/crates/knode-format/src/access.rs
 $(SRCROOT)/../core/crates/knode-format/src/attachments.rs

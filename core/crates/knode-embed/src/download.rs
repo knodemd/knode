@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
-use crate::model::{MANIFEST_FILE, ModelFile, ModelSpec, models_dir};
+use crate::install::{hex, sha256_of};
+use crate::model::{MANIFEST_FILE, MODEL_SERVER, ModelFile, ModelSpec, models_dir};
 use crate::{Error, Result};
 
 /// The slowest average speed a model file may arrive at: 256 KiB/s.
@@ -82,7 +83,7 @@ impl Downloader {
             .build()
             .new_agent();
         Downloader {
-            base_url: "https://huggingface.co".into(),
+            base_url: MODEL_SERVER.into(),
             agent,
         }
     }
@@ -133,10 +134,7 @@ impl Downloader {
         path: &Path,
         progress: &mut impl FnMut(&Progress),
     ) -> Result<()> {
-        let url = format!(
-            "{}/{}/resolve/{}/{}",
-            self.base_url, spec.repo, spec.revision, file.name
-        );
+        let url = spec.file_url(&self.base_url, file);
         let failed = |message: String| Error::Download {
             file: file.name.clone(),
             message,
@@ -206,24 +204,6 @@ impl Downloader {
         }
         result
     }
-}
-
-fn sha256_of(path: &Path) -> Result<String> {
-    let mut file = File::open(path).map_err(|err| Error::io(path, err))?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 1 << 16];
-    loop {
-        let n = file.read(&mut buf).map_err(|err| Error::io(path, err))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex(&hasher.finalize()))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(test)]

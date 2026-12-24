@@ -1,0 +1,9 @@
+{
+  "id": "tiny-test",
+  "source": "test",
+  "dimension": 8,
+  "max_tokens": 32,
+  "query_prefix": "query: ",
+  "passage_prefix": "passage: ",
+  "pooling": "mean"
+}

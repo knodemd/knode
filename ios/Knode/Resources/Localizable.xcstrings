@@ -1,6 +1,356 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld notes are still being indexed. Until then they are found by their words." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note is still being indexed. Until then it is found by its words."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes are still being indexed. Until then they are found by their words."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota se está indexando todavía. Hasta entonces se encuentra por sus palabras."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas se están indexando todavía. Hasta entonces se encuentran por sus palabras."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld"
+          }
+        }
+      }
+    },
+    "Checking what arrived" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando lo que ha llegado"
+          }
+        }
+      }
+    },
+    "Delete the search model?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar el modelo de búsqueda?"
+          }
+        }
+      }
+    },
+    "Delete What Was Downloaded…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar lo descargado…"
+          }
+        }
+      }
+    },
+    "Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargado"
+          }
+        }
+      }
+    },
+    "Downloading" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando"
+          }
+        }
+      }
+    },
+    "Find notes by what they mean" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentra notas por lo que significan"
+          }
+        }
+      }
+    },
+    "It needs a search model of %@, downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita un modelo de búsqueda de %@, que se descarga una vez de huggingface.co. Aquí ocupa más o menos la mitad y no va en tus copias de seguridad. Hasta que lo actives, la búsqueda es por palabras."
+          }
+        }
+      }
+    },
+    "It waits a moment: other things need the memory." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera un momento: otras cosas necesitan la memoria."
+          }
+        }
+      }
+    },
+    "It waits until the recording ends." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera a que termine la grabación."
+          }
+        }
+      }
+    },
+    "It waits until this device cools down." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera a que este dispositivo se enfríe."
+          }
+        }
+      }
+    },
+    "It waits while Low Power Mode is on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera mientras el modo de bajo consumo está activado."
+          }
+        }
+      }
+    },
+    "Look for “dinner ideas” and find a recipe that never says dinner, also when it is in another language. It works on this device: what you write and what you search never leave it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca «ideas para cenar» y encuentra una receta que nunca dice cena, también si está en otro idioma. Funciona en este dispositivo: lo que escribes y lo que buscas nunca salen de él."
+          }
+        }
+      }
+    },
+    "Needs you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te necesita"
+          }
+        }
+      }
+    },
+    "New and changed notes are indexed while Knode is open, and now and then while this device charges." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas nuevas y las que cambian se indexan mientras Knode está abierto y, de vez en cuando, mientras este dispositivo se carga."
+          }
+        }
+      }
+    },
+    "Off" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivada"
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activada"
+          }
+        }
+      }
+    },
+    "Ready" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista"
+          }
+        }
+      }
+    },
+    "Search by meaning" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar por significado"
+          }
+        }
+      }
+    },
+    "Search goes on by words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda sigue por palabras."
+          }
+        }
+      }
+    },
+    "Stopped" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detenida"
+          }
+        }
+      }
+    },
+    "The server that keeps the search model answered with something else (%lld). Try again later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor que guarda el modelo de búsqueda ha respondido otra cosa (%lld). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "There is not enough room on this device for the search model." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay espacio suficiente en este dispositivo para el modelo de búsqueda."
+          }
+        }
+      }
+    },
+    "Turn Off and Delete the Model…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar y eliminar el modelo…"
+          }
+        }
+      }
+    },
+    "Turn On and Download" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activar y descargar"
+          }
+        }
+      }
+    },
+    "Use mobile data too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar también datos móviles"
+          }
+        }
+      }
+    },
+    "Waiting for a connection" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando conexión"
+          }
+        }
+      }
+    },
+    "Waiting for Wi-Fi" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando una red wifi"
+          }
+        }
+      }
+    },
+    "You can leave Knode meanwhile. Search is by words until it is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes salir de Knode mientras tanto. La búsqueda es por palabras hasta que esté listo."
+          }
+        }
+      }
+    },
+    "Your notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas"
+          }
+        }
+      }
+    },
+    "Your notes stay as they are, and search is by words. You can download it again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas se quedan como están y la búsqueda es por palabras. Puedes volver a descargarlo."
+          }
+        }
+      }
+    },
     "“%@” could not be saved into the space. The sound is safe on this device: open Record to share it, try again or delete it." : {
       "localizations" : {
         "es" : {
