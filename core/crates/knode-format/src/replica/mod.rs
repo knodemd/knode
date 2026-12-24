@@ -15,6 +15,8 @@
 //! and the order of updates belong to the `knode-sync` crate; merging text does too, through
 //! [`Bodies`].
 
+pub(crate) use left::forget_erased;
+
 mod capture;
 mod left;
 mod materialise;
@@ -48,11 +50,9 @@ pub trait Bodies {
     /// The text of a document.
     fn text(&mut self, doc: &[u8]) -> Result<String>;
     /// Which changes are in a document.
-    fn seen(&mut self, doc: &[u8]) -> Result<String>;
-    /// The last of the changes [`edit`](Self::edit) returned.
-    fn last(&mut self, changes: &[u8]) -> Result<String>;
-    /// Whether the changes up to `last` are among the ones `seen` says.
-    fn has_seen(&mut self, seen: &str, last: &str) -> bool;
+    fn version(&mut self, doc: &[u8]) -> Result<String>;
+    /// Whether a version of a document has every change of another version of it.
+    fn has_seen(&self, seen: &str, version: &str) -> bool;
 }
 
 /// The settings of a space that travel. The rest are about one machine.
@@ -77,9 +77,10 @@ mod keys {
     pub const KEPT: &str = "kept:";
     /// Before the kind and the id of something here that cannot travel as it is.
     pub const LEFT_OUT: &str = "left_out:";
-    /// Before the id of a note: what this device had written in it when sync stopped.
+    /// Before the id of a note: how its text was when sync stopped.
     pub const LEFT: &str = "left:";
-    /// Before the id of a note this device deleted, when sync starts again at once: when it did.
+    /// Before the id of a note that was deleted here, when sync starts again at once: which edits
+    /// the deletion had seen.
     pub const GONE: &str = "gone:";
     pub const CHANGE: &str = "last_change";
     pub const HISTORY: &str = "last_history";
@@ -331,7 +332,8 @@ impl Space {
              DELETE FROM sync_inbox;
              DELETE FROM sync_blobs;
              UPDATE sync_devices SET applied = 0;
-             DELETE FROM sync_devices WHERE id NOT IN (SELECT device FROM sync_fields);",
+             DELETE FROM sync_devices WHERE id NOT IN (SELECT device FROM sync_fields
+                                                       UNION SELECT device FROM sync_shown);",
         )?;
         tx.commit()?;
         Ok(())

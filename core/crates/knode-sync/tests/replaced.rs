@@ -1,127 +1,20 @@
 //! Folders another program mirrors, each device with its own: what happens when two devices made
 //! the same entry of the log and the program keeps one of them, and when it takes files away.
 
+mod folders;
+
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space};
+use knode_format::{NewNode, Provenance, Space};
 use knode_sync::keys::Person;
 use knode_sync::{
-    Engine, FolderTransport, Page, RemoteSpace, Report, SealedKey, SealedSnapshot, SealedUpdate,
-    SyncError, Transport, TransportResult,
+    Engine, FolderTransport, Page, RemoteSpace, SealedKey, SealedSnapshot, SealedUpdate, Transport,
+    TransportResult,
 };
 
-struct Device {
-    space: Space,
-    engine: Engine,
-    folder: PathBuf,
-    person: Person,
-}
-
-impl Device {
-    fn new(dir: &Path, phrase: &str, name: &str, space: Space) -> Device {
-        let person = Person::from_phrase(phrase).unwrap();
-        let folder = dir.join(format!("{name}-carrier"));
-        fs::create_dir_all(&folder).unwrap();
-        let mut device = Device {
-            space,
-            engine: Engine::new(Person::from_phrase(phrase).unwrap()),
-            folder,
-            person,
-        };
-        let carrier = device.carrier();
-        device.engine.set_up(&mut device.space, &carrier).unwrap();
-        device
-    }
-
-    fn carrier(&self) -> FolderTransport {
-        FolderTransport::new(&self.folder, &self.person)
-    }
-
-    fn sync(&mut self) -> Report {
-        self.try_sync().unwrap()
-    }
-
-    fn try_sync(&mut self) -> Result<Report, SyncError> {
-        let carrier = self.carrier();
-        self.engine.sync(&mut self.space, &carrier)
-    }
-
-    fn change_key(&mut self) {
-        let carrier = self.carrier();
-        self.engine.change_key(&mut self.space, &carrier).unwrap();
-    }
-
-    fn here(&self) -> PathBuf {
-        self.folder.join("spaces").join(&self.space.manifest().id)
-    }
-
-    fn note(&mut self, title: &str, body: &str) -> NodeId {
-        let note = NewNode::note(title, body);
-        self.space
-            .create_node(note, &Provenance::person("Ada"))
-            .unwrap()
-            .id
-    }
-
-    fn write(&mut self, id: &NodeId, body: &str) {
-        let update = NodeUpdate {
-            body: Some(body.into()),
-            ..NodeUpdate::default()
-        };
-        self.space
-            .update_node(id, update, &Provenance::person("Ada"))
-            .unwrap();
-    }
-
-    fn body(&self, id: &NodeId) -> String {
-        self.space.get_node(id).unwrap().unwrap().body
-    }
-}
-
-/// Copies the files `to` lacks.
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let there = to.join(entry.file_name());
-        if entry.path().is_dir() {
-            copy(&entry.path(), &there);
-        } else if !there.exists() {
-            fs::copy(entry.path(), there).unwrap();
-        }
-    }
-}
-
-fn mirror(one: &Device, other: &Device) {
-    copy(&one.folder, &other.folder);
-    copy(&other.folder, &one.folder);
-}
-
-/// The folder of `loser` ends as the mirror leaves it: what `winner` sent, and nothing else.
-fn replace(winner: &Device, loser: &Device) {
-    fs::remove_dir_all(loser.here()).unwrap();
-    copy(&winner.here(), &loser.here());
-}
-
-fn settle(one: &mut Device, other: &mut Device) {
-    for _ in 0..3 {
-        one.sync();
-        other.sync();
-        mirror(one, other);
-    }
-    let last = [one.sync(), other.sync()];
-    for report in last {
-        assert_eq!((report.refused, report.missing), (Vec::new(), 0));
-        assert_eq!(report.waiting, 0);
-    }
-}
-
-fn phrase() -> String {
-    Person::generate().phrase().to_string()
-}
+use folders::*;
 
 #[test]
 fn a_space_two_devices_added_at_once_ends_as_one() {
@@ -166,20 +59,6 @@ fn a_space_two_devices_added_at_once_ends_as_one() {
             .fetch_blob(&mut mac.space, &carrier, &file.hash)
             .unwrap()
     );
-}
-
-fn two(dir: &Path) -> (Device, Device, NodeId) {
-    let phrase = phrase();
-    let space = Space::create(dir.join("Mac.knode"), "Garden").unwrap();
-    let id = space.manifest().id.clone();
-    let mut mac = Device::new(dir, &phrase, "Mac", space);
-    let plan = mac.note("Plan", "One. Two.");
-    mac.sync();
-    copy(&mac.folder, &dir.join("Phone-carrier"));
-    let space = Space::create_with_id(dir.join("Phone.knode"), "Garden", &id).unwrap();
-    let mut phone = Device::new(dir, &phrase, "Phone", space);
-    settle(&mut mac, &mut phone);
-    (mac, phone, plan)
 }
 
 #[test]
@@ -398,18 +277,6 @@ fn a_mirror_that_starts_again_gets_the_files_that_were_away() {
     assert_eq!(mac.sync().blobs_sent, 0);
 }
 
-fn texts(d: &Device) -> Vec<(String, String)> {
-    d.space
-        .recent(100)
-        .unwrap()
-        .into_iter()
-        .map(|n| {
-            let n = d.space.get_node(&n.id).unwrap().unwrap();
-            (n.title, n.body)
-        })
-        .collect()
-}
-
 /// Baseline: no fork. The unseen edit stays as a new note.
 #[test]
 fn purge_meets_unsent_edit_without_a_fork() {
@@ -570,27 +437,6 @@ fn a_branch_with_someone_else_is_not_taken() {
         .unwrap();
     fs::write(phone.here().join(format!("log/{:020}", 2)), entry).unwrap();
     assert_eq!(phone.space.node_count().unwrap(), 1);
-}
-
-fn erase(device: &mut Device, id: &NodeId) {
-    let ada = Provenance::person("Ada");
-    device.space.delete_node(id, &ada).unwrap();
-    device.space.purge(id, &ada).unwrap();
-}
-
-fn stop(device: &mut Device) {
-    device.space.disable_sync().unwrap();
-}
-
-fn start(device: &mut Device) {
-    let carrier = device.carrier();
-    device.engine.set_up(&mut device.space, &carrier).unwrap();
-}
-
-/// How many notes have this in their text.
-fn with(device: &Device, text: &str) -> usize {
-    let all = texts(device);
-    all.iter().filter(|(_, body)| body.contains(text)).count()
 }
 
 #[test]

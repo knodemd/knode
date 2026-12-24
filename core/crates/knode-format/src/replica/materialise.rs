@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 
+use super::left::At;
 use super::state::{
     LINK_SEPARATOR, Shown, capture_choice, capture_field, file_of, in_state, in_tables,
     shared_view_settings, value_field,
@@ -293,7 +294,10 @@ impl Replica<'_> {
             return Ok(false);
         };
         let body = match self.doc(key)? {
-            Some((_, _, doc)) => bodies.text(&doc)?,
+            Some((clock, device, doc)) => {
+                self.show(key, At(clock, device, bodies.version(&doc)?))?;
+                bodies.text(&doc)?
+            }
             None => String::new(),
         };
         let content = Content {

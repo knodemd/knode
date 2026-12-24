@@ -10,7 +10,7 @@ use std::time::Instant;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::left::start_of;
+use super::left::{At, note_deletion, start_of};
 use super::state::{LINK_SEPARATOR, Shown, file_of, has_life, in_state, in_tables, ulid_of, valid};
 use super::wire::{Held, MAX_CLOCK};
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys, store};
@@ -212,7 +212,7 @@ impl Replica<'_> {
             };
             if group.action == actions::NODE_PURGE {
                 let value = Held {
-                    v: json!({ "seen": self.seen_of(&group.subject, bodies)? }),
+                    v: json!({ "seen": self.shown(&group.subject)? }),
                     at: group.at,
                     by: group.by.clone(),
                 };
@@ -226,7 +226,7 @@ impl Replica<'_> {
                     device: update.index(&self.device),
                 };
                 // What this device had, its own person erases.
-                self.forget_left(&group.subject)?;
+                self.forget_texts(&group.subject)?;
                 self.leave_base(Entity::Node, &group.subject)?;
                 self.merge(&op, &update.devices, bodies)?;
                 group.ops.push(op);
@@ -334,6 +334,14 @@ impl Replica<'_> {
         };
         if self.in_base(entity, id)? {
             if shown.alive {
+                return Ok(());
+            }
+            if entity == Entity::Node {
+                // Deleted here before its turn came. What others wrote of it was not on screen:
+                // the deletion had seen it only if it says the same.
+                if self.left_is_in_state(id, bodies)? && self.is_text_of_state(id, bodies)? {
+                    note_deletion(&self.tx, id, true)?;
+                }
                 return Ok(());
             }
             self.leave_base(entity, id)?;
@@ -524,14 +532,23 @@ impl Replica<'_> {
                 });
             }
         }
+        let mut written = None;
         if let Some(body) = body {
-            let doc = self.doc(id)?;
+            // Someone who had not seen all of a document does not change it: they start another.
+            let doc = match self.doc(id)? {
+                Some(doc) if self.is_shown(id, &doc, bodies)? || bodies.text(&doc.2)? == *body => {
+                    Some(doc)
+                }
+                _ => None,
+            };
             let edited = bodies.edit(doc.as_ref().map(|(_, _, d)| d.as_slice()), body)?;
-            if let Some((_, data)) = edited {
-                let (started, device) = match &doc {
-                    Some((started, device, _)) => (*started, update.index(device)),
-                    None => (clock, me),
+            if let Some((whole, data)) = edited {
+                let (started, name) = match &doc {
+                    Some((started, name, _)) => (*started, name.clone()),
+                    None => (clock, self.device.clone()),
                 };
+                let device = update.index(&name);
+                written = Some(At(started, name, bodies.version(&whole)?));
                 ops.push(Op::Body {
                     node: id.to_owned(),
                     clock: started,
@@ -539,12 +556,10 @@ impl Replica<'_> {
                     edited: clock,
                     data,
                 });
+            } else if let Some((clock, device, doc)) = doc {
+                self.show(id, At(clock, device, bodies.version(&doc)?))?;
             }
         }
-        let own = ops.iter().rev().find_map(|op| match op {
-            Op::Body { clock, data, .. } => Some((*clock, data.clone())),
-            _ => None,
-        });
         if entity == Entity::Node && !state.alive && !state.fields.is_empty() {
             self.revived.insert(id.to_owned());
         }
@@ -564,11 +579,8 @@ impl Replica<'_> {
             );
         }
         let ops = self.merged(update, ops, bodies)?;
-        if let Some((clock, data)) = own {
-            self.tx.execute(
-                "UPDATE sync_docs SET own = ?3 WHERE node_id = ?1 AND clock = ?2",
-                params![id, clock as i64, bodies.last(&data)?],
-            )?;
+        if let Some(at) = written {
+            self.own(id, at)?;
         }
         Ok(ops)
     }
@@ -697,7 +709,7 @@ impl Replica<'_> {
         let purged = matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)?;
         if purged && entity == Entity::Node {
             self.say_purged(update, id)?;
-            self.keep_left(id)?;
+            self.keep_left(id, bodies)?;
         }
         let life = has_life(entity);
         let mut met = purged
@@ -708,21 +720,28 @@ impl Replica<'_> {
         let name = self.name.clone();
         let shown = in_tables(&self.tx, entity, id, &name)?.filter(|s| s.alive && !purged);
         let Some(shown) = shown else {
-            if entity == Entity::Node
-                && !purged
-                && state.alive
-                && self.take_gone(id)?.is_some_and(|at| at >= state.newest())
-            {
-                let gone = Shown::default();
-                let ops = self.difference(update, entity, id, &gone, &state, None, bodies)?;
-                let author = self.author_of(entity, id, &gone)?;
-                let group = group_of(update, id, &author);
-                update.groups[group].ops.extend(ops);
+            if entity == Entity::Node && !purged {
+                self.set_left_apart(id)?;
+                let ops = self.deletion_again(update, id)?;
+                let ops = self.merged(update, ops, bodies)?;
+                if !ops.is_empty() {
+                    let author = self.author_of(entity, id, &Shown::default())?;
+                    let group = group_of(update, id, &author);
+                    update.groups[group].ops.extend(ops);
+                }
             }
             return Ok(met);
         };
-        if life && !state.alive && !state.fields.is_empty() && shown.newest() <= state.newest() {
-            // Deleted elsewhere, and nothing newer here.
+        if life
+            && !state.alive
+            && !state.fields.is_empty()
+            && shown.newest() <= state.newest()
+            && (entity != Entity::Node || self.left_is_in_state(id, bodies)?)
+        {
+            // Deleted elsewhere, by someone who had what is here.
+            if entity == Entity::Node {
+                self.set_left_apart(id)?;
+            }
             return Ok(met);
         }
         // A value without a date is older than any with one, and the one of the first device
@@ -781,7 +800,7 @@ impl Replica<'_> {
                 });
             }
         }
-        // The document with the text of the note, and that text.
+        // The document with the text of the note.
         let mut text = None;
         if let Some(body) = self.body_of(entity, id)? {
             let same = match self.doc(id)? {
@@ -790,7 +809,7 @@ impl Replica<'_> {
             };
             let seed = start_of(id, &body);
             let has_it = same.is_some();
-            text = Some((same.unwrap_or_else(|| (0, ulid_of(0, &seed))), body.clone()));
+            text = Some(same.unwrap_or_else(|| (0, ulid_of(0, &seed))));
             if !has_it {
                 ops.push(Op::Body {
                     node: id.to_owned(),
@@ -819,8 +838,8 @@ impl Replica<'_> {
             );
         }
         let ops = self.merged(update, ops, bodies)?;
-        if let Some(((clock, device), body)) = text {
-            self.own_left(id, &body, (clock, &device), bodies)?;
+        if let Some((clock, device)) = text {
+            self.own_left(id, (clock, &device), bodies)?;
         }
         if !ops.is_empty() {
             let author = self.author_of(entity, id, &shown)?;
@@ -828,6 +847,49 @@ impl Replica<'_> {
             update.groups[group].ops.extend(ops);
         }
         Ok(met)
+    }
+
+    /// Whether the last text a deleted note had here is the one of the state.
+    fn is_text_of_state(&self, id: &str, bodies: &mut dyn Bodies) -> Result<bool> {
+        let here: Option<String> = self
+            .tx
+            .prepare_cached(
+                "SELECT body FROM history WHERE node_id = ?1 ORDER BY seq DESC LIMIT 1",
+            )?
+            .query_row([id], |r| r.get(0))
+            .optional()?;
+        Ok(match (here, self.doc(id)?) {
+            (Some(here), Some((_, _, doc))) => bodies.text(&doc)? == here,
+            _ => false,
+        })
+    }
+
+    /// Says a deletion again, for the edits it had seen and no other.
+    fn deletion_again(&self, update: &mut Update, id: &str) -> Result<Vec<Op>> {
+        let mut ops = Vec::new();
+        for (device, seen) in self.take_gone(id)? {
+            let known: Option<(i64, i64)> = self
+                .tx
+                .prepare_cached(
+                    "SELECT m.added, m.removed FROM sync_members m
+                     JOIN sync_devices d ON d.id = m.device
+                     WHERE m.entity = 'node' AND m.id = ?1 AND m.member = '' AND d.device = ?2",
+                )?
+                .query_row([id, &device], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            if known.is_some_and(|(added, removed)| added > removed && seen > removed as u64) {
+                ops.push(Op::Member {
+                    entity: Entity::Node,
+                    id: id.to_owned(),
+                    member: String::new(),
+                    device: update.index(&device),
+                    added: 0,
+                    removed: seen,
+                    value: None,
+                });
+            }
+        }
+        Ok(ops)
     }
 
     /// Says again that a node was erased for good: when this device took the space out of sync the

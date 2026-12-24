@@ -55,6 +55,15 @@ private struct Device {
 
     func remove(_ rest: String) { try! FileManager.default.removeItem(at: url(rest)) }
 
+    /// The core takes an entry out of the log and keeps it aside.
+    func cut(_ number: Int) {
+        let from = url(log(number))
+        let mark = SHA256.hash(data: try! Data(contentsOf: from)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let aside = url("cut/\(from.lastPathComponent)-\(mark)")
+        try! FileManager.default.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! FileManager.default.moveItem(at: from, to: aside)
+    }
+
     /// The files of the core, with their content.
     func files() -> [String: String] {
         var out: [String: String] = [:]
@@ -565,12 +574,83 @@ private func pair(_ cloud: MemoryCloud) async throws -> (Device, Device) {
         one.write(log(3), "of a branch that lost")
         await settle(one, other)
         #expect(await cloud.names.contains(one.path(log(3))))
-        one.remove(log(3))
-        other.remove(log(3))
+        one.cut(3)
         await settle(one, other)
         #expect(await !cloud.names.contains(one.path(log(3))))
         #expect(one.read(log(3)) == nil && other.read(log(3)) == nil)
         #expect(one.read(log(2)) == "second")
+    }
+
+    /// The winner's entry 3 comes before its 2 (its asset failed). Something takes it out
+    /// of the folder of the loser, and the winner is not there any more.
+    @Test func anEntryOfTheWinnerIsNotDeletedFromTheStore() async throws {
+        let cloud = MemoryCloud()
+        let (one, other) = try await pair(cloud)
+        await other.store.setOffline(true)
+        other.write(log(2), "by the phone")
+        await other.mirror.folderChanged()
+        one.write(log(2), "by the Mac")
+        one.write(log(3), "after the Mac")
+        await one.mirror.syncNow()
+        await one.mirror.stop()
+        let temporary = one.root.appending(path: "copy")
+        try FileManager.default.copyItem(at: one.url(log(3)), to: temporary)
+        await other.mirror.handle(.arrived([
+            RemoteFile(path: other.path(log(2)), content: nil, tag: nil),
+            RemoteFile(path: other.path(log(3)), content: temporary, tag: nil),
+        ]))
+        #expect(other.read(log(3)) == "after the Mac")
+        other.remove(log(3))
+        await other.mirror.folderChanged()
+        await other.store.setOffline(false)
+        await other.mirror.syncNow()
+        #expect(await cloud.names.contains(one.path(log(3))), "gone from iCloud")
+    }
+
+    /// The folder is put back from a copy of before, mark included.
+    @Test func anOldCopyOfTheFolderDeletesNothingFromTheStore() async throws {
+        let cloud = MemoryCloud()
+        let (one, other) = try await pair(cloud)
+        let copy = other.root.appending(path: "backup")
+        try FileManager.default.copyItem(at: other.folder, to: copy)
+        one.write(log(2), "second")
+        await settle(one, other)
+        #expect(other.read(log(2)) == "second")
+        await one.mirror.stop()
+        await other.mirror.stop()
+        try FileManager.default.removeItem(at: other.folder)
+        try FileManager.default.copyItem(at: copy, to: other.folder)
+        let again = other.relaunched()
+        try await again.start()
+        await again.syncNow()
+        await again.syncNow()
+        #expect(await cloud.names.contains(one.path(log(2))), "gone from iCloud")
+        #expect(other.read(log(2)) == "second")
+    }
+
+    /// Erased on purpose, then another account and back.
+    @Test func erasedStaysErasedAfterAnotherAccount() async throws {
+        let (cloud, second) = (MemoryCloud(), MemoryCloud())
+        let (one, _) = try await pair(cloud)
+        await cloud.erase()
+        await one.mirror.syncNow()
+        #expect(await one.mirror.state == .needsAttention(.erased))
+        await one.store.signIn("Grace", second)
+        await one.store.signIn("Ada", cloud)
+        await one.mirror.syncNow()
+        #expect(await cloud.names.isEmpty, "went up again without asking")
+        #expect(await one.mirror.state == .needsAttention(.erased))
+        // The answer about the other account is not one about what was erased.
+        await one.store.signIn("Grace", second)
+        await one.mirror.syncNow()
+        #expect(await one.mirror.state == .needsAttention(.otherAccount))
+        try await one.mirror.startAgain()
+        await one.mirror.syncNow()
+        #expect(await one.mirror.state == .needsAttention(.erased))
+        #expect(await second.names.isEmpty)
+        try await one.mirror.startAgain()
+        await one.mirror.syncNow()
+        #expect(await second.names == Set(one.files().keys))
     }
 }
 

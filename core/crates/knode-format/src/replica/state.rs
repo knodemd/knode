@@ -12,7 +12,7 @@ use super::wire::{Held, MAX_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
 use crate::attachments::fit;
 use crate::others::folder_capture;
-use crate::space::{check_link_kind, check_name, check_title, clean_tags, provenance_id};
+use crate::space::{check_link_kind, check_name, check_title, clean_tags};
 use crate::{FolderCapture, NodeId, Result, folder_kinds, link_kinds, setting_keys};
 
 /// Between the kind and the target of a link in the name of its member.
@@ -612,7 +612,7 @@ impl Replica<'_> {
                     && !self.is_purged(id)?
                     && let Some(held) = value.as_deref().and_then(Held::parse)
                 {
-                    self.keep_unseen(id, &held.v, bodies)?;
+                    self.meet_purge(id, &held.v, bodies)?;
                 }
                 let changed = self
                     .tx
@@ -645,8 +645,10 @@ impl Replica<'_> {
                         "DELETE FROM sync_members WHERE entity IN ('node', 'link') AND id = ?1",
                         [id],
                     )?;
-                    self.tx
-                        .execute("DELETE FROM sync_docs WHERE node_id = ?1", [id])?;
+                    for table in ["sync_docs", "sync_shown"] {
+                        self.tx
+                            .execute(&format!("DELETE FROM {table} WHERE node_id = ?1"), [id])?;
+                    }
                 }
                 Ok((changed > 0).then(|| (*entity, id.clone())))
             }
@@ -731,70 +733,6 @@ impl Replica<'_> {
                 Ok(Some((Entity::Node, node.clone())))
             }
         }
-    }
-
-    /// Notes the text of a node that is about to be erased, when this device wrote in it something
-    /// whoever erases it had not seen.
-    fn keep_unseen(&mut self, id: &str, purged: &Value, bodies: &mut dyn Bodies) -> Result<()> {
-        let Some(seen) = purged["seen"].as_array() else {
-            return Ok(());
-        };
-        let versions: Vec<&str> = seen.iter().filter_map(Value::as_str).collect();
-        if self.meet_purge(id, &versions, bodies)? {
-            return Ok(());
-        }
-        let own: Vec<(Vec<u8>, String)> = {
-            let mut stmt = self.tx.prepare_cached(
-                "SELECT doc, own FROM sync_docs WHERE node_id = ?1 AND own IS NOT NULL
-                 ORDER BY edited DESC",
-            )?;
-            let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        for (doc, last) in own {
-            if versions.iter().any(|seen| bodies.has_seen(seen, &last)) {
-                continue;
-            }
-            let state = in_state(&self.tx, Entity::Node, id)?;
-            // Whoever wrote here last: changes that came from others have the number they have
-            // there.
-            let by: Option<i64> = self
-                .tx
-                .query_row(
-                    "SELECT h.changed_by FROM history h
-                     LEFT JOIN sync_changes s ON s.change_id = h.change_id
-                     WHERE h.node_id = ?1
-                         AND (s.uid IS NULL OR s.uid LIKE '%:' || h.change_id)
-                     ORDER BY h.seq DESC LIMIT 1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let by = match (by, state.fields.get("updated")) {
-                (Some(by), _) => by,
-                (None, Some(held)) => provenance_id(&self.tx, &held.by.provenance())?,
-                (None, None) => provenance_id(&self.tx, &Who::knode().provenance())?,
-            };
-            self.kept.push(super::Kept {
-                title: state.text("title").unwrap_or_default(),
-                body: bodies.text(&doc)?,
-                by,
-            });
-        }
-        Ok(())
-    }
-
-    /// What the text of a node has now, for a purge to say.
-    pub(super) fn seen_of(&self, id: &str, bodies: &mut dyn Bodies) -> Result<Vec<String>> {
-        let mut stmt = self
-            .tx
-            .prepare_cached("SELECT doc FROM sync_docs WHERE node_id = ?1 ORDER BY clock, doc")?;
-        let mut rows = stmt.query([id])?;
-        let mut seen = Vec::new();
-        while let Some(row) = rows.next()? {
-            seen.push(bodies.seen(&row.get::<_, Vec<u8>>(0)?)?);
-        }
-        Ok(seen)
     }
 
     /// The document with some changes of a text, by the name it has.

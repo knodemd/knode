@@ -24,6 +24,9 @@ struct Journal: Codable, Sendable {
     /// Files the store no longer has, until it is clear whether a snapshot covers them.
     var removed: Set<String> = []
     var attention: Paused?
+    /// Everything was erased in the store, and the person has not said to go on. It is still to be
+    /// answered when another question, such as `otherAccount`, is asked first.
+    var erased: Bool?
     /// The person said to start again after everything was erased, and no account was there yet.
     var accepted: Bool?
 

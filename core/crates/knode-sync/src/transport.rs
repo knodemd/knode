@@ -1,6 +1,6 @@
 //! What carries sealed updates between devices, and what the engine asks of it.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Why a carrier did not do what was asked.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -317,17 +317,24 @@ pub trait Transport: Send + Sync {
         Ok(None)
     }
 
-    /// How many of the first `sent` updates of a device are neither there nor in a snapshot, for a
-    /// carrier that keeps no track of them (see [`state`](Self::state)). Something may have
-    /// emptied it, or put it back as it was before.
-    fn lacks(&self, _space: &str, _device: &str, _sent: u64) -> TransportResult<u64> {
+    /// How many of the first `sent` updates of a device are neither there, whole, nor in a snapshot,
+    /// for a carrier that keeps no track of them (see [`state`](Self::state)). Something may have
+    /// emptied it, damaged it or put it back as it was before. `checked` is when the content of all
+    /// of them was last looked at: without it, it is looked at again, and else only that of the
+    /// ones written since. A damaged one goes away, so whoever has it whole may bring it back.
+    fn lacks(
+        &self,
+        _space: &str,
+        _device: &str,
+        _sent: u64,
+        _checked: Option<SystemTime>,
+    ) -> TransportResult<u64> {
         Ok(0)
     }
 
-    /// Takes the entries after the first `after` out of a log, if the next one is still `entry`:
-    /// they do not follow those before them. Only for a carrier that lets anything be written in
-    /// its log.
-    fn cut_log(&self, _space: &str, _after: u64, _entry: &[u8]) -> TransportResult<()> {
+    /// Moves the entry `n` out of a log and keeps it aside, if it is still `entry`: it is of a
+    /// branch that lost. Only for a carrier that lets anything be written in its log.
+    fn cut_log(&self, _space: &str, _n: u64, _entry: &[u8]) -> TransportResult<()> {
         Ok(())
     }
 

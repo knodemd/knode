@@ -8,11 +8,11 @@
 //! The space is locked for writing only a moment at a time: what a round does is cut into
 //! transactions, and the carrier is never asked inside one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
@@ -23,7 +23,9 @@ use serde_json::json;
 use crate::LoroBodies;
 use crate::copies::Copies;
 use crate::keys::{Header, KeyError, Person, SpaceKey, SpaceKeys, plain_text, put};
-use crate::log::{Entry, Log, LogError, MAX_DEVICES, Position, commit, ends_writing, is_device};
+use crate::log::{
+    Entry, Head, Log, LogError, MAX_DEVICES, Position, commit, ends_writing, hash_of, is_device,
+};
 use crate::transport::{
     RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate, SpaceState, Transport,
     TransportError,
@@ -71,6 +73,10 @@ const RESTORED: &str = "restored";
 const FILES_IN: &str = "files_in";
 /// See [`Engine::mend`].
 const MENDED: &str = "mended";
+/// When the content of all the files of this device in a folder was last looked at.
+const FILES_CHECKED: &str = "files_checked";
+/// The hashes of the entries of the log this device had and gave up for those of another.
+const LOST_BRANCH: &str = "lost_branch";
 /// Present after the carrier came back from a backup, until its snapshot has everything in here:
 /// the last update of each device, as JSON. The carrier may have lost those.
 const SNAPSHOT_DUE: &str = "snapshot_due";
@@ -90,6 +96,9 @@ const RECHECK_WAITS: [i64; 4] = [0, 60 * 60, 6 * 60 * 60, 24 * 60 * 60];
 const MEND_AGAIN: i64 = 60 * 60;
 /// The same for a folder, which only what fills it empties.
 const FOLDER_MEND_AGAIN: i64 = 60;
+/// How often the content of every file of this device in a folder is looked at, in seconds. Those
+/// written since the last time are looked at in each round.
+const FILES_CHECK: i64 = 24 * 60 * 60;
 /// The mark that tells this copy of the package from others (see [`Copies`]).
 const MARK: &str = "mark";
 
@@ -198,6 +207,9 @@ pub struct Report {
     pub changed: bool,
     /// The carrier had lost the end of the log of the space, and this device gave it back.
     pub log_restored: bool,
+    /// The log in the folder has an entry that does not follow the ones before it. It waits for
+    /// the one it follows, and this device goes on with the log up to there.
+    pub log_waiting: bool,
     /// Updates that are only here because the person may only read the space now, or because the
     /// key it uses now is not here.
     pub kept_here: u64,
@@ -449,7 +461,11 @@ impl Engine {
 
     /// Reads the log of a space this device knows nothing of yet.
     fn first_trust(&self, remote: &RemoteSpace, transport: &dyn Transport) -> Result<Trust> {
-        let log = Log::read(&remote.id, transport.log(&remote.id, 0)?)?;
+        let entries = transport.log(&remote.id, 0)?;
+        let (log, waits) = Log::read_together(&remote.id, &entries)?;
+        if waits && (transport.teams().is_some() || !log.is_only_of(&self.person)) {
+            return Err(LogError::Apart(log.head().n + 1).into());
+        }
         log.trusted_by(&self.person)?;
         let keys = self.keys_of(&log, remote, transport);
         if keys.newest().is_none() {
@@ -586,7 +602,7 @@ impl Engine {
         let trust = self.trust(space)?;
         let id = space.manifest().id.clone();
         if transport.teams().is_none() {
-            self.cut_lost_branch(&id, &trust.log, transport)?;
+            self.cut_lost_branch(space, &trust.log, transport)?;
         }
         let head = trust.at();
         // From the last one known: the chain in it stands for everything before.
@@ -614,11 +630,20 @@ impl Engine {
             return Err(LogError::Changed.into());
         }
         let Trust { mut log, mut keys } = trust;
-        if !new.is_empty() {
-            report.team_changed = true;
-            for entry in new {
-                log.push(entry)?;
+        let trust_len = log.entries().len();
+        let own = transport.teams().is_none() && log.is_only_of(&self.person);
+        for entry in new {
+            match log.push(entry) {
+                // One that belongs elsewhere waits in the folder: what it follows may be on its way.
+                Err(LogError::Apart(_)) if own => {
+                    report.log_waiting = true;
+                    break;
+                }
+                done => done?,
             }
+            report.team_changed = true;
+        }
+        if log.entries().len() > trust_len {
             // Before anything else, and whatever becomes of the keys: an older log cannot bring
             // someone back in, and a key nobody can open cannot stop who takes its maker out.
             keep_log(space, &log)?;
@@ -639,32 +664,52 @@ impl Engine {
         Ok(Trust { log, keys })
     }
 
-    /// Takes out of the log of a folder the entries that do not follow those before them. The
-    /// program that fills it keeps one of two branches this person made on two devices, and may
-    /// do it while one of them adds to the other. Only what this device knows cannot follow goes:
-    /// what comes after the whole log it knows, or an entry it has itself in the lost branch.
-    fn cut_lost_branch(&self, id: &str, log: &Log, transport: &dyn Transport) -> Result<()> {
-        let there = match transport.log(id, 0) {
+    /// Moves out of the log of a folder the entries of a branch that lost: the program that fills it
+    /// keeps one of two branches this person made on two devices, and may do it while one of them
+    /// adds to the other. An entry is of the lost branch when the one it follows is, and that is
+    /// known only of the entries this device had there itself, and of what follows them. One that
+    /// follows something else, or is of a kind this version does not know, stays.
+    fn cut_lost_branch(
+        &self,
+        space: &mut Space,
+        log: &Log,
+        transport: &dyn Transport,
+    ) -> Result<()> {
+        let id = space.manifest().id.clone();
+        let there = match transport.log(&id, 0) {
             Err(TransportError::NotFound) => return Ok(()),
             there => there?,
         };
         let known = log.entries();
         let same = known.iter().zip(&there).take_while(|(a, b)| a == b).count();
-        if same == 0 || !log.is_only_of(&self.person) {
+        if same == 0 || same == there.len() || !log.is_only_of(&self.person) {
             return Ok(());
         }
-        let mut whole = log.clone();
-        let first = if same == known.len() {
-            let mut rest = there.iter().enumerate().skip(same);
-            let stops = rest.find_map(|(at, entry)| Some((at, whole.push(entry).err()?)));
-            stops.and_then(|(at, why)| matches!(why, LogError::Broken(_)).then_some(at))
-        } else {
-            (same + 1..there.len()).find(|at| known.get(*at) == there.get(*at))
-        };
-        if let Some(at) = first
-            && whole.is_only_of(&self.person)
-        {
-            transport.cut_log(id, at as u64, &there[at])?;
+        // A branch that lost once may be the one that stayed in the end.
+        let mut lost = lost_branch(space)?;
+        for entry in &known[..same] {
+            lost.remove(&BASE64.encode(hash_of(entry)));
+        }
+        lost.extend(
+            known[same..]
+                .iter()
+                .map(|entry| BASE64.encode(hash_of(entry))),
+        );
+        let me = self.person.account_id();
+        let mut cut = Vec::new();
+        for (n, entry) in (1..).zip(&there).skip(same) {
+            let Some(head) = Head::of(&id, entry) else {
+                continue;
+            };
+            let follows = lost.contains(&BASE64.encode(head.previous));
+            if follows && head.actor == me && !head.is_newer() {
+                lost.insert(BASE64.encode(hash_of(entry)));
+                cut.push((n, entry));
+            }
+        }
+        // From the end, so what is left has no hole if it stops half way.
+        for (n, entry) in cut.into_iter().rev() {
+            transport.cut_log(&id, n, entry)?;
         }
         Ok(())
     }
@@ -696,6 +741,8 @@ impl Engine {
             return Ok(());
         }
         if before.iter().any(|epoch| !lacks.contains(epoch)) {
+            // Whatever was tried without it does not count.
+            space.set_sync_value(RECHECKED, None)?;
             self.start_over(space, transport)?;
         }
         let lacks = (!lacks.is_empty()).then(|| json!(lacks).to_string());
@@ -1081,9 +1128,21 @@ impl Engine {
         let mut checked = self.checked.lock().unwrap_or_else(|e| e.into_inner());
         checked.remove(&id);
         drop(checked);
+        // More of the branch that lost may come: it is known by what it follows.
+        let same = one.iter().zip(other).take_while(|(a, b)| a == b).count();
+        let mut lost = lost_branch(space)?;
+        lost.extend(
+            one[same..]
+                .iter()
+                .map(|entry| BASE64.encode(hash_of(entry))),
+        );
+        for entry in other {
+            lost.remove(&BASE64.encode(hash_of(entry)));
+        }
         // Whatever stops it from here on, the next round goes on.
         space.set_starts_sync_again(true)?;
         self.start_again(space, transport)?;
+        space.set_sync_value(LOST_BRANCH, Some(&json!(lost).to_string()))?;
         Ok(true)
     }
 
@@ -1227,7 +1286,15 @@ impl Engine {
             .and_then(|v| v.parse::<i64>().ok());
         let today = now_seconds();
         let Some(state) = transport.state(&id, id_of(&device))? else {
-            let lost = transport.lacks(&id, id_of(&device), sent)?;
+            let checked = space
+                .sync_value(FILES_CHECKED)?
+                .and_then(|v| v.parse::<i64>().ok())
+                .filter(|at| (0..FILES_CHECK).contains(&(today - at)));
+            let since = checked.map(|at| UNIX_EPOCH + Duration::from_secs(at.max(0) as u64));
+            let lost = transport.lacks(&id, id_of(&device), sent, since)?;
+            if checked.is_none() {
+                space.set_sync_value(FILES_CHECKED, Some(&today.to_string()))?;
+            }
             if lost == 0 || mended.is_some_and(|at| (today - at).abs() <= FOLDER_MEND_AGAIN) {
                 return Ok((None, lost));
             }
@@ -1892,6 +1959,13 @@ pub(crate) fn sealed(
 
 /// What the snapshot of the carrier must have for this device to stop making them: see
 /// [`SNAPSHOT_DUE`].
+fn lost_branch(space: &Space) -> Result<BTreeSet<String>> {
+    let text = space.sync_value(LOST_BRANCH)?;
+    Ok(text
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default())
+}
+
 fn owed(space: &Space) -> Result<Option<BTreeMap<String, u64>>> {
     let value = space.sync_value(SNAPSHOT_DUE)?;
     Ok(value.map(|v| serde_json::from_str(&v).unwrap_or_default()))

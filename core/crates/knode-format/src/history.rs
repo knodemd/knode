@@ -646,6 +646,7 @@ pub(crate) fn purge_in(
     // Whatever was purged must not stay in the package: its canvas, its positions, its
     // attachments and the files no other node uses.
     purge_node_views(tx, id)?;
+    crate::replica::forget_erased(tx, &id.to_string())?;
     purge_node_attachments(tx, id)
 }
 

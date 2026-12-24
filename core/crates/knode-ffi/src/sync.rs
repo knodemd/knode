@@ -545,6 +545,7 @@ fn code_of(e: &SyncError) -> String {
         SyncError::Deleted => "space_deleted",
         SyncError::Key(_) => "key",
         SyncError::Log(LogError::Waiting) => "not_let_in",
+        SyncError::Log(LogError::Newer(_)) => "update_needed",
         SyncError::Log(_) => "log",
         _ => "other",
     };

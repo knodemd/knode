@@ -49,10 +49,38 @@ CREATE TABLE sync_docs (
     device  INTEGER NOT NULL REFERENCES sync_devices (id),
     edited  INTEGER NOT NULL,
     doc     BLOB NOT NULL,
-    -- Up to where this device edited it last.
+    -- What proves that someone saw what this device wrote in it, as a JSON list of versions of
+    -- documents, `[clock, device, version]`: any of them does. NULL when it wrote nothing.
     own     TEXT,
     PRIMARY KEY (node_id, clock, device)
 ) STRICT;
+
+-- The version of each document this device last put on screen, and in which order. It stays when
+-- sync stops: a document has the same name when it starts again.
+CREATE TABLE sync_shown (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    version TEXT NOT NULL,
+    n       INTEGER NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT, WITHOUT ROWID;
+
+-- Texts this device wrote in a note that may be in no document here, from when it stopped syncing
+-- or from before it began. A purge that had not seen one leaves it as a note of its author.
+CREATE TABLE sync_texts (
+    n       INTEGER PRIMARY KEY,
+    node_id TEXT NOT NULL,
+    title   TEXT NOT NULL,
+    -- One of the two: the text, or the document that has it.
+    body    TEXT,
+    doc     BLOB,
+    by      INTEGER NOT NULL REFERENCES provenance (id),
+    -- As in sync_docs.
+    own     TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX sync_texts_node ON sync_texts (node_id);
 
 -- What the space had before sync and is not in the replicated state yet.
 CREATE TABLE sync_base (

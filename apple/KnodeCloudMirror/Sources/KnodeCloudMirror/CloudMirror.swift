@@ -166,6 +166,8 @@ public actor CloudMirror: RemoteStoreDelegate {
             keep()
             return
         }
+        // It answers what is asked now. After another account, the erased one is asked too.
+        if journal.attention == .erased { journal.erased = nil }
         try adoptFolder(as: told)
         forgetPending()
         try await store.start(self, fresh: true)
@@ -237,10 +239,13 @@ public actor CloudMirror: RemoteStoreDelegate {
                 // A store forgets what was waiting when the account changes.
                 forgetPending()
                 noteAccount()
-                if journal.attention == .otherAccount || journal.accepted == true {
+                if journal.accepted == true {
+                    (journal.erased, journal.accepted) = (nil, nil)
                     journal.attention = nil
-                    journal.accepted = nil
                     beginAgain()
+                } else if journal.attention == .otherAccount {
+                    journal.attention = journal.erased == true ? .erased : nil
+                    if journal.attention == nil { beginAgain() }
                 }
             }
         case .condition(let now):
@@ -249,7 +254,8 @@ public actor CloudMirror: RemoteStoreDelegate {
             if now == .noAccount { told = nil }
             if now == .working { late = [] }
         case .erased:
-            journal.attention = .erased
+            journal.erased = true
+            if journal.attention != .otherAccount { journal.attention = .erased }
             journal.accepted = nil
             forgetPending()
         case .arrived, .removed, .caughtUp, .saved, .deleted, .taken, .failed:
@@ -351,10 +357,9 @@ public actor CloudMirror: RemoteStoreDelegate {
                 tidy(file, entry, local, &plan)
             } else if !entry.here {
                 plan.fetches.append(path)
-            } else if local == nil, let number = file.logNumber, number > 1,
-                here[MirrorPath.log(file.space, number - 1)] != nil
-            {
-                // The core cuts the end of a log that does not follow what is before it.
+            } else if local == nil, wasCut(file, entry) {
+                // Only what the core says it took out. An entry that is missing for any other
+                // reason comes back.
                 if !deletes.contains(path), !journal.removed.contains(path) { plan.deletes.append(path) }
             } else if local == nil, !deletes.contains(path), !journal.removed.contains(path) {
                 let known = covers[file.space] ?? cursors(spaces[file.space] ?? [])
@@ -370,6 +375,22 @@ public actor CloudMirror: RemoteStoreDelegate {
         }
         plan.fetches.removeAll { late.contains($0) }
         return plan
+    }
+
+    /// Where the core keeps an entry it took out of the log, as one of a branch that lost: by its
+    /// number and its hash.
+    private func aside(_ file: MirrorPath, _ hash: Data) -> URL? {
+        guard let number = file.logNumber, number > 1 else { return nil }
+        let mark = hash.prefix(8).map { String(format: "%02x", $0) }.joined()
+        let digits = String(number)
+        let name = String(repeating: "0", count: max(0, 20 - digits.count)) + digits
+        return url("spaces/\(file.space)/cut/\(name)-\(mark)")
+    }
+
+    /// Whether the core took this entry out of the log.
+    private func wasCut(_ file: MirrorPath, _ entry: Journal.Entry) -> Bool {
+        guard let hash = entry.hash, let aside = aside(file, hash) else { return false }
+        return (try? sha256(of: aside)) == hash
     }
 
     /// The files of a space to send. Its log goes in order, each entry once the one before is
@@ -513,7 +534,9 @@ public actor CloudMirror: RemoteStoreDelegate {
     }
 
     /// What the store no longer has goes from here only when a snapshot that is here covers it, as
-    /// the core itself would do. Anything else goes up again.
+    /// the core itself would do. An entry of a log leaves the store only when a core took it out, so
+    /// it is put aside here too: the core of this device gives it back if it is of its log. Anything
+    /// else goes up again.
     private func settleRemoved() {
         guard !journal.removed.isEmpty, let here = try? walk() else { return }
         let spaces = Dictionary(grouping: here.values, by: \.path.space)
@@ -523,6 +546,13 @@ public actor CloudMirror: RemoteStoreDelegate {
             if file.isBlob { try? FileManager.default.removeItem(at: url(path).appendingPathExtension("away")) }
             let around = spaces[file.space] ?? []
             guard here[path] != nil else { continue }
+            if let hash = entry.hash, let aside = aside(file, hash) {
+                let files = FileManager.default
+                try? files.createDirectory(at: aside.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? files.removeItem(at: aside)
+                try? files.moveItem(at: url(path), to: aside)
+                continue
+            }
             var held = entry
             if file.kind == .snapshot { held.cursor = Cursor.text(of: url(path)) }
             let covered = cursors(around.filter { $0.path != file })
@@ -622,8 +652,11 @@ public actor CloudMirror: RemoteStoreDelegate {
 
     /// Knows nothing of what is in the folder: it is compared with the store from the start.
     private func adoptFolder(as account: String?) throws {
+        let erased = journal.erased
         journal = Journal()
         journal.account = account
+        journal.erased = erased
+        if erased == true { journal.attention = .erased }
         try journal.write(journalFile)
         // Nothing says that the store of now has the big files the other one had. With another
         // mark the core offers them again.

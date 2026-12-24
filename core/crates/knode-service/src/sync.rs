@@ -537,6 +537,7 @@ impl From<SyncError> for RpcError {
             },
             SyncError::Key(_) => "sync_key".into(),
             SyncError::Log(LogError::Waiting) => "sync_not_let_in".into(),
+            SyncError::Log(LogError::Newer(_)) => "sync_update_needed".into(),
             SyncError::Log(_) => "sync_log".into(),
             SyncError::Gone => "sync_gone".into(),
             SyncError::Deleted => "sync_space_deleted".into(),
