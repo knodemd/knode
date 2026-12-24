@@ -87,6 +87,8 @@ targets:
         group: FromMac
       - path: ../mac/Knode/Editor/MarkdownSyntax.swift
         group: FromMac
+      - path: ../mac/Knode/Editor/TextDiff.swift
+        group: FromMac
       - path: ../mac/Knode/Recordings/MeetingTypes.swift
         group: FromMac
       - path: ../mac/Knode/Recordings/Transcriber.swift
@@ -115,6 +117,7 @@ targets:
         CFBundleLocalizations: [en, es]
         KnodeAppGroup: $(KNODE_APP_GROUP)
         KnodeICloudContainer: $(KNODE_ICLOUD_CONTAINER)
+        KnodeKeychainGroup: $(KNODE_KEYCHAIN_GROUP)
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
         UILaunchScreen:
@@ -125,7 +128,9 @@ targets:
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         # A recording goes on with the screen locked or another app in front.
         # iCloud tells of changes from other devices with silent notifications.
-        UIBackgroundModes: [audio, remote-notification]
+        # Now and then iOS lets the app sync without opening it.
+        UIBackgroundModes: [audio, remote-notification, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync]
         UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
         CFBundleURLTypes:
           - CFBundleURLName: md.knode

@@ -19,6 +19,8 @@ struct SpaceRef: Identifiable, Hashable, Sendable {
 struct SpaceLibrary: Sendable {
     let folder: URL
     let settings: SharedSettings
+    /// What sync keeps on this device, outside every space and every backup.
+    let sync: URL
     /// Every store of this library goes through it.
     let gate = SpaceGate()
 
@@ -30,12 +32,16 @@ struct SpaceLibrary: Sendable {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "KnodeAppGroup") as? String,
               let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw StoreError.noContainer }
-        return try SpaceLibrary(folder: container.appending(path: "Spaces", directoryHint: .isDirectory), settings: SharedSettings(suite: group))
+        return try SpaceLibrary(
+            folder: container.appending(path: "Spaces", directoryHint: .isDirectory), settings: SharedSettings(suite: group),
+            sync: .applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
+        )
     }
 
-    init(folder: URL, settings: SharedSettings) throws {
+    init(folder: URL, settings: SharedSettings, sync: URL? = nil) throws {
         self.folder = folder
         self.settings = settings
+        self.sync = sync ?? folder.deletingLastPathComponent().appending(path: "Sync", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -58,9 +64,15 @@ struct SpaceLibrary: Sendable {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// The spaces the person may write in.
+    func writableSpaces() -> [SpaceRef] {
+        let readOnly = settings.readOnlySpaces
+        return spaces().filter { !readOnly.contains($0.id) }
+    }
+
     /// The space the app opens and the share sheet offers first.
-    func defaultSpace() -> SpaceRef? {
-        let spaces = spaces()
+    func defaultSpace(of spaces: [SpaceRef]? = nil) -> SpaceRef? {
+        let spaces = spaces ?? self.spaces()
         return spaces.first { $0.id == settings.currentSpace } ?? spaces.first
     }
 
@@ -87,9 +99,11 @@ struct SpaceLibrary: Sendable {
         settings.icons[space.id] = nil
     }
 
-    private func freeURL(for name: String) -> URL {
-        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/:\\").union(.controlCharacters)).joined(separator: "-")
-        let stem = safe.isEmpty || safe.hasPrefix(".") ? "Space" : String(safe.prefix(80))
+    /// Where a new space goes. Other people write the names of shared spaces, so the core makes the
+    /// name of the package.
+    func freeURL(for name: String) -> URL {
+        let made = packageName(name: name)
+        let stem = made.hasSuffix(".knode") ? String(made.dropLast(6)) : made
         var url = folder.appending(path: "\(stem).knode", directoryHint: .isDirectory)
         var number = 2
         while FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
@@ -143,6 +157,12 @@ struct SharedSettings: @unchecked Sendable {
     var recordingConsent: Bool {
         get { defaults.bool(forKey: "recordingConsent") }
         nonmutating set { defaults.set(newValue, forKey: "recordingConsent") }
+    }
+
+    /// The spaces the person may only read, for the share sheet to leave them out.
+    var readOnlySpaces: Set<String> {
+        get { Set(defaults.stringArray(forKey: "readOnlySpaces") ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: "readOnlySpaces") }
     }
 
     /// Counts the saves of the share extension: when it moved, the app reads its lists again.

@@ -14,6 +14,9 @@ struct AttachmentView: View {
     var store: SpaceStore
     @State private var file: URL?
     @State private var isMissing = false
+    /// Being brought from another device, which happens when the note is on screen.
+    @State private var isComing = false
+    @Environment(AppModel.self) private var model
     @State private var preview: URL?
     @State private var thumbnail: UIImage?
     @Environment(\.displayScale) private var scale
@@ -26,6 +29,10 @@ struct AttachmentView: View {
             .task(id: attachment.hash) {
                 do {
                     file = try await store.file(of: attachment)
+                    if file == nil {
+                        isMissing = true
+                        await bring()
+                    }
                     isMissing = file == nil
                     if let file, type.conforms(to: .image) || type.conforms(to: .pdf) { await makeThumbnail(file) }
                 } catch { isMissing = true }
@@ -57,7 +64,7 @@ struct AttachmentView: View {
                     Glyph(.file, points: 24.5).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(attachment.name).font(KFont.text(.callout, .medium)).lineLimit(2)
-                        Text(isMissing ? String(localized: "Not on this device") : Int64(clamping: attachment.size).formatted(.byteCount(style: .file)))
+                        Text(isComing ? String(localized: "On its way to this device…") : isMissing ? String(localized: "Not on this device") : Int64(clamping: attachment.size).formatted(.byteCount(style: .file)))
                             .kMeta()
                     }
                     Spacer(minLength: 0)
@@ -69,6 +76,13 @@ struct AttachmentView: View {
             .buttonStyle(.plain)
             .disabled(file == nil)
         }
+    }
+
+    private func bring() async {
+        guard model.sync.carrier(of: model.space.id) != nil else { return }
+        isComing = true
+        defer { isComing = false }
+        if (try? await model.sync.fetchFile(attachment.hash, of: model.space.id)) == true { file = try? await store.file(of: attachment) }
     }
 
     private func makeThumbnail(_ file: URL) async {

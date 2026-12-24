@@ -76,6 +76,8 @@ private struct ColumnsView: View {
                 case .settings: SettingsView()
                 case .newSpace: NewSpaceView()
                 case .record: RecordView()
+                case .sync: SyncView()
+                case .invitation: OpenInvitationView()
                 }
             }
             .environment(model)
@@ -111,7 +113,20 @@ private struct UnsavedBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let waiting = model.unsaved.failed.count
+        let stranded = model.stranded.count
+        let waiting = model.unsaved.failed.count - stranded
+        if stranded > 0 {
+            HStack(spacing: 10) {
+                Glyph(.show, points: 16, beside: .subheadline).foregroundStyle(Color.kMuted).accessibilityHidden(true)
+                Text("\(stranded) texts were written in a space you can only read now.").font(KFont.text(.subheadline, .medium))
+                Spacer(minLength: 0)
+                Button("Copy") { model.copyStranded() }.font(KFont.text(.subheadline, .semibold))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .background(Color.kPanel)
+            .accessibilityElement(children: .contain)
+        }
         if waiting > 0 {
             HStack(spacing: 10) {
                 Glyph(.warning, points: 16, beside: .subheadline).foregroundStyle(Color.kDanger).accessibilityHidden(true)

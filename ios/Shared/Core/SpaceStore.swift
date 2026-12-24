@@ -163,6 +163,11 @@ final class SpaceStore: Sendable {
         try await run { try $0.nodeLinks(id: id) }
     }
 
+    /// The id of the last change to a note.
+    func lastChange(of id: Node.ID) async throws -> Int64? {
+        try await run { try $0.changesOf(id: id, limit: 1).first?.id }
+    }
+
     /// Every version of a note, newest first.
     func history(of id: Node.ID) async throws -> [NoteVersion] {
         try await run { try $0.history(id: id).reversed() }

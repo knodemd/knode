@@ -1,0 +1,476 @@
+import Foundation
+import KnodeCloudMirrorTesting
+import KnodeCore
+import Testing
+@testable import Knode
+
+@MainActor
+func eventually(_ what: Comment? = nil, within seconds: Double = 10, _ isTrue: @MainActor () async throws -> Bool) async rethrows {
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end {
+        if try await isTrue() { return }
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+    Issue.record(what ?? "It did not happen in time")
+}
+
+/// Every state and every error of sync, with a server that says what the test wants.
+@MainActor
+@Suite(.serialized)
+struct SyncTests {
+    private func start(_ test: borrowing TestLibrary, _ services: SyncServices) async throws -> AppModel {
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library, services: services)
+        await app.sync.becomeActive()
+        return app
+    }
+
+    /// An app whose open space goes through a server.
+    private func shared(_ test: borrowing TestLibrary, _ fake: FakeSync, secrets: MemorySecrets = MemorySecrets()) async throws -> AppModel {
+        let app = try await start(test, .fake(fake, secrets: secrets))
+        try await app.sync.setUpServer("notes.example.com", name: "Ada")
+        try await app.sync.turnOn(app.space.id, through: app.sync.servers[0])
+        return app
+    }
+
+    @Test func nothingIsOnAtFirst() async throws {
+        let test = try TestLibrary()
+        let app = try await start(test, SyncServices(secrets: MemorySecrets()))
+        #expect(!app.sync.isOn && !app.sync.hasICloud && app.sync.offers.isEmpty)
+        #expect(app.sync.status(of: app.space.id) == .localOnly)
+        #expect(app.canWrite)
+        await #expect(throws: SyncProblem("no_icloud")) { try await app.sync.setUpICloud() }
+    }
+
+    @Test func aNewServerMakesAPhraseAndShowsItUntilItIsKept() async throws {
+        let test = try TestLibrary()
+        let (fake, secrets) = (FakeSync(), MemorySecrets())
+        let app = try await start(test, .fake(fake, secrets: secrets))
+        #expect(try await app.sync.setUpServer(" notes.example.com/ ", name: "Ada", code: " c0de "))
+        #expect(fake.calls.contains("register Ada c0de"))
+        #expect(app.sync.servers.map(\.address) == ["https://notes.example.com"])
+        #expect(app.sync.phrase?.split(separator: " ").count == 24)
+        #expect(app.sync.myCode == "abcd-efgh-ijkl-mnop")
+        #expect(app.sync.phraseUnseen)
+        // Closed before the person kept the words: it goes on saying so.
+        let later = SyncCenter(library: test.library, services: .fake(fake, secrets: secrets))
+        #expect(later.phraseUnseen && later.servers.count == 1)
+        later.phraseKept()
+        #expect(!SyncCenter(library: test.library, services: .fake(fake, secrets: secrets)).phraseUnseen)
+        await #expect(throws: SyncProblem("carrier_exists")) { try await app.sync.setUpServer("https://notes.example.com", name: "Ada") }
+    }
+
+    @Test func aFailedSetUpLeavesNothingUnlessTheAccountMayBeOpen() async throws {
+        let test = try TestLibrary()
+        let (fake, secrets) = (FakeSync(), MemorySecrets())
+        let app = try await start(test, .fake(fake, secrets: secrets))
+        fake.set { $0.fails["register"] = .Sync(code: "invite_required", message: "a code") }
+        await #expect(throws: SyncProblem("invite_required", "a code")) { try await app.sync.setUpServer("a.example.com", name: "Ada") }
+        #expect(secrets.names.isEmpty && !app.sync.isOn)
+        fake.set { $0.fails["register"] = .SyncOffline(message: "cut") }
+        await #expect(throws: SyncProblem("offline", "cut")) { try await app.sync.setUpServer("a.example.com", name: "Ada") }
+        let kept = app.sync.phrase
+        #expect(kept != nil)
+        fake.set { $0.fails = [:]; $0.hasAccount = true }
+        #expect(try await app.sync.setUpServer("a.example.com", name: "Ada"))
+        #expect(app.sync.phrase == kept)
+        await #expect(throws: SyncProblem.self) { try await app.sync.setUpServer("not an address", name: "Ada") }
+    }
+
+    @Test func aPhraseTypedOnAnotherDeviceJoinsAndNeverOpensAnAccount() async throws {
+        let test = try TestLibrary()
+        let (fake, secrets) = (FakeSync(), MemorySecrets())
+        let app = try await start(test, .fake(fake, secrets: secrets))
+        let words = newRecoveryPhrase()
+        await #expect(throws: SyncProblem("unknown_account", "no account")) {
+            try await app.sync.setUpServer("a.example.com", name: "", typed: words)
+        }
+        #expect(!fake.calls.contains { $0.hasPrefix("register") } && secrets.names.isEmpty)
+        fake.set { $0.hasAccount = true; $0.spaces = [CarriedSpace(id: "01K0000000000000000000000A", name: "Garden", role: "owner", waiting: false, refused: false)] }
+        #expect(try await !app.sync.setUpServer("a.example.com", name: "", typed: "  " + words.uppercased().replacing(" ", with: "\n") + " "))
+        #expect(app.sync.phrase == words)
+        #expect(app.sync.offers.map(\.space.name) == ["Garden"])
+        await #expect(throws: SyncProblem("other_phrase")) { try await app.sync.setUpServer("b.example.com", name: "", typed: newRecoveryPhrase()) }
+    }
+
+    @Test func everyReportHasItsState() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        func status(_ report: SyncReport) async -> SyncStatus {
+            fake.set { $0.report = report }
+            await app.sync.sync(id)
+            return app.sync.status(of: id)
+        }
+        if case .upToDate = await status(FakeSync.report()) {} else { Issue.record("not up to date") }
+        #expect(await status(FakeSync.report(waiting: 1)) == .incomplete)
+        #expect(await status(FakeSync.report(missing: 2)) == .incomplete)
+        #expect(await status(FakeSync.report(refused: ["a wrong signature"])) == .incomplete)
+        #expect(await status(FakeSync.report(keysMissing: [MissingSpaceKey(epoch: 3, madeBy: "ada")])) == .incomplete)
+        // Files come when a note is opened: the space is up to date without them.
+        if case .upToDate = await status(FakeSync.report(missingFiles: 4)) {} else { Issue.record("files hold it back") }
+    }
+
+    @Test func everyErrorHasItsState() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        func status(_ error: KnodeError) async -> SyncStatus {
+            fake.set { $0.fails["sync"] = error }
+            await app.sync.sync(id)
+            return app.sync.status(of: id)
+        }
+        #expect(await status(.SyncOffline(message: "away")) == .offline(waiting: true))
+        for code in ["log", "key", "disk_full", "limit_reached", "something_new"] {
+            #expect(await status(.Sync(code: code, message: "why")) == .needsAttention(SyncProblem(code, "why")))
+        }
+        fake.set { $0.fails = [:] }
+        await app.sync.tryAgain(id)
+        if case .upToDate = app.sync.status(of: id) {} else { Issue.record("it did not recover") }
+        for code in ["signed_out", "unknown_account", "wrong_host"] {
+            #expect(await status(.Sync(code: code, message: "why")) == .needsAttention(SyncProblem(code, "why")))
+            #expect(app.sync.problems[app.sync.servers[0].id]?.code == code)
+            fake.set { $0.fails = [:] }
+            await app.sync.tryAgain(id)
+        }
+        // A key is about one space.
+        #expect(await status(.Sync(code: "key", message: "")).needsPerson && app.sync.problems.isEmpty)
+    }
+
+    @Test func everyCodeHasWordsOfItsOwn() {
+        let codes = ["offline", "signed_out", "unknown_account", "invite_required", "no_invitation", "space_deleted", "gone", "other_phrase", "carrier_exists",
+                     "other_carrier", "owns_shared", "wrong_name", "not_let_in", "log", "key", "wrong_host", "bad_address", "disk_full", "limit_reached",
+                     "last_owner", "owners_only", "not_allowed", "no_teams", "bad_link", "wrong_space", "already_member", "not_member", "not_waiting", "already_owner", "too_large"]
+        for code in codes {
+            let said = SyncProblem(code, "RAW").localizedDescription
+            #expect(code == "owns_shared" || !said.contains("RAW"), "\(code)")
+            for word in ["carrier", "epoch", "end-to-end", " engine"] { #expect(!said.lowercased().contains(word), "\(code)") }
+        }
+        #expect(SyncProblem("owns_shared", "you own Garden").localizedDescription.contains("Garden"))
+        #expect(SyncProblem("new_one", "the server is tired").localizedDescription == "The server is tired.")
+    }
+
+    @Test(arguments: ["gone", "space_deleted"]) func aSpaceThatIsOverStaysHereAndCanBeChanged(_ code: String) async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        fake.set { $0.report = FakeSync.report(role: "reader") }
+        await app.sync.sync(id)
+        #expect(!app.canWrite)
+        fake.set { $0.fails["sync"] = .Sync(code: code, message: "") }
+        await app.sync.sync(id)
+        #expect(app.sync.status(of: id) == .over(deleted: code == "space_deleted"))
+        #expect(app.canWrite && fake.calls.contains("remove"))
+        let rounds = fake.calls.count { $0 == "sync" }
+        await app.sync.syncAll()
+        #expect(fake.calls.count { $0 == "sync" } == rounds)
+        app.sync.forget(id)
+        #expect(app.sync.status(of: id) == .localOnly && app.spaces.contains { $0.id == id })
+    }
+
+    @Test func aReaderIsToldOnceAndNothingTheyWroteIsLost() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        fake.set { $0.report = FakeSync.report(role: "reader", keptHere: 3) }
+        await app.sync.sync(id)
+        #expect(!app.canWrite && app.sync.saysReadOnly(id))
+        app.sync.readOnlySaid(id)
+        #expect(!app.sync.saysReadOnly(id))
+        app.newNote()
+        #expect(app.route == nil && app.error == nil && app.toast != nil)
+        // The share sheet leaves it out.
+        #expect(test.library.writableSpaces().isEmpty)
+        // The space changed under a note being written.
+        let note = UnsavedNote(id: UUID(), space: id, node: nil, title: "Plums", body: "In July", baseTitle: "", baseBody: "", section: .recent)
+        app.unsaved.keep(note)
+        app.couldNotSave(note, StoreError.readOnly)
+        #expect(app.stranded == [note] && app.error != nil)
+        app.copyStranded()
+        #expect(app.stranded.isEmpty && app.unsaved.notes.isEmpty)
+        fake.set { $0.report = FakeSync.report(role: "editor") }
+        await app.sync.sync(id)
+        #expect(app.canWrite && test.library.writableSpaces().count == 1)
+    }
+
+    @Test func changesHereAreSentSoonAndTogether() async throws {
+        SyncCenter.pause = .milliseconds(300)
+        defer { SyncCenter.pause = .seconds(2) }
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        // Listening says once that there may be news.
+        try await Task.sleep(for: .milliseconds(300))
+        let before = fake.calls.count { $0 == "sync" }
+        for _ in 0..<5 { app.changed() }
+        #expect(fake.calls.count { $0 == "sync" } == before)
+        await eventually { fake.calls.count { $0 == "sync" } > before }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(fake.calls.count { $0 == "sync" } == before + 1)
+    }
+
+    @Test func newsOfTheServerBringsChangesToTheLists() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let seen = app.revision
+        fake.set { $0.report = FakeSync.report(changed: true); $0.news = 1 }
+        await eventually { app.revision > seen }
+    }
+
+    @Test func aServerThatComesBackIsUsedAgain() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        fake.set { $0.fails["listen"] = .SyncOffline(message: "away"); $0.fails["sync"] = .SyncOffline(message: "away") }
+        await eventually { if case .offline = app.sync.status(of: app.space.id) { true } else { false } }
+        fake.set { $0.fails = [:] }
+        await eventually { if case .upToDate = app.sync.status(of: app.space.id) { true } else { false } }
+    }
+
+    @Test func leavingTheScreenEndsARoundThatDoesNotAnswer() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        fake.set { $0.isSlow = true }
+        Task { await app.sync.sync(app.space.id) }
+        await eventually { app.sync.status(of: app.space.id) == .syncing }
+        app.enterBackground()
+        await eventually { openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty }
+        #expect(app.sync.status(of: app.space.id) == .offline(waiting: true))
+        fake.set { $0.isSlow = false }
+        await app.becomeActive()
+        await eventually { if case .upToDate = app.sync.status(of: app.space.id) { true } else { false } }
+        // A moment that iOS gives in the background syncs, and lets go of everything again.
+        app.enterBackground()
+        try await Task.sleep(for: .seconds(1))
+        let rounds = fake.calls.count { $0 == "sync" }
+        await app.syncInBackground()
+        #expect(fake.calls.count { $0 == "sync" } > rounds)
+        #expect(openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty)
+    }
+
+    @Test func aSlowServerNeverHoldsTheNotes() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        fake.set { $0.isSlow = true }
+        Task { await app.sync.sync(app.space.id) }
+        await eventually { app.sync.status(of: app.space.id) == .syncing }
+        let began = Date()
+        _ = try await app.store.create(title: "Plums", body: "")
+        #expect(try await app.store.recent().count == 1 && Date().timeIntervalSince(began) < 1)
+        fake.set { $0.isSlow = false }
+    }
+
+    @Test func anInvitationOfANewServerOpensAnAccountAndWaits() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await start(test, {
+            var services = SyncServices.fake(fake)
+            services.readLink = { link in
+                guard link.contains("#") else { throw KnodeError.Sync(code: "bad_link", message: "") }
+                return TeamInviteLink(server: "https://notes.example.com", code: "abc")
+            }
+            return services
+        }())
+        let link = "https://notes.example.com/i/abc#root.secret"
+        await #expect(throws: SyncProblem("bad_link")) { try await app.sync.look(at: "https://notes.example.com/i/abc") }
+        #expect(try await app.sync.look(at: link) == .newServer(name: "notes.example.com", address: "https://notes.example.com"))
+        // Looking asks nobody and opens nothing.
+        #expect(fake.calls.isEmpty && !app.sync.isOn)
+        #expect(try await app.sync.accept(" \(link)\n", name: "Grace"))
+        #expect(fake.calls.contains("register Grace abc"))
+        #expect(app.sync.offers.map(\.space.waiting) == [true])
+        #expect(try await app.sync.look(at: link) == .known(FakeSync.invited))
+        fake.set { $0.spaces = [CarriedSpace(id: "S", name: "", role: "", waiting: false, refused: true)]; $0.news = 1 }
+        await eventually { app.sync.offers.first?.space.refused == true }
+        // Neither the link nor what follows its # is anywhere on this device.
+        for file in FileManager.default.enumerator(at: test.library.sync, includingPropertiesForKeys: nil)?.compactMap({ $0 as? URL }) ?? [] {
+            #expect((try? String(contentsOf: file, encoding: .utf8))?.contains("secret") != true)
+        }
+    }
+
+    @Test func aPhraseMadeForAnInvitationThatFailsIsStillShown() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        var services = SyncServices.fake(fake)
+        services.readLink = { _ in TeamInviteLink(server: "https://notes.example.com", code: "abc") }
+        let app = try await start(test, services)
+        fake.set { $0.fails["accept"] = .Sync(code: "no_invitation", message: "") }
+        #expect(try await app.sync.accept("https://notes.example.com/i/abc#a.b", name: "Grace"))
+        #expect(app.sync.acceptProblem == SyncProblem("no_invitation"))
+        await #expect(throws: SyncProblem("no_invitation")) { try await app.sync.accept("https://notes.example.com/i/abc#a.b", name: "Grace") }
+    }
+
+    @Test func peopleAreAskedOfTheServerAndErrorsAreKept() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let id = app.space.id
+        #expect(try await app.sync.invite(to: id, as: .editor, days: 7).link.contains("#"))
+        try await app.sync.letIn("grace", to: id, as: .reader)
+        try await app.sync.setRole(.admin, of: "grace", in: id)
+        try await app.sync.passOwnership(of: id, to: "grace")
+        try await app.sync.refuse("alan", in: id)
+        try await app.sync.removePerson("grace", from: id)
+        try await app.sync.changeKey(of: id)
+        for call in ["invite editor", "letIn grace reader", "setRole grace admin", "passOwnership grace", "refuse alan", "removePerson grace", "changeKey"] {
+            #expect(fake.calls.contains(call), "\(call)")
+        }
+        fake.set { $0.fails["leave"] = .Sync(code: "last_owner", message: ""); $0.fails["deleteSpace"] = .Sync(code: "wrong_name", message: "") }
+        await #expect(throws: SyncProblem("last_owner")) { try await app.sync.leaveSpace(id) }
+        await #expect(throws: SyncProblem("wrong_name")) { try await app.sync.deleteFromServer(id, typed: "Gardn") }
+        #expect(app.sync.isShared(id))
+        fake.set { $0.fails = [:] }
+        try await app.sync.deleteFromServer(id, typed: "Garden")
+        #expect(app.sync.status(of: id) == .localOnly && app.spaces.contains { $0.id == id })
+    }
+
+    @Test func rolesGiveAndManageWhatTheTableSays() {
+        #expect(Role.owner.gives == [.reader, .editor, .admin] && Role.admin.gives == [.reader, .editor] && Role.editor.gives.isEmpty)
+        #expect(Role.owner.manages(.admin) && !Role.owner.manages(.owner) && Role.admin.manages(.reader) && !Role.admin.manages(.admin) && !Role.reader.manages(.reader))
+    }
+
+    @Test func theHistorySaysWhoWroteWhat() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let made = try await app.store.create(title: "Plums", body: "")
+        let change = try #require(try await app.store.lastChange(of: made.id))
+        fake.set { $0.authors = [ChangeAuthor(change: change, account: "grace", name: "Grace", you: false)] }
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        #expect(note.author?.name == "Grace")
+        #expect(try await note.history().authors[change]?.name == "Grace")
+    }
+
+    @Test func aLinkToANoteKeepsItsTitleHere() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let made = try await app.store.create(title: "Plums", body: "")
+        _ = try await app.sync.share(made.id, title: "Plums", of: app.space.id, days: nil)
+        fake.set { $0.links = [NoteLink(id: "l1", createdAt: 1, expiresAt: nil), NoteLink(id: "l2", createdAt: 1, expiresAt: 9)] }
+        #expect(try await app.sync.sharedNotes(on: app.sync.servers[0]).map(\.title) == ["Plums", nil])
+        try await app.sync.stopSharing("l1", on: app.sync.servers[0])
+        #expect(fake.calls.contains("stopSharing l1"))
+    }
+
+    @Test func stoppingTheLastWayForgetsThePhraseAndKeepsTheSpaces() async throws {
+        let test = try TestLibrary()
+        let (fake, secrets) = (FakeSync(), MemorySecrets())
+        let app = try await shared(test, fake, secrets: secrets)
+        fake.set { $0.devices = [SyncDevice(id: "d1", name: "Phone", createdAt: 1, lastSeenAt: 1, current: true)]; $0.fails["deleteAccount"] = .Sync(code: "owns_shared", message: "you own Garden") }
+        await #expect(throws: SyncProblem("owns_shared", "you own Garden")) { try await app.sync.deleteAccount(on: app.sync.servers[0]) }
+        #expect(app.sync.isOn && app.sync.isShared(app.space.id))
+        await app.sync.remove(app.sync.servers[0])
+        #expect(fake.calls.contains("signOut d1") && !app.sync.isOn && secrets.names.isEmpty)
+        #expect(app.spaces.contains { $0.id == app.space.id } && app.sync.status(of: app.space.id) == .localOnly)
+    }
+
+    @Test func aRestoredPhoneWithoutItsKeychainAsksForThePhrase() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let other = SyncCenter(library: test.library, services: .fake(fake, secrets: MemorySecrets()))
+        await other.becomeActive()
+        #expect(other.status(of: app.space.id) == .needsAttention(SyncProblem("signed_out")))
+        #expect(try test.library.sync.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
+    @Test func theKeychainOfTheDeviceKeepsAndForgets() throws {
+        let keychain = DeviceKeychain(service: "md.knode.tests.\(UUID().uuidString)")
+        #expect(try keychain.read("phrase") == nil)
+        try keychain.write("one", as: "phrase")
+        try keychain.write("two", as: "phrase")
+        #expect(try keychain.read("phrase") == "two")
+        try keychain.remove("phrase")
+        #expect(try keychain.read("phrase") == nil)
+    }
+}
+
+/// Two devices of one person with the real core, over an iCloud in memory.
+@MainActor
+@Suite(.serialized)
+struct ICloudSyncTests {
+    private func device(_ test: borrowing TestLibrary, _ cloud: MemoryCloud, store: MemoryStore? = nil, shared: MemorySecrets) async throws -> AppModel {
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library, services: .iCloud(cloud, store: store, shared: shared))
+        await app.becomeActive()
+        return app
+    }
+
+    @Test func theNextDeviceTypesNothingAndBothWrite() async throws {
+        let one = try TestLibrary(), two = try TestLibrary()
+        let (cloud, shared) = (MemoryCloud(), MemorySecrets())
+        let phone = try await device(one, cloud, shared: shared)
+        #expect(!phone.sync.canJoinICloud)
+        let note = try await phone.store.create(title: "Plums", body: "one\n\ntwo\n\nthree")
+        try await phone.store.setIcon("🌱")
+        try await phone.sync.setUpICloud()
+        try await phone.sync.turnOn(phone.space.id, through: #require(phone.sync.iCloud))
+        await phone.sync.syncAll()
+        #expect(!phone.sync.phraseUnseen)
+
+        let pad = try await device(two, cloud, shared: shared)
+        #expect(pad.sync.canJoinICloud)
+        try await pad.sync.setUpICloud()
+        #expect(pad.sync.phrase == phone.sync.phrase)
+        await eventually("the offer") { await pad.sync.syncAll(); await pad.sync.refresh(pad.sync.iCloud!.id); return !pad.sync.offers.isEmpty }
+        let offer = try #require(pad.sync.offers.first)
+        #expect(offer.space.name == phone.space.name)
+        try await pad.sync.bring(offer)
+        pad.reloadSpaces()
+        let there = try #require(pad.spaces.first { $0.id == phone.space.id })
+        #expect(there.icon == "🌱")
+        await pad.open(there)
+        try await eventually("the note") { await pad.sync.syncAll(); return try await pad.store.recent().first?.node.title == "Plums" }
+
+        // A change of the other device reaches the note that is being written, and both stay.
+        let open = NoteModel(route: .note(note.id), app: pad)
+        await open.load()
+        _ = try await phone.store.update(note.id, body: "one, from the phone\n\ntwo\n\nthree")
+        await phone.sync.syncAll()
+        open.isEditing = true
+        open.body = "one\n\ntwo\n\nthree, from the pad"
+        await pad.sync.syncAll()
+        await open.load()
+        #expect(open.body.hasSuffix("from the pad"))
+        await open.save()
+        #expect(open.body == "one, from the phone\n\ntwo\n\nthree, from the pad")
+    }
+
+    @Test func anErasedOrAnotherAccountStopsUntilThePersonSaysSo() async throws {
+        let test = try TestLibrary()
+        let (cloud, shared) = (MemoryCloud(), MemorySecrets())
+        let store = MemoryStore(cloud)
+        let app = try await device(test, cloud, store: store, shared: shared)
+        try await app.sync.setUpICloud()
+        try await app.sync.turnOn(app.space.id, through: #require(app.sync.iCloud))
+        await app.sync.syncAll()
+        let other = MemoryCloud()
+        await store.signIn("Grace", other)
+        await eventually { app.sync.iCloudAsks }
+        #expect(app.sync.status(of: app.space.id).needsPerson)
+        await app.sync.syncAll()
+        #expect(await other.names.isEmpty)
+        try await app.sync.startICloudAgain()
+        await eventually { if case .upToDate = app.sync.status(of: app.space.id) { await !other.names.isEmpty } else { false } }
+
+        await store.signIn(nil, other)
+        await eventually { app.sync.mirrorProblem?.code == "no_account" }
+    }
+
+    @Test func anotherPhraseInICloudIsNeverReplaced() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library, services: .iCloud(MemoryCloud(), secrets: MemorySecrets(newRecoveryPhrase()), shared: MemorySecrets(newRecoveryPhrase())))
+        await #expect(throws: SyncProblem("other_phrase")) { try await app.sync.setUpICloud() }
+        #expect(!app.sync.isOn)
+    }
+}

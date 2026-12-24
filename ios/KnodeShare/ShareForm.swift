@@ -109,11 +109,12 @@ struct ShareForm: View {
                 // Shared before the app was ever opened: its first space is made here.
                 _ = try await library.create(named: String(localized: "Personal", comment: "The name of the first space"))
             }
-            spaces = library.spaces()
-            space = library.defaultSpace()?.id ?? ""
+            spaces = library.writableSpaces()
+            space = library.defaultSpace(of: spaces)?.id ?? ""
             (items, unread) = await loader.load()
             count.all = items.count + unread
-            phase = items.isEmpty ? .failed(String(localized: "There is nothing here Knode can save.")) : .ready
+            phase = spaces.isEmpty ? .failed(String(localized: "You can only read the spaces on this device. Make one of your own in Knode to save here."))
+                : items.isEmpty ? .failed(String(localized: "There is nothing here Knode can save.")) : .ready
         } catch { phase = .failed(error.localizedDescription) }
     }
 

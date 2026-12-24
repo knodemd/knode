@@ -596,6 +596,13 @@ pub fn read_invite_link(link: String) -> Result<TeamInviteLink, KnodeError> {
     })
 }
 
+/// The file name of the package of a space with this name, such as `Work.knode`: always one plain
+/// name, whatever the name of the space holds.
+#[uniffi::export]
+pub fn package_name(name: String) -> String {
+    knode_config::package_name(name.trim())
+}
+
 /// A new recovery phrase: 24 words that stand for the person's secret. The app shows it once and
 /// keeps it in the Keychain, never in a file.
 #[uniffi::export]
@@ -719,6 +726,15 @@ impl KnodeSync {
         self.carrier
             .listen(at_most)
             .map_err(|e| sync_error(e.into()))
+    }
+
+    /// Stops talking to the server, or goes on. A round that runs ends with `SyncOffline` and lets
+    /// go of its space, at the latest when the server answers what it was asked. An app calls it
+    /// before iOS suspends it, which ends an app that keeps a space open. Other carriers do nothing.
+    pub fn pause(&self, paused: bool) {
+        if let Some(server) = &self.server {
+            server.pause(paused);
+        }
     }
 
     /// The devices of the person on the server.
@@ -967,6 +983,12 @@ impl KnodeSync {
     /// The id of the person's account.
     pub fn account(&self) -> String {
         self.engine().person().account_id()
+    }
+
+    /// The part of the person's account that others compare before they let them in: the `code` of
+    /// [`TeamPerson`], also while they are in no space yet.
+    pub fn code(&self) -> String {
+        knode_sync::keys::account_code(&self.account())
     }
 
     /// The spaces of the person that the carrier has. One whose log or keys cannot be believed
@@ -1373,6 +1395,11 @@ mod tests {
             .unwrap();
         ada.add(&garden).unwrap();
         assert_eq!(ada.sync(&garden).unwrap().role, "owner");
+        ada.pause(true);
+        let paused = ada.sync(&garden).unwrap_err();
+        assert!(matches!(paused, KnodeError::SyncOffline { .. }));
+        ada.pause(false);
+        ada.sync(&garden).unwrap();
 
         let made = ada.invite(&garden, "reader".into(), None).unwrap();
         assert_eq!(ada.invites(&garden).unwrap(), [made.invite]);
@@ -1400,6 +1427,7 @@ mod tests {
         ));
         let people = ada.people(&garden).unwrap();
         assert_eq!(people.len(), 2);
+        assert!(people.iter().any(|p| !p.you && p.code == grace.code()));
         ada.set_role(&garden, grace.account(), "editor".into())
             .unwrap();
         grace.sync(&hers).unwrap();

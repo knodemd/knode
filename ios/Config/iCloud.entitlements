@@ -16,5 +16,9 @@
 	<array>
 		<string>$(KNODE_APP_GROUP)</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(KNODE_KEYCHAIN_GROUP)</string>
+	</array>
 </dict>
 </plist>
