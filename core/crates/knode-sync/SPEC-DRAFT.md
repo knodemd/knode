@@ -148,9 +148,15 @@ signs everything before the signature.
 - An update or a snapshot is taken if, where its author was in the log, they could write and its
   epoch was the one in use. A position past the end of the log means entries are being kept back:
   the update waits, and the device says so.
-- Taking someone out adds `remove` and `epoch` in one step.
+- Taking someone out adds `remove` and `epoch` in one step. If someone left by themselves, the next
+  device of an owner or an admin adds the `epoch`.
+- Whoever reads and does not write keeps a copy that refuses changes, for its person and its agents.
+  What they wrote before and had not sent stays on their device.
 
-Test vectors: `tests/vectors.txt` and `tests/log-vectors.txt`.
+Test vectors: `tests/vectors.txt` and `tests/log-vectors.txt`. The server checks the same rules with
+code of its own, so both read one file, `tests/space-log-v1.json`: logs, and for each role and each
+change whether it is good. Its source is `vectors/space-log-v1.json` in the repository of the server.
+A rule changes there first, and the file is copied here.
 
 ### 3.4 Snapshots
 
@@ -158,6 +164,27 @@ The whole state as one update, made after every 500. `covers` says exactly, for 
 contains, and merging it is the same as applying that. A device that is behind in any of them
 applies it, also when nothing later of that device is left. A new device starts from the snapshots
 there are and goes on from their cursor. Only what is inside the signed bytes is believed.
+
+### 3.5 Invitations
+
+A link is `https://<server>/i/<code>#<root>.<secret>`. What follows the `#` never goes to the server.
+
+```text
+invitation id = SHA-256(code)
+secret = HMAC-SHA256(key of the epoch in use, "knode-invite-v1" | lp(space) | invitation id | role u8)
+proof  = HMAC-SHA256(secret, "knode-invite-proof-v1" | lp(account) | box key 32)
+```
+
+The guest checks that entry 1 of the log has the hash `root` and adds `join`, and the server keeps the
+proof. A device of an owner or an admin computes the same secret from its key and lets the guest in, with the
+role of the invitation, only if the proof is good. Without one, a person decides. A new key ends
+the proofs made with the old one.
+
+### 3.6 Links to one note
+
+AES-256-GCM, because a browser has it: `iv 12 | ciphertext` of
+`{ "v": 1, "nodes": [{ "title", "body" }] }`, with a key of its own that goes after the `#` of
+`https://<server>/s/<id>#<key>`.
 
 ## 4. A shared folder as carrier
 
@@ -182,10 +209,26 @@ When one number has two different updates, every device applies all there are of
 none of them is removed. Otherwise an update is removed 30 days after a snapshot that covers it was
 written and read back, but the last one of each device always stays.
 
+## 4.1 A server as carrier
+
+Its protocol is `PROTOCOL.md` in the repository of the server. Each space of each device is a device
+there, signed in by the key of the person. When the server was put back from a backup, which a new
+`restored_at` or a last update older than the one sent shows, every device gives back the entries of
+the log, the updates, the files and a snapshot that the server lost. Whoever made a space brings it
+back when the server has nothing.
+
+## 4.2 A carrier of an app
+
+It moves the same bytes. With its last page it says the last update it knows of each device, also of
+one whose content has not downloaded. What has not come by then counts as missing, and the space is
+not up to date.
+
 ## 5. What a carrier can still do
 
 Keep anything back or lose it, from everyone or from one device; see sizes, times, device ids, who
-is in the space, and when. It cannot read content, change it, put a person in or choose a key.
+is in the space, and when. A server also chooses the names it shows for people, and may let someone
+use an invitation that was cancelled or has expired, if they have its link. It cannot read content,
+change it, put in a person without a link, or choose a key.
 
 ## 6. What can still go wrong
 

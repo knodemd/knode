@@ -25,6 +25,16 @@ belongs to, newest first.
 - **A copy is never taken for the original**: a space put back from a backup, a package copied to
   another computer, or a folder that is still downloading neither brings old text back nor loses new
   one. `knode sync status` says up to date only when everything the other devices made is here.
+- **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
+  Changes arrive within seconds. If the server is put back from an old backup, your devices give it
+  what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.
+- **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
+  with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
+  out, leave, or pass the space on. Whoever is taken out gets nothing that comes next, which has a new
+  key. A reader's copy cannot be changed by the person or their agents. The history says who made each
+  change.
+- **A link to one note**: `knode share note <note>` makes a link that shows it in a browser to whoever
+  has it, with nothing to install. `knode share list` and `knode share stop` end it.
 - Agents go on writing during the first sync of a large space.
 - Attached files come when they are asked for: `knode sync fetch`. Two files with one name are both
   kept.
