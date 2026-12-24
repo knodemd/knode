@@ -425,7 +425,7 @@ When a device gets such an entry it checks again what it had read and not applie
 
 A server that lost a space whole gets it from whoever made it. `POST /v1/spaces` with `again` lets everybody see that it
 was lost, also who had sent nothing. A device that finds no space where it synced one does not make it with another log,
-which would leave the others out.
+which would leave the others out, unless its person was the only one left in it and did not make it.
 
 Keys come back from an owner or an admin, who looks at who lacks one after every `restored_at`. A device that stops
 syncing keeps the log and its sealed keys, and goes on from them when the log of the server is the start of

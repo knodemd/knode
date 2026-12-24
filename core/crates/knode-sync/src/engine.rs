@@ -622,6 +622,12 @@ impl Engine {
         let Some(log) = self.kept_log(space)? else {
             return Ok(None);
         };
+        let me = self.person.account_id();
+        let alone = log.members().keys().eq([&me]);
+        if alone && !log.made_by(&self.person) {
+            // Whoever made it is out, and there is nobody to leave out: this person may begin anew.
+            return Ok(None);
+        }
         let keys = SpaceKeys::default();
         let mut trust = Trust { log, keys };
         self.keep_known_keys(space, &mut trust)?;
@@ -652,8 +658,7 @@ impl Engine {
             .iter()
             .map(|e| BASE64.decode(e).unwrap_or_default())
             .collect();
-        let log = Log::read(&space.manifest().id, &entries).ok();
-        Ok(log.filter(|log| log.trusted_by(&self.person).is_ok()))
+        Ok(Log::read(&space.manifest().id, &entries).ok())
     }
 
     /// The log as it was when the space stopped syncing here, when it goes on from the one of the
@@ -662,7 +667,9 @@ impl Engine {
     fn known_before(&self, space: &Space, there: &Log) -> Result<Option<Log>> {
         let goes_on = |log: &Log| {
             let (kept, there) = (log.entries(), there.entries());
-            kept.len() > there.len() && kept.starts_with(there) && self.role(log).is_ok()
+            kept.len() > there.len()
+                && kept.starts_with(there)
+                && log.trusted_by(&self.person).is_ok()
         };
         Ok(self.kept_log(space)?.filter(goes_on))
     }

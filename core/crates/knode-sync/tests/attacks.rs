@@ -3012,3 +3012,56 @@ fn who_can_only_read_since_is_up_to_date_after_a_restore() {
         }
     }
 }
+
+/// The server lost the space whole. Grace, who had left it, cannot take its place; when Ada, who made
+/// it, had left it to her, there is nobody else to bring it back.
+#[test]
+fn only_who_is_left_alone_makes_a_lost_space_anew() {
+    for grace_left in [true, false] {
+        let Some(program) = program() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let (mut server, proxy) = Server::behind(&program, &path.join("server"), &[]);
+        let (ada, grace) = (Somebody::new(), Somebody::new());
+        let mut mac = ada.device(path, &proxy.url(), "Ada", "ada-mac");
+        let mut laptop = grace.device(path, &proxy.url(), "Grace", "grace-laptop");
+        register("Ada", &mac);
+        register("Grace", &laptop);
+        let backup = path.join("backup");
+        server.backup(&backup);
+        let id = mac.make(path, "Garden");
+        let note = mac.write("Plan", "Start\n");
+        mac.sync();
+        laptop.accept(&mac.new_invite(Role::Editor, None));
+        mac.sync();
+        mac.sync();
+        laptop.bring(path, &id);
+        settle(&mut [&mut mac, &mut laptop]);
+        if grace_left {
+            laptop.team(|e, s, t| e.leave(s, t)).unwrap();
+            let _ = laptop.try_sync();
+            mac.sync();
+        } else {
+            mac.team(|e, s, t| e.pass_ownership(s, t, &grace.account()))
+                .unwrap();
+            laptop.sync();
+            mac.team(|e, s, t| e.leave(s, t)).unwrap();
+            laptop.sync();
+            laptop.sync();
+        }
+        server.restore(Some(&backup));
+        let space = laptop.space.as_mut().unwrap();
+        space.disable_sync().unwrap();
+        let made = laptop.engine.set_up(space, &laptop.carrier);
+        let there = if grace_left {
+            assert!(matches!(made, Err(SyncError::Gone)), "{made:?}");
+            &mut mac
+        } else {
+            made.unwrap();
+            &mut laptop
+        };
+        there.sync();
+        assert_eq!(there.sync().waiting, 0);
+        assert_eq!(there.body(&note).as_deref(), Some("Start\n"));
+    }
+}
