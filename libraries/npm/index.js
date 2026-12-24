@@ -2,7 +2,7 @@
 // nothing else of the disk.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, linkSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { existsSync, linkSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WASI } from "node:wasi";
@@ -33,6 +33,10 @@ function lock(space) {
     linkSync(database, name);
     db = new DatabaseSync(name);
     db.exec("PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT");
+    if (statSync(name).ino !== statSync(database).ino) {
+      // Whoever has the space took this name for one left behind, and SQLite made an empty file.
+      throw Object.assign(new Error("the space is in use"), { errcode: 5 });
+    }
   } catch (error) {
     db?.close();
     if (error.code === "ENOENT" || error.code === "ENOTDIR") {
@@ -45,6 +49,10 @@ function lock(space) {
   } finally {
     // The lock is on the open file, not on its name.
     for (const end of ["", "-wal", "-journal"]) rmSync(name + end, { force: true });
+  }
+  // Names left by programs that ended while they took the lock.
+  for (const left of readdirSync(space)) {
+    if (left.startsWith(".knode.db-")) rmSync(join(space, left), { force: true });
   }
   return () => db.close();
 }
@@ -132,8 +140,10 @@ export class Space {
     const kept = [];
     this.#release = () => {
       this.#release = () => {};
-      unlock();
+      // In this order: closing one of these files drops the lock, which by then may be another
+      // thread's.
       for (const close of kept) close();
+      unlock();
     };
     try {
       // Nobody else has the space, so this is from a program that ended without closing it.

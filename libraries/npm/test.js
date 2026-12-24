@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { KnodeError, plainText, Space, wikiLinks } from "./index.js";
 
 const folder = mkdtempSync(join(tmpdir(), "knode-"));
@@ -179,6 +180,54 @@ test("a program that is killed loses nothing it had written", async () => {
 });
 
 // With the real Knode: KNODE=core/target/debug/knode npm test
+test("threads and another program take turns, and leave nothing behind", async () => {
+  const path = join(folder, "Threads.knode");
+  Space.create(path, "Threads").close();
+  linkSync(join(path, "knode.db"), join(path, ".knode.db-left"));
+  // Threads share the locks of their program, so closing a file in one can drop those of another.
+  const until = Date.now() + 4000;
+  const code = `
+    const { workerData, parentPort } = require("node:worker_threads");
+    import(workerData.library).then(({ Space }) => {
+      let done = 0;
+      while (Date.now() < workerData.until) {
+        let space;
+        try { space = Space.open(workerData.path); } catch (error) { if (error.code !== "busy") throw error; continue; }
+        for (let i = 0; i < 5; i++, done++) space.createNode({ title: "T" + workerData.me + " " + done }, { name: "Ada" });
+        space.close();
+      }
+      parentPort.postMessage(done);
+    });`;
+  const library = new URL("./index.js", import.meta.url).href;
+  const threads = [1, 2, 3].map((me) => new Worker(code, { eval: true, workerData: { me, path, until, library } }));
+  const other = spawn(
+    process.execPath,
+    [
+      "--no-warnings",
+      "--input-type=module",
+      "-e",
+      `import { DatabaseSync } from "node:sqlite";
+       while (Date.now() < ${until}) {
+         let db;
+         try {
+           db = new DatabaseSync(${JSON.stringify(join(path, "knode.db"))});
+           db.exec("CREATE TABLE IF NOT EXISTS other (text); BEGIN IMMEDIATE; INSERT INTO other VALUES (hex(randomblob(2000))); COMMIT");
+         } catch (error) { if (error.errcode % 256 !== 5) throw error; }
+         db?.close();
+       }`,
+    ],
+    { stdio: "inherit" },
+  );
+  const written = await Promise.all(threads.map(async (thread) => (await once(thread, "message"))[0]));
+  if (other.exitCode === null) await once(other, "exit");
+  assert.equal(other.exitCode, 0);
+  assert.ok(written.every((count) => count > 0), `each thread had a turn: ${written}`);
+  check(
+    path,
+    written.reduce((all, count) => all + count, 0),
+  );
+});
+
 test("Knode and this library take turns", { skip: !process.env.KNODE && "KNODE is not set" }, async (t) => {
   const path = join(folder, "Turns.knode");
   const notes = join(folder, "notes");
