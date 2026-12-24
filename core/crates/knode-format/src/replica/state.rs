@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::store::applied;
+use super::store::{applied, forget_waiting};
 use super::wire::{Held, LAST_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
 use crate::attachments::fit;
@@ -641,7 +641,7 @@ pub(super) fn forget_state(conn: &Connection, id: &str) -> Result<()> {
     ] {
         conn.prepare_cached(sql)?.execute([id])?;
     }
-    Ok(())
+    forget_waiting(conn, id)
 }
 
 /// Whether a node was erased for good: nothing about it comes back.

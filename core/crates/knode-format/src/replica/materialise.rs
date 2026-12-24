@@ -97,7 +97,7 @@ impl Replica<'_> {
                 && *device != self.device
                 && is_device(device)
             {
-                self.set_applied(&device.clone(), *seq)?;
+                self.cover(device, *seq)?;
             }
         }
         store::mark_seen(&self.tx)?;
