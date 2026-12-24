@@ -582,6 +582,16 @@ impl Log {
                 self.joined.remove(&account);
                 self.set(n, &account, role, sign_key, box_key);
             }
+            // Someone who waits is told no. They never had a key, so it stays.
+            Entry::Remove { account, last } if self.joined.contains_key(&account) => {
+                if !manages {
+                    return rule("its author may not do that");
+                }
+                if !last.is_empty() {
+                    return Err(LogError::Broken(n));
+                }
+                self.joined.remove(&account);
+            }
             Entry::Remove { account, last } => {
                 let Some(before) = theirs(&account) else {
                     return rule("who it removes is not in the space");
@@ -1016,6 +1026,33 @@ mod tests {
             let done = log.clone().push(&bytes(&step["entry"]));
             assert!(done.is_err(), "{}", step["what"]);
         }
+    }
+
+    #[test]
+    fn who_waits_is_told_no_and_the_key_stays() {
+        let (ada, grace, eve) = (person(0), person(64), person(128));
+        let mut log = started(&ada);
+        log.add(&ada, &member(&grace, Role::Editor)).unwrap();
+        let join = Entry::Join {
+            sign_key: eve.sign_key(),
+            box_key: eve.box_key(),
+            root: log.root(),
+            invite: [1; 32],
+            proof: [2; 32],
+        };
+        log.add(&eve, &join).unwrap();
+        assert!(matches!(
+            log.add(&grace, &remove(&eve)),
+            Err(LogError::Rule(..))
+        ));
+        assert!(log.add(&eve, &remove(&eve)).is_err());
+        log.add(&ada, &remove(&eve)).unwrap();
+        assert_eq!(log.waiting().count(), 0);
+        assert!(!log.needs_epoch());
+        assert!(log.with_role(&eve.account_id(), Role::Reader).is_none());
+        assert!(log.add(&ada, &remove(&eve)).is_err());
+        log.add(&eve, &join).unwrap();
+        assert_eq!(log.waiting().count(), 1, "they may ask again");
     }
 
     #[test]

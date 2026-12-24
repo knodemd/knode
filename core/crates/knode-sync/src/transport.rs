@@ -261,6 +261,12 @@ pub trait Teams: Send + Sync {
     fn accept(&self, code: &str, entry: &[u8]) -> TransportResult<()>;
     /// Everyone who is or was in a space, or waits.
     fn members(&self, space: &str) -> TransportResult<Vec<RemoteMember>>;
+    /// The spaces where this account waited and was told no.
+    fn refusals(&self) -> TransportResult<Vec<String>>;
+    /// Deletes a space for everyone, for good.
+    fn delete_space(&self, space: &str) -> TransportResult<()>;
+    /// Deletes this account, with the spaces only it is in.
+    fn delete_account(&self) -> TransportResult<()>;
     /// Drops a key of this account that is not the one of the log, so that it gets another.
     fn drop_key(&self, space: &str, epoch: u32) -> TransportResult<()>;
     /// Keeps something for whoever has its link. Returns its id.

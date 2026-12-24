@@ -180,6 +180,7 @@ $(SRCROOT)/../core/crates/knode-service/src/sources/runtime.rs
 $(SRCROOT)/../core/crates/knode-service/src/sources/telegram.rs
 $(SRCROOT)/../core/crates/knode-service/src/spaces.rs
 $(SRCROOT)/../core/crates/knode-service/src/sync.rs
+$(SRCROOT)/../core/crates/knode-service/src/sync/lane.rs
 $(SRCROOT)/../core/crates/knode-service/src/team.rs
 $(SRCROOT)/../core/crates/knode-sync/Cargo.toml
 $(SRCROOT)/../core/crates/knode-sync/src/bodies.rs

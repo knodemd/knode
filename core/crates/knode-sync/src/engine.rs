@@ -47,6 +47,8 @@ const PAUSE: Duration = Duration::from_millis(120);
 const PUSH_BYTES: usize = 4 * 1024 * 1024;
 const PUSH_COUNT: usize = 200;
 const PULL_COUNT: usize = 200;
+/// The server the space syncs through, or nothing for another carrier: it has only one.
+const THROUGH: &str = "through";
 /// A device makes a snapshot after this many updates it has not covered with one.
 const SNAPSHOT_AFTER: u64 = 500;
 
@@ -109,6 +111,12 @@ pub enum SyncError {
          on this device. If you could only read it, stop syncing it here to be able to change it"
     )]
     Gone,
+    /// An owner deleted the space from the carrier, for everyone and for good.
+    #[error(
+        "an owner deleted this space from the server: what you have stays on this device and does \
+         not sync any more"
+    )]
+    Deleted,
     /// Something about who is in the space cannot be done.
     #[error("{message}")]
     Team {
@@ -130,6 +138,11 @@ impl SyncError {
     pub fn is_temporary(&self) -> bool {
         use TransportError::{Unreachable, Wait};
         matches!(self, SyncError::Transport(Unreachable(_) | Wait { .. }))
+    }
+
+    /// Whether the space is not there for this person any more.
+    pub fn is_over(&self) -> bool {
+        matches!(self, SyncError::Gone | SyncError::Deleted)
     }
 
     /// How long the carrier asks to be left alone.
@@ -455,6 +468,7 @@ impl Engine {
             .map_err(knode_format::Error::from)?;
         space.enable_sync(&name_of(&self.person.account_id(), &device), founder)?;
         space.set_sync_value(MARK, Some(&mark))?;
+        space.set_sync_value(THROUGH, Some(through(transport)))?;
         if trust.log.members().len() > 1 {
             // Nothing on this device writes into it by itself until its person says so.
             space.meet_others(true)?;
@@ -511,6 +525,15 @@ impl Engine {
         transport: &dyn Transport,
         report: &mut Report,
     ) -> Result<Trust> {
+        // Another one would take the space for new, or for one it lost.
+        if let Some(teams) = transport.teams()
+            && let Some(there) = space.sync_value(THROUGH)?
+            && there != teams.address()
+        {
+            return Err(SyncError::Setup(
+                "this space syncs through another carrier: stop syncing it there first".into(),
+            ));
+        }
         let trust = self.trust(space)?;
         let id = space.manifest().id.clone();
         let head = trust.at();
@@ -520,6 +543,9 @@ impl Engine {
                 self.make_again(space, &trust, transport)?;
                 report.log_restored = true;
                 return Ok(trust);
+            }
+            Err(TransportError::Refused { code, .. }) if code == "space_deleted" => {
+                return Err(SyncError::Deleted);
             }
             page => page?,
         };
@@ -608,10 +634,11 @@ impl Engine {
         let first = &trust.log.entries()[0];
         match transport.create_space(id, &name, &wrapped, first) {
             Ok(()) => self.give_back(id, trust, 1, transport),
-            Err(TransportError::Refused { code, .. })
-                if ["space_exists", "space_deleted"].contains(&code.as_str()) =>
-            {
+            Err(TransportError::Refused { code, .. }) if code == "space_exists" => {
                 Err(SyncError::Gone)
+            }
+            Err(TransportError::Refused { code, .. }) if code == "space_deleted" => {
+                Err(SyncError::Deleted)
             }
             Err(e) => Err(e.into()),
         }
@@ -672,15 +699,15 @@ impl Engine {
     }
 
     /// The change, with the last number of each device of someone who will not write any more, as
-    /// the signatures of their updates show it. `whole` looks at every update, and not only at
-    /// what came since the last round.
-    fn with_last(
+    /// the signatures of their updates show it. With what a copy of the space knows it only
+    /// looks at what came since its last round; without one, at every update.
+    pub(crate) fn with_last(
         &self,
-        space: &Space,
+        id: &str,
+        known: Option<&Space>,
         transport: &dyn Transport,
         log: &Log,
         change: &Entry,
-        whole: bool,
     ) -> Result<Entry> {
         let mut change = change.clone();
         let (account, then, last) = match &mut change {
@@ -700,10 +727,9 @@ impl Engine {
         if !ends_writing(before, then) {
             return Ok(change);
         }
-        let id = &space.manifest().id;
         let mut found = BTreeMap::<String, u64>::new();
         let mut cursor = String::new();
-        if !whole {
+        if let Some(space) = known {
             cursor = space.sync_value(CURSOR)?.unwrap_or_default();
             for (name, seq) in space
                 .sync_applied()?
@@ -770,8 +796,9 @@ impl Engine {
             let changes = plan(&trust.log)?;
             let mut log = trust.log.clone();
             let mut entries = Vec::new();
+            let known = (!whole).then_some(&*space);
             for change in &changes {
-                let change = self.with_last(space, transport, &log, change, whole)?;
+                let change = self.with_last(&id, known, transport, &log, change)?;
                 entries.push(log.add(&self.person, &change)?);
             }
             let mut keys = Vec::new();
@@ -1700,6 +1727,10 @@ impl Engine {
         space.set_sync_value(SNAPSHOT_RETRY, None)?;
         Ok(true)
     }
+}
+
+fn through(transport: &dyn Transport) -> &str {
+    transport.teams().map_or("", |teams| teams.address())
 }
 
 pub(crate) fn now_seconds() -> i64 {

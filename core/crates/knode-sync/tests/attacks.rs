@@ -651,5 +651,5 @@ fn a_deleted_space_stays_deleted() {
     conn.execute("DELETE FROM spaces", []).unwrap();
     conn.execute("INSERT INTO deleted_spaces VALUES (?1, 0)", [&id])
         .unwrap();
-    assert!(matches!(mac.try_sync(), Err(SyncError::Gone)));
+    assert!(matches!(mac.try_sync(), Err(SyncError::Deleted)));
 }

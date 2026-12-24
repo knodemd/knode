@@ -59,11 +59,11 @@ impl Device {
 
     fn bring(&self) {
         until("the space to be given", || {
-            let there = self.client.sync_spaces().unwrap();
+            let there = self.client.sync_spaces(None).unwrap();
             there.iter().any(|s| !s.waiting && s.name == "Garden")
         });
-        let id = self.client.sync_spaces().unwrap()[0].id.clone();
-        self.client.sync_bring(&id, self.space()).unwrap();
+        let id = self.client.sync_spaces(None).unwrap()[0].id.clone();
+        self.client.sync_bring(&id, self.space(), None).unwrap();
         until("the first round", || self.state() == SyncState::UpToDate);
     }
 
@@ -137,7 +137,7 @@ fn people_share_a_space_and_only_do_what_their_role_says() {
     let plums = mac.write("Plums").unwrap();
     let carrier = Carrier::Cloud { url: url.clone() };
     mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    mac.client.sync_add(mac.space()).unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
     until("the first round", || mac.state() == SyncState::UpToDate);
     assert_eq!(mac.role().unwrap(), "owner");
 
@@ -269,7 +269,7 @@ fn people_share_a_space_and_only_do_what_their_role_says() {
     until("the role", || mac.role().as_deref() == Some("reader"));
     laptop.client.team_remove(laptop.space(), &ada).unwrap();
     until("the end", || mac.problem().as_deref() == Some("sync_gone"));
-    assert_eq!(mac.state(), SyncState::Failed);
+    assert_eq!(mac.state(), SyncState::Gone);
     assert!(mac.has("Plums"), "what she had stays");
     mac.client.sync_remove(mac.space()).unwrap();
     mac.write("Mine now").unwrap();
@@ -287,39 +287,43 @@ fn links_devices_and_names() {
     mac.client.create_space(mac.space(), "Garden").unwrap();
     let note = mac.write("Plums").unwrap();
     let made = mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
-    mac.client.sync_add(mac.space()).unwrap();
+    let phrase = made.phrase.unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
     until("the first round", || mac.state() == SyncState::UpToDate);
 
     let link = mac
         .client
-        .share_note(mac.space(), &note.id, Some(3600))
+        .share_note(mac.space(), &note.id, Some(3600), None)
         .unwrap();
     assert!(
         link.link
             .starts_with(&format!("{}/s/{}#", server.url(), link.id))
     );
-    let links = mac.client.shared_notes().unwrap();
+    let links = mac.client.shared_notes(None).unwrap();
     assert_eq!(links[0].title.as_deref(), Some("Plums"));
     assert_eq!(links[0].node, Some(note.id));
     assert!(links[0].expires_at.is_some());
     let kept = fs::read_to_string(mac.home.join("sync.json")).unwrap();
     let (_, key) = link.link.split_once('#').unwrap();
     assert!(!kept.contains(key), "the key of a link is not kept");
-    assert!(mac.client.unshare_note(&link.id).unwrap().is_empty());
+    assert!(mac.client.unshare_note(&link.id, None).unwrap().is_empty());
 
-    phone.client.sync_join(&carrier, &made.phrase).unwrap();
+    phone.client.sync_join(&carrier, Some(&phrase)).unwrap();
     phone.bring();
-    assert_eq!(mac.client.sync_name(Some("Ada L.")).unwrap(), "Ada L.");
-    assert_eq!(phone.client.sync_name(None).unwrap(), "Ada L.");
-    let devices = mac.client.sync_devices().unwrap();
+    assert_eq!(
+        mac.client.sync_name(Some("Ada L."), None).unwrap(),
+        "Ada L."
+    );
+    assert_eq!(phone.client.sync_name(None, None).unwrap(), "Ada L.");
+    let devices = mac.client.sync_devices(None).unwrap();
     assert_eq!(devices.len(), 2, "one for each device, whatever it syncs");
     let this = devices.iter().find(|d| d.current).unwrap();
     assert_eq!(
-        refused(mac.client.sync_sign_out(&this.id)).code,
+        refused(mac.client.sync_sign_out(&this.id, None)).code,
         codes::INVALID_PARAMS
     );
     let other = devices.iter().find(|d| !d.current).unwrap();
-    assert_eq!(mac.client.sync_sign_out(&other.id).unwrap().len(), 1);
+    assert_eq!(mac.client.sync_sign_out(&other.id, None).unwrap().len(), 1);
     phone.write("Not sent").unwrap();
     until("the phone to know", || {
         phone.problem().as_deref() == Some("sync_signed_out")
@@ -327,13 +331,15 @@ fn links_devices_and_names() {
     assert!(phone.has("Plums"));
     // It joins again, with the phrase, and nothing it wrote is lost.
     phone.client.sync_stop().unwrap();
-    phone.client.sync_join(&carrier, &made.phrase).unwrap();
-    phone.client.sync_add(phone.space()).unwrap();
+    phone.client.sync_join(&carrier, Some(&phrase)).unwrap();
+    phone.client.sync_add(phone.space(), None).unwrap();
     until("what it wrote", || mac.has("Not sent"));
 
     // Whoever stops sync is not in the list of devices any more.
     phone.client.sync_stop().unwrap();
-    until("the list", || mac.client.sync_devices().unwrap().len() == 1);
+    until("the list", || {
+        mac.client.sync_devices(None).unwrap().len() == 1
+    });
 }
 
 #[test]
@@ -349,7 +355,7 @@ fn a_folder_has_no_teams_and_a_server_must_be_safe() {
     };
     let e = refused(mac.client.sync_set_up(&unsafe_one, Some("Ada"), None));
     assert!(e.message.contains("https"), "{}", e.message);
-    assert_eq!(mac.client.sync_status().unwrap().carrier, None);
+    assert_eq!(mac.client.sync_status().unwrap().carriers, []);
     assert_eq!(
         kind(mac.client.team_look("https://example.com/i/x")),
         "team_bad_link"
@@ -357,12 +363,12 @@ fn a_folder_has_no_teams_and_a_server_must_be_safe() {
 
     let folder = Carrier::Folder { path: shared };
     mac.client.sync_set_up(&folder, None, None).unwrap();
-    mac.client.sync_add(mac.space()).unwrap();
+    mac.client.sync_add(mac.space(), None).unwrap();
     until("the first round", || mac.state() == SyncState::UpToDate);
     let team = mac.client.team(mac.space()).unwrap();
     assert_eq!((team.role.as_str(), team.people.len()), ("owner", 1));
     let invite = mac.client.team_invite(mac.space(), "editor", None);
     assert_eq!(kind(invite), "team_no_teams");
-    assert_eq!(kind(mac.client.sync_devices()), "team_no_teams");
-    assert_eq!(kind(mac.client.shared_notes()), "team_no_teams");
+    assert_eq!(kind(mac.client.sync_devices(None)), "team_no_teams");
+    assert_eq!(kind(mac.client.shared_notes(None)), "team_no_teams");
 }

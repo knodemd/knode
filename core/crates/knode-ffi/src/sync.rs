@@ -343,6 +343,9 @@ pub struct CarriedSpace {
     /// Whether the person accepted an invitation to it and nobody has let them in yet; then it
     /// has no name and no role.
     pub waiting: bool,
+    /// Whether they waited and an owner or an admin said no, in the last 30 days. It has no name
+    /// and no role either.
+    pub refused: bool,
 }
 
 /// What one round did.
@@ -535,6 +538,7 @@ fn code_of(e: &SyncError) -> String {
         SyncError::Transport(TransportError::NotFound) => "not_found",
         SyncError::Team { code, .. } => code,
         SyncError::Gone => "gone",
+        SyncError::Deleted => "space_deleted",
         SyncError::Key(_) => "key",
         SyncError::Log(LogError::Waiting) => "not_let_in",
         SyncError::Log(_) => "log",
@@ -865,6 +869,32 @@ impl KnodeSync {
         })
     }
 
+    /// Says no to someone who waits. They are told, and get nothing.
+    pub fn refuse(&self, space: &KnodeSpace, account: String) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.refuse(space, carrier, &account)
+        })
+    }
+
+    /// Deletes a space from the server, for everyone and for good, and stops syncing it here. For
+    /// owners. `name` is its name, that the person wrote. Every copy stays on its device.
+    pub fn delete_space(&self, space: &KnodeSpace, name: String) -> Result<(), KnodeError> {
+        self.on(space, |engine, space, carrier| {
+            engine.delete_space(space, carrier, &name)
+        })?;
+        self.remove(space)
+    }
+
+    /// Deletes the account of the person from the server, with the spaces only they are in, and
+    /// leaves the others. Refused with `owns_shared` while they own a space with other people.
+    /// Afterwards the app calls [`remove`](Self::remove) for each space that synced through this
+    /// server. What is on the devices stays.
+    pub fn delete_account(&self) -> Result<(), KnodeError> {
+        self.engine()
+            .delete_account(&*self.carrier)
+            .map_err(sync_error)
+    }
+
     /// Leaves a space and stops syncing it here. Its content stays and can be changed.
     pub fn leave(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
         self.on(space, |engine, space, carrier| engine.leave(space, carrier))?;
@@ -944,16 +974,23 @@ impl KnodeSync {
     pub fn spaces(&self) -> Result<Vec<CarriedSpace>, KnodeError> {
         let engine = self.engine();
         let spaces = self.carrier.spaces().map_err(|e| sync_error(e.into()))?;
+        let refusals = match self.carrier.teams() {
+            Some(teams) => teams.refusals().map_err(|e| sync_error(e.into()))?,
+            None => Vec::new(),
+        };
+        let nameless = |id: &str, waiting| CarriedSpace {
+            id: id.to_owned(),
+            name: String::new(),
+            role: String::new(),
+            waiting,
+            refused: !waiting,
+        };
+        let refused = refusals.iter().map(|id| Ok(nameless(id, false)));
         spaces
             .iter()
             .map(|remote| {
                 if remote.waiting {
-                    return Ok(CarriedSpace {
-                        id: remote.id.clone(),
-                        name: String::new(),
-                        role: String::new(),
-                        waiting: true,
-                    });
+                    return Ok(nameless(&remote.id, true));
                 }
                 let space = engine.look(remote, &*self.carrier).map_err(sync_error)?;
                 Ok(CarriedSpace {
@@ -961,8 +998,10 @@ impl KnodeSync {
                     name: space.name,
                     role: space.role.as_str().into(),
                     waiting: false,
+                    refused: false,
                 })
             })
+            .chain(refused)
             .collect()
     }
 
@@ -979,7 +1018,7 @@ impl KnodeSync {
     pub fn bring(&self, id: String, path: String) -> Result<Arc<KnodeSpace>, KnodeError> {
         let found = self.spaces()?.into_iter().find(|s| s.id == id);
         let found = found.ok_or(KnodeError::NotFound { id })?;
-        if found.waiting {
+        if found.waiting || found.refused {
             return Err(wrong("not_let_in", "nobody has let you in this space yet"));
         }
         let space = format::Space::create_with_id(&path, &found.name, &found.id)?;
@@ -1384,5 +1423,34 @@ mod tests {
         assert!(!ada.is_on(&garden).unwrap());
         grace.sync(&hers).unwrap();
         assert_eq!(grace.people(&hers).unwrap().len(), 1);
+
+        // A link with another end proves nothing, so a person decides, and says no.
+        let link = grace.invite(&hers, "editor".into(), None).unwrap().link;
+        let (open_part, _) = link.rsplit_once('.').unwrap();
+        ada.accept_invite(format!("{open_part}.{}", "A".repeat(43)))
+            .unwrap();
+        grace.sync(&hers).unwrap();
+        grace.refuse(&hers, ada.account()).unwrap();
+        assert_eq!(code(grace.refuse(&hers, ada.account())), "not_waiting");
+        let told = ada.spaces().unwrap();
+        assert!(told[0].refused && !told[0].waiting);
+
+        let link = grace.invite(&hers, "editor".into(), None).unwrap().link;
+        ada.accept_invite(link).unwrap();
+        grace.sync(&hers).unwrap();
+        ada.add(&garden).unwrap();
+        ada.sync(&garden).unwrap();
+        assert_eq!(
+            code(ada.delete_space(&garden, "Garden".into())),
+            "owners_only"
+        );
+        assert_eq!(code(grace.delete_account()), "owns_shared");
+        assert_eq!(code(grace.delete_space(&hers, "Shed".into())), "wrong_name");
+        grace.delete_space(&hers, "Garden".into()).unwrap();
+        assert!(!grace.is_on(&hers).unwrap());
+        assert_eq!(code(ada.sync(&garden)), "space_deleted");
+        ada.delete_account().unwrap();
+        grace.delete_account().unwrap();
+        assert_eq!(code(grace.spaces()), "unknown_account");
     }
 }

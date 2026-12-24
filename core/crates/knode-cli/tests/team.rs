@@ -138,3 +138,70 @@ fn a_space_with_other_people_from_the_terminal() {
     assert!(grace.ok(&["search", "july"]).contains("Plums"));
     assert!(ada.ok(&["sync", "devices"]).contains("this one"));
 }
+
+#[test]
+fn two_carriers_and_ways_out_from_the_terminal() {
+    let Some(program) = program() else { return };
+    let (ada, grace) = (Sandbox::new(), Sandbox::new());
+    let server = Server::start(&program, &ada.path("server"));
+    let url = server.url();
+    let folder = ada.path("disk");
+    std::fs::create_dir(&folder).unwrap();
+    let folder = std::fs::canonicalize(folder).unwrap();
+    let folder = folder.to_str().unwrap();
+    ada.ok(&["init", "garden"]);
+    ada.ok(&["init", "journal"]);
+    ada.ok(&["sync", "setup", "--folder", folder]);
+    ada.ok(&["sync", "setup", "--server", &url, "--name", "Ada"]);
+    let which = ada.fails(&["sync", "add", "garden"]);
+    assert!(which.contains("which carrier"), "{which}");
+    ada.ok(&["sync", "add", "garden", "--carrier", &url]);
+    ada.ok(&["sync", "add", "journal", "--carrier", folder]);
+    until("both", || {
+        let status = ada.ok(&["sync", "status"]);
+        assert!(status.contains(&url) && status.contains(folder), "{status}");
+        status.matches("up to date").count() == 2
+    });
+    let elsewhere = ada.fails(&["sync", "add", "garden", "--carrier", folder]);
+    assert!(elsewhere.contains("one carrier"), "{elsewhere}");
+    ada.fails(&["sync", "remove-carrier", "https://example.com"]);
+
+    let invite = || {
+        let out = ada.ok(&["team", "invite", "garden", "--role", "reader"]);
+        out.lines().next().unwrap().to_owned()
+    };
+    // A link with another end proves nothing, so Ada decides.
+    let link = invite();
+    let (open, _) = link.rsplit_once('.').unwrap();
+    let bare = format!("{open}.{}", "A".repeat(43));
+    assert!(accept(&grace, &["--name", "Grace"], &bare).status.success());
+    until("her to wait", || {
+        ada.ok(&["team", "people", "garden"]).contains("Grace")
+    });
+    let left = ada.ok(&["team", "refuse", "garden", "Grace"]);
+    assert!(!left.contains("  Grace"), "{left}");
+    let told = grace.ok(&["sync", "spaces"]);
+    assert!(told.contains("did not let you in"), "{told}");
+
+    assert!(accept(&grace, &[], &invite()).status.success());
+    until("being let in", || {
+        grace.ok(&["sync", "spaces"]).contains("not on this device")
+    });
+    grace.ok(&["sync", "get", "garden"]);
+
+    // What cannot be undone is for a person at a terminal, not for a script or an agent.
+    for args in [&["delete-account"][..], &["delete-space", "garden"]] {
+        let args = [&["sync"], args].concat();
+        assert!(ada.fails(&args).contains("in a terminal"));
+    }
+    assert!(ada.ok(&["team", "people", "garden"]).contains("Grace"));
+
+    ada.ok(&["sync", "remove-carrier", &url]);
+    let status = ada.ok(&["sync", "status"]);
+    assert!(
+        status.contains(folder) && !status.contains(&url),
+        "{status}"
+    );
+    ada.ok(&["sync", "remove-carrier", folder]);
+    assert!(!ada.ok(&["sync", "status"]).contains(folder));
+}

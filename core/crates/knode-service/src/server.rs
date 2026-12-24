@@ -34,7 +34,7 @@ use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
-use crate::sync::{SyncOptions, SyncRuntime, SyncTask};
+use crate::sync::{SyncOptions, SyncRuntime};
 
 mod calendar;
 mod import;
@@ -337,7 +337,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         None => None,
     };
     let sync = match sync {
-        Some(options) => Some(SyncTask::start(state.clone(), home.clone(), options)?),
+        Some(options) => Some(SyncRuntime::start(&state, home.clone(), options)?),
         None => None,
     };
     let capture = match capture {
@@ -405,7 +405,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         tokio::task::spawn_blocking(move || sources.stop()).await?;
     }
     if let Some(sync) = sync {
-        tokio::task::spawn_blocking(move || sync.stop()).await?;
+        tokio::task::spawn_blocking(move || sync.shut_down()).await?;
     }
     state.set_sync(None);
     if let Some(flushing) = flushing {

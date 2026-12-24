@@ -1,20 +1,23 @@
 //! `knode sync`: the same spaces on every device of the person, through a folder or a server
 //! that can read nothing. Knode Service does the work; people only.
 
-use std::io::{IsTerminal, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 use knode_config::{Config, Paths};
 use knode_format::Timestamp;
-use knode_service::{Carrier, Client, SyncState, SyncStatus};
+use knode_service::{
+    CarriedSpace, Carrier, Client, SyncCarrier, SyncState, SyncStatus, SyncedSpace,
+};
 
 use crate::{service, sign_in, spaces};
 
 #[derive(Debug, Subcommand)]
 pub enum Action {
-    /// Set sync up on the first device. Prints the recovery phrase that other devices need.
+    /// Set sync up, or add another carrier. The first time it prints the recovery phrase that
+    /// other devices need, and every carrier uses the same one.
     Setup {
         #[command(flatten)]
         carrier: CarrierArgs,
@@ -25,7 +28,8 @@ pub enum Action {
         #[arg(long, requires = "server")]
         name: Option<String>,
     },
-    /// Set sync up on another device. Asks for the recovery phrase; it is never an argument.
+    /// Set sync up on another device. Asks for the recovery phrase, which is never an argument, if
+    /// this device does not have it.
     Join {
         #[command(flatten)]
         carrier: CarrierArgs,
@@ -35,6 +39,10 @@ pub enum Action {
         /// The space: its name or its .knode path.
         #[arg(value_name = "SPACE")]
         target: String,
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
     /// Bring a space of another device to this one.
     Get {
@@ -44,6 +52,10 @@ pub enum Action {
         /// Where to put it: a path that ends in .knode. In the folder of spaces if left out.
         #[arg(long, value_name = "PATH")]
         to: Option<PathBuf>,
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
     /// List the spaces that sync, on this device or not.
     Spaces,
@@ -52,6 +64,26 @@ pub enum Action {
         /// The space: its name or its .knode path.
         #[arg(value_name = "SPACE")]
         target: String,
+    },
+    /// Stop one carrier on this device. Its spaces keep their content, here and there.
+    RemoveCarrier {
+        /// The carrier: its id or its address, as `knode sync status` shows them.
+        carrier: String,
+    },
+    /// Delete a space from its server, for everyone and for good. Asks for its name. Every copy
+    /// stays on its device.
+    DeleteSpace {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+    },
+    /// Delete your account from a server, with the spaces only you are in. Asks first. What is on
+    /// your devices stays.
+    DeleteAccount {
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
     /// Show how each space is doing.
     Status {
@@ -72,19 +104,32 @@ pub enum Action {
     /// Show the recovery phrase again.
     Phrase,
     /// List your devices on the server.
-    Devices,
+    Devices {
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
+    },
     /// Sign another of your devices out of the server, such as one you lost. What it already has
     /// stays on it.
     SignOut {
         /// The device, as `knode sync devices` shows it.
         device: String,
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
     /// Show or change the name others see you with.
     Name {
         /// The new name.
         name: Option<String>,
+        /// Which carrier, by its id or its address, as `knode sync status` shows them. Only needed
+        /// when this device has several.
+        #[arg(long, value_name = "CARRIER")]
+        carrier: Option<String>,
     },
-    /// Stop sync on this device and forget its keys. The spaces keep their content.
+    /// Stop sync on this device, with every carrier, and forget its keys. The spaces keep their content.
     Stop,
 }
 
@@ -125,8 +170,11 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 false => None,
             };
             let done = client.sync_set_up(&carrier, name.as_deref(), invite.as_deref())?;
-            println!("Sync is on.");
-            show_new_phrase(&done.phrase);
+            println!("Sync is on through {carrier}.");
+            match &done.phrase {
+                Some(phrase) => show_new_phrase(phrase),
+                None => println!("Your recovery phrase opens it too: there is only one."),
+            }
             println!(
                 "Choose what syncs with `knode sync add <space>`, and on \
                  another device run `knode sync join`."
@@ -134,21 +182,32 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
         }
         Action::Join { carrier } => {
             let carrier = carrier.carrier()?;
-            let phrase = sign_in::ask_hidden("Recovery phrase (24 words)")?;
-            client.sync_join(&carrier, &phrase)?;
-            println!("Sync is on.");
-            list(&client)?;
+            let phrase = match client.sync_status()?.account {
+                Some(_) => None,
+                None => Some(sign_in::ask_hidden("Recovery phrase (24 words)")?),
+            };
+            let status = client.sync_join(&carrier, phrase.as_deref())?;
+            println!("Sync is on through {carrier}.");
+            // The one just added.
+            let added = status.carriers.last().map(|c| c.id.as_str());
+            list(&client.sync_spaces(added)?);
             println!("Bring one here with `knode sync get <space>`.");
         }
-        Action::Add { target } => {
+        Action::Add { target, carrier } => {
             let space = spaces::find(paths, &target)?;
-            client.sync_add(&space)?;
+            let carrier = carrier_id(&client, carrier)?;
+            client.sync_add(&space, carrier.as_deref())?;
             println!("{} syncs now.", space.display());
         }
-        Action::Get { target, to } => {
-            let there = client.sync_spaces()?;
+        Action::Get {
+            target,
+            to,
+            carrier,
+        } => {
+            let there = all_spaces(&client, carrier)?;
             let mut found = there
                 .iter()
+                .filter(|s| !s.refused)
                 .filter(|s| s.id == target || s.name.to_lowercase() == target.to_lowercase());
             let Some(space) = found.next() else {
                 bail!("no space called {target:?} syncs: see `knode sync spaces`");
@@ -163,7 +222,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             if let Some(folder) = to.parent() {
                 std::fs::create_dir_all(folder)?;
             }
-            client.sync_bring(&space.id, &to)?;
+            client.sync_bring(&space.id, &to, Some(&space.carrier))?;
             let mut config = Config::load(paths)?;
             // Never the default by itself: other people may have it, and what an agent writes
             // without saying where goes to the default space.
@@ -177,11 +236,41 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 );
             }
         }
-        Action::Spaces => list(&client)?,
+        Action::Spaces => list(&all_spaces(&client, None)?),
         Action::Remove { target } => {
             let space = find_synced(&client, paths, &target)?;
             client.sync_remove(&space)?;
             println!("{} stays here and does not sync any more.", space.display());
+        }
+        Action::RemoveCarrier { carrier } => {
+            let id = carrier_id(&client, Some(carrier))?.unwrap_or_default();
+            client.sync_remove_carrier(&id)?;
+            println!(
+                "This device does not sync through it any more. Your spaces are as they were."
+            );
+        }
+        Action::DeleteSpace { target } => {
+            let space = find_synced(&client, paths, &target)?;
+            println!(
+                "This deletes the space from the server for everyone in it, for good. The copies on \
+                 your devices and on theirs stay, and do not sync any more."
+            );
+            let name = ask("Write the name of the space to delete it: ")?;
+            client.sync_delete_space(&space, &name)?;
+            println!("Deleted. {} stays on this device.", space.display());
+        }
+        Action::DeleteAccount { carrier } => {
+            let carrier = one_server(&client, carrier)?;
+            println!(
+                "This deletes your account from {} for good, with the spaces only you are in, and \
+                 takes you out of the others. What is on your devices stays.",
+                carrier.carrier
+            );
+            if ask("Write \"delete\" to go on: ")? != "delete" {
+                bail!("nothing was done");
+            }
+            client.sync_delete_account(&carrier.id)?;
+            println!("Your account there is gone. Your spaces stay on this device.");
         }
         Action::Status { json } => {
             let status = client.sync_status()?;
@@ -210,15 +299,17 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             }
             show_phrase(&client.sync_phrase()?);
         }
-        Action::Devices => {
-            for device in client.sync_devices()? {
+        Action::Devices { carrier } => {
+            let carrier = carrier_id(&client, carrier)?;
+            for device in client.sync_devices(carrier.as_deref())? {
                 let seen = Timestamp(device.last_seen_at.saturating_mul(1000));
                 let this = if device.current { "  this one" } else { "" };
                 println!("{}  {}  last seen {seen}{this}", device.id, device.name);
             }
         }
-        Action::SignOut { device } => {
-            client.sync_sign_out(&device)?;
+        Action::SignOut { device, carrier } => {
+            let carrier = carrier_id(&client, carrier)?;
+            client.sync_sign_out(&device, carrier.as_deref())?;
             println!(
                 "It is signed out of the server. The key of your account is still on it: whoever \
                  can unlock that device can use your account and read your spaces. If that may \
@@ -226,13 +317,82 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                  using this one."
             );
         }
-        Action::Name { name } => println!("{}", client.sync_name(name.as_deref())?),
+        Action::Name { name, carrier } => {
+            let carrier = carrier_id(&client, carrier)?;
+            let name = client.sync_name(name.as_deref(), carrier.as_deref())?;
+            println!("{name}");
+        }
         Action::Stop => {
             client.sync_stop()?;
             println!("Sync is off on this device. Your spaces are as they were.");
         }
     }
     Ok(())
+}
+
+/// The id of the carrier someone means by its id, its address or its folder.
+pub fn carrier_id(client: &Client, wanted: Option<String>) -> Result<Option<String>> {
+    let Some(wanted) = wanted else {
+        return Ok(None);
+    };
+    let is_it = |c: &SyncCarrier| {
+        c.id.eq_ignore_ascii_case(&wanted)
+            || match &c.carrier {
+                Carrier::Folder { path } => path == Path::new(&wanted),
+                Carrier::Cloud { url } => *url == wanted.trim_end_matches('/').to_lowercase(),
+            }
+    };
+    match client.sync_status()?.carriers.into_iter().find(is_it) {
+        Some(found) => Ok(Some(found.id)),
+        None => bail!("no carrier is {wanted:?}: see `knode sync status`"),
+    }
+}
+
+/// The server someone means, or the only one there is.
+fn one_server(client: &Client, wanted: Option<String>) -> Result<SyncCarrier> {
+    let id = carrier_id(client, wanted)?;
+    let mut servers: Vec<SyncCarrier> = client.sync_status()?.carriers;
+    servers.retain(|c| match &id {
+        Some(id) => c.id == *id,
+        None => matches!(c.carrier, Carrier::Cloud { .. }),
+    });
+    match servers.len() {
+        1 => Ok(servers.remove(0)),
+        0 => bail!("this device does not sync through a server"),
+        _ => bail!("this device has several servers: say which with --carrier"),
+    }
+}
+
+/// What a carrier has or, without one, what they all have. One that does not answer is only said.
+fn all_spaces(client: &Client, carrier: Option<String>) -> Result<Vec<CarriedSpace>> {
+    if let Some(id) = carrier_id(client, carrier)? {
+        return Ok(client.sync_spaces(Some(&id))?);
+    }
+    let carriers = client.sync_status()?.carriers;
+    if carriers.len() < 2 {
+        return Ok(client.sync_spaces(None)?);
+    }
+    let mut found = Vec::new();
+    for carrier in carriers {
+        match client.sync_spaces(Some(&carrier.id)) {
+            Ok(spaces) => found.extend(spaces),
+            Err(e) => eprintln!("{}: {e}", carrier.carrier),
+        }
+    }
+    Ok(found)
+}
+
+/// Asks a person something that is not a secret.
+fn ask(question: &str) -> Result<String> {
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        bail!("this cannot be undone, so it is only done in a terminal");
+    }
+    print!("{question}");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    stdin.lock().read_line(&mut answer)?;
+    Ok(answer.trim().to_owned())
 }
 
 /// A space may be listed with a path that is not there any more: it can still stop syncing.
@@ -275,12 +435,15 @@ fn show_phrase(phrase: &str) {
     let _ = std::io::stdout().flush();
 }
 
-fn list(client: &Client) -> Result<()> {
-    let spaces = client.sync_spaces()?;
+fn list(spaces: &[CarriedSpace]) {
     if spaces.is_empty() {
         println!("No space syncs yet.");
     }
     for space in spaces {
+        if space.refused {
+            println!("{}  they did not let you in", space.id);
+            continue;
+        }
         if space.waiting {
             println!(
                 "{}  you accepted an invitation and wait to be let in",
@@ -295,32 +458,36 @@ fn list(client: &Client) -> Result<()> {
         };
         println!("{}  {}  {}  {place}", space.id, space.name, space.role);
     }
-    Ok(())
 }
 
 fn show(status: &SyncStatus) {
-    match &status.carrier {
-        None if status.error.is_some() => {}
-        None => {
-            println!("Sync is off. Set it up with `knode sync setup`.");
-            return;
-        }
-        Some(Carrier::Folder { path }) => println!("Through the folder {}", path.display()),
-        Some(Carrier::Cloud { url }) => println!("Through the server {url}"),
-    }
     if let Some(error) = &status.error {
         println!("Nothing syncs: {error}");
+        return;
     }
-    if status.carrier.is_none() {
+    if status.carriers.is_empty() {
+        println!("Sync is off. Set it up with `knode sync setup`.");
         return;
     }
     if let Some(code) = &status.code {
         println!("Your account is {code}");
     }
-    if status.spaces.is_empty() {
-        println!("No space of this device syncs yet: `knode sync add <space>`.");
+    for carrier in &status.carriers {
+        println!("\nThrough {}  {}", carrier.carrier, carrier.id);
+        if let Some(error) = &carrier.error {
+            println!("Nothing syncs through it: {error}");
+        }
+        let mut spaces = status.spaces.iter().filter(|s| s.carrier == carrier.id);
+        let Some(first) = spaces.next() else {
+            println!("No space of this device syncs through it yet: `knode sync add <space>`.");
+            continue;
+        };
+        show_spaces(std::iter::once(first).chain(spaces));
     }
-    for space in &status.spaces {
+}
+
+fn show_spaces<'a>(spaces: impl Iterator<Item = &'a SyncedSpace>) {
+    for space in spaces {
         let state = match space.state {
             SyncState::Waiting => "waiting",
             SyncState::Syncing => "syncing",
@@ -328,6 +495,7 @@ fn show(status: &SyncStatus) {
             SyncState::Incomplete => "waiting for changes of other devices",
             SyncState::Offline => "offline, will try again",
             SyncState::Failed => "needs attention",
+            SyncState::Gone => "not on the server any more",
         };
         println!("{}  {state}", space.space.display());
         if let Some(at) = space.synced_at {
