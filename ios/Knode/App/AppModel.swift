@@ -108,9 +108,23 @@ final class AppModel {
         setPerson(person)
         if let name { await rename(space, to: name) }
         reloadSpaces()
-        if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) { await open(brought) }
+        if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) {
+            let first = space
+            await open(brought)
+            if !library.settings.welcomed, first.id != brought.id, await isUntouched(first) { await remove(first) }
+        }
         library.settings.welcomed = true
         sheet = nil
+    }
+
+    /// Whether nobody ever wrote in the empty space a new install starts with, so that it can go
+    /// once there is another. When it cannot be known, it stays.
+    private func isUntouched(_ space: SpaceRef) async -> Bool {
+        guard sync.carrier(of: space.id) == nil, !unsaved.notes.values.contains(where: { $0.space == space.id }) else { return false }
+        let store = library.store(for: space)
+        let (notes, deleted) = (try? await store.recent(limit: 1), try? await store.deleted())
+        await store.release()
+        return notes?.isEmpty == true && deleted?.isEmpty == true
     }
 
     func setPerson(_ name: String) {
@@ -277,6 +291,14 @@ final class AppModel {
             _ = try await store.restore(note.id, to: note.version)
             changed()
             toast = Toast(message: "“\(note.title)” is back")
+        } catch { show(error) }
+    }
+
+    /// Erases a deleted note for good. Ask first.
+    func erase(_ note: DeletedNote) async {
+        do {
+            try await store.erase(note.id)
+            changed()
         } catch { show(error) }
     }
 

@@ -38,6 +38,12 @@ struct ModelTests {
         #expect(app.error == nil)
         #expect(try await app.store.deleted().isEmpty)
         #expect(try await app.store.recent().map(\.node.title) == ["Plums"])
+
+        _ = try await app.store.delete(node.id)
+        await app.erase(try #require(try await app.store.deleted().first))
+        #expect(app.error == nil)
+        #expect(try await app.store.deleted().isEmpty)
+        #expect(try await app.store.recent().isEmpty)
     }
 
     @Test func aDraftIsWrittenOnlyWhenItSaysSomething() async throws {

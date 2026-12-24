@@ -212,6 +212,12 @@ final class SpaceStore: Sendable {
         return try await run { try $0.restore(id: id, seq: version, by: author) }
     }
 
+    /// Erases a deleted note, with every version of it, for good: nothing brings it back.
+    func erase(_ id: Node.ID) async throws {
+        let author = author
+        try await run { try $0.purge(id: id, by: author) }
+    }
+
     func createProject(named title: String) async throws -> Node {
         let author = author
         return try await run { try $0.createProject(title: Self.linkable(title), by: author) }

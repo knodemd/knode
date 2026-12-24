@@ -456,9 +456,33 @@ struct ICloudSyncTests {
         try await pad.sync.setUpICloud()
         await pad.sync.becomeActive()
         _ = try await pad.sync.bring(#require(pad.sync.offers.first))
+        pad.library.settings.welcomed = false
         await pad.welcome(person: "Ada")
         #expect(pad.space.id == phone.space.id)
         #expect(pad.sheet == nil)
+        // The empty space of the new install goes: nobody wrote in it.
+        #expect(pad.spaces.map(\.id) == [phone.space.id])
+        #expect(pad.error == nil)
+    }
+
+    @Test func theWelcomeKeepsAFirstSpaceSomeoneWroteIn() async throws {
+        let one = try TestLibrary(), two = try TestLibrary()
+        let (cloud, shared) = (MemoryCloud(), MemorySecrets())
+        let phone = try await device(one, cloud, shared: shared)
+        try await phone.sync.setUpICloud()
+        try await phone.sync.turnOn(phone.space.id, through: #require(phone.sync.iCloud))
+        await phone.sync.syncAll()
+
+        let pad = try await device(two, cloud, shared: shared)
+        let node = try await pad.store.create(title: "Shared before the welcome", body: "")
+        _ = try await pad.store.delete(node.id)
+        try await pad.sync.setUpICloud()
+        await pad.sync.becomeActive()
+        _ = try await pad.sync.bring(#require(pad.sync.offers.first))
+        pad.library.settings.welcomed = false
+        await pad.welcome(person: "Ada")
+        #expect(pad.space.id == phone.space.id)
+        #expect(pad.spaces.count == 2)
     }
 
     @Test func theNextDeviceTypesNothingAndBothWrite() async throws {

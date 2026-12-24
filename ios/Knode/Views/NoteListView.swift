@@ -316,6 +316,7 @@ struct DeletedRow: View {
     @Environment(AppModel.self) private var model
     var note: DeletedNote
     @State private var reads = false
+    @State private var erases = false
 
     var body: some View {
         HStack {
@@ -340,6 +341,12 @@ struct DeletedRow: View {
         }
         .listRowBackground(Color.clear)
         .listRowSeparatorTint(Color.kLine)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if note.mayErase {
+                Button { erases = true } label: { KLabel("Erase for good", glyph: .delete) }.tint(Color.kDanger)
+            }
+        }
+        .erasing(note, isPresented: $erases) {}
         .sheet(isPresented: $reads) { DeletedNoteView(note: note).environment(model).knodeStyle() }
     }
 }
@@ -350,6 +357,7 @@ struct DeletedNoteView: View {
     @Environment(\.dismiss) private var dismiss
     var note: DeletedNote
     @State private var text: String?
+    @State private var erases = false
 
     var body: some View {
         NavigationStack {
@@ -372,7 +380,13 @@ struct DeletedNoteView: View {
                         Button("Bring Back") { Task { await model.bringBack(note); dismiss() } }
                     }
                 }
+                if note.mayErase {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button("Erase for good", role: .destructive) { erases = true }.tint(Color.kDanger)
+                    }
+                }
             }
+            .erasing(note, isPresented: $erases) { dismiss() }
         }
         .task {
             do { text = try await model.store.history(of: note.id).first { $0.seq == note.version }?.body ?? "" } catch { model.show(error); dismiss() }
@@ -380,7 +394,32 @@ struct DeletedNoteView: View {
     }
 }
 
+private struct ErasingNote: ViewModifier {
+    @Environment(AppModel.self) private var model
+    var note: DeletedNote
+    @Binding var isPresented: Bool
+    var done: () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Erase “\(note.title.isEmpty ? String(localized: "Untitled") : note.title)” for good?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Erase for good", role: .destructive) { Task { await model.erase(note); done() } }
+        } message: {
+            // The copy of a note erased on another device is only here.
+            if model.sync.carrier(of: model.space.id) != nil, note.until == nil {
+                Text("Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone.")
+            } else {
+                Text("Its text, its earlier versions and its files go from this device now. This can't be undone.")
+            }
+        }
+    }
+}
+
 extension View {
+    /// Asks before erasing a deleted note for good, and says what it does on the other devices.
+    func erasing(_ note: DeletedNote, isPresented: Binding<Bool>, done: @escaping () -> Void) -> some View {
+        modifier(ErasingNote(note: note, isPresented: isPresented, done: done))
+    }
+
     /// What a note in a list answers to: a swipe or a long press.
     func noteActions(id: Node.ID, title: String) -> some View { modifier(NoteActions(id: id, title: title)) }
 }

@@ -221,6 +221,26 @@
         }
       }
     },
+    "Erase for good" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar para siempre"
+          }
+        }
+      }
+    },
+    "Erase “%@” for good?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar «%@» para siempre?"
+          }
+        }
+      }
+    },
     "Find notes by what they mean" : {
       "localizations" : {
         "es" : {
@@ -337,6 +357,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Espera mientras el modo de bajo consumo está activado."
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this device now. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. No se puede deshacer."
           }
         }
       }
