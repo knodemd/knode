@@ -534,10 +534,13 @@ fn an_old_version_put_back_and_deleted_hides_nothing() {
 fn a_deleted_note_has_the_last_text() {
     let dir = tempfile::tempdir().unwrap();
     let (mut mac, mut phone, plan) = two(dir.path());
+    stop(&mut phone);
     phone.write(&plan, "One. Two. PEARS");
-    phone.sync();
     phone.space.delete_node(&plan, &ada()).unwrap();
+    mac.space.delete_node(&plan, &ada()).unwrap();
+    start(&mut phone);
     settle(&mut mac, &mut phone);
+    assert!(texts(&mac).is_empty());
     assert_eq!(trash_with(&mac, "PEARS"), 1);
     restore(&mut mac, &plan);
     settle(&mut mac, &mut phone);
