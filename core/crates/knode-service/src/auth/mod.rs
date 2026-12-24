@@ -987,7 +987,13 @@ fn set_grant(state: &State, p: GrantSetParams) -> Result<Value, RpcError> {
         let mut registry = lock_ignoring_poison(&state.auth.registry);
         if let Some(agent) = registry.by_name_mut(&p.agent) {
             agent.spaces.retain(|space| *space != p.space);
-            agent.refuse(&p.space);
+            // One that moved, and that the agent was given again where it is now, is only
+            // forgotten where it was.
+            let id = agent.ids.get(&p.space);
+            let moved = |s: &PathBuf| id.is_some() && agent.ids.get(s) == id;
+            if !agent.spaces.iter().any(moved) {
+                agent.refuse(&p.space);
+            }
             agent.ids.remove(&p.space);
             registry
                 .save()

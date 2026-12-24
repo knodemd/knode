@@ -465,6 +465,23 @@ fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_with_it() {
 }
 
 #[test]
+fn forgetting_where_a_space_was_leaves_what_was_given_where_it_is() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let old = fs::canonicalize(sb.space("A")).unwrap();
+    let new = old.with_file_name("Moved.knode");
+    fs::rename(&old, &new).unwrap();
+    let (old, new) = (old.to_str().unwrap(), new.to_str().unwrap());
+    sb.ok(&["agents", "grant", "gemini-cli", new, "write"]);
+    sb.ok(&["agents", "grant", "gemini-cli", old, "none"]);
+    let allowed = asked(&sb, &["--space", new, "--agent", "gemini-cli"]);
+    assert!(allowed.contains("Kept on the disk"), "{allowed}");
+}
+
+#[test]
 fn an_agent_revoked_while_a_space_cannot_be_opened_gets_nothing_back() {
     use std::os::unix::fs::PermissionsExt;
     let sb = Sandbox::new();
