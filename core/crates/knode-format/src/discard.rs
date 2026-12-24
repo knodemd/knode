@@ -347,24 +347,28 @@ impl Space {
         by: &Provenance,
     ) -> Result<String> {
         crate::access::person_only(by, "put back a file of a space")?;
-        let mut list = of_node(&self.conn, node)?;
+        let package = self.path().to_path_buf();
+        let now = Timestamp::now();
+        // Read inside the transaction: another process may be discarding from the same node.
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut list = of_node(&tx, node)?;
         let index = list
             .iter()
             .rposition(|e| e.name == name && hash.is_none_or(|h| h == e.hash))
             .ok_or_else(|| Error::Invalid(format!("{name} was not discarded, or was freed")))?;
         let entry = list.remove(index);
-        if !blob_file_exists(self.path(), &entry.hash) {
+        if !blob_file_exists(&package, &entry.hash) {
             return Err(Error::Invalid(format!(
                 "{name} is no longer in the space: it was freed"
             )));
         }
-        if read_node(&self.conn, node)?.is_none() {
+        if read_node(&tx, node)?.is_none() {
             return Err(Error::Invalid(format!(
                 "the note of {name} was deleted: bring the note back first"
             )));
         }
-        let now = Timestamp::now();
-        let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         // What the node calls it now: the copy's name, unless another file has that name.
         let mut called = Some(entry.smaller.as_deref().unwrap_or(&entry.name));
