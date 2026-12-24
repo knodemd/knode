@@ -28,6 +28,12 @@ belongs to, newest first.
 - **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
   Changes arrive within seconds. If the server is put back from an old backup, your devices give it
   what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.
+- **Several carriers at once**: your own spaces through a folder and those of a team through its server, on the
+  same device and with one recovery phrase. Each space goes through one, and a carrier that does not
+  answer delays no other. An invitation to a server you do not use yet adds it.
+- **Ways out**: `knode team refuse` says no to someone who waits, `knode sync delete-space` deletes a space from
+  its server for everyone, and `knode sync delete-account` deletes your account there. Copies stay on the
+  devices, and what was deleted says so and stops trying.
 - **Nobody comes into a space with the name of another**: each account has a short code, and Knode asks you to
   compare it before you let someone in, make them an admin or pass the space on. An invitation lets in one
   person, with the role you chose, whatever the server says.

@@ -895,33 +895,50 @@ service does it in the background: when something changes here, when the carrier
 and again after an error, further apart each time (5 seconds to 5 minutes). Nothing syncs until the
 person sets it up, and then only the spaces they add. All `sync.*` methods are for people only.
 
-`sync.json` in the Knode home says the carrier and the spaces. The person's secret is only in the
+`sync.json` in the Knode home says the carriers and the spaces of each. The person's secret is only in the
 system's credential store, like the keys of [sources](#sources). A carrier is
 `{ "kind": "folder", "path" }`, an existing folder all the devices reach, or
 `{ "kind": "cloud", "url" }`, a Knode Cloud server. Its address must be `https`, except on this
-computer. A device has one carrier at a time, for all its spaces.
+computer.
+
+A device can have several carriers, such as a folder for the person's own spaces and the server of
+a team. Each has an `id`, a worker of its own and its own errors: one that is slow or does not
+answer delays no other. A space goes through one of them. All use one recovery phrase, so the person
+is the same `account` on every carrier. Where a method takes `carrier`? it is the id of one: with only one
+that can do it, it can be left out, and with several it is the error `sync_which_carrier`. `sync.devices`,
+`sync.sign_out`, `sync.name` and links to notes count only servers.
 
 | Method | Params | Result |
 |---|---|---|
-| `sync.status` | none | `{ "carrier", "account"?, "device"?, "error"?, "spaces" }`. `carrier` is `null` when sync is not set up; `error` says what keeps every space from syncing. Each space is `{ "id", "space", "state", "error"?, "error_kind"?, "role"?, "synced_at"?, "to_send", "waiting", "missing", "missing_files", "refused"?, "people_waiting", "kept_here", "kept_notes"?, "left_out", "snapshot_refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, or some were refused), `offline` (tried again; changes wait here) or `failed`. `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again at once, after an hour, 6 hours and a day, and then only when something new is refused or who is in the space changes. It also names a note that is too large for the carrier. `role` is what the person may do: the copy of a `reader` refuses changes with the kind `read_only_space`. `people_waiting` counts who accepted an invitation and waits to be let in; `kept_here`, updates that nobody else gets because the person may only read the space now. `kept_notes` are `{ "id", "title" }` of notes made here with what someone had not seen when they erased a note for good; nobody else gets them until they are changed. `left_out` counts things that do not travel because another program wrote something Knode never would, such as a tag with a space. `snapshot_refused` says why the carrier does not take a snapshot; everything else is sent and received anyway. `error_kind` is as `data.kind` of an error, below. |
-| `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase", "status" }`: a new account and its recovery phrase, 24 words. Show it once and never keep it in a file. |
-| `sync.join` | `carrier`, `phrase` | The status, with the account of the phrase. |
+| `sync.status` | none | `{ "account"?, "code"?, "error"?, "carriers", "spaces" }`. `carriers` is empty when sync is not set up; `error` is only for a `sync.json` that cannot be read. Each carrier is `{ "id", "kind", "path" or "url", "account", "device", "error"?, "error_kind"? }`, and its `error` says what keeps all its spaces from syncing. Each space is `{ "id", "space", "carrier", "state", "error"?, "error_kind"?, "role"?, "synced_at"?, "to_send", "waiting", "missing", "missing_files", "refused"?, "people_waiting", "kept_here", "kept_notes"?, "left_out", "snapshot_refused"? }`, with `state` `waiting`, `syncing`, `up_to_date`, `incomplete` (the round went well, but `missing` updates of other devices have not arrived, `waiting` ones need them, or some were refused), `offline` (tried again; changes wait here), `failed`, or `gone` (it does not sync any more: an owner deleted it on the server, `sync_space_deleted`, or the person was taken out, `sync_gone`; `sync.remove` takes it off the list). `refused` says why updates were not applied: a wrong signature, an author who may not write, entries of the log of the space that are being kept back. They are asked for again at once, after an hour, 6 hours and a day, and then only when something new is refused or who is in the space changes. It also names a note that is too large for the carrier. `role` is what the person may do: the copy of a `reader` refuses changes with the kind `read_only_space`. `people_waiting` counts who accepted an invitation and waits to be let in; `kept_here`, updates that nobody else gets because the person may only read the space now. `kept_notes` are `{ "id", "title" }` of notes made here with what someone had not seen when they erased a note for good; nobody else gets them until they are changed. `left_out` counts things that do not travel because another program wrote something Knode never would, such as a tag with a space. `snapshot_refused` says why the carrier does not take a snapshot; everything else is sent and received anyway. `error_kind` is as `data.kind` of an error, below. |
+| `sync.set_up` | `carrier`, `name`?, `invite`? | `{ "phrase"?, "status" }`. Adds a carrier. The first time it makes the account and gives its recovery phrase, 24 words: show it once and never keep it in a file. After that there is no `phrase`, as the carrier uses the same one. Here `carrier` is what to add, not an id. |
+| `sync.join` | `carrier`, `phrase`? | The status. Adds a carrier that already knows the person. Without `phrase` it uses the one this device has; another one is refused with `sync_other_phrase`. |
 | `sync.phrase` | none | The recovery phrase. |
-| `sync.spaces` | none | `[{ "id", "name", "role", "waiting"?, "space"?, "error"? }]`: what the carrier has, and where it is on this device. With `waiting`, the person accepted an invitation and nobody has let them in yet: it has no name and no role. |
-| `sync.add` | `space` | The status. When the carrier has the space, both are merged. |
-| `sync.bring` | `id`, `space` | The status, after making a package at the path `space`. Its content comes after. |
+| `sync.spaces` | `carrier`? | `[{ "id", "carrier", "name", "role", "waiting"?, "refused"?, "space"?, "error"? }]`: what the carrier has, and where it is on this device. With `waiting`, the person accepted an invitation and nobody has let them in yet: it has no name and no role. With `refused`, they were told no; it is said for 30 days. |
+| `sync.add` | `space`, `carrier`? | The status. When the carrier has the space, both are merged. A space that syncs through another carrier is refused with `sync_other_carrier`. |
+| `sync.bring` | `id`, `space`, `carrier`? | The status, after making a package at the path `space`. Its content comes after. |
 | `sync.remove` | `space` | The status. The content stays here and on the carrier. |
 | `sync.now` | none | The status. Tries every space without waiting. |
 | `sync.fetch` | `space`, `hash` | Whether the file of an attachment is here now. Files come when they are asked for: until then `attachment.read` fails and `missing_files` counts them. |
-| `sync.stop` | none | The status, after stopping every space, forgetting the secret and signing this device out of the server. |
-| `sync.devices` | none | `[{ "id", "name", "created_at", "last_seen_at", "current" }]`: the devices of the person on the server. Times are in seconds since 1970. |
-| `sync.sign_out` | `id` | The devices left. Not for this one, which is `sync.stop`. A device that is signed out keeps what it has. |
-| `sync.name` | `name`? | The name the others see, after changing it if there is a new one. |
+| `sync.remove_carrier` | `id` | The status, after stopping its spaces and signing this device out of it. The others go on. Content stays here and there. With the last one the secret is forgotten too. |
+| `sync.stop` | none | The status, after stopping every carrier, forgetting the secret and signing this device out of the servers. |
+| `sync.delete_space` | `space`, `name` | The status, after deleting the space from the server for everyone and for good. Owners only, and `name` must be its name, or it is `team_wrong_name`. Every copy stays on its device. |
+| `sync.delete_account` | `carrier` | The status, after deleting the account from that server with the spaces only the person is in, leaving those of others, and removing the carrier. Refused with `team_owns_shared`, which names them, while they own a space with other people: pass each on and leave it, or delete it. Copies stay here. |
+| `sync.devices` | `carrier`? | `[{ "id", "name", "created_at", "last_seen_at", "current" }]`: the devices of the person on the server. Times are in seconds since 1970. |
+| `sync.sign_out` | `id`, `carrier`? | The devices left. Not for this one, which is `sync.remove_carrier`. A device that is signed out keeps what it has. |
+| `sync.name` | `name`?, `carrier`? | The name the others see, after changing it if there is a new one. |
 
 A long round, as the first one, leaves the space free every 300 ms for others to write. `sync.add`,
-`sync.remove` and `sync.stop` end the round that runs. If a carrier that does not answer keeps it for
-10 seconds, `sync.add` fails and can be tried again; the other two do not wait for it. A `sync.get` that
-ended before anything arrived can be asked for again: it goes on in the same empty package. `sync-copies` in the Knode home tells the packages of
+`sync.remove`, `sync.remove_carrier` and `sync.stop` end the round of that carrier. If one that does not
+answer keeps it for 10 seconds, `sync.add` fails and can be tried again; the others do not wait for it.
+A `sync.bring` that
+ended before anything arrived can be asked for again: it goes on in the same empty package.
+
+There is no call to move a space to another carrier, because its other devices would go on through
+the old one without knowing. By hand: wait until every device is up to date with every file here,
+`sync.remove` it on all of them, and then `sync.add` it on each through the new carrier.
+
+`sync-copies` in the Knode home tells the packages of
 this device from their copies: without it they go on as new devices, and nothing is lost.
 
 An error of these methods has code -32040 and one of these in `data.kind`. For any other code of the
@@ -936,6 +953,12 @@ server, `sync_` and the code.
 | `sync_wrong_host` | The server goes by another address. |
 | `sync_disk_full`, `sync_limit_reached` | The server has no room, or the person used up theirs. |
 | `sync_gone` | The space is not there any more, or the person was taken out. Their copy stays: `sync.remove`. |
+| `sync_space_deleted` | An owner deleted the space on the server. Copies stay, and it cannot be added there again. |
+| `sync_no_carrier` | There is no carrier with that id. |
+| `sync_which_carrier` | There are several: say which. |
+| `sync_carrier_exists` | This device already uses that carrier. |
+| `sync_other_phrase` | This device has another recovery phrase, and all its carriers use one. |
+| `sync_other_carrier` | The space syncs through another carrier. |
 | `sync_not_let_in` | The person accepted an invitation, and nobody has let them in. |
 | `sync_log` | The server shows a log that breaks the rules or is not the one this device saw. Nothing is taken from it. |
 | `sync_key` | A phrase or a key is wrong. |
@@ -958,23 +981,25 @@ grant counts as `read`.
 | `team.invite` | `space`, `role`, `expires_in`? (seconds; a week) | `{ "link", "invite": { "id", "role", "created_by", "expires_at" }, "capture", "paused_sources"? }`. The link lets one person in, once, and is not kept: it cannot be shown again. `capture` is `off`, `stopped` (conversations were captured into the space, and this first invitation stopped that until the person turns it on again) or `on` (they said yes, and others read what is captured). `paused_sources` are the connectors it paused. |
 | `team.invites` | `space` | The invitations nobody has used. |
 | `team.cancel_invite` | `space`, `id` | The invitations left. |
-| `team.look` | `link` | `{ "server", "invited"? }`, where `invited` is `{ "space", "role", "account", "name", "expires_at" }` with who invites. Without it, sync is off: asking the server takes an account. |
-| `team.accept` | `link`, `name`? | `{ "invited", "phrase"? }`. When sync is off it needs `name`, opens an account on the server of the link and gives its recovery phrase. The space comes to `sync.spaces`, `waiting` until a device of an owner or an admin lets the guest in. |
+| `team.look` | `link` | `{ "server", "invited"? }`, where `invited` is `{ "space", "role", "account", "name", "expires_at" }` with who invites. Without it, this device does not use that server yet: asking it takes an account. |
+| `team.accept` | `link`, `name`? | `{ "invited", "phrase"? }`. When this device does not use the server of the link, it needs `name`, opens an account there and adds the carrier. `phrase` is there only if the person had none. The space comes to `sync.spaces`, `waiting` until a device of an owner or an admin lets the guest in. |
 | `team.let_in` | `space`, `account`, `role` | The team. For who is still `waiting`: they could not prove that they had the link, so a person decides. |
+| `team.refuse` | `space`, `account` | The team. For who is still `waiting`, by an owner or an admin: they see `refused` in `sync.spaces`. They can come back with another invitation. |
 | `team.set_role` | `space`, `account`, `role` | The team. |
 | `team.remove` | `space`, `account` | The team. What comes next has a new key; what they had, they keep. |
+| `team.change_key` | `space` | The team, after making a new key, as when one is missing. Owners and admins. |
 | `team.leave` | `space` | The status of sync. The copy stays, does not sync any more and can be changed. |
 | `team.pass_ownership` | `space`, `account` | The team. The person stays as an admin. |
 | `team.authors` | `space`, `changes` | `[{ "change", "account", "name", "you" }]`: whose signature brought each change. One made here and never sent is not in it. |
-| `share.create` | `space`, `id`, `expires_in`? (seconds) | `{ "id", "link" }`: a link that shows the title and the text of one note, as it is now, to whoever has it. The key is after the `#`, which a browser does not send. It is not kept. |
-| `share.list` | none | `[{ "id", "title"?, "space"?, "node"?, "created_at", "expires_at"? }]`. Only the device that made a link knows its title. |
-| `share.revoke` | `id` | The links left. |
+| `share.create` | `space`, `id`, `expires_in`? (seconds), `carrier`? | `{ "id", "link" }`: a link that shows the title and the text of one note, as it is now, to whoever has it. The key is after the `#`, which a browser does not send. It is not kept. |
+| `share.list` | `carrier`? | `[{ "id", "carrier", "title"?, "space"?, "node"?, "created_at", "expires_at"? }]`. Only the device that made a link knows its title. |
+| `share.revoke` | `id`, `carrier`? | The links left. |
 
 Their errors have in `data.kind`: `team_no_teams` (the carrier is a folder), `team_bad_link`,
-`team_other_server` (sync goes through another server here), `team_wrong_space` (the server shows
+`team_wrong_space` (the server shows
 another space than the link says), `team_already_member`, `team_not_member`, `team_not_waiting`,
 `team_not_allowed`, `team_owners_only`, `team_bad_role`, `team_last_owner`, `team_already_owner`,
-`team_too_large`, and `sync_no_invitation` for one that was used, cancelled or has expired.
+`team_too_large`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
 
 ## Storage
 

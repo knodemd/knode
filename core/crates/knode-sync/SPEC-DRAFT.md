@@ -116,6 +116,10 @@ until something new is refused or who is in the space changes.
 `knode-sign-key-v1` for Ed25519 and `knode-box-key-v1` for X25519. The id of the account is the
 first 16 bytes of SHA-256 of the public signing key, in lower-case base32 without padding.
 
+A person has one phrase for all their carriers, so the same id on each. Two servers that compare
+their lists can tell that it is the same person. Whoever does not want that needs another phrase, on
+another device or Knode home.
+
 ### 3.2 The space key
 
 32 random bytes for each **epoch**, sealed to each member with a libsodium sealed box. Encryption is
@@ -151,7 +155,7 @@ signs everything before the signature.
 | 1 create | `sign key 32, box key 32, commit 32` | Its actor is the owner. Only the first entry |
 | 2 join | `sign key 32, box key 32, root 32, invitation id 32, proof 32` | Whoever accepts an invitation. It gives nothing by itself |
 | 3 member | `lp(account), role u8, sign key 32, box key 32, last` | Owners and admins. Only owners make or change an admin |
-| 4 remove | `lp(account), last` | Owners and admins, or whoever leaves |
+| 4 remove | `lp(account), last` | Owners and admins, or whoever leaves. Also tells no to someone who only has a `join` |
 | 5 epoch | `epoch u32, commit 32` | Owners and admins. The one before plus one |
 
 - Roles are 1 reader, 2 editor, 3 admin, 4 owner. Only an owner makes, changes or removes an
@@ -175,6 +179,9 @@ signs everything before the signature.
   the update waits, and the device says so.
 - Taking someone out adds `remove` and `epoch` in one step. If someone left by themselves, the next
   device of an owner or an admin adds the `epoch`.
+- A `remove` of someone who waits, with only a `join`, tells them no. They had no key and wrote nothing, so
+  `last` is empty and no `epoch` follows. They can `join` again with another invitation, and cannot
+  sign a `remove` themselves.
 - Whoever reads and does not write keeps a copy that refuses changes, for its person and its agents.
   What they wrote before and had not sent stays on their device.
 
@@ -263,6 +270,16 @@ snapshots, each after merging the one of the server, until one covers them. Afte
 new snapshot is read too, because it may bring what no update brings any more. So the order in which
 devices come back changes nothing. Whoever made a space brings it
 back when the server has nothing.
+
+An owner can delete a space from a server for good. The server answers `space_deleted` to whoever was
+in it, and refuses its id from then on. That is not a loss, so no device gives it back: each keeps its
+copy and stops.
+
+A copy of a space remembers the address of its server and does not sync through another. Moving a
+space under the same id is left out on purpose. A device that is off would go on through the old
+carrier with nothing to tell it, and one that comes to the new one later, without the state it had,
+would bring back what was deleted meanwhile. A safe move needs an entry of the log, signed by an
+owner, that says where the space went and is the last one every device takes from the old carrier.
 
 ## 4.2 A carrier of an app
 
