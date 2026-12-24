@@ -1,6 +1,7 @@
 import AppKit
 import KnodeCore
 import SwiftUI
+import protocol SwiftUI.View
 
 /// The tutorial edits a core-generated proposal; all import/archive validation stays in Rust.
 private struct ReviewRow: Identifiable {
