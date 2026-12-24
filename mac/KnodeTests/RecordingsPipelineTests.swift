@@ -329,6 +329,37 @@ struct RecordingsProcessorTests {
         await processor.stop()
     }
 
+    @Test func resumingBeforeTheWorkStoppedStartsItAgain() async throws {
+        let store = try FakeRecordingsBackend()
+        let id = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .microphone)])
+        let transcriber = RecordingTranscriber()
+        // Like Whisper, it goes on for a while after it is cancelled.
+        let release = AsyncStream<Void>.makeStream()
+        transcriber.during.withLock { $0 = { await Task { for await _ in release.stream { return } }.value } }
+        let processor = processor(store, transcriber: transcriber)
+        let outcome = Task { await processor.process(id, in: store.space.id, spaceURL: store.spaceURL) { _ in } }
+        #expect(try await eventually { await processor.current?.progress == 0.5 })
+        processor.pause()
+        processor.resume()
+        transcriber.during.withLock { $0 = nil }
+        release.continuation.yield()
+        #expect(await outcome.value == .done(note: nil))
+        #expect(await store.failed.isEmpty, "Nothing is marked cancelled.")
+        #expect(transcriber.state.withLock { $0.calls.count } == 2)
+
+        // Cancelling is still cancelling, also just after a pause.
+        let other = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .microphone)])
+        let again = AsyncStream<Void>.makeStream()
+        transcriber.during.withLock { $0 = { await Task { for await _ in again.stream { return } }.value } }
+        let cancelled = Task { await processor.process(other, in: store.space.id, spaceURL: store.spaceURL) { _ in } }
+        #expect(try await eventually { await processor.current?.recording == other && processor.current?.progress == 0.5 })
+        processor.pause()
+        processor.cancel(other)
+        again.continuation.yield()
+        #expect(await cancelled.value == .failed(RecordingsProcessor.cancelled))
+        await processor.stop()
+    }
+
     @Test func aRecordingIsTranscribedAgainInTheLanguageChosen() async throws {
         let store = try FakeRecordingsBackend()
         let id = try await store.add(kind: .voiceMemo, tracks: [("Memo.m4a", .mixed)])

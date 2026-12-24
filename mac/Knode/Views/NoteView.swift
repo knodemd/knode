@@ -321,16 +321,20 @@ private struct RecordingPlayback: ViewModifier {
 
     private func load() async {
         player.close()
-        guard let audio = await model.recordingAudio(of: editor.nodeID, kind: editor.kind, in: editor.spaceID) else { return }
+        guard let audio = await model.recordingAudio(of: editor.nodeID, kind: editor.kind, in: editor.spaceID) else {
+            // Without audio there is no moment to go to, now or when the note is opened again.
+            if model.requestedMoment?.node == editor.nodeID { model.requestedMoment = nil }
+            return
+        }
         await player.load(audio)
         goToRequested()
     }
 
     /// A link to a moment, of this note or of the one it opened.
     private func goToRequested() {
-        guard let moment = model.requestedMoment, player.isReady else { return }
+        guard let moment = model.requestedMoment, moment.node == editor.nodeID, player.isReady else { return }
         model.requestedMoment = nil
-        player.seek(to: moment)
+        player.seek(to: moment.milliseconds)
     }
 }
 

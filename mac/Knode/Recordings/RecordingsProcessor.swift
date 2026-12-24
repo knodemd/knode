@@ -64,6 +64,9 @@ final class RecordingsProcessor {
     @ObservationIgnored private var observers: [Node.ID: @MainActor (Job) -> Void] = [:]
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var job: Task<Outcome, Never>?
+    /// Whether a pause cancelled `job`: its work is left to do, also when the person resumed before
+    /// it stopped.
+    @ObservationIgnored private var jobIsPaused = false
     @ObservationIgnored private var changesTask: Task<Void, Never>?
     @ObservationIgnored private var rescanTask: Task<Void, Never>?
     /// How often every space is looked at again, so minutes Apple's model could not write yet
@@ -160,6 +163,7 @@ final class RecordingsProcessor {
     /// so the person can retry it.
     func cancel(_ recording: Node.ID) {
         if current?.recording == recording {
+            jobIsPaused = false
             job?.cancel()
         } else if let waiting = (interrupted + handedOver).first(where: { $0.recording == recording }) {
             let space = waiting.space
@@ -192,7 +196,9 @@ final class RecordingsProcessor {
     func pause() {
         guard !isPaused else { return }
         isPaused = true
-        job?.cancel()
+        guard let job else { return }
+        jobIsPaused = true
+        job.cancel()
     }
 
     /// Goes on with everything left to do.
@@ -290,12 +296,15 @@ final class RecordingsProcessor {
 
     private func run(_ recording: Node.ID, in space: Space.ID) async {
         let task = Task { await self.handle(recording, in: space) }
+        jobIsPaused = false
         job = task
         let outcome = await task.value
+        let wasPaused = jobIsPaused
         job = nil
+        jobIsPaused = false
         current = nil
-        if isPaused, case .deferred = outcome {
-            interrupted.append((recording, space))
+        if wasPaused, !stopped, case .deferred = outcome {
+            if isPaused { interrupted.append((recording, space)) } else { handedOver.insert((recording, space), at: 0) }
             return
         }
         finish(recording, outcome)
@@ -336,7 +345,7 @@ final class RecordingsProcessor {
             } catch let failure as StoreFailure {
                 return .deferred(failure.error.localizedDescription)
             } catch {
-                if stopped || (isPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
+                if stopped || (jobIsPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
                 let message = error is CancellationError ? Self.cancelled : error.localizedDescription
                 await fail(recording, in: space, stage: .transcript, failure: .failed, message: message, engine: .speech)
                 return .failed(message)
@@ -380,7 +389,7 @@ final class RecordingsProcessor {
             }
             try Task.checkCancellation()
         } catch {
-            if stopped || (isPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
+            if stopped || (jobIsPaused && Task.isCancelled) { return .deferred(Self.cancelled) }
             if error is CancellationError {
                 await fail(recording, in: space, stage: .summary, failure: .failed, message: Self.cancelled, engine: .minutes)
                 return .done(note: "Minutes were cancelled. The transcript is kept.")

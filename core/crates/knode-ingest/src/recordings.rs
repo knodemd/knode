@@ -900,8 +900,12 @@ pub fn retry(space: &mut Space, id: &NodeId, stage: Stage, by: &Provenance) -> R
     let recording = get(space, id)?;
     match stage {
         Stage::Transcript => {
-            // Without its audio the transcript it has would only be marked failed.
-            if recording.transcript_id.is_some() && space.attachments(id)?.is_empty() {
+            // Without all its audio the transcript it has would only be marked failed.
+            let audio = space.attachments(id)?;
+            let kept = |t: &AudioTrack| audio.iter().any(|a| a.name == t.name);
+            if recording.transcript_id.is_some()
+                && (audio.is_empty() || !recording.tracks.iter().all(kept))
+            {
                 return Err(Error::Invalid(format!(
                     "{}: its audio was not kept, so it cannot be transcribed again",
                     recording.title

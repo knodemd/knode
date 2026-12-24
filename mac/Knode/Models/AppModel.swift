@@ -791,11 +791,14 @@ final class AppModel {
         guard let space = selectedSpaceID else { return }
         // `[[Transcript#00:12:03]]` opens the transcript at that moment of the audio.
         let (title, moment) = Moment.split(title)
-        requestedMoment = moment
+        func open(_ id: Node.ID) async {
+            requestedMoment = moment.map { RequestedMoment(node: id, milliseconds: $0) }
+            await openNode(id)
+        }
         do {
             let all = try await store(for: space).listNodes(in: space)
             if let exact = all.first(where: { $0.id == title }) {
-                await openNode(exact.id)
+                await open(exact.id)
                 return
             }
             if let url = selectedSpace?.url, let from = editor?.nodeID,
@@ -804,14 +807,14 @@ final class AppModel {
                 let command = KnodeCommand(executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/knode"))
                 let text = try await command.run(["onboard", "resolve-link", "--target", url.path(percentEncoded: false), "--from", from, "--reference", title])
                 if let id = try JSONDecoder().decode(Resolved.self, from: Data(text.utf8)).node_id {
-                    await openNode(id)
+                    await open(id)
                     return
                 }
             }
             // A project goes first, as the space resolves links.
             let named = all.filter { $0.title.caseInsensitiveCompare(title) == .orderedSame }
             if let match = named.first(where: { $0.kind == NodeKind.project }) ?? named.first {
-                await openNode(match.id)
+                await open(match.id)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -1016,8 +1019,13 @@ final class AppModel {
         isShowingLinks.toggle()
     }
 
-    /// The moment of its audio a link asked the note being opened for, until its player takes it.
-    var requestedMoment: Int?
+    struct RequestedMoment: Equatable {
+        var node: Node.ID
+        var milliseconds: Int
+    }
+
+    /// The moment of its audio a link asked a note for, until its player takes it.
+    var requestedMoment: RequestedMoment?
 
     // MARK: Attachments
 
