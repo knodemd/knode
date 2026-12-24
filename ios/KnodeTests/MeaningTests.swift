@@ -140,7 +140,8 @@ struct MeaningTests {
         let waiting = try await app.meaning.search("away", in: app.store) { _ in }
         #expect(waiting.waiting == 1)
         #expect(waiting.hits.contains { $0.node.title == "Three" })
-        #expect(app.meaning.hold == .lowPower)
+        // The pass before may still be ending.
+        try await until("it says why") { app.meaning.hold == .lowPower }
 
         await app.meaning.delete()
         #expect(app.meaning.state == .off)
