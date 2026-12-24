@@ -39,10 +39,11 @@ function lock(space) {
     }
   } catch (error) {
     db?.close();
-    if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+    // With the database there, what is missing is the name: whoever has the space removed it.
+    if ((error.code === "ENOENT" || error.code === "ENOTDIR") && !existsSync(database)) {
       throw new KnodeError("not-a-space", `${space} is not a space`);
     }
-    if (error.errcode === 5) {
+    if (error.errcode === 5 || error.code === "ENOENT") {
       throw new KnodeError("busy", `${space} is open in another program, or already here`);
     }
     throw new KnodeError("storage", `cannot lock ${space}: ${error.message}`);
