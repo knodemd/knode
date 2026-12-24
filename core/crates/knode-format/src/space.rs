@@ -334,10 +334,15 @@ impl Space {
         by: &Provenance,
     ) -> Result<Node> {
         if let Some(body) = update.body.take() {
-            let current = self.require_node(id)?;
-            update.body = Some(merge(base, &body, &current.body));
+            update.body = Some(self.merged_body(id, base, &body)?);
         }
         self.update_node(id, update, by)
+    }
+
+    /// The body [`update_node_from`](Self::update_node_from) writes: `body`, written over `base`,
+    /// with what others wrote to the node since.
+    pub fn merged_body(&self, id: &NodeId, base: &str, body: &str) -> Result<String> {
+        Ok(merge(base, body, &self.require_node(id)?.body))
     }
 
     /// Changes a node like [`update_node`](Self::update_node), keeping one history row for a run

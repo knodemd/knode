@@ -260,6 +260,29 @@ fn an_agent_writing_from_an_old_version_keeps_what_the_person_typed() {
 }
 
 #[test]
+fn a_body_written_over_an_old_one_keeps_what_others_wrote() {
+    let f = Fixture::new();
+    let space = f.space();
+    // A note with a document, and one without.
+    for shared in [false, true] {
+        let id = f.note("one\ntwo\nthree");
+        if shared {
+            f.person.open_doc(&space, &id).unwrap();
+        }
+        let write = |body: &str, base: Option<&str>| {
+            let params =
+                json!({ "space": space, "id": id, "body": body, "base": base, "by": ada() });
+            f.person.call("node.update", params).unwrap()["body"].clone()
+        };
+        write("one\ntwo\nthree, by an agent", None);
+        assert_eq!(
+            write("one, typed\ntwo\nthree", Some("one\ntwo\nthree")),
+            "one, typed\ntwo\nthree, by an agent"
+        );
+    }
+}
+
+#[test]
 fn old_clients_without_a_version_keep_working() {
     let f = Fixture::new();
     let space = f.space();

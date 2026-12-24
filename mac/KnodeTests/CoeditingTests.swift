@@ -195,6 +195,17 @@ struct TextDiffTests {
         #expect(!editor.hasUnsavedChanges)
         #expect(try await core.node(node.id, in: space.id).body == "One two")
 
+        // Someone else writes through the core: the next save keeps it, and shows it.
+        _ = try await core.updateNode(node.id, in: space.id, title: nil, body: "One two\n\nBy an agent")
+        editor.body = "One two three"
+        async let first: Void = editor.save()
+        editor.body = "One two three four"
+        async let second: Void = editor.save()
+        _ = await (first, second)
+        #expect(try await core.node(node.id, in: space.id).body == "One two three four\n\nBy an agent")
+        #expect(editor.body == "One two three four\n\nBy an agent")
+        #expect(!editor.hasUnsavedChanges)
+
         // A store that never edits together saves whole from the start.
         let alone = await NoteEditorModel.open(node, spaceID: space.id, store: PreviewSpaceStore())
         #expect(!alone.isShared)
