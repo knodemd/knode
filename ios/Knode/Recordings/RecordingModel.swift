@@ -325,8 +325,8 @@ final class RecordingModel: NSObject {
 
     // MARK: Text on this device
 
-    private nonisolated static let speech = Provenance(kind: .system, actor: "recordings", session: nil, source: "apple-speech")
-    private nonisolated static let minutes = Provenance(kind: .system, actor: "recordings", session: nil, source: "apple-foundation-models")
+    private nonisolated static let speech = Provenance(kind: .system, actor: "recordings", session: nil, source: RecordingEngine.speech.id)
+    private nonisolated static let minutes = Provenance(kind: .system, actor: "recordings", session: nil, source: RecordingEngine.minutes.id)
     private nonisolated static let vision = Provenance(kind: .system, actor: "photos", session: nil, source: "apple-vision")
 
     /// Reads the photos and transcribes the recordings the space still waits for, one at a time.
@@ -386,7 +386,7 @@ final class RecordingModel: NSObject {
                 Task { @MainActor in if self.transcribing?.id == recording.id { self.transcribing?.progress = value } }
             }
             let spoken = RecordingTranscript(
-                language: transcript.locale, engine: "Apple SpeechAnalyzer",
+                language: transcript.locale, engine: transcript.engine.name,
                 segments: transcript.segments.map {
                     KnodeCore.TranscriptSegment(startMs: Int64($0.startMs), endMs: Int64($0.endMs), speaker: $0.speaker ?? TranscriptSegment.unnamedSpeaker, text: $0.text)
                 }
@@ -395,7 +395,7 @@ final class RecordingModel: NSObject {
             app.changed()
             if done.summary == .pending { await summarise(done.id, transcript, store, app) }
         } catch is CancellationError {
-        } catch TranscriptionError.unavailable, TranscriptionError.assetsUnavailable, TranscriptionError.unsupportedLocale {
+        } catch TranscriptionError.unavailable, TranscriptionError.assetsUnavailable, TranscriptionError.unsupportedLocale, TranscriptionError.needsModel {
             // This device cannot now: another one may.
         } catch {
             let message = String(localized: "This device couldn't turn the recording into text.")

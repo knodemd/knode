@@ -22,6 +22,7 @@
 		2BC077139587472273DCF982 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 7DD5D825F78ACA50FA68040A /* AppIcon.icon */; };
 		2D1FE918A108E9FEFB8585A4 /* KnodeBrand in Frameworks */ = {isa = PBXBuildFile; productRef = C8D3CED394C2C147A19C3431 /* KnodeBrand */; };
 		2F5CD23FDEB279B0ECCD4343 /* Saver.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC0D9F41949C3F21327EE023 /* Saver.swift */; };
+		332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */; };
 		35A0B93E7837EAD305DA9E24 /* KIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */; };
 		36055CFC3CA0916BCE11299F /* KnodeShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C05BC5C78465BF9529A800FB /* KnodeShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3710FD05A71A0F139088CB2A /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = B971112839296C6D47FDC489 /* Components.swift */; };
@@ -33,6 +34,7 @@
 		4E3364AEB87283EAC6C649E1 /* PhotoDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9269EBF76B79686E5609292B /* PhotoDrafts.swift */; };
 		50E54D9E4FCF745D2DE6EF5A /* Theme.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3841980BFBC4E1C6C23908E5 /* Theme.xcassets */; };
 		51671F3CD48AB5721367620C /* SpaceLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 402D5727792C1C727EC59F6F /* SpaceLibrary.swift */; };
+		51F82F9CE8F59193A4CECC6B /* Vocabulary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */; };
 		57B2F227C90E3AE8DE52D2DC /* Geist-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5B581DC28919D88E075136AD /* Geist-Medium.ttf */; };
 		611CE12FE8DF904924D8B4B3 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EAFF9730697E7E86A9161DF /* Theme.swift */; };
 		61404CEAF04E981E08AC2C29 /* DebugLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2530772FCED2BE8ED2041420 /* DebugLibrary.swift */; };
@@ -172,6 +174,7 @@
 		6597C4299C75B9A769E9EB8B /* ExpiringActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpiringActivity.swift; sourceTree = "<group>"; };
 		65FE9025EE236D917F081880 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		6EAFF9730697E7E86A9161DF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Vocabulary.swift; path = ../mac/Knode/Recordings/Vocabulary.swift; sourceTree = "<group>"; };
 		77AE283B28AAC20EDEA8D874 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Knode.xcconfig; sourceTree = "<group>"; };
 		7DD5D825F78ACA50FA68040A /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; name = AppIcon.icon; path = "../../brand/07 App Icon/macOS/AppIcon.icon"; sourceTree = "<group>"; };
@@ -183,6 +186,7 @@
 		9BFD12245D1ACCA1203C0AD5 /* GeistMono-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "GeistMono-Regular.ttf"; path = "../brand/04 Typography/Geist Mono/ttf/GeistMono-Regular.ttf"; sourceTree = "<group>"; };
 		9D7910E674E4CD50A4C4E8BE /* NoteEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditor.swift; sourceTree = "<group>"; };
 		9DBF33A298960032FA59EBAE /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingEngine.swift; sourceTree = "<group>"; };
 		A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MeetingTypes.swift; path = ../mac/Knode/Recordings/MeetingTypes.swift; sourceTree = "<group>"; };
 		A91BB3D075CD1BFCCC06331A /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		AB759D8863A50F0C2AADF58D /* DemoNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoNotes.swift; sourceTree = "<group>"; };
@@ -306,6 +310,7 @@
 				2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */,
 				C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */,
 				F6F1269CF814F7C455B497ED /* Transcriber.swift */,
+				6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */,
 			);
 			name = FromMac;
 			sourceTree = "<group>";
@@ -471,6 +476,7 @@
 		F7D16E79EAF171B5B5E030F5 /* Recordings */ = {
 			isa = PBXGroup;
 			children = (
+				A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */,
 				E5DB16CCFB0D460F4B32A940 /* RecordingModel.swift */,
 				EC33401430395C53EEDB989B /* RecordingNotices.swift */,
 				042C66B8F27D645382500874 /* RecordView.swift */,
@@ -778,6 +784,7 @@
 				99CBE830ED7867D55B9B9D45 /* PhotoDrafts.swift in Sources */,
 				A87DB78C83FD3976EFF32836 /* PhotoReader.swift in Sources */,
 				7356D121D5FEF797E68C6FCE /* RecordView.swift in Sources */,
+				332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */,
 				95E25DE67F91EE17082B0506 /* RecordingModel.swift in Sources */,
 				212BE6A6C684DCCA751F82C1 /* RecordingNotices.swift in Sources */,
 				111C5B059266BFA8E0812253 /* RootView.swift in Sources */,
@@ -793,6 +800,7 @@
 				CEBFB11E5F929A7F4A1B07CC /* Thumbnail.swift in Sources */,
 				E0A9768893A504D2FFA17D3F /* Transcriber.swift in Sources */,
 				3D856E950E40547AB41521AA /* UnsavedNotes.swift in Sources */,
+				51F82F9CE8F59193A4CECC6B /* Vocabulary.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

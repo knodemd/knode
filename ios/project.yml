@@ -84,6 +84,8 @@ targets:
         group: FromMac
       - path: ../mac/Knode/Recordings/Transcriber.swift
         group: FromMac
+      - path: ../mac/Knode/Recordings/Vocabulary.swift
+        group: FromMac
       - path: ../mac/Knode/Recordings/Summarizer.swift
         group: FromMac
       - path: ../mac/Knode/Recordings/FoundationModelsSummarizer.swift
