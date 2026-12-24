@@ -165,6 +165,7 @@ pub fn act(space: &mut Space, by: &Provenance, kept: &mut BTreeSet<NodeId>, dice
 pub fn without_copies(conn: &rusqlite::Connection) {
     conn.execute_batch(
         "BEGIN IMMEDIATE;
+         INSERT INTO sync_state (key, value) VALUES ('applying', '1');
          DELETE FROM views WHERE node_id IN (SELECT node_id FROM sync_aside);",
     )
     .unwrap();

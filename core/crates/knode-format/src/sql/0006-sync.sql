@@ -69,7 +69,9 @@ CREATE TABLE sync_left (
 CREATE TABLE sync_aside (
     node_id TEXT PRIMARY KEY NOT NULL,
     at      INTEGER NOT NULL,
-    unseen  INTEGER NOT NULL
+    unseen  INTEGER NOT NULL,
+    waited  INTEGER NOT NULL,
+    counted INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
 -- The words of a deleted note go from the index at once, not when it is next merged.

@@ -62,13 +62,26 @@ over, so nobody has to work out what its author had seen.
    not sent yet, the history, the files and the canvas. The text of each other document of the node that
    differs goes there too, in a node of its own.
 3. A copy has a new id and is of that device alone. It is never sent, compared or counted in a snapshot.
-   It goes 30 days after the purge arrived there, by the clock of the device, so a clock put back only makes
-   it last longer, or when the person erases it.
+   It goes 30 days after the purge arrived there, or when the person erases it, also one who may only read
+   the space. The days are counted while Knode runs, one at most each time it looks, as those of a discarded
+   file: a clock that jumps or an old backup only makes it last longer.
 4. Restoring a copy makes a node, with the id of the copy, that syncs like any new one. The node that
    was erased never comes back.
 5. If the person of the device wrote any version of the node, they are told once.
 6. It is the same however the purge arrives: in an update, in a snapshot, after a backup was put back, after
    one of two branches of the log won, or when sync starts again.
+
+A device that joins never gets the text of a node that was erased by then: before it takes any content it
+looks for purges in the snapshots and in all the updates after them, and what others wrote in those nodes is
+left out, not set aside. This is only for nodes it has nothing of. What it had itself goes to its Recently
+Deleted as above, with what others wrote.
+
+In what arrives together, the updates with a purge are applied last, after everything else that can be: what
+others wrote in the node before they knew may be nowhere but in the carrier.
+
+A project that moves to a space where some of its nodes were erased for good gets new ids for those, made
+from the old ones as for an import, and the bodies that name them by id name the new ones. The `project.move`
+change says which in `renamed`, by the id each had in the space it left.
 
 A device writes the purge down in the same step that erases the node, also while sync stops only to start
 again, and says it again whenever it starts.

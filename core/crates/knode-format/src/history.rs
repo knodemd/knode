@@ -252,10 +252,13 @@ impl Space {
         let tx = self.conn.transaction()?;
         let prov = provenance_id(&tx, by)?;
         let change = add_change(&tx, now, prov, actions::NODE_PURGE, &id.to_string(), None)?;
-        let blobs = purge_in(&tx, id, node.as_ref())?;
-        if !copy {
+        let blobs = if copy {
+            crate::replica::erase_copy(&tx, id)?
+        } else {
+            let blobs = purge_in(&tx, id, node.as_ref())?;
             crate::replica::note_purge(&tx, id, now, by)?;
-        }
+            blobs
+        };
         if !blobs.is_empty() {
             tx.execute(
                 "UPDATE changes SET detail = ?2 WHERE id = ?1",

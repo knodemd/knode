@@ -72,7 +72,30 @@ impl Discarded {
     /// Counts the time since it was last counted, a day at most. A clock set wrong, forward or
     /// back, does not make its time run out.
     fn count(&mut self, now: i64) -> bool {
-        let passed = now - self.counted;
+        let mut time = Waited {
+            waited: self.waited,
+            counted: self.counted,
+        };
+        let changed = time.count(now);
+        (self.waited, self.counted) = (time.waited, time.counted);
+        changed
+    }
+
+    fn is_over(&self) -> bool {
+        self.waited >= KEEP_DAYS * DAY_MS
+    }
+}
+
+/// How long something has waited to be freed, and when that was last counted.
+pub(crate) struct Waited {
+    pub waited: i64,
+    pub counted: i64,
+}
+
+impl Waited {
+    /// See [`Discarded::count`].
+    pub fn count(&mut self, now: i64) -> bool {
+        let passed = now.saturating_sub(self.counted);
         if (0..HOUR_MS).contains(&passed) {
             return false;
         }
@@ -81,7 +104,7 @@ impl Discarded {
         true
     }
 
-    fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         self.waited >= KEEP_DAYS * DAY_MS
     }
 }
@@ -407,7 +430,7 @@ impl Space {
     /// wrong clock can only make a file stay longer.
     ///
     /// It also erases the notes of Recently Deleted that are the copy of one erased for good on
-    /// another device, 30 days after the news came.
+    /// another device, 30 days after the news came, counted in the same way.
     pub fn free_expired(&mut self, now: Timestamp, by: &Provenance) -> Result<Vec<String>> {
         let tx = self.conn.transaction()?;
         let mut hashes = BTreeSet::new();
@@ -432,7 +455,7 @@ impl Space {
             }
         }
         for node in crate::replica::copies_over(&tx, now)? {
-            hashes.extend(crate::history::purge_in(&tx, &node, None)?);
+            hashes.extend(crate::replica::erase_copy(&tx, &node)?);
         }
         let dropped = drop_unused(&tx, hashes)?;
         if !dropped.is_empty() {

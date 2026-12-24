@@ -7,18 +7,16 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::state::{PURGE, forget_state};
 use super::wire::{Held, MAX_CLOCK};
 use super::{Bodies, Entity, Replica, Who, account_of, keys, store};
+use crate::discard::Waited;
 use crate::space::{
     DELETED_PROPERTIES, Write, add_change_with_detail, delete_in, new_id, provenance_id, read_node,
 };
 use crate::{NodeId, Provenance, Result, Timestamp, actions};
-
-/// How long the copy of a note erased elsewhere stays, in milliseconds.
-const KEEP: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Whether a deleted node is the copy of one that was erased for good on another device.
 pub(crate) fn is_copy(conn: &Connection, id: &NodeId) -> Result<bool> {
@@ -27,15 +25,50 @@ pub(crate) fn is_copy(conn: &Connection, id: &NodeId) -> Result<bool> {
         .exists([id.to_string()])?)
 }
 
-/// The copies whose days are over. A clock put back only makes them last longer.
+/// Counts the days of the copies, as those of a discarded file, and returns the ones whose days are
+/// over.
 pub(crate) fn copies_over(conn: &Connection, now: Timestamp) -> Result<Vec<NodeId>> {
-    let mut stmt = conn.prepare("SELECT node_id FROM sync_aside WHERE at <= ?1")?;
-    let rows = stmt.query_map([now.0.saturating_sub(KEEP)], |r| r.get::<_, String>(0))?;
+    let copies: Vec<(String, Waited)> = {
+        let mut stmt = conn.prepare("SELECT node_id, waited, counted FROM sync_aside")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                Waited {
+                    waited: r.get(1)?,
+                    counted: r.get(2)?,
+                },
+            ))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
     let mut out = Vec::new();
-    for id in rows {
-        out.push(NodeId::parse(&id?)?);
+    for (id, mut time) in copies {
+        if time.count(now.0) {
+            conn.execute(
+                "UPDATE sync_aside SET waited = ?2, counted = ?3 WHERE node_id = ?1",
+                params![id, time.waited, time.counted],
+            )?;
+        }
+        if time.is_over() {
+            out.push(NodeId::parse(&id)?);
+        }
     }
     Ok(out)
+}
+
+/// Erases a copy. It is of this device alone, so also who may only read the space can. Returns the
+/// blobs to remove.
+pub(crate) fn erase_copy(tx: &Transaction<'_>, id: &NodeId) -> Result<Vec<String>> {
+    store::set(tx, keys::APPLYING, Some("1"))?;
+    let blobs = crate::history::purge_in(tx, id, None)?;
+    store::set(tx, keys::APPLYING, None)?;
+    Ok(blobs)
+}
+
+/// Whether a view is the canvas of a copy.
+pub(super) fn is_of_copy(conn: &Connection, view: &str) -> Result<bool> {
+    let sql = "SELECT 1 FROM views v JOIN sync_aside a ON a.node_id = v.node_id WHERE v.id = ?1";
+    Ok(conn.prepare_cached(sql)?.exists([view])?)
 }
 
 /// Notes that a deleted node is back. A copy is from now on a note like any other, and so is its
@@ -175,7 +208,8 @@ impl Replica<'_> {
 
     fn note_copy(&self, copy: &str, now: Timestamp, unseen: bool) -> Result<()> {
         self.tx.execute(
-            "INSERT INTO sync_aside (node_id, at, unseen) VALUES (?1, ?2, ?3)",
+            "INSERT INTO sync_aside (node_id, at, unseen, waited, counted)
+             VALUES (?1, ?2, ?3, 0, ?2)",
             params![copy, now.0, unseen],
         )?;
         Ok(())

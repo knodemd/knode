@@ -57,3 +57,52 @@ fn a_note_erased_from_recently_deleted_is_told() {
     assert_eq!(trash(&phone).len(), 1);
 }
 
+/// The days are counted while Knode runs: neither a clock that jumps nor an old backup ends them.
+#[test]
+fn the_days_of_a_copy_are_counted_and_not_read_from_the_clock() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    erase(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    let knode = Provenance::system();
+    // The news came with the clock 40 days behind, or the package comes from a backup of then.
+    raw(&phone.space)
+        .execute(
+            "UPDATE sync_aside SET at = at - ?1, counted = counted - ?1",
+            [40 * DAY],
+        )
+        .unwrap();
+    let now = Timestamp::now().0;
+    for at in [now, now + 4000 * DAY, now] {
+        phone.space.free_expired(Timestamp(at), &knode).unwrap();
+        assert_eq!(trash(&phone).len(), 1);
+    }
+    for day in 1..=30 {
+        let at = Timestamp(now + day * DAY);
+        phone.space.free_expired(at, &knode).unwrap();
+    }
+    assert_eq!(trash(&phone).len(), 0);
+}
+
+/// Something on the canvas of a copy is erased here too: the canvas stays on this device.
+#[test]
+fn the_canvas_of_a_copy_never_travels() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    let board = NewNode::note("Board", "x");
+    let view = phone.space.create_canvas(board, &ada()).unwrap();
+    let at = [PositionSpec::at(plan, 1.0, 2.0)];
+    phone.space.set_positions(&view.id, &at, &ada()).unwrap();
+    settle(&mut mac, &mut phone);
+    erase(&mut mac, &view.node_id.unwrap());
+    settle(&mut mac, &mut phone);
+    erase(&mut phone, &plan);
+    settle(&mut mac, &mut phone);
+    assert_eq!(count(&mac.space, "SELECT count(*) FROM views"), 0);
+    // Restored, it is a new canvas for everyone.
+    let copy = phone.space.deleted_nodes(9).unwrap()[0].id;
+    restore(&mut phone, &copy);
+    settle(&mut mac, &mut phone);
+    let of = format!("SELECT count(*) FROM views WHERE node_id = '{copy}'");
+    assert_eq!((count(&mac.space, &of), count(&phone.space, &of)), (1, 1));
+}

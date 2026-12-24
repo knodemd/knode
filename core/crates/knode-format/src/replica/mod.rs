@@ -15,7 +15,7 @@
 //! and the order of updates belong to the `knode-sync` crate; merging text does too, through
 //! [`Bodies`].
 
-pub(crate) use erased::{copies_over, forget_erased, is_copy, note_purge, restored};
+pub(crate) use erased::{copies_over, erase_copy, forget_erased, is_copy, note_purge, restored};
 
 mod capture;
 mod erased;

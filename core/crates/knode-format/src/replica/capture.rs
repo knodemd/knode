@@ -10,6 +10,7 @@ use std::time::Instant;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 
+use super::erased::is_of_copy;
 use super::state::{
     LINK_SEPARATOR, PURGE, Shown, file_of, has_life, in_state, in_tables, ulid_of, valid,
 };
@@ -325,6 +326,9 @@ impl Replica<'_> {
         bodies: &mut dyn Bodies,
     ) -> Result<()> {
         if matches!(entity, Entity::Node | Entity::Link) && self.is_purged(id)? {
+            return Ok(());
+        }
+        if entity == Entity::View && is_of_copy(&self.tx, id)? {
             return Ok(());
         }
         let name = self.name.clone();
