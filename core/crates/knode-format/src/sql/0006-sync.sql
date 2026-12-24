@@ -67,6 +67,18 @@ CREATE TABLE sync_left (
     PRIMARY KEY (node_id, clock, device)
 ) STRICT;
 
+-- The documents as they were before they got other names for what a server lost: if it has it all
+-- after all, from a newer backup, those names go away. `ends` is how far each peer went in the
+-- document with the new names.
+CREATE TABLE sync_unnamed (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  TEXT NOT NULL,
+    ends    BLOB NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
 -- The deleted notes that are the copy this device had of one erased for good on another. They are
 -- of this device only, whether it syncs or not. `at` is when the news came, and `unseen` whether
 -- the person wrote in it and has still to be told.

@@ -442,6 +442,45 @@ impl Replica<'_> {
         Ok(())
     }
 
+    /// The document as it was before it got other names, and how far each peer went in the one with
+    /// them: see [`keep_unnamed`](Self::keep_unnamed).
+    pub fn unnamed(
+        &self,
+        node: &str,
+        clock: u64,
+        device: &str,
+    ) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+        let sql = "SELECT doc, ends FROM sync_unnamed
+                   WHERE node_id = ?1 AND clock = ?2 AND device = ?3";
+        let mut stmt = self.tx.prepare_cached(sql)?;
+        let row = stmt.query_row(params![node, clock as i64, device], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        });
+        Ok(row.optional()?)
+    }
+
+    /// Keeps a document as it was before it got other names, or forgets it.
+    pub fn keep_unnamed(
+        &mut self,
+        node: &str,
+        clock: u64,
+        device: &str,
+        kept: Option<(&[u8], &[u8])>,
+    ) -> Result<()> {
+        self.tx.execute(
+            "DELETE FROM sync_unnamed WHERE node_id = ?1 AND clock = ?2 AND device = ?3",
+            params![node, clock as i64, device],
+        )?;
+        if let Some((doc, ends)) = kept {
+            self.tx.execute(
+                "INSERT INTO sync_unnamed (node_id, clock, device, ends, doc)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![node, clock as i64, device, ends, doc],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Writes the text of a node again as its documents say.
     pub fn show_again(&mut self, node: &str, bodies: &mut dyn Bodies) -> Result<()> {
         let node = (Entity::Node, node.to_owned());

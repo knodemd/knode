@@ -409,6 +409,22 @@ name has all the losses. So whoever comes back, in any order and however late, t
 too, for themselves. A round that ends in the middle merges nothing until one has done this. A device that starts sync
 again in a space it has texts of does it too: the server may have been put back while it was off.
 
+Each device keeps the text as it was before it got those names. If the server is put back again and has all of it as
+it was, from a newer backup, the names go away, unless something builds on them. A reader gives nothing back, so a
+line only they had stays on their device alone.
+
+The log comes back first, so the server may lack for a while the entry that ended what someone could write, and take
+updates they sent after it. `POST …/log` with `again` gives such an entry back although its `last` lacks them, and nobody
+applies them: they are **late**. An update that names a late one in its `after` is applied without its changes of texts,
+and what it names does not hold it back. Any device that applied a late update before it had the entry gives back what
+it has, as after a loss: what a late update wrote in a text, and what others wrote on it, is then under names of
+nobody. For this, an update that names a late one does not count as having its texts either. No device starts from a
+snapshot that covers a late update and whose author had not seen the entry.
+
+Keys come back from an owner or an admin, who looks at who lacks one after every `restored_at`. A device that stops
+syncing keeps the log and its sealed keys, and goes on from them when the log of the server is the start of
+that one: it may be the only one that has them.
+
 A server can say at any time that it was put back: a device believes it once an hour at most, and all it
 gets is the same content again. Sooner than that, a device neither merges nor sends anything of the space, and says that
 it is not up to date, until the hour is over. Whoever made a space brings it

@@ -195,8 +195,8 @@ fn two_services_share_a_space_through_a_folder() {
         two.titles().contains(&"After a restart".to_owned())
     });
 
-    // Nothing to read in the folder, and no secret in the home.
-    let words = ["Harvest", "Plums", "January", "Pears", "Ada", "Orchard"];
+    // Nothing to read in the folder, and no secret in the home. A shorter word may come up by chance.
+    let words = ["Harvest", "Plums", "January", "Pears", "Orchard"];
     let mut files = vec![dir.path().join("shared")];
     while let Some(path) = files.pop() {
         if path.is_dir() {

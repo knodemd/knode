@@ -672,6 +672,34 @@ impl HttpTransport {
         Ok(())
     }
 
+    fn add_to_log(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: &[SealedKey],
+        again: bool,
+    ) -> TransportResult<()> {
+        let path = format!("/v1/spaces/{space}/log");
+        let mut parts = entries.chunks(LOG_PAGE);
+        let mut n = after;
+        // The keys go with the last part, when everyone they are for is in.
+        let last = parts.next_back().unwrap_or_default();
+        for (part, keys) in parts.map(|p| (p, &[][..])).chain([(last, keys)]) {
+            let mut body = json!({
+                "expected_n": n,
+                "entries": part.iter().map(|e| BASE64.encode(e)).collect::<Vec<_>>(),
+                "wrapped_keys": sealed_keys(keys),
+            });
+            if again {
+                body["again"] = json!(true);
+            }
+            self.ask(Method::POST, &path, body)?;
+            n += part.len() as u64;
+        }
+        Ok(())
+    }
+
     fn entries(&self, path: &str, after: u64) -> TransportResult<Vec<Vec<u8>>> {
         let mut out: Vec<Vec<u8>> = Vec::new();
         loop {
@@ -816,21 +844,17 @@ impl Transport for HttpTransport {
         entries: &[Vec<u8>],
         keys: &[SealedKey],
     ) -> TransportResult<()> {
-        let path = format!("/v1/spaces/{space}/log");
-        let mut parts = entries.chunks(LOG_PAGE);
-        let mut n = after;
-        // The keys go with the last part, when everyone they are for is in.
-        let last = parts.next_back().unwrap_or_default();
-        for (part, keys) in parts.map(|p| (p, &[][..])).chain([(last, keys)]) {
-            let body = json!({
-                "expected_n": n,
-                "entries": part.iter().map(|e| BASE64.encode(e)).collect::<Vec<_>>(),
-                "wrapped_keys": sealed_keys(keys),
-            });
-            self.ask(Method::POST, &path, body)?;
-            n += part.len() as u64;
-        }
-        Ok(())
+        self.add_to_log(space, after, entries, keys, false)
+    }
+
+    fn give_log_back(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: &[SealedKey],
+    ) -> TransportResult<()> {
+        self.add_to_log(space, after, entries, keys, true)
     }
 
     fn state(&self, space: &str, device: &str) -> TransportResult<Option<SpaceState>> {

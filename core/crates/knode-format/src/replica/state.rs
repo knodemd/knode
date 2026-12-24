@@ -638,6 +638,7 @@ pub(super) fn forget_state(conn: &Connection, id: &str) -> Result<()> {
         "DELETE FROM sync_members WHERE entity IN ('node', 'link') AND id = ?1",
         "DELETE FROM sync_docs WHERE node_id = ?1",
         "DELETE FROM sync_left WHERE node_id = ?1",
+        "DELETE FROM sync_unnamed WHERE node_id = ?1",
         "DELETE FROM sync_held WHERE node_id = ?1",
     ] {
         conn.prepare_cached(sql)?.execute([id])?;

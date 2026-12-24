@@ -95,6 +95,11 @@ const GIVE_BACK: &str = "give_back";
 const GIVE_ALL: &str = "all";
 /// The same for someone who can only read: their texts are right already, and nothing was sent.
 const GIVE_NONE: &str = "none";
+/// What [`Space::disable_sync`] keeps of [`LOG`] and [`KEYS`].
+const LOG_WAS: &str = "log_was";
+const KEYS_WAS: &str = "keys_was";
+/// See [`Never`].
+const NEVER: &str = "never";
 /// How many people were in the space the last time an admin made a snapshot for the new ones.
 const SNAPSHOT_FOR: &str = "snapshot_for";
 /// How long a change of a text is kept while what it builds on does not come, in seconds.
@@ -345,6 +350,12 @@ impl Trust {
         keys
     }
 
+    /// Whether an update that counted when the log had `n` entries does not any more.
+    fn is_late(&self, name: &str, seq: u64, n: u64) -> bool {
+        let (account, device) = name.split_once('.').unwrap_or_default();
+        !self.log.counts(account, device, seq, n)
+    }
+
     /// Whether the key new content is encrypted with is here.
     fn has_key(&self) -> bool {
         self.keys.get(self.log.epoch()).is_some()
@@ -368,13 +379,21 @@ struct Refused {
     reason: String,
     /// Its author had seen entries of the log that are not here.
     ahead: bool,
+    /// Its author could not write any more, by a log that was not on the server then.
+    late: bool,
 }
+
+/// The updates a server took from someone after the entry that ended what they could write, which it
+/// had lost for a while: the first one of each device. Nobody applies them. What others wrote on top,
+/// in an update that names one, they write again under other names.
+type Never = BTreeMap<String, u64>;
 
 impl<T: Into<String>> From<T> for Refused {
     fn from(reason: T) -> Self {
         Refused {
             reason: reason.into(),
             ahead: false,
+            late: false,
         }
     }
 }
@@ -548,7 +567,14 @@ impl Engine {
                 find()?.ok_or(TransportError::NotFound)?
             }
         };
-        let trust = self.first_trust(&remote, transport)?;
+        let mut trust = self.first_trust(&remote, transport)?;
+        let mut kept = Vec::new();
+        if transport.teams().is_some() {
+            if let Some(log) = self.known_before(space, &trust.log)? {
+                trust.log = log;
+            }
+            kept = self.keep_known_keys(space, &mut trust)?;
+        }
         let device = ulid::Ulid::generate().to_string();
         let mark = ulid::Ulid::generate().to_string();
         self.copies
@@ -568,11 +594,51 @@ impl Engine {
             space.meet_others(true)?;
         }
         keep_log(space, &trust.log)?;
+        space.set_sync_value(KEYS, Some(&json!(kept).to_string()))?;
         keep_keys(space, &trust.keys, &remote)?;
+        space.set_sync_value(LOG_WAS, None)?;
+        space.set_sync_value(KEYS_WAS, None)?;
         space.set_sync_value(ENDED, Some(&self.ended(&trust.log)))?;
         space.set_may_purge(self.role(&trust.log)? >= Role::Admin)?;
         space.set_starts_sync_again(false)?;
         Ok(())
+    }
+
+    /// The log as it was when the space stopped syncing here, when it goes on from the one of the
+    /// server: that one came back from a backup and nobody gave it the rest yet. Without it, this
+    /// device would not know who wrote some of the texts it has.
+    fn known_before(&self, space: &Space, there: &Log) -> Result<Option<Log>> {
+        let read = |text: String| serde_json::from_str::<Vec<String>>(&text).ok();
+        let Some(kept) = space.sync_value(LOG_WAS)?.and_then(read) else {
+            return Ok(None);
+        };
+        let entries: Vec<_> = kept
+            .iter()
+            .map(|e| BASE64.decode(e).unwrap_or_default())
+            .collect();
+        if entries.len() <= there.entries().len() || !entries.starts_with(there.entries()) {
+            return Ok(None);
+        }
+        let log = Log::read(&space.manifest().id, &entries).ok();
+        Ok(log.filter(|log| log.trusted_by(&self.person).is_ok() && self.role(log).is_ok()))
+    }
+
+    /// Adds the keys of when the space stopped syncing here that are good for its log: a server that
+    /// came back from a backup may have lost them, and this device may be the only one who can give
+    /// them to the others. Returns them sealed.
+    fn keep_known_keys(&self, space: &Space, trust: &mut Trust) -> Result<Vec<(u32, String)>> {
+        let read = |text: String| serde_json::from_str::<Vec<(u32, String)>>(&text).ok();
+        let kept = space.sync_value(KEYS_WAS)?.and_then(read);
+        let mut good = Vec::new();
+        for (epoch, sealed) in kept.unwrap_or_default() {
+            let bytes = BASE64.decode(&sealed).unwrap_or_default();
+            let opened = Trust::open_keys(&trust.log, &self.person, [(epoch, bytes.as_slice())]);
+            if let Some(key) = opened.get(epoch) {
+                trust.keys.insert(epoch, key.clone());
+                good.push((epoch, sealed));
+            }
+        }
+        Ok(good)
     }
 
     fn start_again(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<()> {
@@ -850,7 +916,7 @@ impl Engine {
                 keys.extend(sealed(trust, account, &member.box_key, epoch)?);
             }
         }
-        transport.append_log(id, have as u64, missing, &keys)?;
+        transport.give_log_back(id, have as u64, missing, &keys)?;
         Ok(())
     }
 
@@ -1264,6 +1330,8 @@ impl Engine {
         let mut cursor = space.sync_value(CURSOR)?.unwrap_or_default();
         let mut tried_snapshots = false;
         let mut there = There::default();
+        let known = never(space.sync_value(NEVER)?);
+        let mut late = known.clone();
         if gives {
             cursor.clear();
         }
@@ -1296,7 +1364,7 @@ impl Engine {
                 match verdict {
                     Ok(payload) => {
                         if gives {
-                            there.note(&trust, update, &payload);
+                            there.note(&trust, update, &payload, &late);
                         }
                         checked.push(Checked {
                             device: name_of(&update.account, &update.device),
@@ -1305,12 +1373,23 @@ impl Engine {
                             payload,
                         });
                     }
-                    Err(refused) => report.refused.push(Refusal {
-                        device: update.device.clone(),
-                        seq: update.seq,
-                        reason: refused.reason,
-                    }),
+                    Err(refused) => {
+                        if refused.late && transport.teams().is_some() {
+                            let device = name_of(&update.account, &update.device);
+                            let first = late.entry(device).or_insert(update.seq);
+                            *first = update.seq.min(*first);
+                        }
+                        report.refused.push(Refusal {
+                            device: update.device.clone(),
+                            seq: update.seq,
+                            reason: refused.reason,
+                        });
+                    }
                 }
+            }
+            if late != known {
+                // Before what may name them.
+                space.set_sync_value(NEVER, Some(&json!(late).to_string()))?;
             }
             self.receive(space, &trust, checked, &page.cursor, &page.forked)?;
             let erased = if page.more {
@@ -1596,6 +1675,17 @@ impl Engine {
             space.set_read_only(reads)?;
         }
         if known != now {
+            // While the server did not have the entry that ended it, this device may have taken what
+            // they went on writing. Nobody else will.
+            let then = trust.log.ended_at(known.0);
+            let late = |(name, seq): (String, u64)| trust.is_late(&name, seq, then);
+            let served = space.sync_value(THROUGH)?.is_some_and(|at| !at.is_empty());
+            if served
+                && space.sync_value(GIVE_BACK)?.as_deref() != Some(GIVE_ALL)
+                && space.sync_applied()?.into_iter().any(late)
+            {
+                space.set_sync_value(GIVE_BACK, Some("1"))?;
+            }
             // The last snapshot may be of someone who does not count now.
             if known.0 != now.0 && role >= Role::Admin {
                 space.set_sync_value(SNAPSHOT_DUE, Some("1"))?;
@@ -2085,7 +2175,7 @@ impl Engine {
             self.learn_purges(space, transport, trust, &snapshots)?;
         }
         for (believed, snapshot) in snapshots {
-            let Some((cursor, mut update)) = open_snapshot(&id, &snapshot, trust) else {
+            let Some((cursor, mut update, seen)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
                     seq: 0,
@@ -2109,6 +2199,13 @@ impl Engine {
                 .iter()
                 .filter_map(|(d, seq)| Some((devices.get(*d as usize)?.clone(), *seq)))
                 .collect();
+            if transport.teams().is_some()
+                && covers.iter().any(|(d, seq)| trust.is_late(d, *seq, seen))
+            {
+                // It has what nobody takes any more, from before a server got its log back. The
+                // others have that text under other names, and the updates bring it.
+                continue;
+            }
             let new = self.write(space, trust, |replica, with, bodies| {
                 with.queue_changes(replica, bodies)?;
                 let sent = replica.last_sent()?;
@@ -2200,7 +2297,7 @@ impl Engine {
         let mut found = Vec::new();
         let mut cursor = String::new();
         for (believed, snapshot) in snapshots {
-            let Some((at, update)) = open_snapshot(&id, snapshot, trust) else {
+            let Some((at, update, _)) = open_snapshot(&id, snapshot, trust) else {
                 continue;
             };
             let covers = update.covers.iter();
@@ -2501,6 +2598,21 @@ fn purges(kept: Option<String>) -> Purges {
 }
 
 /// See [`NOT_WHOLE`].
+fn never(kept: Option<String>) -> Never {
+    kept.and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Whether an update names one that nobody applies.
+fn builds_on_late(update: &Update, late: &Never) -> bool {
+    update.after.iter().any(|(device, seq)| {
+        let device = update.devices.get(*device as usize);
+        device
+            .and_then(|d| late.get(d))
+            .is_some_and(|first| seq >= first)
+    })
+}
+
 fn not_whole(space: &Space) -> Result<BTreeMap<String, i64>> {
     let value = space.sync_value(NOT_WHOLE)?;
     Ok(value
@@ -2629,13 +2741,17 @@ impl There {
         self.last.get(device).copied().unwrap_or(0)
     }
 
-    fn note(&mut self, trust: &Trust, update: &SealedUpdate, payload: &[u8]) {
+    fn note(&mut self, trust: &Trust, update: &SealedUpdate, payload: &[u8], late: &Never) {
         let last = self.last.entry(name_of(&update.account, &update.device));
         let last = last.or_default();
         *last = update.seq.max(*last);
         let Ok(content) = Update::decode(payload) else {
             return;
         };
+        if builds_on_late(&content, late) {
+            // Its texts are written again.
+            return;
+        }
         let others = others_than(trust, &update.account);
         for op in content.groups.iter().flat_map(|g| &g.ops) {
             if let Op::Body {
@@ -2672,6 +2788,7 @@ fn check(
     let unknown = Refused {
         reason: "it is from someone who is not in the space".into(),
         ahead: true,
+        late: false,
     };
     let sign_key = trust.log.sign_key(&update.account).ok_or(unknown)?;
     header
@@ -2680,6 +2797,7 @@ fn check(
     let key = trust.keys.get(update.epoch).ok_or(Refused {
         reason: "the key it is locked with is not on this device".into(),
         ahead: true,
+        late: false,
     })?;
     let plain = key
         .open_update(&header, &update.ct)
@@ -2690,7 +2808,11 @@ fn check(
         .log
         .counts(&update.account, &update.device, update.seq, at.n)
     {
-        return Err("its author was taken out, or could only read, before it was sent".into());
+        return Err(Refused {
+            reason: "its author was taken out, or could only read, before it was sent".into(),
+            ahead: false,
+            late: true,
+        });
     }
     match trust.log.purges(&update.account, at.n) {
         true => Ok(payload.to_vec()),
@@ -2739,12 +2861,12 @@ fn only_purges(mut update: Update) -> Option<Update> {
     Some(update)
 }
 
-/// Checks a snapshot and decrypts it: its cursor and its content.
+/// Checks a snapshot and decrypts it: its cursor, its content and how long the log was for its author.
 fn open_snapshot(
     space: &str,
     snapshot: &SealedSnapshot,
     trust: &Trust,
-) -> Option<(String, Update)> {
+) -> Option<(String, Update, u64)> {
     let sign_key = trust.log.sign_key(&snapshot.account)?;
     let epoch = u32::from_be_bytes(snapshot.bytes.get(64..68)?.try_into().ok()?);
     let opened = trust.keys.open_snapshot(space, sign_key, &snapshot.bytes);
@@ -2767,7 +2889,7 @@ fn open_snapshot(
     if update.newest() > snapshot_clock(admin) {
         return None;
     }
-    Some((cursor, update))
+    Some((cursor, update, at.n))
 }
 
 /// The highest clock a snapshot may have. Nothing in it says what its author had seen, so past
@@ -2795,6 +2917,7 @@ fn may_write(
                          here: they may be kept back"
                     .into(),
                 ahead: true,
+                late: false,
             });
         }
     }
@@ -2909,8 +3032,22 @@ impl Work<'_> {
             let name = (node.clone(), *clock, device.clone());
             let known = there.texts.get(&name).cloned().unwrap_or_default();
             let name = format!("{node}\0{clock}\0{device}");
+            // After an earlier restore this device may have given it other names. When the server has
+            // all of it as it was, from a newer backup, those go away.
+            let kept = replica.unnamed(node, *clock, device)?;
+            let before = kept.and_then(|(doc, ends)| bodies.as_it_was(&doc, &ends, data));
+            let whole = before.filter(|doc| bodies.renamed(&name, doc, &known, &owned).is_none());
+            if let Some(doc) = whole {
+                replica.keep_unnamed(node, *clock, device, None)?;
+                replica.replace_doc(node, *clock, device, Some(&doc))?;
+                nodes.insert(node.clone());
+                continue;
+            }
             // One that cannot be written again stays as it is, and stops no other.
             if let Some(doc) = bodies.renamed(&name, data, &known, &owned) {
+                let ends = LoroBodies::ends(&doc);
+                let keep = ends.as_ref().map(|ends| (data.as_slice(), ends.as_slice()));
+                replica.keep_unnamed(node, *clock, device, keep)?;
                 replica.replace_doc(node, *clock, device, Some(&doc))?;
                 nodes.insert(node.clone());
             }
@@ -3249,6 +3386,7 @@ fn drain(
 ) -> Result<Turn> {
     // Whether one with purges may be next.
     let mut last = false;
+    let late = never(replica.value(NEVER)?);
     loop {
         let mut moved = false;
         for waiting in replica.waiting()? {
@@ -3258,9 +3396,15 @@ fn drain(
             }
             if waiting.seq > replica.proven_of(&waiting.device)? {
                 // One this version cannot read waits for the next version of Knode.
-                let Ok(update) = Update::decode(&waiting.payload) else {
+                let Ok(mut update) = Update::decode(&waiting.payload) else {
                     continue;
                 };
+                if builds_on_late(&update, &late) {
+                    // Whoever wrote it writes its texts again, on what everybody has.
+                    for group in &mut update.groups {
+                        group.ops.retain(|op| !matches!(op, Op::Body { .. }));
+                    }
+                }
                 let mut ready = true;
                 for (device, seq) in &update.after {
                     let Some(device) = update.devices.get(*device as usize) else {
@@ -3274,7 +3418,8 @@ fn drain(
                             return Ok(Turn::Stranger);
                         }
                     }
-                    ready &= replica.applied_of(device)? >= *seq;
+                    let most = late.get(device).map_or(*seq, |first| (*seq).min(first - 1));
+                    ready &= replica.applied_of(device)? >= most;
                 }
                 if !last && has_purges(&update) {
                     continue;

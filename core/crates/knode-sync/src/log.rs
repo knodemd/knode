@@ -790,6 +790,13 @@ impl Log {
         end.is_none_or(|(_, _, last)| last.get(device).is_some_and(|last| seq <= *last))
     }
 
+    /// Where the log was when it had ended what someone could write that many times.
+    pub fn ended_at(&self, count: u64) -> u64 {
+        let last = (count as usize).checked_sub(1);
+        last.and_then(|at| self.ended.get(at))
+            .map_or(0, |(at, ..)| *at)
+    }
+
     /// The last entry that ended what someone could write, or 0.
     pub fn ended(&self, account: &str) -> u64 {
         let mut ends = self.ended.iter().rev();

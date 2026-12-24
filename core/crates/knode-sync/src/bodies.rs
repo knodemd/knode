@@ -193,6 +193,27 @@ impl LoroBodies {
         }
     }
 
+    /// How far each peer goes in a document, to give back to [`as_it_was`](Self::as_it_was).
+    pub(crate) fn ends(doc: &[u8]) -> Option<Vec<u8>> {
+        Some(gate::guarded(|| ends_of(doc)).ok()?.encode())
+    }
+
+    /// `before` with what came since the document that took its place went as far as `ends`, or
+    /// nothing when some of that builds on the names only the other one has.
+    pub(crate) fn as_it_was(&self, before: &[u8], ends: &[u8], now: &[u8]) -> Option<Vec<u8>> {
+        let made = || {
+            let ends = VersionVector::decode(ends).map_err(invalid)?;
+            let new = self.load(Some(now))?;
+            let since = new.export(ExportMode::updates(&ends)).map_err(invalid)?;
+            let doc = self.load(Some(before))?;
+            if doc.import(&since).map_err(invalid)?.pending.is_some() {
+                return Ok(None);
+            }
+            doc.export(ExportMode::Snapshot).map(Some).map_err(invalid)
+        };
+        guarded(made).ok().flatten()
+    }
+
     /// The document with what a server lost under other peers, when it has some: `known` is how far
     /// each peer goes in what the server has, and only the peers of the people of `owned` change.
     ///

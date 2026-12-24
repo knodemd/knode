@@ -343,6 +343,17 @@ pub trait Transport: Send + Sync {
         keys: &[SealedKey],
     ) -> TransportResult<()>;
 
+    /// The same with entries it had and lost: what they say of others is from when it had more.
+    fn give_log_back(
+        &self,
+        space: &str,
+        after: u64,
+        entries: &[Vec<u8>],
+        keys: &[SealedKey],
+    ) -> TransportResult<()> {
+        self.append_log(space, after, entries, keys)
+    }
+
     /// What it says about a space to one of the person's devices, or `None` when it keeps no
     /// track of that.
     fn state(&self, _space: &str, _device: &str) -> TransportResult<Option<SpaceState>> {

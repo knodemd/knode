@@ -319,15 +319,17 @@ impl Engine {
         let id = space.manifest().id.clone();
         let manages = self.role(&trust.log)? >= Role::Admin;
         let now = now_seconds();
-        let last: (u64, i64) = space
+        let restored = state.and_then(|s| s.restored_at);
+        let last: (u64, i64, Option<i64>) = space
             .sync_value(TENDED)?
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
-        let settled = state
-            .and_then(|s| s.restored_at)
-            .is_none_or(|at| now - at > RESTORE_SETTLES);
+        let settled = restored.is_none_or(|at| now - at > RESTORE_SETTLES);
         let news = trust.log.waiting().next().is_some() || (trust.log.needs_epoch() && settled);
-        let fresh = last.0 == trust.log.head().n && (now - last.1).abs() < TEND_AGAIN;
+        // A server that came back from a backup may lack keys, also when someone who may not give
+        // them gave it the end of the log again.
+        let same = last.0 == trust.log.head().n && last.2 == restored;
+        let fresh = same && (now - last.1).abs() < TEND_AGAIN;
         if fresh && !(manages && news) {
             return Ok(None);
         }
@@ -345,7 +347,7 @@ impl Engine {
             self.give_missing_keys(&id, changed.as_ref().unwrap_or(trust), &there, transport)?;
         }
         let head = changed.as_ref().unwrap_or(trust).log.head().n;
-        space.set_sync_value(TENDED, Some(&json!([head, now]).to_string()))?;
+        space.set_sync_value(TENDED, Some(&json!([head, now, restored]).to_string()))?;
         Ok(changed)
     }
 

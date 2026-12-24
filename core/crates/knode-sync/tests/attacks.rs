@@ -2623,9 +2623,10 @@ fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
             if random(4) == 0 && now.len() > 1 {
                 gone.push(now.remove(random(now.len())));
             } else {
-                // Letters of its own, so no change keeps some of another line.
-                let line: String = (0..3)
-                    .map(|n| char::from_u32(0x4E00 + step as u32 * 3 + n).unwrap())
+                // Letters of its own, so no change keeps some of another line, and enough of them to
+                // keep it when what is around changes.
+                let line: String = (0..12)
+                    .map(|n| char::from_u32(0x4E00 + step as u32 * 12 + n).unwrap())
                     .collect();
                 let at = if random(2) == 0 {
                     now.len()
@@ -2662,6 +2663,195 @@ fn a_team_and_restores_at_random_lose_and_repeat_nothing() {
                 assert_eq!(device.body(note).as_ref(), Some(&text), "seed {seed}");
                 assert_eq!(device.sync().waiting, 0, "seed {seed}");
             }
+        }
+    }
+}
+
+/// Another person comes into the space, with one device.
+fn let_in(
+    garden: &Garden,
+    mac: &mut Device,
+    who: &Somebody,
+    title: &str,
+    name: &'static str,
+    role: Role,
+) -> Option<Device> {
+    let (dir, url) = (garden.dir.path(), garden.proxy.url());
+    let mut device = who.device(dir, &url, title, name);
+    let _ = device.carrier.register(title, None);
+    let link = mac.team(|e, s, t| e.invite(s, t, role, None)).ok()?;
+    let link = InviteLink::parse(&link.link).unwrap();
+    device.engine.accept_invite(&link, &device.carrier).ok()?;
+    let _ = mac.try_sync();
+    let _ = mac.try_sync();
+    let remote = device.carrier.spaces().ok()?;
+    let remote = remote.iter().find(|s| s.id == garden.id)?;
+    let name = device.engine.look(remote, &device.carrier).ok()?.name;
+    let mut space = Space::create_with_id(
+        dir.join(format!("{}.knode", device.name)),
+        &name,
+        &garden.id,
+    )
+    .unwrap();
+    device.engine.set_up(&mut space, &device.carrier).ok()?;
+    device.space = Some(space);
+    Some(device)
+}
+
+/// The laptop starts sync again when the server does not know yet that Vera, who wrote the line, is in
+/// the space.
+#[test]
+fn sync_started_again_before_the_log_is_back_repeats_nothing() {
+    for mac_first in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+        // She has her account already.
+        let who = Somebody::new();
+        let mut vera = who.device(garden.dir.path(), &garden.proxy.url(), "Vera", "vera");
+        register("Vera", &vera);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        let link = mac.new_invite(Role::Editor, None);
+        vera.accept(&link);
+        mac.sync();
+        mac.sync();
+        vera.bring(garden.dir.path(), &garden.id);
+        settle(&mut [&mut vera, &mut mac, &mut phone, &mut laptop, &mut pad]);
+        edit(&mut vera, &note, "Start\nTUESDAY\n");
+        settle(&mut [&mut vera, &mut mac, &mut phone, &mut laptop, &mut pad]);
+        garden.server.restore(Some(&backup));
+        if mac_first {
+            let _ = mac.try_sync();
+        }
+        laptop.stop_and_start();
+        let mut all = [&mut laptop, &mut mac, &mut phone, &mut pad, &mut vera];
+        assert_eq!(ends_the_same(&mut all, &note), "Start\nTUESDAY\n");
+    }
+}
+
+/// Someone was taken out after the backup, with a new key. Vera, who may not give keys, is the first
+/// who gives the server its log back, and the Mac starts sync again before it does.
+#[test]
+fn a_key_a_server_lost_reaches_everybody_again() {
+    for (editor_first, starts_again) in [(false, false), (true, false), (true, true)] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let (_, mut vera) = vera(&garden, &mut mac);
+        let olga = Somebody::new();
+        let _ = let_in(&garden, &mut mac, &olga, "Olga", "olga", Role::Editor).unwrap();
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        mac.team(|e, s, t| e.remove_person(s, t, &olga.account()))
+            .unwrap();
+        settle(&mut [&mut mac, &mut vera]);
+        garden.server.restore(Some(&backup));
+        if editor_first {
+            let _ = vera.try_sync();
+        }
+        if starts_again {
+            mac.stop_and_start();
+        }
+        let mut all = [&mut phone, &mut laptop, &mut pad, &mut vera, &mut mac];
+        assert_eq!(ends_the_same(&mut all, &note), "Start\n");
+    }
+}
+
+/// Rita is taken out, or made a reader, and the server forgets it. She goes on writing before the Mac
+/// is back, and Vera writes on top or not. Nobody is stopped, and everybody ends with the same.
+#[test]
+fn who_was_taken_out_and_writes_after_a_restore_stops_nobody() {
+    for case in 0..4 {
+        let (removed, vera_reads) = (case & 1 == 0, case & 2 == 0);
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let (_, mut vera) = vera(&garden, &mut mac);
+        let who = Somebody::new();
+        let mut rita = let_in(&garden, &mut mac, &who, "Rita", "rita", Role::Editor).unwrap();
+        settle(&mut [
+            &mut mac,
+            &mut phone,
+            &mut laptop,
+            &mut pad,
+            &mut vera,
+            &mut rita,
+        ]);
+        let backup = garden.dir.path().join("backup");
+        garden.server.backup(&backup);
+        mac.team(|e, s, t| match removed {
+            true => e.remove_person(s, t, &who.account()),
+            false => e.set_role(s, t, &who.account(), Role::Reader),
+        })
+        .unwrap();
+        mac.sync();
+        garden.server.restore(Some(&backup));
+        edit(&mut rita, &note, "Start\nRITA\n");
+        let _ = rita.try_sync();
+        if vera_reads {
+            let _ = vera.try_sync();
+            assert!(vera.body(&note).unwrap().contains("RITA"));
+        }
+        let more = vera.body(&note).unwrap() + "VERA\n";
+        edit(&mut vera, &note, &more);
+        let _ = vera.try_sync();
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+        an_hour_later(&mut all);
+        let text = ends_the_same(&mut all, &note);
+        assert_eq!(text.matches("VERA").count(), 1, "case {case}: {text}");
+        if vera_reads {
+            assert_eq!(text.matches("RITA").count(), 1, "case {case}: {text}");
+        }
+        assert_eq!(garden.log(&mac).head(), garden.log(&vera).head());
+    }
+}
+
+/// Only Rita, who can read, sees the server put back from an old backup, before it is put back from a
+/// newer one that has everything.
+#[test]
+fn a_reader_between_two_backups_reads_everything_once() {
+    for hour in [false, true] {
+        let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+            return;
+        };
+        let note = mac.write("Plan", "Start\n");
+        let who = Somebody::new();
+        let mut rita = let_in(&garden, &mut mac, &who, "Rita", "rita", Role::Reader).unwrap();
+        settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad, &mut rita]);
+        let (old, new) = (garden.dir.path().join("old"), garden.dir.path().join("new"));
+        garden.server.backup(&old);
+        edit(&mut laptop, &note, "Start\nTUESDAY\n");
+        settle(&mut [&mut laptop, &mut mac, &mut phone, &mut pad, &mut rita]);
+        garden.server.backup(&new);
+        garden.server.restore(Some(&old));
+        rita.sync();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        garden.server.restore(Some(&new));
+        let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut rita];
+        if hour {
+            an_hour_later(&mut all);
+        }
+        for _ in 0..3 {
+            for device in &mut all {
+                let _ = device.try_sync();
+            }
+        }
+        an_hour_later(&mut all);
+        for _ in 0..3 {
+            for device in &mut all {
+                let _ = device.try_sync();
+            }
+        }
+        for device in &mut all {
+            let text = device.body(&note);
+            assert_eq!(text.as_deref(), Some("Start\nTUESDAY\n"), "{}", device.name);
+            assert_eq!(device.sync().waiting, 0, "{}", device.name);
         }
     }
 }
