@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{State, params, to_value};
 use crate::protocol::{RpcError, codes, methods};
-use crate::sync::{Carrier, SyncRuntime};
+use crate::sync::{Carrier, SyncRuntime, SyncStatus};
 use crate::team::{NewSpaceLink, SpaceLinkContents};
 
 #[derive(Deserialize)]
@@ -148,6 +148,8 @@ struct ShareSpaceParams {
     #[serde(default)]
     everything: bool,
     #[serde(default)]
+    digest: Option<String>,
+    #[serde(default)]
     expires_in: Option<i64>,
     #[serde(default)]
     carrier: Option<String>,
@@ -233,8 +235,11 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             to_value(sync.delete_account(&p.carrier, p.anyway)?)
         }
         methods::SYNC_STOP => {
-            sync.stop()?;
-            to_value(sync.status())
+            let links_left = sync.stop()?;
+            to_value(SyncStatus {
+                links_left,
+                ..sync.status()
+            })
         }
         methods::SYNC_DEVICES => {
             let p: CarrierParams = params(method, raw)?;
@@ -323,9 +328,21 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 let space = knode_format::Space::open(&p.space)?;
                 return to_value(SpaceLinkContents::from(link_contents(&space, &scope)?));
             }
-            let (made, contents) =
-                sync.share_space(&p.space, &scope, p.expires_in, p.carrier.as_deref())?;
+            let agreed = p.digest.ok_or_else(|| {
+                RpcError::invalid_params("give the digest of share.preview, which the person saw")
+            })?;
+            let (made, contents) = sync.share_space(
+                &p.space,
+                &scope,
+                &agreed,
+                p.expires_in,
+                p.carrier.as_deref(),
+            )?;
             to_value(NewSpaceLink { made, contents })
+        }
+        methods::SHARE_SHOWING => {
+            let p: ShareParams = params(method, raw)?;
+            to_value(sync.links_showing(&p.id))
         }
         methods::SHARE_LIST => {
             let p: CarrierParams = params(method, raw)?;

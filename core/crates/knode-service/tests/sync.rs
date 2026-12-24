@@ -364,6 +364,7 @@ fn agents_cannot_touch_sync() {
         "team.pass_ownership",
         "team.authors",
         "share.create",
+        "share.showing",
         "share.list",
         "share.revoke",
     ] {

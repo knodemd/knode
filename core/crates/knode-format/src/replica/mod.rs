@@ -16,6 +16,7 @@
 //! [`Bodies`].
 
 pub(crate) use erased::{copies_over, forget_erased, is_copy, note_purge, restored};
+pub(crate) use state::is_purged;
 
 mod capture;
 mod erased;

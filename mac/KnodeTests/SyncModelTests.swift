@@ -243,7 +243,7 @@ struct SyncModelTests {
         "sync_bad_address", "sync_disk_full", "sync_limit_reached", "sync_gone", "sync_space_deleted", "sync_no_carrier", "sync_which_carrier", "sync_carrier_exists",
         "sync_other_phrase", "sync_other_carrier", "sync_not_let_in", "sync_log", "sync_update_needed", "sync_key", "team_no_teams", "team_bad_link", "team_wrong_space",
         "team_already_member", "team_not_member", "team_not_waiting", "team_not_allowed", "team_owners_only", "team_bad_role", "team_last_owner",
-        "team_already_owner", "team_too_large", "team_wrong_name", "team_owns_shared", "read_only_space",
+        "team_already_owner", "team_too_large", "team_note_too_long", "team_contents_changed", "team_nothing_to_share", "team_wrong_name", "team_owns_shared", "read_only_space",
     ]
 
     @Test(arguments: kinds) func everyErrorIsSaidInPlainWords(_ kind: String) throws {
@@ -342,15 +342,63 @@ struct SyncModelTests {
         #expect(bench.client.calls.contains("share n1 604800 c1"))
         await bench.sync.stopSharing(bench.sync.sharedNotes[0])
         #expect(bench.sync.sharedNotes.isEmpty)
-        let whole = await bench.sync.share(bench.space("Work"), project: nil, everything: false, days: nil, through: "c1")
-        #expect(whole != nil && bench.client.calls.contains("share_space all false always c1"))
+        let shows = await bench.sync.previewLink(to: bench.space("Work"), project: nil, everything: false)!
+        let whole = await bench.sync.share(bench.space("Work"), project: nil, everything: false, contents: shows, days: nil, through: "c1")
+        #expect(whole != nil && bench.client.calls.contains("share_space all false d12 always c1"))
         #expect(bench.sync.links(of: bench.space("Work")).map(\.shows) == ["space"])
         #expect(bench.sync.links(of: bench.space("Home")).isEmpty)
+        let left = await bench.sync.links(showing: "n1", in: bench.space("Work"))
+        #expect(await bench.sync.stopSharing(left) && bench.sync.sharedNotes.isEmpty)
         await bench.sync.signOut(bench.client.machines[1], of: "c1")
         #expect(bench.sync.devices["c1"]?.map(\.name) == ["Mac"])
         await bench.sync.rename(to: "Ada L", in: "c1")
         #expect(bench.sync.names["c1"] == "Ada L")
         await bench.clean()
+    }
+
+    @Test func aServerThatGoesSaysWhichLinksGoOn() async {
+        let bench = SyncBench()
+        bench.onServer()
+        bench.client.shared = [SharedNote(id: "s1", carrier: "c1", shows: "note", title: "Plan", createdAt: 1),
+                               SharedNote(id: "s2", carrier: "c1", createdAt: 1)]
+        await bench.sync.refresh()
+        let server = bench.sync.servers[0]
+        // One that cannot be ended keeps the server, and says why.
+        bench.client.failures["stop_sharing"] = FakeSync.failure("sync_unreachable")
+        #expect(await !bench.sync.removeCarrier(server, endingLinks: true))
+        #expect(bench.sync.errorMessage != nil && bench.sync.isSetUp && bench.sync.linksLeft == 0)
+        #expect(!bench.client.calls.contains("remove_carrier c1"))
+        // The one of another device is not for this Mac to end.
+        bench.client.failures = [:]
+        bench.client.current.carriers[0].links = 1
+        await bench.sync.refresh()
+        #expect(bench.sync.linksWorking == 1)
+        #expect(await bench.sync.stopEverything(endingLinks: true))
+        #expect(bench.client.calls.contains("stop_sharing s1") && !bench.client.calls.contains("stop_sharing s2"))
+        #expect(bench.sync.linksLeft == 1)
+        await bench.clean()
+    }
+
+    @Test func aLinkOfAServerThatIsAwayIsStillListed() throws {
+        let json = #"{"id":"s1","carrier":"c1","title":"Plan","over":"ending","created_at":1,"unchecked":"it cannot be reached"}"#
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let link = try decoder.decode(SharedNote.self, from: Data(json.utf8))
+        #expect(link.unchecked != nil && link.over == "ending")
+        #expect(LinksThatStay.warning(3).contains("3 "))
+    }
+
+    @Test func aLinkSaysWhatItShows() {
+        var contents = SpaceLinkContents(name: "Work", notes: 12, documents: 0, documentTitles: [], others: 0, leftOut: 3, tooLarge: false, digest: "d")
+        let written = ShareSpaceSheet.says(contents)
+        #expect(written.contains("12 ") && written.contains("3 ") && !written.contains("“"))
+        contents.notes = 20
+        contents.documents = 7
+        contents.documentTitles = ["Bank statement"]
+        contents.others = 1
+        contents.leftOut = 0
+        let all = ShareSpaceSheet.says(contents)
+        #expect(all.contains("12 ") && all.contains("7 ") && all.contains("“Bank statement”") && all.contains("6 "))
     }
 
     @Test func oneServerThatDoesNotAnswerHidesNoOther() async {

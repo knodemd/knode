@@ -136,14 +136,48 @@ fn a_space_with_other_people_from_the_terminal() {
     assert!(ada.ok(&["share", "list"]).contains("No link"));
     let not = ada.fails(&["share", "space", "--project", "Plums", "--yes"]);
     assert!(not.contains("not a project"), "{not}");
+    // A saved page is a document that came from elsewhere.
+    let page = ada.path("page.html");
+    let body = "The balance of the account is private. ".repeat(20);
+    let html = format!(
+        "<html><head><title>Bank statement</title></head><body><article><h1>Bank statement</h1><p>{body}</p></article></body></html>"
+    );
+    std::fs::write(&page, html).unwrap();
+    ada.ok(&["import", page.to_str().unwrap(), "--from", "web"]);
     let out = ada.ok(&["share", "space", "--yes"]);
     assert!(
         out.contains("The link shows") && out.contains("/s/"),
         "{out}"
     );
+    assert!(out.contains("1 more stay out: imported documents"), "{out}");
+    assert!(!out.contains("Bank statement"), "{out}");
+    assert!(out.contains("also with the role of reader"), "{out}");
     let list = ada.ok(&["--space", "garden", "share", "list"]);
     let id = id_of(&list, "all its notes");
+    let all = ada.ok(&["share", "space", "--everything", "--yes"]);
+    assert!(
+        all.contains("1 imported document (\"Bank statement\")"),
+        "{all}"
+    );
+    // Deleting a note says which links go on showing it.
+    let deleted = ada.ok(&["delete", "Pears", "--yes"]);
+    assert!(deleted.contains("2 links still show it"), "{deleted}");
+    assert!(
+        deleted.contains(&format!("knode share stop {id}")),
+        "{deleted}"
+    );
+    let list = ada.ok(&["share", "list"]);
+    assert!(list.contains("not here any more"), "{list}");
     ada.ok(&["share", "stop", &id]);
+    let long = ada.path("Diary.md");
+    std::fs::write(&long, "word ".repeat(200_001)).unwrap();
+    ada.ok(&["import", long.to_str().unwrap()]);
+    let refused = ada.fails(&["share", "space", "--yes"]);
+    assert!(
+        refused.contains("\"Diary\" is too long for a link"),
+        "{refused}"
+    );
+    ada.ok(&["delete", "Diary", "--yes"]);
     let storage = ada.ok(&["spaces", "storage", "garden"]);
     assert!(storage.contains("sets you no limit"), "{storage}");
 
@@ -224,4 +258,49 @@ fn two_carriers_and_ways_out_from_the_terminal() {
     );
     ada.ok(&["sync", "remove-carrier", folder]);
     assert!(!ada.ok(&["sync", "status"]).contains(folder));
+}
+
+/// Links are listed with the server away, and turning sync off never hides that they go on.
+#[test]
+fn links_when_the_server_is_away_and_when_sync_ends() {
+    let Some(program) = program() else { return };
+    let ada = Sandbox::new();
+    let mut server = Server::start(&program, &ada.path("server"));
+    ada.ok(&["init", "garden"]);
+    let note = ada.path("Plums.md");
+    std::fs::write(&note, "Ripe in July").unwrap();
+    ada.ok(&["import", note.to_str().unwrap()]);
+    let setup = ["sync", "setup", "--server", &server.url(), "--name", "Ada"];
+    ada.ok(&setup);
+    ada.ok(&["share", "note", "Plums"]);
+    ada.ok(&["share", "note", "Plums"]);
+
+    server.kill();
+    let list = ada.ok(&["share", "list"]);
+    assert!(
+        list.contains("could not be asked") && list.matches("Plums").count() == 2,
+        "{list}"
+    );
+    let kept = ada.fails(&["sync", "stop", "--end-links"]);
+    assert!(kept.contains("sync goes on as it was"), "{kept}");
+    assert!(ada.ok(&["sync", "status"]).contains(&server.url()));
+
+    server.run();
+    let out = ada.ok(&["sync", "stop", "--end-links"]);
+    assert!(
+        out.contains("2 read-only links made on this device"),
+        "{out}"
+    );
+    assert!(out.contains("Nobody can open them any more"), "{out}");
+    assert!(
+        !out.contains("cannot be ended from here any more. Joining"),
+        "{out}"
+    );
+
+    let setup = [&setup[..5], &["Ada again"]].concat();
+    ada.ok(&setup);
+    ada.ok(&["share", "note", "Plums"]);
+    let out = ada.ok(&["sync", "remove-carrier", &server.url()]);
+    assert!(out.contains("--end-links ends them first"), "{out}");
+    assert!(out.contains("1 read-only link goes on working"), "{out}");
 }

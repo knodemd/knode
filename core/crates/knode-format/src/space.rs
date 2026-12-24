@@ -12,7 +12,7 @@ use crate::merge::merge;
 use crate::nearest::Nearest;
 use crate::types::{ActorKind, ChangeOp};
 use crate::{
-    BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION,
+    BLOBS_DIR, ChangeId, DATABASE_FILE, DeletedNode, EXTENSION, Error, FORMAT_VERSION, Gone,
     HistoryEntry, ImportedNode, Link, Manifest, NewNode, Node, NodeId, NodeSummary, NodeUpdate,
     Properties, Provenance, Result, SYNC_DIR, SearchHit, Timestamp, actions, kinds, link_kinds,
     property_keys, schema,
@@ -801,6 +801,30 @@ impl Space {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Which of these nodes are not in the space any more.
+    pub fn gone(&self, ids: &[NodeId]) -> Result<Gone> {
+        let mut here = self
+            .conn
+            .prepare_cached("SELECT 1 FROM nodes WHERE id = ?1")?;
+        let mut purge = self
+            .conn
+            .prepare_cached("SELECT 1 FROM changes WHERE subject = ?1 AND action = ?2")?;
+        let mut gone = Gone::default();
+        for id in ids {
+            let key = id.to_string();
+            if here.exists([&key])? {
+                continue;
+            }
+            let erased = purge.exists([key.as_str(), actions::NODE_PURGE])?
+                || crate::replica::is_purged(&self.conn, &key)?;
+            match erased {
+                true => gone.erased.push(*id),
+                false => gone.deleted.push(*id),
+            }
+        }
+        Ok(gone)
     }
 
     /// The nodes created by a person, an agent or Knode itself, as `actor` says, newest first.

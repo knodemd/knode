@@ -228,12 +228,25 @@ pub enum LinkShows {
 pub struct SpaceLinkContents {
     /// The name on its page: that of the space or of the project.
     pub name: String,
-    /// How many notes it shows.
+    /// How many things it shows, whatever they are.
     pub notes: usize,
-    /// How many conversations, messages, events, people, photos and recordings stay out.
+    /// How many of them are imported documents, web pages and books.
+    pub documents: usize,
+    /// The titles of the first of those documents.
+    pub document_titles: Vec<String>,
+    /// How many of them are conversations, messages, events, people, photos and recordings.
+    pub others: usize,
+    /// How many documents, conversations, messages, events, people, photos and recordings stay out.
     pub left_out: usize,
     /// Whether it is too much for a link.
     pub too_large: bool,
+    /// The title of the first note that is too long for a link, when there is one. No link is
+    /// made then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub too_long: Option<String>,
+    /// What stands for all it shows, with the text: `share.create_space` takes it, and makes no
+    /// link of anything else.
+    pub digest: String,
 }
 
 impl From<LinkContents> for SpaceLinkContents {
@@ -241,8 +254,13 @@ impl From<LinkContents> for SpaceLinkContents {
         SpaceLinkContents {
             name: found.name,
             notes: found.notes,
+            documents: found.documents,
+            document_titles: found.document_titles,
+            others: found.others,
             left_out: found.left_out,
             too_large: found.too_large,
+            too_long: found.too_long,
+            digest: found.digest,
         }
     }
 }
@@ -313,7 +331,17 @@ impl StorageCheck {
     }
 }
 
-/// A read-only link that works: an item of `share.list`.
+/// Why a link does not work any more, or soon will not: a note it shows was erased for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LinkOver {
+    /// The server has not answered yet, and the link still works.
+    Ending,
+    /// Nobody can open it.
+    Ended,
+}
+
+/// A read-only link: an item of `share.list` and `share.showing`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteLink {
     /// Its id.
@@ -335,14 +363,22 @@ pub struct NoteLink {
     /// The note or the project, when the link was made on this device.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub node: Option<NodeId>,
-    /// Whether that note or project is not in the space any more. Its link still shows it.
+    /// Whether something it shows is not in the space any more, or the space is not where it was.
+    /// The link still shows it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleted: bool,
+    /// Whether it ends because a note it shows was erased for good.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<LinkOver>,
     /// When it was made, in seconds since 1970.
     pub created_at: i64,
     /// When it ends by itself, in seconds since 1970.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<i64>,
+    /// Why the server could not be asked. Then this is what this device knows of the link, and
+    /// it may have ended by itself or from another device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unchecked: Option<String>,
 }
 
 /// A device that signed in to the server: an item of `sync.devices`.

@@ -21,6 +21,8 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         var hasAccount = false
         var hasFile = true
         var news = 0
+        /// Links that `stopSharing` does not find.
+        var missing: Set<String> = []
         /// A round that lasts until sync is paused.
         var isSlow = false
         var isPaused = false
@@ -114,21 +116,25 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     func setRole(space: KnodeSpace, account: String, role: String) throws { try did("setRole", "\(account) \(role)") }
     func shareNote(space: KnodeSpace, note: String, expiresIn: Int64?) throws -> NewNoteLink {
         try did("share")
-        return NewNoteLink(id: "l1", link: "https://notes.example.com/s/l1#key")
+        return NewNoteLink(id: "l1", link: "https://notes.example.com/s/l1#key", shown: [note])
     }
-    func previewSpaceLink(space: KnodeSpace, everything: Bool) throws -> SpaceLinkContents {
-        try did("preview", "\(everything)")
-        return SpaceLinkContents(name: "Garden", notes: 3, leftOut: everything ? 0 : 2, tooLarge: false)
+    func previewSpaceLink(space: KnodeSpace, project: String?, everything: Bool) throws -> SpaceLinkContents {
+        try did("preview", "\(project ?? "all") \(everything)")
+        return SpaceLinkContents(name: "Garden", notes: everything ? 5 : 3, documents: everything ? 1 : 0, documentTitles: everything ? ["Bank statement"] : [],
+                                 others: everything ? 1 : 0, leftOut: everything ? 0 : 2, tooLarge: false, tooLong: nil, digest: "d3")
     }
-    func shareSpace(space: KnodeSpace, everything: Bool, expiresIn: Int64?) throws -> NewNoteLink {
-        try did("shareSpace", "\(everything) \(expiresIn ?? 0)")
-        return NewNoteLink(id: "l2", link: "https://notes.example.com/s/l2#key")
+    func shareSpace(space: KnodeSpace, project: String?, everything: Bool, digest: String, expiresIn: Int64?) throws -> NewNoteLink {
+        try did("shareSpace", "\(project ?? "all") \(everything) \(digest) \(expiresIn ?? 0)")
+        return NewNoteLink(id: "l2", link: "https://notes.example.com/s/l2#key", shown: try space.recent(limit: 10).map(\.id))
     }
     func cloudStorage(space: KnodeSpace) throws -> CloudStorage? { try did("cloudStorage").storage }
     func sharedNotes() throws -> [NoteLink] { try did("links").links }
     func signOut(device: String) throws { try did("signOut", device) }
     func spaces() throws -> [CarriedSpace] { try did("spaces").spaces }
-    func stopSharing(id: String) throws { try did("stopSharing", id) }
+    func stopSharing(id: String) throws {
+        if try did("stopSharing", id).missing.contains(id) { throw KnodeError.Sync(code: "not_found", message: "") }
+        state.withLock { $0.links.removeAll { $0.id == id } }
+    }
     func sync(space: KnodeSpace) throws -> SyncReport {
         while try did("sync").isSlow { Thread.sleep(forTimeInterval: 0.02) }
         return state.withLock(\.report)

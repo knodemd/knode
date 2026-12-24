@@ -329,7 +329,7 @@ impl Client {
     }
 
     /// What the link of a space would show, or of one of its projects. With `everything`, also its
-    /// conversations, messages, events, people, photos and recordings.
+    /// imported documents, conversations, messages, events, people, photos and recordings.
     pub fn preview_space_link(
         &self,
         space: impl AsRef<Path>,
@@ -347,12 +347,14 @@ impl Client {
     }
 
     /// Makes a link that shows the same as [`preview_space_link`](Self::preview_space_link) says,
-    /// as it is now. The rest is as in [`share_note`](Self::share_note).
+    /// as it is now. `digest` is the one it said: when the link would show others by now, none is
+    /// made. The rest is as in [`share_note`](Self::share_note).
     pub fn share_space(
         &self,
         space: impl AsRef<Path>,
         project: Option<&NodeId>,
         everything: bool,
+        digest: &str,
         expires_in: Option<i64>,
         carrier: Option<&str>,
     ) -> Result<NewSpaceLink> {
@@ -362,6 +364,7 @@ impl Client {
                 "space": space_path(space.as_ref())?,
                 "project": project,
                 "everything": everything,
+                "digest": digest,
                 "expires_in": expires_in,
                 "carrier": carrier,
             }),
@@ -374,6 +377,15 @@ impl Client {
         self.sync_call(
             methods::STORAGE_CLOUD,
             json!({ "space": space_path(space.as_ref())? }),
+        )
+    }
+
+    /// The links made on this device that show a note now, asking no server. Those made on other
+    /// devices are not known.
+    pub fn links_showing(&self, space: impl AsRef<Path>, note: &NodeId) -> Result<Vec<NoteLink>> {
+        self.sync_call(
+            methods::SHARE_SHOWING,
+            json!({ "space": space_path(space.as_ref())?, "id": note }),
         )
     }
 

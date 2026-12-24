@@ -184,6 +184,8 @@ struct PeopleForm: View {
             }
             if team.members.count == 1 {
                 KExplanation(String(localized: "Only you are in it for now."))
+            } else {
+                LinksOfOthersNote()
             }
         }
     }

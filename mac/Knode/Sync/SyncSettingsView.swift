@@ -47,6 +47,12 @@ struct SyncPane: View {
 
     @ViewBuilder private var notices: some View {
         if let error = sync.errorMessage { KErrorText(error) }
+        if sync.linksLeft > 0 {
+            KBanner(.warning, title: String(localized: "\(sync.linksLeft) links go on working"),
+                    message: String(localized: "They can't be ended from this Mac any more. Use the same server again with your recovery phrase to see them."), actionsBelow: false) {
+                KButton(String(localized: "Done"), size: .small) { sync.linksLeft = 0 }
+            }
+        }
         if sync.newPhrase != nil {
             KBanner(.warning, title: String(localized: "Keep your recovery phrase"),
                     message: String(localized: "It opens your notes on another device, and only you have it."), actionsBelow: false) {
@@ -124,10 +130,12 @@ struct SyncPane: View {
     private var links: some View {
         KSettingsSection(String(localized: "Links anyone can open")) {
             KExplanation(String(localized: "Whoever has one of these links can read what it shows, without an account. Stopping one does not take back what somebody already opened."))
+            if sync.sharedNotes.contains(where: { $0.unchecked != nil }) { UncheckedLinksNote() }
             ForEach(sync.sharedNotes) { note in
                 KHairline()
                 SharedNoteRow(sync: sync, note: note)
             }
+            ErasedEndsLinksNote()
         }
     }
 
@@ -389,11 +397,17 @@ private struct SyncPlacesSection: View {
 
     private func confirmRemove(_ carrier: SyncCarrier) {
         let isLast = sync.status.carriers.count == 1
+        let links = carrier.links ?? 0
+        let stays = isLast ? String(localized: "Its spaces stop syncing here, and their notes stay on this Mac and there. This Mac keeps your recovery phrase, to come back.")
+            : String(localized: "The spaces that go through it stop syncing here. Their notes stay on this Mac and there, and your other spaces go on as they are.")
+        let endAndRemove: @MainActor () -> Void = { [sync] in
+            Task { _ = await sync.removeCarrier(carrier, endingLinks: true) }
+        }
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Stop using \(sync.placeName(of: carrier)) on this Mac?"),
-            message: isLast ? String(localized: "Its spaces stop syncing here, and their notes stay on this Mac and there. This Mac keeps your recovery phrase, to come back.")
-                : String(localized: "The spaces that go through it stop syncing here. Their notes stay on this Mac and there, and your other spaces go on as they are."),
-            confirmTitle: String(localized: "Stop using it"), isDestructive: true
+            message: links > 0 ? stays + " " + LinksThatStay.warning(links) : stays,
+            confirmTitle: String(localized: "Stop using it"), isDestructive: true,
+            other: links > 0 ? (title: String(localized: "End the links and stop"), run: endAndRemove) : nil
         ) { [sync] in Task { await sync.removeCarrier(carrier) } }
     }
 

@@ -212,20 +212,21 @@ struct PersonScreen: View {
         } header: { Text("What they may do") } footer: {
                 Group {
             if let theirs { Text("The server says that they were invited to this role: \(theirs.title).") }
+                    LinksOfOthersNote()
                 }.kMeta()
             }
     }
 
     private func manage(_ theirs: Role) -> some View {
         Group {
-            Section("What they may do") {
+            Section {
                 ForEach(mine.gives, id: \.self) { option in
                     RoleRow(role: option, isChosen: role == option) {
                         guard option != role else { return }
                         if option == .admin { comparing = .admin } else { change(to: option) }
                     }
                 }
-            }
+            } header: { Text("What they may do") } footer: { LinksOfOthersNote() }
             Section {
                 if mine == .owner { Button("Make \(person.name) the owner…") { comparing = .owner } }
                 Button("Take out of the space…", role: .destructive) { removes = true }.foregroundStyle(Color.kDanger)
@@ -338,9 +339,9 @@ struct InviteView: View {
 
     private var form: some View {
         KForm {
-            Section("What they may do") {
+            Section {
                 ForEach((sync.role(in: space.id) ?? .reader).gives, id: \.self) { option in RoleRow(role: option, isChosen: role == option) { role = option } }
-            }
+            } header: { Text("What they may do") } footer: { LinksOfOthersNote() }
             Section {
                 Picker("The link works for", selection: $days) {
                     ForEach([1, 7, 30], id: \.self) { Text("\($0) days").tag($0) }

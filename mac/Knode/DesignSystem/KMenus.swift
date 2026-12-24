@@ -224,7 +224,7 @@ struct KSheetHeader: View {
     }
 }
 
-/// A question with a cancel button and one action.
+/// A question with a cancel button and one action, or two.
 struct KConfirmation {
     var title: String
     var message: String?
@@ -233,6 +233,8 @@ struct KConfirmation {
     var isDestructive = false
     /// The icon of the action's button, and with it a close icon on the cancel button.
     var confirmIcon: KGlyph? = nil
+    /// Another way to go on, between the two.
+    var other: (title: String, run: @MainActor () -> Void)?
     var confirm: @MainActor () -> Void
 }
 
@@ -246,6 +248,12 @@ private struct KConfirmCard: View {
             HStack(spacing: KSpace.x2) {
                 Spacer()
                 KButton(confirmation.cancelTitle, icon: confirmation.confirmIcon == nil ? nil : .close, kind: .secondary, action: close)
+                if let other = confirmation.other {
+                    KButton(other.title, kind: .secondary) {
+                        close()
+                        other.run()
+                    }
+                }
                 Button {
                     close()
                     confirmation.confirm()

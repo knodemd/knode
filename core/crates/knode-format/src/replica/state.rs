@@ -596,12 +596,12 @@ pub(super) fn forget_state(conn: &Connection, id: &str) -> Result<()> {
 }
 
 /// Whether a node was erased for good: nothing about it comes back.
-pub(super) fn is_purged(conn: &Connection, id: &str) -> Result<bool> {
+pub(crate) fn is_purged(conn: &Connection, id: &str) -> Result<bool> {
     Ok(conn.prepare_cached(PURGED)?.exists([id])?)
 }
 
 impl Replica<'_> {
-    pub(super) fn is_purged(&self, id: &str) -> Result<bool> {
+    pub(crate) fn is_purged(&self, id: &str) -> Result<bool> {
         is_purged(&self.tx, id)
     }
 

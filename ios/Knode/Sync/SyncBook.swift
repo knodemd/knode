@@ -19,6 +19,19 @@ struct SyncCarrierInfo: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// A link anyone can open, as its screen shows it.
+struct OpenLink: Identifiable, Equatable {
+    var id: String
+    /// Only the device that made it knows.
+    var title: String?
+    var expiresAt: Int64?
+    /// Something it shows is not on this device any more, and it still does.
+    var isGone = false
+    var over: SyncBook.Linked.Over?
+
+    var hasEnded: Bool { if case .ended = over { true } else { false } }
+}
+
 /// What this device remembers about sync between launches. It holds no secret: those are in the
 /// Keychain.
 struct SyncBook: Codable, Equatable {
@@ -37,6 +50,27 @@ struct SyncBook: Codable, Equatable {
     var phraseUnseen = false
     /// The titles of the notes with a link, which the server does not know.
     var links: [String: String] = [:]
+    /// What each of those links shows. Optional: a book of before has none.
+    var linked: [String: Linked]?
+
+    struct Linked: Codable, Equatable {
+        enum Over: Codable, Equatable {
+            /// Its server has not answered yet, and the link still works.
+            case ending
+            case ended(Date)
+        }
+
+        var space: String
+        var carrier: String
+        var notes: [String]
+        /// When it ends by itself.
+        var ends: Date?
+        /// A note it shows was erased for good.
+        var over: Over?
+
+        /// Whether it has not ended by itself.
+        var works: Bool { (ends ?? .distantFuture) > .now }
+    }
 
     static func read(_ file: URL) -> SyncBook {
         (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(SyncBook.self, from: $0) } ?? SyncBook()

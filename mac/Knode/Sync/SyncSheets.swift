@@ -329,6 +329,7 @@ struct StopAllSheet: View {
     let close: () -> Void
     @State private var phrase: String?
     @State private var kept = false
+    @State private var endsLinks = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
@@ -337,13 +338,17 @@ struct StopAllSheet: View {
                             : String(localized: "Without it, nobody can open what you left on a server or in a folder. Your notes stay on this Mac."))
             if let phrase { PhraseGrid(phrase: phrase) }
             KCheckbox(String(localized: "I have kept them in a safe place"), isOn: $kept)
+            if sync.linksWorking > 0 {
+                KExplanation(LinksThatStay.warning(sync.linksWorking))
+                KCheckbox(String(localized: "End the links first"), isOn: $endsLinks)
+            }
             if let error = sync.errorMessage { KErrorText(error) }
             SyncSheetActions(isBusy: sync.isBusy) {
                 if let phrase { CopyButton(text: phrase, isSecret: true, size: .regular) }
             } trailing: {
                 KButton(String(localized: "Cancel"), action: close)
                 KButton(sync.isSetUp ? String(localized: "Stop syncing") : String(localized: "Forget it"), kind: .destructive) {
-                    Task { if await sync.stopEverything() { close() } }
+                    Task { if await sync.stopEverything(endingLinks: endsLinks) { close() } }
                 }
                 .disabled(!kept || sync.isBusy)
             }
@@ -400,6 +405,7 @@ struct InviteSheet: View {
                 SyncField(String(localized: "The link works for")) {
                     KSegmented(selection: $days, options: [1, 7, 30].map { KOption($0, String(localized: "\($0) days")) })
                 }
+                LinksOfOthersNote()
                 if let error = team.errorMessage { KErrorText(error) }
                 SyncSheetActions(isBusy: team.isBusy) {
                     KButton(String(localized: "Cancel"), action: close)
@@ -439,6 +445,7 @@ struct CompareSheet: View {
                 SyncField(String(localized: "What they may do"), detail: role?.detail ?? hint) {
                     KSegmented(selection: Binding(get: { role }, set: { role = $0 }), options: team.mine.gives.map { KOption(Optional($0), $0.title) })
                 }
+                LinksOfOthersNote()
             case .admin:
                 KExplanation(String(localized: "They will write, and let in or take out editors and readers."))
             case .passOn:
@@ -721,7 +728,7 @@ struct SharedNoteRow: View {
 
     var body: some View {
         KSettingRow(showsTitle ? title : String(localized: "Made on \(SyncText.date(note.createdAt))"), detail: detail) {
-            KButton(String(localized: "Stop"), icon: .stop, size: .small) { Task { await sync.stopSharing(note) } }
+            KButton(note.over == "ended" ? String(localized: "Remove") : String(localized: "Stop"), icon: note.over == "ended" ? .close : .stop, size: .small) { Task { await sync.stopSharing(note) } }
                 .disabled(sync.isBusy)
         }
     }
@@ -736,8 +743,12 @@ struct SharedNoteRow: View {
     }
 
     private var detail: String {
-        let end = note.expiresAt.map { String(localized: "Works until \(SyncText.date($0)).") } ?? String(localized: "Works until you stop it.")
-        let gone = note.deleted == true ? [String(localized: "It was deleted here, and the link still shows it.")] : []
+        let end = switch note.over {
+        case "ended": String(localized: "It ended: a note it showed was erased for good.")
+        case "ending": String(localized: "A note it shows was erased for good. The link ends when the server answers.")
+        default: note.expiresAt.map { String(localized: "Works until \(SyncText.date($0)).") } ?? String(localized: "Works until you stop it.")
+        }
+        let gone = note.over == nil && note.deleted == true ? [String(localized: "Something it shows is not here any more, and the link still shows it.")] : []
         return ((showsTitle ? [String(localized: "Made on \(SyncText.date(note.createdAt)).")] : []) + [end] + gone).joined(separator: " ")
     }
 }

@@ -36,11 +36,23 @@ belongs to, newest first.
   the one of your Mac, or open an invitation.
 - **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the
   Mac, or the sync of a space on the iPhone. It opens in a browser without an account and shows a copy of the
-  notes of that moment, never files. It says how many notes go before it is made, and conversations,
-  messages, events, people, photos and recordings stay out unless you include them. The key is only in the
-  link. `knode share list` and the Mac show the links of each space, and say when what one shows was deleted.
+  titles and the text of that moment, never the attached files. Only notes, decisions, ideas and projects go
+  in. The text of imported documents, web pages and books stays out, like projects imported from claude.ai
+  (they have the text of their files), conversations, messages, events, people, photos and recordings, unless
+  you include them; then Knode counts them and names the first documents. The link is made only of what you
+  saw: if a word of it changed meanwhile, you look again. A note too long for a link is named, never cut. The
+  key is only in the link. Anyone in a space, also a reader, can make such a link, and its owners do not see it: Knode
+  says so where you share, invite and give a role.
+- **Links do not outlive what you erase**: deleting a note says which links made on that device still show it
+  and offers to end them. Erasing a note for good ends them, as soon as the server answers, also when you erase
+  it on another device or after moving it to another space. A link counts as ended only when its server says
+  so. With the server away, the list still shows the links made on that device. Before you stop sync or
+  remove a server, Knode says how many links go on working, which that device can't end after, and
+  offers to end them first (`--end-links`). Links made on other devices are not known when you delete, and those of other
+  people never.
 - **How much room your spaces take on their server**, and how much is left, in `knode spaces storage`, Settings
-  > Spaces on the Mac and the sync of a space on the iPhone. Importing asks first when it would not fit there.
+  > Spaces on the Mac and the sync of a space on the iPhone. `knode import` and adding files on the Mac ask first
+  when they would not fit there.
 - **Your spaces through a server**, Knode Cloud or your own: `knode sync setup --server <address>`.
   Changes arrive within seconds. If the server is put back from an old backup, your devices give it
   what it lost. `knode sync devices` lists your devices and `knode sync sign-out` ends one you lost.

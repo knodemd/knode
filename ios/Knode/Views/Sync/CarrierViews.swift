@@ -250,9 +250,10 @@ struct CarrierScreen: View {
         .navigationTitle(carrier.name)
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(carrier.isServer ? "Stop using this server here?" : "Stop using iCloud here?", isPresented: $stops, titleVisibility: .visible) {
-            Button("Stop", role: .destructive) { Task { await sync.remove(carrier); dismiss() } }
+            if links > 0 { Button("End the links and stop", role: .destructive) { stop(endingLinks: true) } }
+            Button("Stop", role: .destructive) { stop(endingLinks: false) }
         } message: {
-            Text("Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back.")
+            Text(verbatim: whatStopping)
         }
         .confirmationDialog("Delete your account on \(carrier.name)?", isPresented: $deletes, titleVisibility: .visible) {
             Button("Delete my account", role: .destructive) {
@@ -328,6 +329,25 @@ struct CarrierScreen: View {
             savedName = try await sync.myName(on: carrier)
             if name.isEmpty { name = savedName }
         } catch { problem = SyncProblem(error) }
+    }
+
+    private var links: Int { sync.linksWorking(on: carrier) }
+
+    private var whatStopping: String {
+        let stays = String(localized: "Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back.")
+        if links == 0 { return stays }
+        return stays + " " + String(localized: "\(links) links anyone can open were made on this device. They go on working, and after this they can't be ended from here.")
+    }
+
+    private func stop(endingLinks: Bool) {
+        problem = nil
+        Task {
+            do {
+                let left = try await sync.remove(carrier, endingLinks: endingLinks)
+                dismiss()
+                model.sayLinksGoOn(left)
+            } catch { problem = SyncProblem(error) }
+        }
     }
 
     private func rename() {

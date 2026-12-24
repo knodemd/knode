@@ -1313,6 +1313,9 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 None => space.purge(&p.id, &p.by)?,
             };
             crate::coedit::purged(state, &space, &p.id);
+            if let Some(sync) = state.sync() {
+                sync.erased(&space);
+            }
             state.notify_since(&space, mark)?;
             to_value(change)
         }

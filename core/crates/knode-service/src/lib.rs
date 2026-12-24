@@ -104,9 +104,9 @@ pub use sync::{
     SyncStatus, SyncedSpace,
 };
 pub use team::{
-    ChangeAuthor, CloudStorage, InviteAccepted, InviteCapture, InviteLook, LinkShows, NewNoteLink,
-    NewSpaceLink, NewTeamInvite, NoteLink, SpaceLinkContents, StorageCheck, SyncDevice, Team,
-    TeamInvite, TeamInvited, TeamPerson,
+    ChangeAuthor, CloudStorage, InviteAccepted, InviteCapture, InviteLook, LinkOver, LinkShows,
+    NewNoteLink, NewSpaceLink, NewTeamInvite, NoteLink, SpaceLinkContents, StorageCheck,
+    SyncDevice, Team, TeamInvite, TeamInvited, TeamPerson,
 };
 
 /// The version of this crate.

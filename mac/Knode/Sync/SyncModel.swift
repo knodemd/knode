@@ -39,6 +39,8 @@ final class SyncModel {
     private(set) var sharedNotes: [SharedNote] = []
     /// The servers that make links to notes, once asked.
     private(set) var sharesNotes: Set<String> = []
+    /// The links that went on working when their server was removed, until the person has read it.
+    var linksLeft = 0
     private(set) var isBusy = false
     var errorMessage: String?
     /// Whether deleting was refused because something is only there. The person may go on anyway.
@@ -331,19 +333,25 @@ final class SyncModel {
     }
 
     @discardableResult
-    func removeCarrier(_ carrier: SyncCarrier) async -> Bool {
+    func removeCarrier(_ carrier: SyncCarrier, endingLinks: Bool = false) async -> Bool {
         let isCloud = carrier.id == cloudCarrier?.id
         return await perform {
-            self.take(try await self.client.removeCarrier(carrier.id))
+            if endingLinks { try await self.endLinks(on: [carrier.id]) }
+            let left = try await self.client.removeCarrier(carrier.id)
+            self.take(left)
+            self.linksLeft += left.linksLeft ?? 0
             if isCloud { await self.stopCloud() }
             self.forget(carrier.id)
         }
     }
 
     @discardableResult
-    func stopEverything() async -> Bool {
+    func stopEverything(endingLinks: Bool = false) async -> Bool {
         await perform {
-            self.take(try await self.client.stop())
+            if endingLinks { try await self.endLinks(on: self.status.carriers.filter { $0.links ?? 0 > 0 }.map(\.id)) }
+            let left = try await self.client.stop()
+            self.take(left)
+            self.linksLeft += left.linksLeft ?? 0
             await self.stopCloud()
             self.carried = [:]
             self.devices = [:]
@@ -480,13 +488,39 @@ final class SyncModel {
         return contents
     }
 
-    func share(_ space: URL, project: Node.ID?, everything: Bool, days: Int?, through carrier: String) async -> NewNoteLink? {
+    /// Makes a link that shows what the person saw in `contents`, and nothing else: it is refused if that changed.
+    func share(_ space: URL, project: Node.ID?, everything: Bool, contents: SpaceLinkContents, days: Int?, through carrier: String) async -> NewNoteLink? {
         var link: NewNoteLink?
         await perform {
-            link = try await self.client.share(space, project: project, everything: everything, seconds: days.map { Int64($0) * 86400 }, through: carrier)
+            link = try await self.client.share(space, project: project, everything: everything, digest: contents.digest, seconds: days.map { Int64($0) * 86400 }, through: carrier)
         }
         await loadSharedNotes()
         return link
+    }
+
+    /// The links this Mac made that show a note.
+    func links(showing note: Node.ID, in space: URL) async -> [SharedNote] { (try? await client.links(showing: note, in: space)) ?? [] }
+
+    func hasOthers(in space: URL) async -> Bool { (try? await client.people(in: space))?.people.contains { !$0.you } == true }
+
+    /// Ends several links. What cannot end now is said, and stays in the list.
+    func stopSharing(_ links: [SharedNote]) async -> Bool {
+        let done = await perform { for link in links { _ = try await self.client.stopSharing(link.id, of: link.carrier) } }
+        await loadSharedNotes()
+        return done
+    }
+
+    /// How many links made on this Mac work on its servers, as far as it knows.
+    var linksWorking: Int { status.carriers.reduce(0) { $0 + ($1.links ?? 0) } }
+
+    /// Ends the links made on this Mac, before their servers go. It fails with the first that does not end.
+    private func endLinks(on carriers: [String]) async throws {
+        for carrier in carriers {
+            // Only those made here have a title.
+            for link in try await client.sharedNotes(of: carrier) where link.title != nil && link.over != "ended" {
+                _ = try await client.stopSharing(link.id, of: carrier)
+            }
+        }
     }
 
     func cloudStorage(of space: URL) async -> CloudStorage? { try? await client.cloudStorage(of: space) }

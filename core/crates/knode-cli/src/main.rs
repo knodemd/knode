@@ -507,7 +507,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Delete { node, yes } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::delete(backend.as_ref(), &node, yes, &person())
+            history::delete(backend.as_ref(), &space, &node, yes, &person())
         }
         Command::Deleted { limit, json } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
