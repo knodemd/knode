@@ -263,8 +263,12 @@ enum Command {
     #[command(group = clap::ArgGroup::new("json_with").args(["list", "check"]))]
     Connect {
         /// The agent.
-        #[arg(required_unless_present = "list")]
+        #[arg(required_unless_present_any = ["list", "detected"])]
         agent: Option<connect::Agent>,
+        /// Connect every agent found on this machine that is not connected yet, or only the one
+        /// named. One whose access you took away stays as it is.
+        #[arg(long, conflicts_with_all = ["list", "check", "instructions"])]
+        detected: bool,
         /// Only show what would be done.
         #[arg(long)]
         print: bool,
@@ -532,6 +536,16 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Connect {
             agent,
+            detected: true,
+            print,
+            ..
+        } => {
+            let space = named_space(&paths, cli.space.as_deref())?;
+            connect::run_detected(&paths, agent, print, space.as_deref())
+        }
+        Command::Connect {
+            agent,
+            detected: false,
             print,
             list,
             json,
@@ -585,6 +599,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),
         Command::Spaces { action, json } => spaces::run(&paths, action, json),
+        Command::Folders {
+            action: spaces::FoldersAction::Check { folder, json },
+        } => connect::check_projects(&paths, folder.as_deref(), json),
         Command::Folders { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             spaces::folders(&paths, &space, action)
@@ -616,11 +633,22 @@ pub(crate) fn resolve(paths: &Paths, flag: Option<&Path>) -> Result<ResolvedSpac
     Ok(knode_config::resolve_space_from_env(flag, &config)?)
 }
 
+/// Whether `--space` names a space rather than its file. Only a `.knode` or something with a
+/// folder in it is a file: a folder that happens to be here with the name of a space is not it.
+fn is_space_name(flag: &Path) -> bool {
+    let is_file = flag
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(knode_format::EXTENSION));
+    let mut parts = flag.components();
+    let one = matches!(parts.next(), Some(std::path::Component::Normal(_)));
+    one && parts.next().is_none() && !is_file
+}
+
 /// `--space` as a path: a name of a space Knode knows is looked up, anything else is taken as
 /// a path.
 pub(crate) fn named_space(paths: &Paths, flag: Option<&Path>) -> Result<Option<PathBuf>> {
     match flag {
-        Some(flag) if !flag.exists() && flag.extension().is_none() => {
+        Some(flag) if is_space_name(flag) => {
             Ok(Some(spaces::find(paths, &flag.to_string_lossy())?))
         }
         Some(flag) => Ok(Some(absolute(flag)?)),
@@ -630,7 +658,7 @@ pub(crate) fn named_space(paths: &Paths, flag: Option<&Path>) -> Result<Option<P
 
 /// The space to use, which must exist. `--space` may also name a space Knode knows.
 fn existing_space(paths: &Paths, flag: Option<&Path>) -> Result<PathBuf> {
-    if let Some(flag) = flag.filter(|f| !f.exists() && f.extension().is_none()) {
+    if let Some(flag) = flag.filter(|f| is_space_name(f)) {
         return spaces::find(paths, &flag.to_string_lossy());
     }
     let resolved = resolve(paths, flag)?;
@@ -666,7 +694,12 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
     println!("Created space \"{name}\" at {}", path.display());
 
     let mut config = Config::load(paths)?;
-    let current = config.default_space.clone().filter(|p| p.exists());
+    // One whose folder is not here may be on a disk that is not connected now: it stays the
+    // default. One deleted from a folder that is here is replaced.
+    let current = config
+        .default_space
+        .clone()
+        .filter(|p| p.exists() || p.parent().is_some_and(|folder| !folder.exists()));
     if make_default || current.is_none() {
         config.set_default_space(&path);
         config.save(paths)?;
@@ -680,7 +713,9 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
             path.display()
         );
     }
-    println!("Next: `knode connect claude-code` to give Claude Code this memory.");
+    println!("Next:");
+    println!("  knode connect --detected  gives the agents on this machine this memory");
+    println!("  knode onboard found       lists the notes on this machine you can bring in");
     Ok(())
 }
 
@@ -784,7 +819,8 @@ fn agent_key(paths: &Paths, agent: Option<String>) -> Result<String, String> {
 
 fn mcp(paths: &Paths, flag: Option<&Path>, agent: Option<String>) -> Result<()> {
     let mut given = false;
-    let backend = match resolve(paths, flag) {
+    let resolved = named_space(paths, flag).and_then(|flag| resolve(paths, flag.as_deref()));
+    let backend = match resolved {
         Ok(resolved) => {
             // A space given with --space or KNODE_SPACE is where the agent saves, wherever it
             // works; otherwise the folder it works in chooses (decision 0017).

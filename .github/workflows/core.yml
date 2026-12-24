@@ -29,6 +29,15 @@ jobs:
       - run: cargo test
       # Ten thousand notes in under 10 ms.
       - run: cargo test --release -p knode-format --test speed -- --ignored --nocapture
+      # Many programs writing at once, killed in the middle, and a disk that fills up: no write
+      # that was answered may be lost. docs/stress-tests.md says how to run it for longer.
+      - name: Stress tests
+        run: |
+          sudo mkdir /mnt/small
+          sudo mount -t tmpfs -o size=24m,mode=777 tmpfs /mnt/small
+          cargo test -p knode-cli --test stress -- --ignored --nocapture --test-threads 1
+        env:
+          KNODE_STRESS_SMALL_DISK: /mnt/small
       - run: cargo test -p knode-sync --example format_examples
       # knode-format without sqlite-vec: spaces still open and search by words.
       - run: cargo clippy -p knode-format --no-default-features --all-targets -- -D warnings

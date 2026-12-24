@@ -26,7 +26,7 @@ const MIGRATIONS: &[&str] = &[
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
 /// Sets the connection options every `knode.db` connection uses.
-pub(crate) fn configure(conn: &Connection) -> Result<()> {
+pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     conn.busy_timeout(BUSY)?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
@@ -38,6 +38,9 @@ pub(crate) fn configure(conn: &Connection) -> Result<()> {
         "PRAGMA foreign_keys = ON;
          PRAGMA synchronous = NORMAL;",
     )?;
+    // A transaction that read before it writes fails at once when another program wrote in
+    // between, without waiting. Taking the write lock from the start, it waits for its turn.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     // Search by meaning is optional: a space opens whether or not sqlite-vec loads.
     crate::vector::load(conn);
     Ok(())

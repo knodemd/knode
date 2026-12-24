@@ -221,6 +221,13 @@ import Testing
         #expect(model.detectedNotConnected.map(\.agent) == ["codex", "cursor"])
         #expect(fake.calls == [["connect", "--list", "--json"]])
 
+        // One the person took Knode away from is not connected with the others.
+        let text = #"{"agents": [{"agent": "gemini", "title": "Gemini CLI", "detected": true, "connected": false, "can_connect": true, "taken_away": true}]}"#
+        let away = ConnectAgentsModel { _ in text }
+        await away.load()
+        #expect(away.agents.map(\.agent) == ["gemini"])
+        #expect(away.detectedNotConnected.isEmpty)
+
         let warned = try AgentOnThisMachine.decodeList("warning: something\n{\"agents\": []}\n")
         #expect(warned.isEmpty)
     }
@@ -287,8 +294,8 @@ import Testing
         await model.load()
         await model.connectAllDetected(space: nil, defaultSpace: nil)
 
-        let connects = fake.calls.filter { $0.count == 2 }
-        #expect(connects == [["connect", "codex"], ["connect", "cursor"]])
+        let connects = fake.calls.filter { $0.count == 3 && $0[1] != "--list" }
+        #expect(connects == [["connect", "codex", "--detected"], ["connect", "cursor", "--detected"]])
         #expect(model.connectedNow == ["codex", "cursor"])
         #expect(model.detectedNotConnected.isEmpty)
     }

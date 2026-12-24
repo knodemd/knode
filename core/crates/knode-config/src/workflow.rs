@@ -26,6 +26,29 @@ impl fmt::Display for InvalidMarkers {
 }
 impl std::error::Error for InvalidMarkers {}
 
+/// What an instruction file has of the managed block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// No block: Knode's instructions are not in the file.
+    Missing,
+    /// The block of this version.
+    Current,
+    /// A block of another version, or one changed by hand: installing again replaces it.
+    Outdated,
+    /// Its markers are incomplete or repeated: Knode leaves the file alone.
+    Broken,
+}
+
+/// What `current`, the text of an instruction file, has of the managed block.
+pub fn status(current: &str) -> Status {
+    match (edit(current, true), edit(current, false)) {
+        (Err(_), _) | (_, Err(_)) => Status::Broken,
+        (Ok(None), _) => Status::Missing,
+        (_, Ok(None)) => Status::Current,
+        _ => Status::Outdated,
+    }
+}
+
 /// Install/update the managed block, or remove it, preserving all bytes outside it.
 /// Returns `None` when the file already has the requested content.
 pub fn edit(current: &str, remove: bool) -> Result<Option<String>, InvalidMarkers> {
@@ -72,6 +95,9 @@ mod tests {
         assert!(updated.ends_with("\n# More rules\n"));
         assert!(updated.contains(POLICY));
         assert_eq!(edit(&updated, false).unwrap(), None);
+        assert_eq!(status("# Build rules\n"), Status::Missing);
+        assert_eq!(status(&old), Status::Outdated);
+        assert_eq!(status(&updated), Status::Current);
         assert_eq!(
             edit(&updated, true).unwrap().unwrap(),
             "# Build rules\n\n\n# More rules\n"
@@ -87,6 +113,7 @@ mod tests {
         ] {
             assert_eq!(edit(&bad, false), Err(InvalidMarkers));
             assert_eq!(edit(&bad, true), Err(InvalidMarkers));
+            assert_eq!(status(&bad), Status::Broken);
         }
     }
     #[test]

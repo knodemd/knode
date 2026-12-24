@@ -163,7 +163,8 @@ pub(crate) struct BodyWrite {
 
 /// `node.update`: the title, kind and tags are written as before; a new body is written through
 /// the node's document when the caller sent the `version` it read, or when the node already has
-/// a document (21.4), and as before otherwise. Announces the body write itself; the caller
+/// a document (21.4), and as before otherwise. Without a version, `text` is the body the caller
+/// started from, and what others wrote since stays. Announces the body write itself; the caller
 /// announces the rest.
 pub(crate) fn update_node(
     state: &State,
@@ -171,14 +172,23 @@ pub(crate) fn update_node(
     id: &NodeId,
     mut update: NodeUpdate,
     version: Option<&str>,
+    text: Option<&str>,
     by: &Provenance,
 ) -> Result<(Node, Option<BodyWrite>), RpcError> {
+    let text = text.filter(|_| version.is_none());
     let base = version.map(version_param).transpose()?;
     let through_loro = update.body.is_some() && (base.is_some() || Docs::has_doc(space, id));
     if !through_loro {
-        return Ok((space.update_node(id, update, by)?, None));
+        let node = match text {
+            Some(text) => space.update_node_from(id, text, update, by)?,
+            None => space.update_node(id, update, by)?,
+        };
+        return Ok((node, None));
     }
-    let body = update.body.take().unwrap_or_default();
+    let mut body = update.body.take().unwrap_or_default();
+    if let Some(text) = text {
+        body = space.merged_body(id, text, &body)?;
+    }
     // The short fields first: a bad title fails before the body is written.
     space.update_node(id, update, by)?;
     let edit = match base {

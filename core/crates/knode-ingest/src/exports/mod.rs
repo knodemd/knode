@@ -4,7 +4,7 @@
 //! | --- | --- | --- |
 //! | claude.ai data export (`conversations.json`, `projects.json`) | `claude-ai` | Fields as seen in exports, not documented by Anthropic |
 //! | ChatGPT data export (`conversations.json`) | `chatgpt` | Fields as seen in exports, not documented by OpenAI |
-//! | Google Takeout, My Activity, Gemini Apps (`MyActivity.json` or `.html`) | `gemini-web` | Not verified against a real export; English prompts and dates only |
+//! | Google Takeout, My Activity, Gemini Apps (`MyActivity.json` or `.html`) | `gemini-web` | Not verified against a real export |
 //! | Perplexity | - | Not available: Perplexity offers no export of all threads, only one thread at a time as a PDF, Markdown or Word file |
 //!
 //! Each module documents the structure it reads. Every export is read as downloaded (the
@@ -214,7 +214,7 @@ pub fn detect_export(path: impl AsRef<Path>) -> Result<ExportFormat, ImportError
 /// | --- | --- | --- |
 /// | claude.ai data export (`conversations.json`, `projects.json`) | `claude-ai` | Fields as seen in exports; Anthropic does not document them |
 /// | ChatGPT data export (`conversations.json`) | `chatgpt` | Fields as seen in exports; OpenAI does not document them |
-/// | Google Takeout, My Activity, Gemini Apps (`MyActivity.json` or `.html`) | `gemini-web` | Not verified against a real export; English prompts and dates only |
+/// | Google Takeout, My Activity, Gemini Apps (`MyActivity.json` or `.html`) | `gemini-web` | Not verified against a real export |
 /// | Perplexity | - | Not available: Perplexity has no export of all threads |
 ///
 /// Each write has the provenance `by` with the conversation id as its session and `path` as its
@@ -374,6 +374,24 @@ fn locate(source: &mut Source, path: &Path) -> Result<Located, ImportError> {
     }
     if let Some(file) = activity("MyActivity.html") {
         return Ok(Located::Gemini { file, json: false });
+    }
+    // In other languages the file has another name (`MiActividad.json`), and other files of
+    // Gemini may be beside it: it is known by what it holds.
+    for name in names.iter().filter(|name| gemini_dir(name)) {
+        let (json, sign) = match name.rsplit_once('.') {
+            Some((_, "json")) => (true, "\"header\""),
+            Some((_, "html")) => (false, "class=\"outer-cell"),
+            _ => continue,
+        };
+        let found = if json {
+            String::from_utf8_lossy(&source.peek(name, PEEK_BYTES)?).contains(sign)
+        } else {
+            source.read_to_string(name)?.contains(sign)
+        };
+        if found {
+            let file = name.clone();
+            return Ok(Located::Gemini { file, json });
+        }
     }
 
     let Some(main) = names

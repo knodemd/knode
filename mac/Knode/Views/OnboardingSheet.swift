@@ -48,7 +48,7 @@ struct OnboardingSheet: View {
     init(existing: URL? = nil, run: @escaping @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath) {
         self.existing = existing
         self.run = run
-        _checks = State(initialValue: AgentChecks(run: run))
+        _checks = State(initialValue: AgentChecks(refusal: ConnectAgentsModel.refusalHere, run: run))
     }
     @Environment(AppModel.self) private var model
     @State private var step = 0
@@ -102,10 +102,12 @@ struct OnboardingSheet: View {
     var body: some View {
         KSheetSurface(width: 760) {
             KSheetTitle(kicker: step == 0 && byAgent ? String(localized: "Get started") : String(localized: "Get started, step \(step + 1) of 3"), title: step == 0 ? String(localized: "Bring your projects") : step == 1 ? String(localized: "Review your new memory") : String(localized: "Try your imported copy"), close: { if !busy { model.sheet = nil } })
-            if step == 0 { startingPoint }
-            if step == 1 { review }
+            // One scroll for each step, so each starts at its top.
+            if step == 0 { KSheetScroll { startingPoint } }
+            if step == 1 { KSheetScroll { review } }
+            if step < 2 { footer }
             if step == 2 {
-                ScrollView { completion }.frame(height: 500)
+                KSheetScroll { completion }
                 if let result {
                     HStack {
                         Spacer()
@@ -138,6 +140,37 @@ struct OnboardingSheet: View {
         }
     }
 
+    /// The buttons of the first two steps, below what scrolls.
+    @ViewBuilder private var footer: some View {
+        if step == 1 {
+            HStack {
+                KButton(String(localized: "Back")) { step = 0; acknowledged = false }
+                Spacer()
+                KButton(String(localized: "Create imported copy"), icon: .add, kind: .primary) { Task { await createCopy() } }
+                    .disabled(!acknowledged || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || plan.groups.isEmpty || (mode == "vault" && included == 0) || (bringsSessions && sessionsPreview == nil))
+            }
+        } else if byAgent {
+            HStack {
+                KButton(String(localized: "Not now")) { model.sheet = nil }
+                Spacer()
+                KButton(copied ? String(localized: "Copied") : String(localized: "Copy prompt"), icon: copied ? .done : .copy, kind: .primary) {
+                    guard let agentPrompt else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(agentPrompt, forType: .string)
+                    copied = true
+                }
+                .disabled(agentPrompt == nil)
+            }
+        } else {
+            HStack {
+                KButton(String(localized: "Not now")) { model.sheet = nil }
+                Spacer()
+                KButton(String(localized: "Analyze locally"), icon: .search, kind: .primary) { Task { await analyze() } }
+                    .disabled(mode != "empty" && sources.isEmpty)
+            }
+        }
+    }
+
     private var startingPoint: some View {
         VStack(alignment: .leading, spacing: 14) {
             Picker("Who brings your notes in?", selection: $byAgent) {
@@ -159,22 +192,12 @@ struct OnboardingSheet: View {
             Text("Or bring your notes in from an agent session you already have open").font(KFont.ui(13, .semibold))
             KExplanation(String(localized: "Your agent reads a guide that comes with Knode, looks at your folders and asks you only what needs your judgment: which notes are yours, which stay with their code, which projects keep their files. Then it imports them, connects itself and moves your instruction files to Knode, showing you each change first. Your files are never changed: Knode imports a copy."))
             SourceFoldersField(sources: $sources, empty: String(localized: "No folder chosen: your agent will ask."), title: String(localized: "Where are your notes?"), message: String(localized: "Read only: your agent imports a copy into a separate space."))
+            FoundVaultsView(sources: $sources, run: run)
             Text("Paste this into Claude Code, Codex or any agent that can run commands on this Mac:").font(KFont.ui(13))
             ScrollView {
                 Text(agentPrompt ?? "…").font(KFont.mono(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: 76)
-            HStack {
-                KButton(String(localized: "Not now")) { model.sheet = nil }
-                Spacer()
-                KButton(copied ? String(localized: "Copied") : String(localized: "Copy prompt"), icon: copied ? .done : .copy, kind: .primary) {
-                    guard let agentPrompt else { return }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(agentPrompt, forType: .string)
-                    copied = true
-                }
-                .disabled(agentPrompt == nil)
-            }
         }
         .task(id: sources) {
             copied = false
@@ -194,17 +217,12 @@ struct OnboardingSheet: View {
             if mode != "empty" {
                 KExplanation(mode == "vault" ? String(localized: "Choose your vault or notes folder, and add more if your notes are in several places. Folder names suggest projects; you can rename, merge, exclude or reassign notes before importing.") : String(localized: "Choose one or more project folders. Markdown documentation and agent instruction files provide its starting context. Code, build rules and your repository stay in place."))
                 SourceFoldersField(sources: $sources, empty: String(localized: "No folder selected."), title: String(localized: "Choose your source"), message: String(localized: "Read only: Knode will import a copy into a separate space."))
+                if mode == "vault" { FoundVaultsView(sources: $sources, run: run) }
             }
             if let recoveryNote { KExplanation(recoveryNote) }
             if let archive {
                 KExplanation(String(localized: "Previous copy archived at \(archive.path(percentEncoded: false)). Its notes and edits remain recoverable with Open space."))
                 KButton(String(localized: "Recover archived copy")) { Task { await model.openSpace(at: archive); model.sheet = nil } }
-            }
-            HStack {
-                KButton(String(localized: "Not now")) { model.sheet = nil }
-                Spacer()
-                KButton(String(localized: "Analyze locally"), icon: .search, kind: .primary) { Task { await analyze() } }
-                    .disabled(mode != "empty" && sources.isEmpty)
             }
         }
     }
@@ -268,12 +286,6 @@ struct OnboardingSheet: View {
             }
             Toggle("I reviewed the assignments and compatibility notes. Create a separate copy with capture off.", isOn: $acknowledged)
                 .font(KFont.ui(12))
-            HStack {
-                KButton(String(localized: "Back")) { step = 0; acknowledged = false }
-                Spacer()
-                KButton(String(localized: "Create imported copy"), icon: .add, kind: .primary) { Task { await createCopy() } }
-                    .disabled(!acknowledged || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || plan.groups.isEmpty || (mode == "vault" && included == 0) || (bringsSessions && sessionsPreview == nil))
-            }
         }
         .onChange(of: plan) { _, _ in
             // The projects kept decide which conversations come: list them again.
@@ -401,7 +413,7 @@ struct OnboardingSheet: View {
                 Divider()
                 KExplanation(String(localized: "Optional: connect Codex to this copy with read/write access. This replaces its Knode MCP connection and saves a private recovery snapshot. Other MCP servers and existing space grants remain unchanged. No content is sent to a model by this tutorial. Content Codex retrieves later goes to its model provider."))
                 KButton(connected ? String(localized: "Codex connected") : String(localized: "Connect Codex"), icon: .link) { Task { await connectCodex() } }.disabled(connected)
-                AgentCheckView(result: checks.results["codex"])
+                AgentCheckView(checks: checks, agent: "codex", title: ConnectableAgent.codex.title)
                 KExplanation(String(localized: "Optional: add Knode's memory instructions to a working folder. You see the exact text first. Only that file is edited, with a numbered backup, and it does not connect the agent or give it access. In a notes import, a folder you brought in cannot be chosen, so your source stays unchanged."))
                 HStack {
                     KSegmented(selection: $instructionsAgent, options: InstructionsPreview.agents.map { KOption($0, $0.title) })

@@ -27,10 +27,21 @@ fn who(by: &Provenance) -> String {
     format!("{} ({})", by.actor, by.kind.as_str())
 }
 
-/// A node's title for a change subject, or the subject itself.
+/// A node's title for a change subject, a view's name, or the subject itself.
 fn subject(backend: &dyn Backend, change: &Change) -> Result<String> {
     if change.subject.is_empty() {
         return Ok(String::new());
+    }
+    // A view has an id of its own, which looks like a node's.
+    if change.action.starts_with("view.") {
+        let view = backend
+            .views()?
+            .into_iter()
+            .find(|v| v.id == change.subject);
+        return Ok(match view {
+            Some(view) => format!("\"{}\"", view.name),
+            None => format!("{} (deleted)", change.subject),
+        });
     }
     Ok(match NodeId::parse(&change.subject) {
         Ok(id) => match backend.get_node(&id)? {

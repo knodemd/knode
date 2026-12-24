@@ -414,15 +414,15 @@ pub fn preview(target: Option<&str>, from: Option<&str>, json: bool) -> Result<(
         return Ok(());
     }
     println!(
-        "Preview only: {} notes in a temporary space; source and destination unchanged.",
-        report.notes.len()
+        "Preview only: {} in a temporary space; source and destination unchanged.",
+        plural(report.notes.len(), "note")
     );
     println!(
-        "{} skipped, {} attached, {} unused files, {} failed typed links.",
+        "{} skipped, {} attached, {}, {}.",
         report.import.skipped.len(),
         report.import.attached.len(),
-        report.import.attachments.len(),
-        report.import.unlinked.len()
+        plural(report.import.attachments.len(), "unused file"),
+        plural(report.import.unlinked.len(), "failed typed link")
     );
     for note in &report.notes {
         println!(

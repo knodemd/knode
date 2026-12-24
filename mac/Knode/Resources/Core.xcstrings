@@ -1081,6 +1081,18 @@
         }
       }
     },
+    "folders.same.written" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ (en «%4$@») y %1$@ (en «%3$@») son la misma carpeta, escrita de dos formas: una conversación que tenga lugar en ella va como mucho a uno de los dos espacios, el que la escriba igual que el agente. Déjala en un solo espacio."
+          }
+        }
+      }
+    },
     "icon.add" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",

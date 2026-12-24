@@ -114,6 +114,16 @@ pub enum FoldersAction {
         /// The folder's path, or its id from `knode folders list`.
         folder: String,
     },
+    /// Show, for the project folders of every space Knode knows, where their conversations go,
+    /// what they overlap, and what each connected agent may do and where it saves there.
+    /// Changes nothing. Fails when an agent does not reach the space of a project.
+    Check {
+        /// Only the project folder that holds this one.
+        folder: Option<PathBuf>,
+        /// Print it as JSON, and succeed whatever it says.
+        #[arg(long)]
+        json: bool,
+    },
     /// List the project folders of every space Knode knows that overlap: the same folder in two
     /// spaces (its conversations are captured into both), or a folder inside another (its
     /// conversations go to the inner folder's space only).
@@ -188,11 +198,7 @@ pub fn known_spaces(paths: &Paths) -> Result<Vec<PathBuf>> {
 /// The space named by `arg`: a path to a `.knode` package, or the name of a known space.
 pub fn find(paths: &Paths, arg: &str) -> Result<PathBuf> {
     let as_path = Path::new(arg);
-    if as_path.exists()
-        || as_path
-            .extension()
-            .is_some_and(|e| e == knode_format::EXTENSION)
-    {
+    if !crate::is_space_name(as_path) {
         let path = crate::absolute(as_path)?;
         if !path.exists() {
             bail!("there is no space at {}", path.display());
@@ -627,6 +633,7 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
             );
             Ok(())
         }
+        FoldersAction::Check { .. } => unreachable!("handled before a space is chosen"),
         FoldersAction::Overlaps {
             adding,
             no_capture,
@@ -692,7 +699,7 @@ pub fn folders(paths: &Paths, space: &Path, action: FoldersAction) -> Result<()>
     }
 }
 
-fn canonical(path: &Path) -> PathBuf {
+pub(crate) fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 

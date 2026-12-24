@@ -206,6 +206,23 @@ struct KSheetSurface<Content: View>: View {
     }
 }
 
+/// The part of a sheet between its title and its buttons: as tall as its content, and scrolling
+/// when the window is shorter than the sheet would be.
+struct KSheetScroll<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        KScrollView {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: height)
+    }
+}
+
 /// The confirmations and sheets of a window of this part of the app, shown over the whole window
 /// rather than over the pane that asks for them.
 @MainActor @Observable

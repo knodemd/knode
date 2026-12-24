@@ -51,8 +51,8 @@ impl Space {
     /// programs never do it at once. While it is held, writes through this `Space` wait for it
     /// and fail; reads work.
     pub fn loro_lock(&self) -> Result<LoroLock> {
-        let conn = Connection::open(self.path().join(DATABASE_FILE))?;
-        crate::schema::configure(&conn)?;
+        let mut conn = Connection::open(self.path().join(DATABASE_FILE))?;
+        crate::schema::configure(&mut conn)?;
         conn.execute_batch("BEGIN IMMEDIATE")?;
         Ok(LoroLock { conn })
     }
