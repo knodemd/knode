@@ -5,6 +5,7 @@ use knode_config::{Config, Paths};
 use knode_format::{GrantLevel, NodeId, Space, kinds, link_kinds, property_keys};
 use knode_ingest::{Agent, CaptureError, Conversation, Destinations};
 use knode_service::spaces::{MappedFolder, project_destinations};
+use knode_vault::found::{self, Found, FoundKind};
 use knode_vault::onboarding::{self, Mode, Plan};
 use serde::Serialize;
 use std::cell::RefCell;
@@ -24,6 +25,13 @@ pub enum Action {
         /// The folder the notes are in. Repeat for several.
         #[arg(long)]
         source: Vec<PathBuf>,
+    },
+    /// List the notes already on this machine that Knode can bring in: Obsidian's vaults and
+    /// Claude Code's memory. Reads the lists of those apps only, and imports nothing.
+    Found {
+        /// Print the list as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Analyze source folders without changing them; print a reviewable JSON proposal.
     Analyze {
@@ -104,6 +112,35 @@ pub enum Action {
         target: PathBuf,
     },
 }
+
+fn print_found(all: &[Found]) {
+    if all.is_empty() {
+        println!("No Obsidian vaults or Claude Code memory on this machine.");
+    }
+    for one in all {
+        let path = one.path.display();
+        match one.kind {
+            FoundKind::ObsidianVault => {
+                println!("Obsidian vault {}  {path}", one.name);
+                let args = [
+                    one.path.as_os_str(),
+                    "--vault".as_ref(),
+                    "--preview".as_ref(),
+                ];
+                println!("  {}", crate::connect::shell_line("knode import", args));
+            }
+            FoundKind::ClaudeCodeMemory => {
+                println!(
+                    "Claude Code memory, {} notes  {path}",
+                    one.notes.unwrap_or(0)
+                );
+                println!("  knode import --from claude-code-memory");
+            }
+        }
+    }
+    println!("Any other folder of Markdown: `knode import <folder>`. Apps: `knode sources list`.");
+}
+
 pub fn run(paths: &Paths, action: Action) -> Result<()> {
     match action {
         Action::Guide { source } => {
@@ -111,6 +148,14 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
         }
         Action::Prompt { source } => {
             println!("{}", onboarding::agent_prompt(&absolute(source)?));
+        }
+        Action::Found { json } => {
+            let all = found::found(|name| std::env::var_os(name));
+            if json {
+                println!("{}", serde_json::to_string_pretty(&all)?);
+            } else {
+                print_found(&all);
+            }
         }
         Action::Analyze { source, mode } => {
             let mode = match mode.as_str() {

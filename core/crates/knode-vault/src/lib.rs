@@ -114,6 +114,7 @@ pub mod apps;
 mod attachments;
 pub mod claude_memory;
 mod compare;
+pub mod found;
 mod frontmatter;
 mod import;
 mod live;

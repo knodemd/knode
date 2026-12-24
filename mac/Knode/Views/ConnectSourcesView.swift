@@ -27,6 +27,7 @@ struct ConnectSourcesSheet: View {
                 GmailWaysView(ways: ways, connect: { connect($0, preset: $1) }, back: { showsGmailWays = false })
             } else {
                 spaceRow
+                if let space { FoundMemoryRow(space: space) }
                 content
             }
             if let error = sources.errorMessage {

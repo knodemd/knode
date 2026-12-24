@@ -218,6 +218,15 @@ Sync is not in yet: a space stays on the device it was made on.
 
 #### Added
 
+- **From nothing to a working space in Get started**: on the Mac, Connect your agents creates your
+  first space, Get started offers the vaults Obsidian has on your Mac, and Connect your things can
+  import the memory of Claude Code. In the terminal, `knode connect --detected` connects every
+  agent found on the machine in one step, and `knode onboard found` lists the notes you can bring in.
+- **Each project with its agents**: Settings > Spaces shows, for every project folder, where its
+  conversations go, what each connected agent may do there and where it saves, with a button for the
+  step that solves what is wrong. It says first which access it gives, if any, and nothing changes
+  until you confirm it. It also adds, updates and
+  removes Knode's instructions in the project. `knode folders check` prints the same.
 - **Connect your agents** in the Mac app: once the `knode` command is installed on the first run,
   in Get started and from **Knode > Connect Your Agents…**, the app lists the agents on your Mac,
   Claude Code first, with a Connect button each and **Connect all detected**. After connecting it

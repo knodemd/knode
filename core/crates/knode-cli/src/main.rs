@@ -251,8 +251,12 @@ enum Command {
     #[command(group = clap::ArgGroup::new("json_with").args(["list", "check"]))]
     Connect {
         /// The agent.
-        #[arg(required_unless_present = "list")]
+        #[arg(required_unless_present_any = ["list", "detected"])]
         agent: Option<connect::Agent>,
+        /// Connect every agent found on this machine that is not connected yet, or only the one
+        /// named. One whose access you took away stays as it is.
+        #[arg(long, conflicts_with_all = ["list", "check", "instructions"])]
+        detected: bool,
         /// Only show what would be done.
         #[arg(long)]
         print: bool,
@@ -494,6 +498,16 @@ fn run(cli: Cli) -> Result<()> {
         }
         Command::Connect {
             agent,
+            detected: true,
+            print,
+            ..
+        } => {
+            let space = named_space(&paths, cli.space.as_deref())?;
+            connect::run_detected(&paths, agent, print, space.as_deref())
+        }
+        Command::Connect {
+            agent,
+            detected: false,
             print,
             list,
             json,
@@ -541,6 +555,9 @@ fn run(cli: Cli) -> Result<()> {
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),
         Command::Spaces { action, json } => spaces::run(&paths, action, json),
+        Command::Folders {
+            action: spaces::FoldersAction::Check { folder, json },
+        } => connect::check_projects(&paths, folder.as_deref(), json),
         Command::Folders { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             spaces::folders(&paths, &space, action)
@@ -633,7 +650,12 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
     println!("Created space \"{name}\" at {}", path.display());
 
     let mut config = Config::load(paths)?;
-    let current = config.default_space.clone().filter(|p| p.exists());
+    // One whose folder is not here may be on a disk that is not connected now: it stays the
+    // default. One deleted from a folder that is here is replaced.
+    let current = config
+        .default_space
+        .clone()
+        .filter(|p| p.exists() || p.parent().is_some_and(|folder| !folder.exists()));
     if make_default || current.is_none() {
         config.set_default_space(&path);
         config.save(paths)?;
@@ -647,7 +669,9 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
             path.display()
         );
     }
-    println!("Next: `knode connect claude-code` to give Claude Code this memory.");
+    println!("Next:");
+    println!("  knode connect --detected  gives the agents on this machine this memory");
+    println!("  knode onboard found       lists the notes on this machine you can bring in");
     Ok(())
 }
 

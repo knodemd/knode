@@ -388,6 +388,7 @@ fn list_json_says_which_agents_are_here_and_connected() {
     assert_eq!(row("zed")["detected"], false);
     assert_eq!(row("aider")["can_connect"], false);
     assert_eq!(row("cursor")["can_connect"], true);
+    assert_eq!(row("cursor")["taken_away"], Value::Null);
     // Listing starts nothing and changes nothing.
     assert!(!sb.knode_home().exists());
     assert!(!sb.home().join(".cursor/mcp.json").exists());

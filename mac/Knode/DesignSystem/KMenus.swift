@@ -171,6 +171,8 @@ private struct KSheetModifier<Sheet: View>: ViewModifier {
                             .onTapGesture { if dismissOnScrim { isPresented = false } }
                             .transition(.opacity)
                         KSheetCard(width: width) { sheet() }
+                            // A sheet that scrolls stops short of the edges of the window.
+                            .padding(.vertical, KSpace.x4)
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97)))
                             .background {
                                 Button("") { isPresented = false }

@@ -180,12 +180,16 @@ struct AgentOnThisMachine: Decodable, Equatable, Identifiable, Sendable {
     var connected: Bool
     /// Knode can be added to it (Aider has no MCP client).
     var canConnect: Bool
+    /// The person revoked its key or took its access away: connecting all detected leaves it so.
+    /// Nil when Knode Service is not running, or from a `knode` older than this field.
+    var takenAway: Bool?
 
     var id: String { agent }
 
     enum CodingKeys: String, CodingKey {
         case agent, title, detected, connected
         case canConnect = "can_connect"
+        case takenAway = "taken_away"
     }
 
     /// The list `knode connect --list --json` printed. Anything printed before the JSON, such
@@ -282,7 +286,7 @@ final class ConnectAgentsModel {
     /// The shown agents that are on this machine and not connected yet: what Connect all
     /// detected connects.
     var detectedNotConnected: [AgentOnThisMachine] {
-        agents.filter { $0.detected && !$0.connected }
+        agents.filter { $0.detected && !$0.connected && $0.takenAway != true }
     }
 
     func load() async {
@@ -299,8 +303,10 @@ final class ConnectAgentsModel {
     /// agent follows it when the person changes it and saves to the space of the project folder
     /// it works in; only another space, chosen on purpose, is fixed. The core leaves out the
     /// default space too, so a path written differently cannot fix it.
-    static func arguments(connecting agent: String, to space: URL?, defaultSpace: URL?) -> [String] {
+    /// With `unlessTakenAway`, the core leaves alone an agent whose access the person took away.
+    static func arguments(connecting agent: String, to space: URL?, defaultSpace: URL?, unlessTakenAway: Bool = false) -> [String] {
         var arguments = ["connect", agent]
+        if unlessTakenAway { arguments.append("--detected") }
         if let space, !space.isSameSpace(as: defaultSpace) {
             arguments += ["--space", space.path(percentEncoded: false)]
         }
@@ -309,7 +315,7 @@ final class ConnectAgentsModel {
 
     /// Runs `knode connect <agent>`, then reads again which agents are connected: the core says
     /// whether it worked, not the exit status alone.
-    func connect(_ agent: AgentOnThisMachine, space: URL?, defaultSpace: URL?) async {
+    func connect(_ agent: AgentOnThisMachine, space: URL?, defaultSpace: URL?, unlessTakenAway: Bool = false) async {
         if let refusal {
             outcomes[agent.agent] = .failed(refusal)
             return
@@ -317,7 +323,7 @@ final class ConnectAgentsModel {
         outcomes[agent.agent] = .connecting
         let output: String
         do {
-            output = try await run(Self.arguments(connecting: agent.agent, to: space, defaultSpace: defaultSpace))
+            output = try await run(Self.arguments(connecting: agent.agent, to: space, defaultSpace: defaultSpace, unlessTakenAway: unlessTakenAway))
         } catch {
             outcomes[agent.agent] = .failed(Self.message(error))
             return
@@ -335,7 +341,7 @@ final class ConnectAgentsModel {
     func connectAllDetected(space: URL?, defaultSpace: URL?) async {
         guard refusal == nil else { return }
         for agent in detectedNotConnected {
-            await connect(agent, space: space, defaultSpace: defaultSpace)
+            await connect(agent, space: space, defaultSpace: defaultSpace, unlessTakenAway: true)
         }
     }
 
@@ -374,6 +380,8 @@ struct AgentCheck: Decodable, Equatable, Sendable {
         var message: String
         /// The same by its key, from the core since it writes keys.
         var notice: CoreNotice?
+        /// The step that solves it, when one command does.
+        var fix: AgentFix?
 
         /// The message as a sentence, without the backticks around commands.
         var text: String { (notice?.text ?? message).replacingOccurrences(of: "`", with: "") }
@@ -454,19 +462,54 @@ final class AgentChecks {
     }
 
     private(set) var results: [String: Result] = [:]
+    /// Why the last step taken for an agent failed.
+    private(set) var errors: [String: String] = [:]
+    /// The agents a step is being taken for.
+    private(set) var applying: Set<String> = []
 
+    /// The arguments of the last check of each agent, to check the same again after a step.
+    @ObservationIgnored private var last: [String: [String]] = [:]
+    @ObservationIgnored private let refusal: String?
     @ObservationIgnored private let run: @MainActor ([String]) async throws -> String
 
-    /// - Parameter run: runs `knode` with these arguments and returns what it printed.
-    init(run: @escaping @MainActor ([String]) async throws -> String) {
+    /// - Parameters:
+    ///   - refusal: why agents' settings must not be written from here, if so.
+    ///   - run: runs `knode` with these arguments and returns what it printed.
+    init(refusal: String? = nil, run: @escaping @MainActor ([String]) async throws -> String) {
+        self.refusal = refusal
         self.run = run
+    }
+
+    /// Takes the step the core offered for `agent`, once the person confirmed it, then checks
+    /// again.
+    func apply(_ fix: AgentFix, for agent: String) async {
+        guard !applying.contains(agent) else { return }
+        if fix.writesSettings, let refusal {
+            errors[agent] = refusal
+            return
+        }
+        applying.insert(agent)
+        defer { applying.remove(agent) }
+        do {
+            _ = try await run(fix.args)
+            errors[agent] = nil
+        } catch {
+            errors[agent] = KnodeOutput.message(error)
+        }
+        await check(agent, arguments: last[agent] ?? AgentCheck.arguments(agent: agent))
     }
 
     /// Runs `knode connect <agent> --check --json` and keeps its report. Nothing is changed.
     func check(_ agent: String, space: URL? = nil, defaultSpace: URL? = nil, project: URL? = nil) async {
+        errors[agent] = nil
+        await check(agent, arguments: AgentCheck.arguments(agent: agent, space: space, defaultSpace: defaultSpace, project: project))
+    }
+
+    private func check(_ agent: String, arguments: [String]) async {
+        last[agent] = arguments
         results[agent] = .checking
         do {
-            let output = try await run(AgentCheck.arguments(agent: agent, space: space, defaultSpace: defaultSpace, project: project))
+            let output = try await run(arguments)
             results[agent] = .checked(try AgentCheck.decode(output))
         } catch let failure as KnodeCommand.Failure where failure.output.contains("unexpected argument '--check'") {
             results[agent] = .failed(Self.updateKnode)
