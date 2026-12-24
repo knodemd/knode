@@ -107,7 +107,8 @@ fn a_space_with_other_people_from_the_terminal() {
     });
     ada.ok(&["team", "role", "garden", "grace", "reader"]);
     ada.ok(&["team", "new-key", "garden"]);
-    until("the role", || {
+    // She was an admin for a moment.
+    until("the role back", || {
         grace.ok(&["sync", "status"]).contains("not change it")
     });
     let text = grace.path("Pears.md");

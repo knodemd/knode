@@ -442,19 +442,6 @@ fn run(seed: u64) -> Result<(), String> {
             }
         }
         if !different.is_empty() {
-            //TMP
-            println!(
-                "took KEEP 0 {:?} by {}, n {:?} by {}",
-                devices[0].space.path(),
-                devices[0].by.actor,
-                device.space.path(),
-                device.by.actor
-            );
-            std::mem::forget(std::mem::replace(
-                &mut world.dir,
-                tempfile::tempdir().unwrap(),
-            ));
-            //END
             return Err(different.join("\n"));
         }
         let gone = |id: &&NodeId| device.space.get_node(id).unwrap().is_none();
