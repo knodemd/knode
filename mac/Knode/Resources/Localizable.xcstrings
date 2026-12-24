@@ -4896,6 +4896,16 @@
         }
       }
     },
+    "Example" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplo"
+          }
+        }
+      }
+    },
     "Example space, kept in memory" : {
       "localizations" : {
         "es" : {
@@ -4912,6 +4922,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Espacio de ejemplo: las notas están solo en memoria y no se guarda nada."
+          }
+        }
+      }
+    },
+    "example.links.body" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "# How links work\n\n> Example note.\n\nYou write `[[Title]]`. Knode stores the id of the note it points to, so renaming a note never breaks a link.\n\nSee [[Example: Welcome to Knode]]."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "# Cómo funcionan los enlaces\n\n> Nota de ejemplo.\n\nEscribes `[[Título]]`. Knode guarda el identificador de la nota a la que apunta, así que cambiarle el nombre nunca rompe un enlace.\n\nMira [[Ejemplo: Te damos la bienvenida a Knode]]."
+          }
+        }
+      }
+    },
+    "example.links.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Example: How links work"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplo: Cómo funcionan los enlaces"
+          }
+        }
+      }
+    },
+    "example.reading.body" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "# Reading list\n\n> Example note.\n\n- [x] CommonMark spec\n- [ ] SQLite FTS5\n- [ ] Loro, a CRDT for text"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "# Lista de lectura\n\n> Nota de ejemplo.\n\n- [x] Especificación de CommonMark\n- [ ] SQLite FTS5\n- [ ] Loro, un CRDT para texto"
+          }
+        }
+      }
+    },
+    "example.reading.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Example: Reading list"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplo: Lista de lectura"
+          }
+        }
+      }
+    },
+    "example.session.body" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "# Claude Code session\n\n> Example of a captured conversation.\n\nDecided to keep metadata in the database, never in frontmatter.\n\n1. Markdown is read when a node is written.\n2. Search never parses text.\n\n```sh\nknode search \"frontmatter\"\n```"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "# Sesión de Claude Code\n\n> Ejemplo de una conversación guardada.\n\nSe decidió guardar los metadatos en la base de datos, nunca en el texto de la nota.\n\n1. El Markdown se lee al escribir una nota.\n2. La búsqueda nunca vuelve a leer el texto entero.\n\n```sh\nknode search \"metadatos\"\n```"
+          }
+        }
+      }
+    },
+    "example.session.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Example: Claude Code session, knode repo"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplo: Sesión de Claude Code, repositorio knode"
+          }
+        }
+      }
+    },
+    "example.welcome.body" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "# Welcome to Knode\n\n> This is an **example note**. Nothing in the example space is saved: open or create a space to keep your notes.\n\nKnode is one memory that every AI agent shares through MCP, and this app is where you see it and organise it.\n\n## Try it\n\n- Edit this note on the left and watch the preview on the right.\n- Search from the sidebar.\n- Link notes with `[[double brackets]]`, like [[Example: How links work]]."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "# Te damos la bienvenida a Knode\n\n> Esto es una **nota de ejemplo**. Nada de lo que hay en el espacio de ejemplo se guarda: abre o crea un espacio para conservar tus notas.\n\nKnode es una memoria que comparten todos tus agentes de IA mediante MCP, y en esta app la ves y la organizas.\n\n## Pruébalo\n\n- Edita esta nota a la izquierda y mira la vista previa a la derecha.\n- Busca desde la barra lateral.\n- Enlaza notas con `[[dobles corchetes]]`, como [[Ejemplo: Cómo funcionan los enlaces]]."
+          }
+        }
+      }
+    },
+    "example.welcome.title" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Example: Welcome to Knode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejemplo: Te damos la bienvenida a Knode"
           }
         }
       }
@@ -12962,6 +13108,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un año"
+          }
+        }
+      }
+    },
+    "You" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tú"
           }
         }
       }

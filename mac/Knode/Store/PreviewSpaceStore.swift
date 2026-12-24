@@ -34,7 +34,7 @@ public actor PreviewSpaceStore: SpaceStore {
     ///   - seedExamples: fill every opened space with the example nodes.
     ///   - person: who changes are made by.
     ///   - now: the clock, replaceable in tests.
-    public init(seedExamples: Bool = true, person: String = "You", now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(seedExamples: Bool = true, person: String = String(localized: "You"), now: @escaping @Sendable () -> Date = { Date() }) {
         self.seedExamples = seedExamples
         self.author = Author(kind: .person, name: person)
         self.person = person
@@ -530,8 +530,8 @@ extension PreviewSpaceStore {
     static func examples(endingAt end: Date) -> [Node] {
         let samples: [(String, String)] = [
             (
-                "Example: Welcome to Knode",
-                """
+                String(localized: "example.welcome.title", defaultValue: "Example: Welcome to Knode"),
+                String(localized: "example.welcome.body", defaultValue: """
                 # Welcome to Knode
 
                 > This is an **example note**. Nothing in the example space is saved: open or create a space to keep your notes.
@@ -541,13 +541,13 @@ extension PreviewSpaceStore {
                 ## Try it
 
                 - Edit this note on the left and watch the preview on the right.
-                - Search from the toolbar.
+                - Search from the sidebar.
                 - Link notes with `[[double brackets]]`, like [[Example: How links work]].
-                """
+                """)
             ),
             (
-                "Example: How links work",
-                """
+                String(localized: "example.links.title", defaultValue: "Example: How links work"),
+                String(localized: "example.links.body", defaultValue: """
                 # How links work
 
                 > Example note.
@@ -555,11 +555,11 @@ extension PreviewSpaceStore {
                 You write `[[Title]]`. Knode stores the id of the note it points to, so renaming a note never breaks a link.
 
                 See [[Example: Welcome to Knode]].
-                """
+                """)
             ),
             (
-                "Example: Claude Code session, knode repo",
-                """
+                String(localized: "example.session.title", defaultValue: "Example: Claude Code session, knode repo"),
+                String(localized: "example.session.body", defaultValue: """
                 # Claude Code session
 
                 > Example of a captured conversation.
@@ -572,11 +572,11 @@ extension PreviewSpaceStore {
                 ```sh
                 knode search "frontmatter"
                 ```
-                """
+                """)
             ),
             (
-                "Example: Reading list",
-                """
+                String(localized: "example.reading.title", defaultValue: "Example: Reading list"),
+                String(localized: "example.reading.body", defaultValue: """
                 # Reading list
 
                 > Example note.
@@ -584,7 +584,7 @@ extension PreviewSpaceStore {
                 - [x] CommonMark spec
                 - [ ] SQLite FTS5
                 - [ ] Loro, a CRDT for text
-                """
+                """)
             ),
         ]
         return samples.enumerated().map { index, sample in
