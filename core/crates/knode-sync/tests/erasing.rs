@@ -280,3 +280,26 @@ fn the_canvas_of_a_copy_never_travels() {
     let of = format!("SELECT count(*) FROM views WHERE node_id = '{copy}'");
     assert_eq!((count(&mac.space, &of), count(&phone.space, &of)), (1, 1));
 }
+
+/// A device that starts from a snapshot gets the canvas of a board that was deleted before, and
+/// nothing of the board. The canvas goes when the board is erased.
+#[test]
+fn the_canvas_of_a_board_never_seen_goes_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, _, _) = two(dir.path());
+    let board = NewNode::note("Board", "x");
+    let view = mac.space.create_canvas(board, &ada()).unwrap();
+    let board = view.node_id.unwrap();
+    mac.sync();
+    mac.space.delete_node(&board, &ada()).unwrap();
+    let carrier = mac.carrier();
+    mac.engine.compact(&mut mac.space, &carrier).unwrap();
+    let mut pad = joins(dir.path(), &mac, "Pad");
+    settle(&mut mac, &mut pad);
+    assert!(pad.space.history(&board).unwrap().is_empty());
+    mac.space.purge(&board, &ada()).unwrap();
+    settle(&mut mac, &mut pad);
+    for device in [&mac, &pad] {
+        assert_eq!(count(&device.space, "SELECT count(*) FROM views"), 0);
+    }
+}

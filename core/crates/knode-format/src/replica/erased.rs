@@ -200,6 +200,9 @@ impl Replica<'_> {
             let copy = new_id().to_string();
             self.rename_deleted(id, &copy)?;
             self.note_copy(&copy, now, mine)?;
+        } else {
+            // Its canvas comes even when the node was deleted before this device ever saw it.
+            crate::views::purge_node_views(&self.tx, &node)?;
         }
         self.leave_base(Entity::Node, id)?;
         self.purged_nodes.push(node);
