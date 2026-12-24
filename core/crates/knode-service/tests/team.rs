@@ -500,7 +500,9 @@ fn the_room_left_on_the_server() {
     mac.write("Pears").unwrap();
     until("the note, without the file", || {
         let status = mac.client.sync_status().unwrap();
-        mac.state() == SyncState::UpToDate && status.spaces[0].to_send == 0
+        let space = &status.spaces[0];
+        let says_why = space.refused.iter().any(|why| why.contains("full"));
+        space.state == SyncState::Incomplete && space.to_send == 0 && says_why
     });
     let used = mac.client.cloud_storage(mac.space()).unwrap().unwrap().used;
     assert!(used <= 1024 * 1024, "{used}");

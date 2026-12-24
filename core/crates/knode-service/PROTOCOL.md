@@ -1077,7 +1077,7 @@ room is `attachment.remove`, which can be undone.
 - Every file counts for the account of whoever made the space, by its encrypted size. An original that was
   replaced or removed still counts on the server: keeping a smaller copy makes room on the devices, not there.
 - A file the server does not take, because it is too large or there is no room, stays on its device and is
-  tried again. The notes and the other files go on.
+  tried again. The notes and the other files go on, and `sync.status` says `incomplete` and why in `refused`.
 
 ## Remote access
 

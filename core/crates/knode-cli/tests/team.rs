@@ -123,9 +123,29 @@ fn a_space_with_other_people_from_the_terminal() {
     assert!(out.contains("/s/"), "{out}");
     let list = ada.ok(&["share", "list"]);
     assert!(list.contains("Plums"), "{list}");
-    let id = list.split_whitespace().next().unwrap();
-    ada.ok(&["share", "stop", id]);
+    let id_of = |list: &str, what: &str| {
+        let line = list.lines().find(|line| line.contains(what)).unwrap();
+        line.split_whitespace().next().unwrap().to_owned()
+    };
+    ada.ok(&["share", "stop", &id_of(&list, "Plums")]);
     assert!(ada.ok(&["share", "list"]).contains("No link"));
+
+    // A whole space says what goes before it goes.
+    let asks = ada.fails(&["share", "space"]);
+    assert!(asks.contains("--yes"), "{asks}");
+    assert!(ada.ok(&["share", "list"]).contains("No link"));
+    let not = ada.fails(&["share", "space", "--project", "Plums", "--yes"]);
+    assert!(not.contains("not a project"), "{not}");
+    let out = ada.ok(&["share", "space", "--yes"]);
+    assert!(
+        out.contains("The link shows") && out.contains("/s/"),
+        "{out}"
+    );
+    let list = ada.ok(&["--space", "garden", "share", "list"]);
+    let id = id_of(&list, "all its notes");
+    ada.ok(&["share", "stop", &id]);
+    let storage = ada.ok(&["spaces", "storage", "garden"]);
+    assert!(storage.contains("sets you no limit"), "{storage}");
 
     let last = ada.fails(&["team", "leave", "garden"]);
     assert!(last.contains("owner"), "{last}");
