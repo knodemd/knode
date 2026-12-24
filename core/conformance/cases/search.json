@@ -1,0 +1,68 @@
+[
+{"id": "search-words", "spec": "9", "about": "Without case or diacritics; every word is required, and the last one is a prefix", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "search", "query": "CAFE", "want": {"nodes": ["01M5TZQ9000000000000000001"]}},
+  {"op": "search", "query": "water the be", "want": {"nodes": ["01M5TZQ9000000000000000002"]}},
+  {"op": "search", "query": "wat ", "want": {"nodes": []}},
+  {"op": "search", "query": "water bananas", "want": {"nodes": []}},
+  {"op": "search", "query": "bananas", "want": {"nodes": []}}
+]},
+{"id": "search-operators", "spec": "9", "about": "FTS5 operators typed by people are words", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "search", "query": "water OR sqlite", "want": {"nodes": []}},
+  {"op": "search", "query": "\"water\" -beds*", "want": {"nodes": ["01M5TZQ9000000000000000002"]}},
+  {"op": "search", "query": "title:plan", "want": {"nodes": []}},
+  {"op": "search", "query": "", "want": {"nodes": []}}
+]},
+{"id": "search-paths", "spec": "9", "about": "The path of an imported file is searched, with the other columns; other properties are not", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "search", "query": "deploy.md", "want": {"nodes": ["01M5TZQ9000000000000000006"]}},
+  {"op": "search", "query": "projects steps", "want": {"nodes": ["01M5TZQ9000000000000000006"]}},
+  {"op": "search", "query": "session", "want": {"nodes": []}},
+  {"op": "set-properties", "id": "01M5TZQ9000000000000000006", "properties": {"markdown.path": "Guides/Release.md"}},
+  {"op": "search", "query": "deploy", "want": {"nodes": []}},
+  {"op": "search", "query": "release", "want": {"nodes": ["01M5TZQ9000000000000000006"]}},
+  {"op": "remove-property", "id": "01M5TZQ9000000000000000006", "key": "markdown.path"},
+  {"op": "search", "query": "release", "want": {"nodes": []}},
+  {"sql": "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('integrity-check', 1)", "rows": []}
+]},
+{"id": "search-ranking", "spec": "9", "about": "A match in the title weighs more than one in the text", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "search", "query": "ship", "want": {"nodes": ["01M5TZQ9000000000000000006", "01M5TZQ9000000000000000001"]}},
+  {"op": "search", "query": "ship", "limit": 1, "want": {"nodes": ["01M5TZQ9000000000000000006"]}}
+]},
+{"id": "search-meaning", "spec": "19.4, 19.5", "about": "Reads the vectors of a space and ranks nodes by their nearest chunk", "space": "example-map", "steps": [
+  {"op": "open"},
+  {"op": "search", "mode": "meaning", "query": "", "vector": [0.1, 0.9, 0.2, 0], "want": {"nodes": ["01M6CTXZPTRDP1K8WWCGCXMV9X", "01M6CTXZPTRDP1K8WWCGCXMV9W", "01M6CTXZPVAE4A99N7RBJYA2NQ"]}}
+]},
+{"id": "search-hybrid", "spec": "19.2, 19.4, 19.6", "about": "The example of the specification: words (A, B, C) and meaning (C, A, D)", "steps": [
+  {"op": "create", "name": "Hybrid"},
+  {"op": "create-node", "title": "beds", "body": "", "as": "a"},
+  {"op": "create-node", "title": "B", "body": "beds", "as": "b"},
+  {"op": "create-node", "title": "C", "body": "Tomato, basil, mint, leeks, onions, garlic, kale and chard grow well in these beds.", "as": "c"},
+  {"op": "create-node", "title": "D", "body": "Flowers.", "as": "d"},
+  {"op": "add-model", "name": "example/basis", "dimensions": 4, "as": "model"},
+  {"op": "embed", "model": "${model}", "node": "${c}", "vector": [1, 0, 0, 0]},
+  {"op": "embed", "model": "${model}", "node": "${a}", "vector": [0.9, 0.1, 0, 0]},
+  {"op": "embed", "model": "${model}", "node": "${d}", "vector": [0, 1, 0, 0]},
+  {"op": "use-model", "model": "${model}"},
+  {"sql": "SELECT value FROM settings WHERE key = 'embedding.model'", "rows": [["1"]]},
+  {"sql": "SELECT name, revision, dimensions, chunking, query_prefix, document_prefix FROM embedding_models", "rows": [["example/basis", "", 4, "knode-1", "", ""]]},
+  {"sql": "SELECT ord, text_start, text_end, heading FROM embedding_chunks WHERE node_id = '${d}'", "rows": [[0, 0, 8, ""]]},
+  {"op": "search", "mode": "words", "query": "beds", "want": {"nodes": ["${a}", "${b}", "${c}"]}},
+  {"op": "search", "mode": "meaning", "query": "beds", "vector": [1, 0, 0, 0], "want": {"nodes": ["${c}", "${a}", "${d}"]}},
+  {"op": "search", "mode": "hybrid", "query": "beds", "vector": [1, 0, 0, 0], "limit": 3, "want": {"nodes": ["${a}", "${c}", "${b}"]}},
+  {"op": "update-node", "id": "${a}", "kind": "chat"},
+  {"op": "search", "mode": "hybrid", "query": "beds", "vector": [1, 0, 0, 0], "limit": 3, "want": {"nodes": ["${c}", "${a}", "${b}"]}}
+]},
+{"id": "embedding-stale", "spec": "19.4", "about": "A node whose text changes loses its chunks; another kind or tag keeps them", "steps": [
+  {"op": "create", "name": "Stale"},
+  {"op": "create-node", "title": "A", "body": "one", "as": "a"},
+  {"op": "add-model", "name": "example/basis", "dimensions": 4, "as": "model"},
+  {"op": "embed", "model": "${model}", "node": "${a}", "vector": [1, 0, 0, 0]},
+  {"op": "update-node", "id": "${a}", "kind": "idea", "tags": ["x"]},
+  {"sql": "SELECT count(*) FROM embedding_chunks", "rows": [[1]]},
+  {"op": "update-node", "id": "${a}", "body": "two"},
+  {"sql": "SELECT count(*) FROM embedding_chunks", "rows": [[0]]}
+]}
+]

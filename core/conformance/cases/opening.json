@@ -1,0 +1,61 @@
+[
+{"id": "open", "spec": "2, 13", "about": "Opens a space and reads what identifies it", "space": "schema-5", "steps": [
+  {"op": "open", "want": {"id": "01M5TZQ9000000000000000000", "name": "Garden"}}
+]},
+{"id": "open-without-folders", "spec": "1", "about": "blobs/ and sync/ may be missing", "space": "schema-1", "steps": [
+  {"file": "blobs", "exists": false},
+  {"op": "open", "want": {"name": "Garden"}}
+]},
+{"id": "open-lower-case-id", "spec": "3", "about": "Ids are compared in upper case, also the one of the space", "space": "lower-case-id", "steps": [
+  {"op": "open", "want": {"name": "Garden"}}
+]},
+{"id": "refuse-newer-format", "spec": "2, 13", "about": "A format the reader does not support is refused, and nothing changes", "space": "invalid-format-1", "steps": [
+  {"op": "open", "error": "unsupported-format"},
+  {"unchanged": true}
+]},
+{"id": "refuse-newer-schema", "spec": "13", "about": "A database written by a newer version is refused, and nothing changes", "space": "invalid-schema-newer", "steps": [
+  {"op": "open", "error": "unsupported-schema"},
+  {"unchanged": true}
+]},
+{"id": "refuse-other-id", "spec": "2, 13", "about": "The database does not belong to the manifest", "space": "invalid-id-differs", "steps": [
+  {"op": "open", "error": "id-mismatch"}
+]},
+{"id": "refuse-missing-format", "spec": "2", "about": "format is required", "space": "invalid-format-missing", "steps": [
+  {"op": "open", "error": "invalid-manifest"},
+  {"unchanged": true}
+]},
+{"id": "refuse-missing-id", "spec": "2", "about": "id is required", "space": "invalid-id-missing", "steps": [
+  {"op": "open", "error": "invalid-manifest"},
+  {"unchanged": true}
+]},
+{"id": "refuse-broken-manifest", "spec": "2", "about": "The manifest is not JSON", "space": "invalid-manifest-broken", "steps": [
+  {"op": "open", "error": "invalid-manifest"},
+  {"unchanged": true}
+]},
+{"id": "refuse-missing-manifest", "spec": "1", "about": "A folder without a manifest is not a space", "space": "invalid-manifest-missing", "steps": [
+  {"op": "open", "error": "not-a-space"}
+]},
+{"id": "refuse-missing-database", "spec": "1", "about": "A folder without a database is not a space, and none is made", "space": "invalid-database-missing", "steps": [
+  {"op": "open", "error": "not-a-space"},
+  {"file": "knode.db", "exists": false}
+]},
+{"id": "refuse-broken-database", "spec": "4", "about": "knode.db is not a SQLite database", "space": "invalid-database-broken", "steps": [
+  {"op": "open", "error": "invalid-database"},
+  {"unchanged": true}
+]},
+{"id": "create", "spec": "1, 2, 4, 5", "about": "A new space has the four entries, the schema and one id in both places", "steps": [
+  {"op": "create", "name": "New", "as": "space"},
+  {"file": "blobs", "exists": true},
+  {"file": "sync", "exists": true},
+  {"manifest": {"format": 0, "id": "${space}", "name": "New"}},
+  {"sql": "SELECT value FROM settings WHERE key = 'space.id'", "rows": [["${space}"]]},
+  {"sql": "SELECT length('${space}'), upper('${space}') = '${space}'", "rows": [[26, 1]]},
+  {"sql": "PRAGMA journal_mode", "rows": [["wal"]]},
+  {"schema": true}
+]},
+{"id": "rename-space", "spec": "2, 15.1", "about": "A new name rewrites the manifest and keeps the fields the writer does not know", "space": "unknown", "steps": [
+  {"op": "open"},
+  {"op": "rename-space", "name": "Kitchen"},
+  {"manifest": {"format": 0, "id": "01M5TZQ9000000000000000000", "name": "Kitchen", "later": {"kept": true}}}
+]}
+]

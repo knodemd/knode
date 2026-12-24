@@ -1,0 +1,46 @@
+[
+{"id": "attach", "spec": "5.6, 20.1, 20.2, 20.3, 20.4", "about": "One file for the same content, a free name for a taken one, and no link for its name", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "body": "![[beds.txt]]", "as": "a"},
+  {"sql": "SELECT target FROM unresolved_links", "rows": [["beds.txt"]]},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test", "want": {"name": "beds.txt"}},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "used", "want": {"name": "beds 2.txt"}},
+  {"op": "attach", "id": "${a}", "name": "same.txt", "text": "test", "want": {"name": "same.txt"}},
+  {"file": "blobs/9f/86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "exists": true},
+  {"sql": "SELECT hash, size FROM blobs ORDER BY hash", "rows": [["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", 4], ["f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc", 4]]},
+  {"sql": "SELECT name FROM attachments ORDER BY name", "rows": [["beds 2.txt"], ["beds.txt"], ["same.txt"]]},
+  {"sql": "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM unresolved_links)", "rows": [[0, 0]]},
+  {"sql": "SELECT action, subject, json_extract(detail, '$.name') FROM changes ORDER BY id DESC LIMIT 1", "rows": [["attachment.add", "${a}", "same.txt"]]}
+]},
+{"id": "attach-same-again", "spec": "20.3", "about": "The same file under a name that is taken gets a free name too", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test"},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test", "want": {"name": "beds 2.txt"}}
+]},
+{"id": "detach", "spec": "17.4, 20.3, 20.4, 20.5", "about": "Removing an attachment keeps its file, so an undo brings it back", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "body": "![[beds.txt]]", "as": "a"},
+  {"op": "attach", "id": "${a}", "name": "beds.txt", "text": "test"},
+  {"op": "detach", "id": "${a}", "name": "beds.txt"},
+  {"sql": "SELECT max(id) FROM changes", "as": "change"},
+  {"sql": "SELECT (SELECT count(*) FROM attachments), (SELECT count(*) FROM blobs), (SELECT count(*) FROM unresolved_links)", "rows": [[0, 1, 1]]},
+  {"op": "undo", "change": "${change}"},
+  {"sql": "SELECT (SELECT count(*) FROM attachments), (SELECT count(*) FROM unresolved_links)", "rows": [[1, 0]]}
+]},
+{"id": "purge-blobs", "spec": "20.5, 20.6", "about": "Only what nothing uses is purged: not an attachment, a file of an earlier version, nor one that can be put back", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "attach", "id": "${a}", "name": "a.txt", "text": "test"},
+  {"op": "attach", "id": "${a}", "name": "b.txt", "text": "used"},
+  {"op": "update-node", "id": "${a}", "body": "![x](knode:blob/f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc)"},
+  {"op": "update-node", "id": "${a}", "body": ""},
+  {"op": "detach", "id": "${a}", "name": "a.txt"},
+  {"op": "detach", "id": "${a}", "name": "b.txt"},
+  {"op": "purge-blobs", "by": "claude", "error": "person-only"},
+  {"op": "purge-blobs"},
+  {"file": "blobs/9f/86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "exists": false},
+  {"sql": "SELECT count(*) FROM blobs", "rows": [[3]]},
+  {"sql": "SELECT action, subject, json_extract(detail, '$.hashes') FROM changes ORDER BY id DESC LIMIT 1", "rows": [["blobs.purge", "", "[\"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\"]"]]}
+]}
+]

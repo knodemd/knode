@@ -1,0 +1,123 @@
+[
+{"id": "read-node", "spec": "5.2, 5.3, 5.4", "about": "Every field of a node, with who wrote it", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000002", "want": {
+    "id": "01M5TZQ9000000000000000002", "kind": "decision", "title": "Roadmap", "body": "Water the beds. See [[Plan]].", "tags": [],
+    "created_at": 1793000002000, "updated_at": 1793000003000,
+    "created_by": {"kind": "agent", "actor": "claude-code", "session": "session-1", "source": "~/Developer/garden"},
+    "updated_by": {"kind": "person", "actor": "Ada", "session": "", "source": ""}}},
+  {"op": "node", "id": "01M5TZQ9000000000000000001", "want": {"title": "Plan", "tags": ["garden", "spring"]}}
+]},
+{"id": "read-lower-case-id", "spec": "3", "about": "Ids are accepted in lower case", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01m5tzq9000000000000000002", "want": {"id": "01M5TZQ9000000000000000002", "title": "Roadmap"}}
+]},
+{"id": "read-missing-node", "spec": "5.3", "about": "A node that is not there, or was deleted", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000098", "error": "not-found"},
+  {"op": "node", "id": "01M5TZQ9000000000000000007", "error": "not-found"}
+]},
+{"id": "read-properties", "spec": "5.9", "about": "The metadata of a conversation", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000003", "want": {"kind": "conversation", "properties": {
+    "conversation.agent": "claude-code", "conversation.session": "session-1", "conversation.started_at": "2026-10-26T07:33:20.000Z"}}}
+]},
+{"id": "read-links", "spec": "5.5, 18.1, 18.2", "about": "Links going out and backlinks, each read from the node", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "links", "id": "01M5TZQ9000000000000000002", "want": {"links": [
+    {"kind": "depends-on", "node": "01M5TZQ9000000000000000006", "outgoing": true, "label": "depends on"},
+    {"kind": "derived-from", "node": "01M5TZQ9000000000000000003", "outgoing": true, "label": "derived from"},
+    {"kind": "mentions", "node": "01M5TZQ9000000000000000001", "outgoing": false, "label": "mentioned in"},
+    {"kind": "mentions", "node": "01M5TZQ9000000000000000001", "outgoing": true, "label": "mentions"}]}},
+  {"op": "links", "id": "01M5TZQ9000000000000000004", "want": {"links": [
+    {"kind": "part-of", "node": "01M5TZQ9000000000000000001", "outgoing": false, "label": "has part"}]}},
+  {"op": "links", "id": "01M5TZQ9000000000000000006", "want": {"links": [
+    {"kind": "depends-on", "node": "01M5TZQ9000000000000000002", "outgoing": false, "label": "needed by"}]}}
+]},
+{"id": "read-unresolved", "spec": "5.6", "about": "Links waiting for a title, as written", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "unresolved", "id": "01M5TZQ9000000000000000001", "want": {"targets": ["Frost dates"]}}
+]},
+{"id": "read-history", "spec": "5.7, 17.2", "about": "Every version of a node, oldest first, also after it is deleted", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "history", "id": "01M5TZQ9000000000000000002", "want": {"versions": [
+    {"seq": 2, "op": "create", "changed_at": 1793000002000, "title": "Roadmap", "body": "Dig the beds.", "tags": [], "change": 2, "restored_from": null, "by": {"kind": "agent", "actor": "claude-code"}},
+    {"seq": 3, "op": "update", "changed_at": 1793000003000, "title": "Roadmap", "body": "Water the beds. See [[Plan]].", "change": 3, "by": {"kind": "person", "actor": "Ada"}}]}},
+  {"op": "history", "id": "01M5TZQ9000000000000000007", "want": {"versions": [
+    {"op": "create", "kind": "idea", "title": "Old idea", "tags": ["fruit"]},
+    {"op": "delete", "kind": "idea", "title": "Old idea", "body": "Grow bananas.", "tags": ["fruit"]}]}}
+]},
+{"id": "read-changes", "spec": "17.1", "about": "What was done to a node, oldest first", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "changes", "subject": "01M5TZQ9000000000000000001", "want": {"changes": [
+    {"id": 1, "changed_at": 1793000001000, "action": "node.create", "subject": "01M5TZQ9000000000000000001", "undoes": null, "detail": {}, "by": {"actor": "Ada"}},
+    {"action": "link.create"}]}},
+  {"op": "changes", "subject": "01M5TZQ9000000000000000007", "want": {"changes": [
+    {"action": "node.create"},
+    {"action": "node.delete", "detail": {"properties": {"01M5TZQ9000000000000000007": {"mood": "hopeful"}}}}]}}
+]},
+{"id": "read-settings", "spec": "5.1, 15.1", "about": "Settings, as stored", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "settings", "want": {"settings": {"space.id": "01M5TZQ9000000000000000000", "space.icon": "🌱"}}}
+]},
+{"id": "read-folders", "spec": "15.2, 15.3, 15.4", "about": "The folders that feed the space", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "folders", "want": {"folders": [
+    {"id": "01M5TZQ9000000000000000021", "kind": "project", "path": "~/Developer/garden", "capture": "on", "rules": {"project": "01M5TZQ9000000000000000004"}},
+    {"id": "01M5TZQ9000000000000000022", "kind": "notes", "path": "/Volumes/Work/notes", "capture": "off", "rules": {"exclude": ["drafts/**"]}},
+    {"id": "01M5TZQ9000000000000000023", "kind": "agent", "path": "~/.codex/sessions", "capture": "on", "rules": {"agent": "codex"}}]}}
+]},
+{"id": "read-agents", "spec": "16.3, 16.4, 16.5", "about": "Agents, what each may do, and which keys are still valid", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "agents", "want": {"agents": [
+    {"id": "01M5TZQ9000000000000000031", "name": "claude-code", "kind": "claude-code", "level": "write", "keys": [
+      {"fingerprint": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "valid": true},
+      {"fingerprint": "sha256:2222222222222222222222222222222222222222222222222222222222222222", "valid": false}]},
+    {"id": "01M5TZQ9000000000000000032", "name": "codex", "kind": "codex", "level": "none", "keys": [
+      {"fingerprint": "sha256:3333333333333333333333333333333333333333333333333333333333333333", "valid": true}]}]}}
+]},
+{"id": "read-link-kinds", "spec": "18.1", "about": "The kinds of link the space defines", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "link-kinds", "want": {"kinds": [
+    {"kind": "depends-on", "label": "depends on", "inverse_label": "needed by", "direction": "directed", "description": "The source needs the target first."}]}}
+]},
+{"id": "read-views", "spec": "18.3, 18.4, 18.5", "about": "A saved graph and a canvas; the position of a deleted node is kept and not shown", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "views", "want": {"views": [
+    {"id": "01M5TZQ9000000000000000041", "kind": "graph", "name": "Decisions", "node": null,
+     "settings": {"viewport": {"x": 0, "y": 10, "zoom": 1.5}, "filter": {"tags": ["garden"]}},
+     "positions": [{"node": "01M5TZQ9000000000000000001", "x": 1.5, "y": -2, "width": null, "height": null, "z": 0, "display": "open", "group": null}], "groups": []},
+    {"id": "01M5TZQ9000000000000000042", "kind": "canvas", "name": "", "node": "01M5TZQ9000000000000000005", "settings": {},
+     "positions": [
+       {"node": "01M5TZQ9000000000000000001", "x": 10, "y": 20, "width": 200, "height": 120, "z": 2, "display": "collapsed", "group": "01M5TZQ9000000000000000043"}],
+     "groups": [{"id": "01M5TZQ9000000000000000043", "label": "Spring", "x": 0, "y": 0, "width": 400, "height": 300, "display": "open"}]}]}},
+  {"sql": "SELECT x, y FROM positions WHERE node_id = '01M5TZQ9000000000000000007'", "rows": [[90.0, 20.0]]}
+]},
+{"id": "read-attachments", "spec": "20.1, 20.2, 20.3", "about": "A file of a node, and its bytes by hash", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000005", "want": {"attachments": [
+    {"name": "beds.svg", "hash": "e4dd91a9545a8dc742502e27ebd5773bb002c3526ab15f2ffa4334c282dd60c4", "size": 63, "media_type": "image/svg+xml"}]}},
+  {"op": "blob", "hash": "e4dd91a9545a8dc742502e27ebd5773bb002c3526ab15f2ffa4334c282dd60c4", "want": {"text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>\n"}}
+]},
+{"id": "read-damaged-blobs", "spec": "20.1", "about": "A file that does not match its hash is not used, and a missing one is no error of the space", "space": "damaged-blobs", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000001", "want": {"attachments": [{"name": "changed.txt"}, {"name": "missing.txt"}]}},
+  {"op": "blob", "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "error": "invalid"},
+  {"op": "blob", "hash": "f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc", "error": "not-found"}
+]},
+{"id": "read-unknown", "spec": "1, 5.1, 5.3, 5.5, 5.9, 15.2, 15.4, 17.1, 18.1", "about": "What a reader does not know is kept and shown", "space": "unknown", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M5TZQ9000000000000000001", "want": {"kind": "recipe", "properties": {"x.y": "z"}}},
+  {"op": "links", "id": "01M5TZQ9000000000000000001", "want": {"links": [
+    {"kind": "made-with", "node": "01M5TZQ9000000000000000002", "outgoing": true, "label": "made-with"}]}},
+  {"op": "changes", "subject": "01M5TZQ9000000000000000001", "want": {"changes": [{"action": "node.create"}, {"action": "recipe.bake", "detail": {"minutes": 40}}]}},
+  {"op": "settings", "want": {"settings": {"later.key": "kept", "capture.enabled": "perhaps"}}},
+  {"op": "folders", "want": {"folders": [{"kind": "music", "path": "~/Music", "rules": {"later": 1}}]}},
+  {"op": "views", "want": {"views": []}},
+  {"op": "update-node", "id": "01M5TZQ9000000000000000001", "body": "Bread and salt."},
+  {"sql": "SELECT kind FROM nodes ORDER BY seq", "rows": [["recipe"], ["note"]]},
+  {"sql": "SELECT kind FROM links", "rows": [["made-with"]]},
+  {"sql": "SELECT kind, name FROM views", "rows": [["timeline", "Weeks"]]},
+  {"file": "notes.txt", "exists": true}
+]}
+]

@@ -1,0 +1,42 @@
+[
+{"id": "plain-text", "spec": "8", "about": "The example of the specification", "steps": [
+  {"op": "markdown", "text": "# Plan\n\nShip **v0.1**, see [[Roadmap|the roadmap]].\n\n- [x] Spec\n- [ ] Code\n", "want": {"plain": "Plan\nShip v0.1, see the roadmap.\nSpec\nCode"}}
+]},
+{"id": "plain-blocks", "spec": "8", "about": "One line for each block; markup, HTML and URLs are dropped", "steps": [
+  {"op": "markdown", "text": "| Bed | Plant |\n|---|---|\n| 1 | Tomato |\n", "want": {"plain": "Bed Plant\n1 Tomato"}},
+  {"op": "markdown", "text": "One\ntwo  \nthree\n\n---\n\n> Quoted ~~old~~ `code`\n", "want": {"plain": "One two three\nQuoted old code"}},
+  {"op": "markdown", "text": "<div>gone</div>\n\nSee [the site](https://example.com) and ![a bed](bed.png).\n", "want": {"plain": "See the site and a bed."}},
+  {"op": "markdown", "text": "Rows[^1].\n\n[^1]: Two metres.\n", "want": {"plain": "Rows.\nTwo metres."}},
+  {"op": "markdown", "text": "```sh\nmake   all\n```\n", "want": {"plain": "make all"}},
+  {"op": "markdown", "text": "", "want": {"plain": "", "links": []}}
+]},
+{"id": "wiki-links", "spec": "6", "about": "Destinations, labels and embeds", "steps": [
+  {"op": "markdown", "text": "[[Roadmap]] [[Roadmap|the plan]] [[Roadmap#Q4]] ![[Diagram]]", "want": {"plain": "Roadmap the plan Roadmap#Q4 Diagram", "links": [
+    {"destination": "Roadmap", "label": null, "embed": false},
+    {"destination": "Roadmap", "label": "the plan", "embed": false},
+    {"destination": "Roadmap#Q4", "label": null, "embed": false},
+    {"destination": "Diagram", "label": null, "embed": true}]}}
+]},
+{"id": "wiki-links-spaces", "spec": "6", "about": "A destination is trimmed, and spaces around it are not a label", "steps": [
+  {"op": "markdown", "text": "[[ Roadmap ]]", "want": {"plain": "Roadmap", "links": [{"destination": "Roadmap", "label": null, "embed": false}]}}
+]},
+{"id": "wiki-links-in-code", "spec": "6", "about": "In code they are text, and an empty destination is not a link", "steps": [
+  {"op": "markdown", "text": "`[[Roadmap]]`\n\n```\n[[Roadmap]]\n```\n\n[[]]\n", "want": {"links": []}}
+]},
+{"id": "chunks-small", "spec": "19.3", "about": "Whole sections are packed together; empty text has one empty chunk", "steps": [
+  {"op": "chunks", "text": "# A\n\none\n\n## B\n\ntwo", "want": {"chunks": [{"start": 0, "end": 11, "heading": "A"}]}},
+  {"op": "chunks", "text": "", "want": {"chunks": [{"start": 0, "end": 0, "heading": ""}]}}
+]},
+{"id": "chunks-limit", "spec": "19.3", "about": "A chunk holds at most 1,000 characters, counting the line breaks between sections", "steps": [
+  {"op": "chunks", "text": {"repeat": [["# A\n\n", 1], ["x", 497], ["\n\n# B\n\n", 1], ["y", 498]]}, "want": {"chunks": [{"start": 0, "end": 1000, "heading": "A"}]}},
+  {"op": "chunks", "text": {"repeat": [["# A\n\n", 1], ["x", 497], ["\n\n# B\n\n", 1], ["y", 499]]}, "want": {"chunks": [{"start": 0, "end": 499, "heading": "A"}, {"start": 500, "end": 1001, "heading": "B"}]}}
+]},
+{"id": "chunks-heading-path", "spec": "19.3", "about": "A chunk has the path of the headings around its first section", "steps": [
+  {"op": "chunks", "text": {"repeat": [["# Plan\n\n", 1], ["x", 900], ["\n\n## Q4\n\n", 1], ["y", 200]]}, "want": {"chunks": [{"start": 0, "end": 905, "heading": "Plan"}, {"start": 906, "end": 1109, "heading": "Plan > Q4"}]}}
+]},
+{"id": "chunks-long-block", "spec": "19.3", "about": "A long block is cut at whitespace when there is any, and each piece after the first overlaps the one before", "steps": [
+  {"op": "chunks", "text": {"repeat": [["x", 2500]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 850, "end": 2000}, {"start": 1850, "end": 2500}]}},
+  {"op": "chunks", "text": {"repeat": [["word ", 399], ["word", 1]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 855, "end": 1999}]}},
+  {"op": "chunks", "text": {"repeat": [["é", 1200]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 850, "end": 1200}]}}
+]}
+]

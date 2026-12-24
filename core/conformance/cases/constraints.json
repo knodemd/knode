@@ -1,0 +1,39 @@
+[
+{"id": "constraints", "spec": "5, appendix", "about": "The database refuses values the format does not allow, one table after another", "space": "schema-5", "steps": [
+  {"op": "open"},
+  {"refused": [
+    "INSERT INTO settings (key, value) VALUES ('space.id', 'twice')",
+    "UPDATE provenance SET actor_kind = 'robot'",
+    "INSERT INTO provenance (actor_kind, actor) VALUES ('person', 'Ada')",
+    "UPDATE nodes SET id = 'short' WHERE id = '01M5TZQ9000000000000000005'",
+    "UPDATE nodes SET created_at = 'yesterday'",
+    "UPDATE nodes SET updated_by = 999",
+    "INSERT INTO tags (node_id, tag) VALUES ('01M5TZQ9000000000000000098', 'x')",
+    "INSERT INTO links SELECT * FROM links LIMIT 1",
+    "UPDATE links SET target_id = '01M5TZQ9000000000000000098'",
+    "UPDATE unresolved_links SET source_id = '01M5TZQ9000000000000000098'",
+    "UPDATE history SET op = 'rename'",
+    "UPDATE history SET change_id = 999",
+    "UPDATE properties SET value = NULL",
+    "UPDATE folders SET capture = 'maybe'",
+    "UPDATE folders SET kind = 'notes', path = '~/x'",
+    "UPDATE agents SET name = 'same'",
+    "UPDATE agent_keys SET fingerprint = 'the-key-itself'",
+    "UPDATE grants SET level = 'admin'",
+    "UPDATE changes SET undoes = 999",
+    "UPDATE link_history SET op = 'update'",
+    "UPDATE link_kinds SET label = ''",
+    "UPDATE link_kinds SET direction = 'both'",
+    "UPDATE views SET node_id = '01M5TZQ9000000000000000005'",
+    "UPDATE view_groups SET width = 0",
+    "UPDATE positions SET width = 10, height = NULL",
+    "UPDATE positions SET display = 'hidden'",
+    "INSERT INTO embedding_models (name, dimensions, chunking, created_at) VALUES ('m', 0, 'knode-1', 0)",
+    "INSERT INTO embedding_chunks (node_id, model_id, ord, text_start, text_end, embedded_at) VALUES ('01M5TZQ9000000000000000001', 1, 0, 0, 1, 0)",
+    "UPDATE blobs SET hash = upper(hash)",
+    "UPDATE attachments SET name = ''",
+    "INSERT INTO loro_docs (node_id, version, updated_at) VALUES ('01M5TZQ9000000000000000098', '{}', 0)",
+    "INSERT INTO loro_peers (peer, provenance, created_at) VALUES ('-1', 1, 0)"
+  ]}
+]}
+]

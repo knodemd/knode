@@ -28,3 +28,8 @@ ulid = "3.0.0"
 knode-md = { path = "../knode-md", version = "=0.0.0" }
 serde = "=1.0.230"
 tempfile = "=3.27.0"
+
+# The conformance suite of the format, with its own runner (core/conformance/).
+[[test]]
+name = "conformance"
+harness = false
