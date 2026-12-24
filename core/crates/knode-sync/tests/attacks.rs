@@ -1845,7 +1845,7 @@ fn an_owner_who_comes_back_late_repeats_nothing() {
 fn mark(account: &str) -> u64 {
     use sha2::Digest as _;
     let hash = sha2::Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
-    u64::from(u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 4) << 36
+    u64::from(u32::from_be_bytes([0, hash[0], hash[1], hash[2]])) << 40
 }
 
 /// Changes of a text under one Loro peer: `text` before all, or half of it written and taken out,
@@ -2297,6 +2297,48 @@ fn what_is_written_around_a_second_restore_reaches_everybody() {
             assert_eq!(device.sync().waiting, 0, "{}", device.name);
             assert_eq!(device.body(&note).as_ref(), Some(&text), "{}", device.name);
         }
+    }
+}
+
+/// Somebody comes in while a device waits to send again what a second restore lost.
+#[test]
+fn who_comes_in_after_a_second_restore_reads_everything_once() {
+    let Some((mut garden, [mut mac, mut phone, mut laptop, mut pad])) = garden() else {
+        return;
+    };
+    let note = mac.write("Plan", "Start\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    let backup = garden.dir.path().join("backup");
+    garden.server.backup(&backup);
+    edit(&mut mac, &note, "Start\nONE\n");
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    garden.server.restore(Some(&backup));
+    settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    garden.server.restore(Some(&backup));
+    let _ = mac.try_sync();
+    edit(&mut mac, &note, "Start\nONE\nEARLY\n");
+    let _ = mac.try_sync();
+    let (_, mut vera) = vera(&garden, &mut mac);
+    for _ in 0..3 {
+        for device in [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera] {
+            let _ = device.try_sync();
+        }
+    }
+    let mut all = [&mut mac, &mut phone, &mut laptop, &mut pad, &mut vera];
+    an_hour_later(&mut all);
+    for _ in 0..4 {
+        for device in &mut all {
+            let _ = device.try_sync();
+        }
+    }
+    let text = "Start\nONE\nEARLY\nVERA\n";
+    edit(all[4], &note, text);
+    settle(&mut all);
+    settle(&mut all);
+    for device in &mut all {
+        assert_eq!(device.sync().waiting, 0, "{}", device.name);
+        assert_eq!(device.body(&note).as_deref(), Some(text), "{}", device.name);
     }
 }
 

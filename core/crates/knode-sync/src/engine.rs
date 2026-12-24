@@ -1362,7 +1362,12 @@ impl Engine {
         if self.early {
             // What waits has the old names. It goes with all the rest, when this device believes that
             // the server lost something.
-            report.lost = report.lost.max(space.sync_waiting()?.0);
+            let queued = space.sync_waiting()?.0;
+            if self.role(&trust.log)? == Role::Reader || !trust.has_key() {
+                report.kept_here = queued;
+            } else {
+                report.lost = report.lost.max(queued);
+            }
         } else {
             self.send(space, transport, &id, &trust, &mut report)?;
         }
@@ -2349,7 +2354,7 @@ impl Engine {
         if self.role(&trust.log)? == Role::Reader {
             return Ok(true);
         }
-        if !trust.has_key() {
+        if self.early || !trust.has_key() {
             return Ok(false);
         }
         // The carrier keeps only the last one, so this one must have what that has: it may be the

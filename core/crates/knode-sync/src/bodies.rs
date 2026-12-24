@@ -41,17 +41,17 @@ pub struct LoroBodies {
     later: bool,
 }
 
-/// The first 28 bits of the Loro peers an account writes with. The next 28 are random and the last 8
+/// The first 24 bits of the Loro peers an account writes with. The next 28 are random and the last 12
 /// are 0. So whose a peer is can be told wherever its operations come from, also from a snapshot.
 /// With other last bits it is of nobody: see [`lost_peer`].
 pub(crate) fn mark_of(account: &str) -> u32 {
     let hash = Sha256::digest(format!("knode-peer-v1\0{account}").as_bytes());
-    u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 4
+    u32::from_be_bytes([0, hash[0], hash[1], hash[2]])
 }
 
 /// The peer with the mark of someone and these 28 bits.
 pub(crate) fn peer_of(mark: u32, random: u32) -> u64 {
-    u64::from(mark) << 36 | u64::from(random >> 4) << 8
+    u64::from(mark) << 40 | u64::from(random >> 4) << 12
 }
 
 /// The marks of everyone but whoever signed some changes.
@@ -82,7 +82,7 @@ impl Others {
 
     /// Whether a peer is of one of them.
     fn have(&self, peer: u64) -> bool {
-        peer & 0xFF == 0 && self.0.contains(&((peer >> 36) as u32))
+        peer & 0xFFF == 0 && self.0.contains(&((peer >> 40) as u32))
     }
 }
 
@@ -92,7 +92,7 @@ impl Others {
 /// before and after the same peers as the old one, or later changes would fall on other letters.
 fn lost_peer(name: &str, peer: u64, start: i32) -> u64 {
     let hash = Sha256::digest(format!("knode-lost-v1\0{name}\0{peer}\0{start}").as_bytes());
-    peer & !0xFF | u64::from(1 + hash[0] % 254)
+    peer & !0xFFF | u64::from(1 + u16::from_be_bytes([hash[0], hash[1]]) % 4094)
 }
 
 /// How far each peer goes in some changes or in a document.
