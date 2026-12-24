@@ -1,7 +1,7 @@
 //! The agents of a machine and what they may do: the shapes of `auth`, `agents.list`,
 //! `agents.add`, `agents.revoke` and `grants.set`. See `PROTOCOL.md`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use knode_format::{GrantLevel, Provenance};
 use serde::{Deserialize, Serialize};
@@ -71,9 +71,29 @@ pub struct AgentInfo {
     pub keys: Vec<KeyInfo>,
     /// The spaces it was given a level in, with the level each has now.
     pub spaces: Vec<SpaceGrant>,
-    /// The spaces its access was taken away from while they were not on this machine.
+    /// The spaces its access was taken away from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub refused: Vec<PathBuf>,
+    pub refused: Vec<RefusedSpace>,
+}
+
+/// A space an agent sees nothing in, whatever the space itself says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedSpace {
+    /// Where it was.
+    pub space: PathBuf,
+    /// Its id, which counts wherever it is now. Without one, the path does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+}
+
+impl RefusedSpace {
+    /// Whether this is the space with this id, at this path.
+    pub fn is(&self, id: &str, path: &Path) -> bool {
+        match &self.id {
+            Some(refused) => refused == id,
+            None => self.space == path,
+        }
+    }
 }
 
 impl AgentInfo {

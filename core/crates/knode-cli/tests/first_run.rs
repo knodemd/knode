@@ -392,6 +392,21 @@ fn access_taken_away_while_a_disk_is_away_stays_so_when_it_comes_back() {
     let mcp = ["--space", a, "--agent", "gemini-cli"];
     let refused = asked(&sb, &mcp);
     assert!(!refused.contains("Kept on the disk"), "{refused}");
+    // Connecting it by name does not give it back, nor does a disk with another name.
+    sb.ok(&["connect", "gemini", "--space", a]);
+    let refused = asked(&sb, &mcp);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    let other = sb.home().join("Disk 1");
+    fs::rename(&disk, &other).unwrap();
+    let moved = other.join("A.knode");
+    let moved = moved.to_str().unwrap();
+    let there = ["--space", moved, "--agent", "gemini-cli"];
+    let refused = asked(&sb, &there);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    sb.ok(&["connect", "gemini", "--space", moved]);
+    let refused = asked(&sb, &there);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    fs::rename(&other, &disk).unwrap();
     // Given again, it counts again.
     sb.ok(&["agents", "grant", "gemini-cli", a, "read"]);
     let allowed = asked(&sb, &mcp);
@@ -447,6 +462,28 @@ fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_with_it() {
     let listed = access_lines(&sb, "gemini-cli");
     let lines = listed.lines().filter(|l| l.contains("A.knode"));
     assert!(!lines.into_iter().any(|l| l.contains("write")), "{listed}");
+}
+
+#[test]
+fn an_agent_revoked_while_a_space_cannot_be_opened_gets_nothing_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    sb.ok(&["init", "B", "--default"]);
+    sb.ok(&["service", "stop"]);
+    let a = sb.space("A");
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o000)).unwrap();
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
+    sb.ok(&["connect", "gemini"]);
+    let refused = asked(
+        &sb,
+        &["--space", a.to_str().unwrap(), "--agent", "gemini-cli"],
+    );
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
 }
 
 #[test]
