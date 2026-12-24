@@ -21,6 +21,8 @@ struct SpaceLibrary: Sendable {
     let settings: SharedSettings
     /// What sync keeps on this device, outside every space and every backup.
     let sync: URL
+    /// The model of search by meaning, outside the app group: only the app loads it.
+    let models: URL
     /// Every store of this library goes through it.
     let gate = SpaceGate()
 
@@ -34,14 +36,16 @@ struct SpaceLibrary: Sendable {
         else { throw StoreError.noContainer }
         return try SpaceLibrary(
             folder: container.appending(path: "Spaces", directoryHint: .isDirectory), settings: SharedSettings(suite: group),
-            sync: .applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory)
+            sync: .applicationSupportDirectory.appending(path: "Sync", directoryHint: .isDirectory),
+            models: .applicationSupportDirectory.appending(path: "Models", directoryHint: .isDirectory)
         )
     }
 
-    init(folder: URL, settings: SharedSettings, sync: URL? = nil) throws {
+    init(folder: URL, settings: SharedSettings, sync: URL? = nil, models: URL? = nil) throws {
         self.folder = folder
         self.settings = settings
         self.sync = sync ?? folder.deletingLastPathComponent().appending(path: "Sync", directoryHint: .isDirectory)
+        self.models = models ?? folder.deletingLastPathComponent().appending(path: "Models", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
@@ -163,6 +167,24 @@ struct SharedSettings: @unchecked Sendable {
     var readOnlySpaces: Set<String> {
         get { Set(defaults.stringArray(forKey: "readOnlySpaces") ?? []) }
         nonmutating set { defaults.set(newValue.sorted(), forKey: "readOnlySpaces") }
+    }
+
+    /// Whether the person turned on search by meaning, which needs a download.
+    var meaning: Bool {
+        get { defaults.bool(forKey: "meaning") }
+        nonmutating set { defaults.set(newValue, forKey: "meaning") }
+    }
+
+    /// Whether they stopped its download.
+    var meaningStopped: Bool {
+        get { defaults.bool(forKey: "meaningStopped") }
+        nonmutating set { defaults.set(newValue, forKey: "meaningStopped") }
+    }
+
+    /// Whether it may be downloaded without Wi-Fi.
+    var meaningMobileData: Bool {
+        get { defaults.bool(forKey: "meaningMobileData") }
+        nonmutating set { defaults.set(newValue, forKey: "meaningMobileData") }
     }
 
     /// Counts the saves of the share extension: when it moved, the app reads its lists again.

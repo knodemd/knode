@@ -10,6 +10,8 @@ struct NoteListView: View {
     @State private var rows: [NoteRow] = []
     @State private var deleted: [DeletedNote] = []
     @State private var hits: [SearchHit] = []
+    /// The notes this search found by their words only, while they wait to be indexed.
+    @State private var waiting: UInt64 = 0
     @State private var loaded = false
     /// The space has more notes here than a list reads.
     @State private var isFull = false
@@ -48,6 +50,13 @@ struct NoteListView: View {
         List(selection: $model.route) {
             SpaceNotice().listRowSeparator(.hidden).listRowBackground(Color.clear)
             if !query.isEmpty {
+                if waiting > 0 {
+                    Text("\(Int(waiting)) notes are still being indexed. Until then they are found by their words.")
+                        .kMeta()
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("still-indexing")
+                }
                 ForEach(hits, id: \.node.id) { hit in
                     NoteRowView(row: NoteRow(node: hit.node, excerpt: hit.snippet), query: query)
                         .noteActions(id: hit.node.id, title: hit.node.title)
@@ -171,12 +180,16 @@ struct NoteListView: View {
     }
 
     private func search() async {
-        guard !query.isEmpty else { hits = []; return }
+        guard !query.isEmpty else { hits = []; waiting = 0; return }
         // A letter that is followed by another is not worth a search.
         try? await Task.sleep(for: .milliseconds(80))
         guard !Task.isCancelled else { return }
-        let found = (try? await model.store.search(query)) ?? []
-        if !Task.isCancelled { hits = found }
+        let found = try? await model.meaning.search(query, in: model.store) { early in
+            if !Task.isCancelled { hits = early.hits }
+        }
+        guard !Task.isCancelled else { return }
+        hits = found?.hits ?? []
+        waiting = model.meaning.isReady ? found?.waiting ?? 0 : 0
     }
 }
 

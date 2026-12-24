@@ -36,6 +36,7 @@ final class AppModel {
 
     let library: SpaceLibrary
     let sync: SyncCenter
+    let meaning: MeaningCenter
     let recorder: RecordingModel
     let unsaved: UnsavedNotes
 
@@ -65,12 +66,15 @@ final class AppModel {
     @ObservationIgnored weak var openNote: NoteModel?
     @ObservationIgnored private var seenOutsideChanges: Int
     @ObservationIgnored private var isInBackground = false
+    /// How many things iOS lets the app do now without opening it.
+    @ObservationIgnored private var backgroundWork = 0
     @ObservationIgnored private var retrying: Task<Void, Never>?
 
-    init(library: SpaceLibrary, space: SpaceRef, sync: SyncCenter? = nil) {
+    init(library: SpaceLibrary, space: SpaceRef, sync: SyncCenter? = nil, fetcher: (any ModelFetching)? = nil) {
         let sync = sync ?? SyncCenter(library: library)
         self.library = library
         self.sync = sync
+        meaning = MeaningCenter(library: library, fetcher: fetcher)
         self.space = space
         store = library.store(for: space)
         recorder = RecordingModel(settings: library.settings)
@@ -82,16 +86,18 @@ final class AppModel {
             // Its name or its icon may be others now.
             self?.reloadSpaces()
             if id == self?.space.id { self?.revision += 1 }
+            self?.meaning.wake()
         }
+        meaning.app = self
         recorder.app = self
     }
 
     /// Opens the library, with an empty space of its own on a new install.
-    static func start(library: SpaceLibrary, services: SyncServices = SyncServices()) async throws -> AppModel {
+    static func start(library: SpaceLibrary, services: SyncServices = SyncServices(), fetcher: (any ModelFetching)? = nil) async throws -> AppModel {
         let space = if let existing = library.defaultSpace() { existing } else {
             try await library.create(named: String(localized: "Personal", comment: "The name of the first space"))
         }
-        let model = AppModel(library: library, space: space, sync: SyncCenter(library: library, services: services))
+        let model = AppModel(library: library, space: space, sync: SyncCenter(library: library, services: services), fetcher: fetcher)
         if !library.settings.welcomed { model.sheet = .welcome }
         return model
     }
@@ -219,6 +225,7 @@ final class AppModel {
     func changed() {
         revision += 1
         sync.localChange(in: space.id)
+        meaning.wake()
     }
 
     /// Deletes a note and offers to take it back.
@@ -343,9 +350,11 @@ final class AppModel {
         Task {
             await saveOpenNote?()
             await recorder.pauseProcessing()
+            if isInBackground { await meaning.leave() }
             if isInBackground { await sync.leave() }
             await closeSpaces()
             if sync.isOn { BackgroundSync.schedule() }
+            if meaning.isReady { BackgroundIndexing.schedule() }
             await sync.finishLeaving()
             end()
         }
@@ -354,11 +363,25 @@ final class AppModel {
     /// iOS lets the app work for a moment without opening it.
     func syncInBackground() async {
         guard isInBackground else { return }
-        library.gate.open()
-        await sync.syncInBackground()
+        await workInBackground { await sync.syncInBackground() }
         BackgroundSync.schedule()
-        await closeSpaces()
         await sync.finishLeaving()
+    }
+
+    /// The same while the device charges, to index what waits.
+    func indexInBackground() async {
+        guard isInBackground, meaning.isReady else { return }
+        await workInBackground { await meaning.indexInBackground() }
+        BackgroundIndexing.schedule()
+    }
+
+    /// Opens the spaces for a while, and closes them when nothing else needs them.
+    private func workInBackground(_ work: () async -> Void) async {
+        backgroundWork += 1
+        library.gate.open()
+        await work()
+        backgroundWork -= 1
+        if backgroundWork == 0 { await closeSpaces() }
     }
 
     private func closeSpaces() async {
@@ -379,6 +402,7 @@ final class AppModel {
             revision += 1
         }
         await retryUnsaved()
+        meaning.becomeActive()
         // Beside the rest: a slow server keeps nobody waiting.
         Task { await sync.becomeActive() }
         await recorder.recoverInterrupted()

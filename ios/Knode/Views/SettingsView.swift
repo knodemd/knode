@@ -16,6 +16,10 @@ struct SettingsView: View {
                 } footer: { Text("Written in the history of every note you change.") }
                 Section {
                     NavigationLink { SyncScreen() } label: { KLabel("Sync and people", glyph: .cloud) }
+                    NavigationLink { MeaningView() } label: {
+                        LabeledContent { Text(model.meaning.state.title).foregroundStyle(Color.kMuted) } label: { KLabel("Search by meaning", glyph: .search) }
+                    }
+                    .accessibilityIdentifier("meaning")
                 }
                 Section {
                     ForEach(model.spaces) { space in
