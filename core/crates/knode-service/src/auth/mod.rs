@@ -569,6 +569,11 @@ fn agent_status(state: &State, agent: &AgentSession) -> Status {
         status.capture = None;
         status.capture_waits = false;
     }
+    if let Some(index) = &mut status.index {
+        index
+            .spaces
+            .retain(|space| status.spaces.contains(&space.space));
+    }
     status
 }
 
