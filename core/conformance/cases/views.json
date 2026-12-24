@@ -1,0 +1,46 @@
+[
+{"id": "define-link-kind", "spec": "17.1, 18.1", "about": "A kind of the space: defined, used, and not removed while it is used", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "create-node", "title": "B", "as": "b"},
+  {"op": "set-link-kind", "kind": "part-of", "label": "x", "inverse_label": "", "direction": "directed", "description": "", "error": "invalid"},
+  {"op": "set-link-kind", "kind": "blocks", "label": "blocks", "inverse_label": "blocked by", "direction": "directed", "description": "", "by": "claude"},
+  {"op": "link", "from": "${a}", "kind": "blocks", "to": "${b}"},
+  {"op": "set-link-kind", "kind": "blocks", "label": "blocks", "inverse_label": "", "direction": "symmetric", "description": "", "error": "in-use"},
+  {"op": "set-link-kind", "kind": "blocks", "label": "stops", "inverse_label": "stopped by", "direction": "directed", "description": "Must end first."},
+  {"op": "remove-link-kind", "kind": "blocks", "error": "in-use"},
+  {"op": "links", "id": "${b}", "want": {"links": [{"kind": "blocks", "outgoing": false, "label": "stopped by"}]}},
+  {"op": "unlink", "from": "${a}", "kind": "blocks", "to": "${b}"},
+  {"op": "remove-link-kind", "kind": "blocks"},
+  {"sql": "SELECT count(*) FROM link_kinds", "rows": [[0]]},
+  {"sql": "SELECT action, subject, json_extract(detail, '$.label') FROM changes WHERE action LIKE 'link_kind.%' ORDER BY id LIMIT 2", "rows": [["link_kind.set", "blocks", "blocks"], ["link_kind.set", "blocks", "stops"]]}
+]},
+{"id": "graph-view", "spec": "17.1, 18.3, 18.4", "about": "A saved graph with a filter; positions add no change, and removing the view removes them", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "set-view", "name": "Decisions", "filter": {"node_kinds": ["decision"]}, "as": "v"},
+  {"op": "place", "view": "${v}", "positions": [{"node": "${a}", "x": 1.5, "y": -2}]},
+  {"op": "place", "view": "${v}", "positions": [{"node": "${a}", "x": 3, "y": 4}]},
+  {"sql": "SELECT kind, name, node_id, json_extract(settings, '$.filter.node_kinds[0]') FROM views", "rows": [["graph", "Decisions", null, "decision"]]},
+  {"sql": "SELECT node_id, x, y, width, height, z, display, group_id FROM positions", "rows": [["${a}", 3.0, 4.0, null, null, 0, "open", null]]},
+  {"sql": "SELECT action, subject FROM changes ORDER BY id DESC LIMIT 1", "rows": [["view.set", "${v}"]]},
+  {"op": "remove-view", "id": "${v}"},
+  {"sql": "SELECT (SELECT count(*) FROM views), (SELECT count(*) FROM positions)", "rows": [[0, 0]]}
+]},
+{"id": "canvas", "spec": "18.3, 18.4, 18.5", "about": "A canvas is a node with a view, which stays when the node is deleted and comes back with it", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "create-canvas", "title": "Board", "body": "What for", "as": "v"},
+  {"sql": "SELECT n.kind, n.title, v.kind, v.name FROM views v JOIN nodes n ON n.id = v.node_id", "rows": [["canvas", "Board", "canvas", ""]]},
+  {"sql": "SELECT node_id FROM views", "as": "board"},
+  {"op": "set-group", "view": "${v}", "label": "Now", "x": 0, "y": 0, "width": 300, "height": 200, "as": "g"},
+  {"op": "place", "view": "${v}", "positions": [{"node": "${a}", "x": 0, "y": 0, "width": 100, "height": 50, "z": 1, "display": "collapsed", "group": "${g}"}]},
+  {"sql": "SELECT width, height, z, display, group_id FROM positions", "rows": [[100.0, 50.0, 1, "collapsed", "${g}"]]},
+  {"op": "delete-node", "id": "${board}"},
+  {"sql": "SELECT (SELECT count(*) FROM views), (SELECT count(*) FROM positions), (SELECT count(*) FROM view_groups)", "rows": [[1, 1, 1]]},
+  {"sql": "SELECT max(id) FROM changes", "as": "change"},
+  {"op": "undo", "change": "${change}"},
+  {"op": "remove-group", "id": "${g}"},
+  {"sql": "SELECT node_id, group_id FROM positions", "rows": [["${a}", null]]}
+]}
+]

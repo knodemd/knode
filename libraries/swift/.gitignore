@@ -1,0 +1,6 @@
+KnodeFFI.xcframework/
+Sources/Knode/
+LICENSE
+NOTICE
+.build/
+Package.resolved

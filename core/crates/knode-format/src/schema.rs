@@ -29,6 +29,10 @@ pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 /// with zeros: a note erased for good is not in the file any more.
 pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     conn.busy_timeout(BUSY)?;
+    // WebAssembly has no memory to share with other programs, which WAL uses to know who reads. A
+    // connection that keeps the database for itself does without it.
+    #[cfg(target_family = "wasm")]
+    conn.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Error::Invalid(format!(

@@ -1,0 +1,4 @@
+[bindings.swift]
+module_name = "Knode"
+ffi_module_name = "KnodeFFI"
+ffi_module_filename = "KnodeFFI"

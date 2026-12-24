@@ -144,7 +144,10 @@ impl Space {
                 |row| row.get(0),
             )
             .optional()?;
-        if stored.as_deref() != Some(manifest.id.as_str()) {
+        if !stored
+            .as_deref()
+            .is_some_and(|id| id.eq_ignore_ascii_case(&manifest.id))
+        {
             return Err(Error::MismatchedSpace {
                 expected: manifest.id.clone(),
                 found: stored.unwrap_or_default(),

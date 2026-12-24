@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+publish = false
 
 [features]
 default = ["semantic"]
@@ -34,7 +35,7 @@ percent-encoding = "=2.3.2"
 ring = "=0.17.14"
 rusqlite = { version = "=0.40.2", features = ["bundled"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.10.9"
 thiserror = "=2.0.21"

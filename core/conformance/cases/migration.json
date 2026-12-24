@@ -1,0 +1,48 @@
+[
+{"id": "migrate-1", "spec": "13", "about": "From schema version 1: every version becomes a change of its own, and the text stays", "space": "schema-1", "steps": [
+  {"op": "open"},
+  {"schema": true},
+  {"sql": "SELECT count(*), sum(change_id = seq) FROM history", "rows": [[8, 8]]},
+  {"sql": "SELECT c.id, c.action, c.subject = h.node_id, c.changed_at = h.changed_at, c.changed_by = h.changed_by FROM changes c JOIN history h ON h.seq = c.id ORDER BY c.id LIMIT 4", "rows": [[1, "node.create", 1, 1, 1], [2, "node.create", 1, 1, 1], [3, "node.update", 1, 1, 1], [4, "node.create", 1, 1, 1]]},
+  {"op": "node", "id": "01M5TZQ9000000000000000001", "want": {"title": "Plan", "tags": ["garden", "spring"], "properties": {}, "created_at": 1793000001000}},
+  {"op": "unresolved", "id": "01M5TZQ9000000000000000001", "want": {"targets": ["Frost dates"]}},
+  {"op": "folders", "want": {"folders": []}},
+  {"op": "agents", "want": {"agents": []}},
+  {"op": "views", "want": {"views": []}},
+  {"op": "search", "query": "cafe", "want": {"nodes": ["01M5TZQ9000000000000000001"]}},
+  {"op": "search", "query": "deploy", "want": {"nodes": []}}
+]},
+{"id": "migrate-2", "spec": "13", "about": "From schema version 2: properties stay, and paths are searched", "space": "schema-2", "steps": [
+  {"op": "open"},
+  {"schema": true},
+  {"sql": "SELECT count(*), sum(change_id = seq) FROM history", "rows": [[8, 8]]},
+  {"op": "node", "id": "01M5TZQ9000000000000000003", "want": {"properties": {"conversation.agent": "claude-code"}}},
+  {"op": "search", "query": "deploy", "want": {"nodes": ["01M5TZQ9000000000000000006"]}}
+]},
+{"id": "migrate-3", "spec": "13", "about": "From schema version 3: changes, settings, folders and grants stay as they were", "space": "schema-3", "steps": [
+  {"sql": "SELECT count(*) FROM changes", "as": "before"},
+  {"op": "open"},
+  {"schema": true},
+  {"sql": "SELECT count(*) FROM changes", "rows": [["${before}"]]},
+  {"op": "settings", "want": {"settings": {"space.icon": "🌱"}}},
+  {"sql": "SELECT kind, capture FROM folders ORDER BY id", "rows": [["project", "on"], ["notes", "off"], ["agent", "on"]]},
+  {"sql": "SELECT level FROM grants ORDER BY agent_id", "rows": [["write"], ["none"]]},
+  {"op": "link-kinds", "want": {"kinds": []}},
+  {"op": "search", "query": "deploy", "want": {"nodes": ["01M5TZQ9000000000000000006"]}}
+]},
+{"id": "migrate-4", "spec": "13", "about": "From schema version 4: only the search index changes", "space": "schema-4", "steps": [
+  {"sql": "SELECT count(*) FROM changes", "as": "before"},
+  {"op": "open"},
+  {"schema": true},
+  {"sql": "SELECT count(*) FROM changes", "rows": [["${before}"]]},
+  {"sql": "SELECT count(*) FROM positions", "rows": [[3]]},
+  {"op": "node", "id": "01M5TZQ9000000000000000005", "want": {"attachments": [{"name": "beds.svg"}]}},
+  {"op": "search", "query": "deploy", "want": {"nodes": ["01M5TZQ9000000000000000006"]}}
+]},
+{"id": "migrate-embeddings", "spec": "13, 19.1, 19.4", "about": "A space with vectors opens, with or without sqlite-vec, and keeps its chunks", "space": "example-map", "steps": [
+  {"op": "open"},
+  {"sql": "SELECT name, dimensions, chunking FROM embedding_models", "rows": [["example/basis-vectors", 4, "knode-1"]]},
+  {"sql": "SELECT count(*) FROM embedding_chunks", "rows": [[3]]},
+  {"op": "search", "query": "local", "want": {"nodes": ["01M6CTXZPTRDP1K8WWCGCXMV9X"]}}
+]}
+]
