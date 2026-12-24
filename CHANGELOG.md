@@ -67,6 +67,8 @@ belongs to, newest first.
   person, with the role you chose, whatever the server says.
 - **No single admin and no server can lock you out of a space**: a missing key holds back only what is locked
   with it, `knode sync status` says who made it, and `knode team new-key` puts a new one.
+- **A text that is not one stops nobody**: what others send is checked before it is merged. Bytes made to end
+  Knode, or to take its memory, are left out once and the rest goes on syncing.
 - **A space with other people**: `knode team invite <space>` gives a link for one person, who opens it
   with `knode team accept`. Owners, admins, editors and readers; change what someone may do, take them
   out, leave, or pass the space on. Whoever is taken out gets nothing that comes next, which has a new

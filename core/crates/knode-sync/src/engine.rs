@@ -1030,6 +1030,9 @@ impl Engine {
             if !known {
                 with.go_on_as_new_device(replica, false, bodies)?;
             }
+            if let Some(folder) = &copies.folder {
+                bodies.note_in(folder.join(format!("{}.trying", with.copy_of(replica))));
+            }
             let out = work(replica, &with, bodies)?;
             if !known || replica.is_numbered() {
                 let next = ulid::Ulid::generate().to_string();
@@ -1750,7 +1753,7 @@ impl Engine {
         report: &mut Report,
     ) -> Result<()> {
         let id = space.manifest().id.clone();
-        for snapshot in transport.snapshots(&id)? {
+        'snapshots: for snapshot in transport.snapshots(&id)? {
             let Some((cursor, update)) = open_snapshot(&id, &snapshot, trust) else {
                 report.refused.push(Refusal {
                     device: String::new(),
@@ -1792,14 +1795,27 @@ impl Engine {
             // In parts, each whole nodes. The last one says what it covers, so one that is not
             // applied to the end is applied again.
             for part in split(update).into_iter().filter(|_| new) {
-                self.write(space, trust, |replica, with, bodies| {
+                let applied = self.write(space, trust, |replica, with, bodies| {
                     with.queue_changes(replica, bodies)?;
                     if !replica.apply(&part, bodies)? {
+                        // The program ended with a text of it before: it is tried again later.
+                        if bodies.put_off() {
+                            return Ok(false);
+                        }
                         let what = "a snapshot has only part of a text".to_owned();
                         return Err(knode_format::Error::Invalid(what).into());
                     }
-                    Ok(())
+                    Ok(true)
                 })?;
+                if !applied {
+                    report.refused.push(Refusal {
+                        device: String::new(),
+                        seq: 0,
+                        reason: "Knode ended while it read a snapshot: it is tried again later"
+                            .into(),
+                    });
+                    continue 'snapshots;
+                }
                 report.changed = true;
             }
             let ids: Vec<_> = covers

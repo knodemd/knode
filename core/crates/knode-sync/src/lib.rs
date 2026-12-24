@@ -48,12 +48,14 @@ mod engine;
 mod error;
 mod files;
 mod folder;
+mod gate;
 mod http;
 pub mod keys;
 pub mod links;
 pub mod log;
 pub mod teams;
 mod transport;
+mod trying;
 mod version;
 
 use std::collections::{BTreeSet, HashMap};
@@ -61,7 +63,9 @@ use std::fs;
 use std::io;
 
 use knode_format::{Node, NodeId, Provenance, Space};
-use loro::{ExportMode, LoroDoc, LoroText, UpdateOptions};
+use loro::{ExportMode, LoroDoc, LoroError, LoroText, UpdateOptions};
+
+use gate::Bad;
 
 pub use bodies::LoroBodies;
 pub use engine::{Carried, Engine, MissingKey, Refusal, Report, SyncError, Unbrought};
@@ -237,12 +241,19 @@ impl Loaded {
     /// Imports the snapshot if it changed and the update files not read yet. Files that cannot be
     /// imported are skipped: SQLite stays the source of truth, and 21.5 repairs the document.
     fn refresh(&mut self, dir: &std::path::Path) -> io::Result<()> {
+        self.read_files(dir, true)
+    }
+
+    /// Reads the files, the updates all at once if `together`.
+    fn read_files(&mut self, dir: &std::path::Path, together: bool) -> io::Result<()> {
         let snapshot = files::snapshot_path(dir);
         let stamp = files::stamp(&snapshot)?;
         if stamp.is_some() && stamp != self.snapshot {
             match fs::read(&snapshot) {
                 Ok(bytes) => {
-                    let _ = self.doc.import(&bytes);
+                    if let Err(Bad::Emptied(_)) = gate::import(&mut self.doc, &[bytes]) {
+                        self.read.clear();
+                    }
                 }
                 Err(e) if e.kind() == io::ErrorKind::NotFound => {}
                 Err(e) => return Err(e),
@@ -265,17 +276,35 @@ impl Loaded {
         if batch.is_empty() {
             return Ok(());
         }
-        let bytes: Vec<Vec<u8>> = batch.iter().map(|(_, b)| b.clone()).collect();
-        if self.doc.import_batch(&bytes).is_ok() {
-            self.read.extend(batch.into_iter().map(|(name, _)| name));
-        } else {
-            for (name, bytes) in batch {
-                if self.doc.import(&bytes).is_ok() {
+        let mut emptied = false;
+        if together {
+            let bytes: Vec<Vec<u8>> = batch.iter().map(|(_, b)| b.clone()).collect();
+            match gate::import(&mut self.doc, &bytes) {
+                Ok(_) => {
+                    self.read.extend(batch.drain(..).map(|(name, _)| name));
+                }
+                Err(bad) => emptied = matches!(bad, Bad::Emptied(_)),
+            }
+        }
+        for (name, bytes) in batch {
+            if emptied {
+                break;
+            }
+            match gate::import(&mut self.doc, &[bytes]) {
+                Ok(_) => {
                     self.read.insert(name);
-                } else {
+                }
+                Err(bad) => {
+                    emptied = matches!(bad, Bad::Emptied(_));
                     self.bad.insert(name);
                 }
             }
+        }
+        if emptied {
+            // From the start, one at a time, without the file that did it.
+            self.read.clear();
+            self.snapshot = None;
+            return self.read_files(dir, false);
         }
         // A compaction elsewhere may have folded files in and removed them: re-read the
         // snapshot next time it changes.
@@ -404,7 +433,8 @@ impl Docs {
             docs.prepare(space, node)?;
             let loaded = docs.loaded(space, node);
             let before = loaded.doc.oplog_vv();
-            let status = loaded.doc.import(bytes)?;
+            let status =
+                gate::import(&mut loaded.doc, &[bytes.to_vec()]).map_err(LoroError::from)?;
             if status.pending.is_some() {
                 return Err(Error::MissingHistory);
             }

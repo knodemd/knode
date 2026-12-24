@@ -23,13 +23,18 @@ hkdf = "=0.12.4"
 hmac = "=0.12.1"
 knode-format = { path = "../knode-format", version = "=0.0.0" }
 knode-md = { path = "../knode-md", version = "=0.0.0" }
-loro = { version = "=1.16.2", default-features = false }
+# Bodies come from other members. Not below 1.20: 1.16 can abort the program on a damaged update.
+loro = { version = "=1.21.2", default-features = false }
+# These two, and xxhash-rust, read what an update has before Loro does. Loro builds on them too.
+lz4_flex = { version = "=0.11.6", default-features = false, features = ["frame", "safe-decode", "safe-encode", "std"] }
 serde = { version = "=1.0.229", features = ["derive"] }
+serde_columnar = "=0.3.14"
 serde_json = "=1.0.154"
 sha2 = "=0.10.9"
 thiserror = "=2.0.21"
 ulid = "=3.0.0"
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+xxhash-rust = { version = "=0.8.19", features = ["xxh32"] }
 zeroize = "=1.9.2"
 
 [dev-dependencies]
