@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The sections of the settings window, in the order of its sidebar.
 enum SettingsTab: String, CaseIterable, Hashable {
-    case sources, spaces, agents, search, general
+    case sources, spaces, agents, remote, search, general
 
     /// The section the settings window shows, kept between openings; the main window and the
     /// menu bar panel set it to open the window on a section.
@@ -31,6 +31,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     var title: String {
         switch self {
         case .agents: "Agents and access"
+        case .remote: "Remote access"
         case .sources: "Sources"
         case .spaces: "Spaces"
         case .search: "Search"
@@ -42,6 +43,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     var subtitle: String {
         switch self {
         case .agents: "Which agents reach your spaces, and what each one may do."
+        case .remote: "Claude on your phone, claude.ai and ChatGPT, with your permission."
         case .sources: "Mail, chats, calendars and other apps that bring things into a space."
         case .spaces: "Where your spaces are, and what each one keeps."
         case .search: "Search by meaning, on this Mac."
@@ -52,6 +54,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
     var glyph: KGlyph {
         switch self {
         case .agents: .private
+        case .remote: .web
         case .sources: .import
         case .spaces: .folder
         case .search: .search
@@ -101,6 +104,7 @@ private struct SettingsWindow: View {
                 Group {
                     switch tab {
                     case .agents: AgentsSettingsView()
+                    case .remote: RemoteAccessSettingsView()
                     case .sources: SourcesSettingsView()
                     case .spaces: SpacesSettingsView()
                     case .search: SearchSettingsView()

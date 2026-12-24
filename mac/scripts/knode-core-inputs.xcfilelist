@@ -133,6 +133,7 @@ $(SRCROOT)/../core/crates/knode-service/src/photos.rs
 $(SRCROOT)/../core/crates/knode-service/src/protocol.rs
 $(SRCROOT)/../core/crates/knode-service/src/readwise.rs
 $(SRCROOT)/../core/crates/knode-service/src/recordings.rs
+$(SRCROOT)/../core/crates/knode-service/src/remote.rs
 $(SRCROOT)/../core/crates/knode-service/src/search.rs
 $(SRCROOT)/../core/crates/knode-service/src/server.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/calendar.rs
