@@ -331,7 +331,8 @@ fn a_purge_moves_the_copy_of_the_others_to_recently_deleted() {
     a.space().purge(&id, &who).unwrap();
     settle(&mut [&mut a, &mut b, &mut c]);
     assert!(a.space().deleted_nodes(9).unwrap().is_empty());
-    for (x, text) in [(&mut b, "a week of work"), (&mut c, "one line")] {
+    // What was written before the news came is in the copy of everyone else too.
+    for x in [&mut b, &mut c] {
         assert_eq!(x.body(&id), None);
         let kept = x.space().sync_kept().unwrap();
         assert_eq!(kept.len(), 1);
@@ -339,7 +340,7 @@ fn a_purge_moves_the_copy_of_the_others_to_recently_deleted() {
         assert_eq!(title, "Thesis");
         assert_eq!(x.space().deleted_nodes(9).unwrap()[0].id, copy);
         let versions = x.space().history(&copy).unwrap();
-        assert_eq!(versions.last().unwrap().body, text);
+        assert_eq!(versions.last().unwrap().body, "a week of work");
         assert_eq!(versions[0].body, "one line");
         x.space().sync_kept_seen(&[copy]).unwrap();
         assert_eq!(x.space().sync_kept().unwrap(), []);

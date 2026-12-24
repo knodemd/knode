@@ -25,7 +25,7 @@ fn joins(dir: &Path, one: &Device, name: &str) -> Device {
     let id = one.space.manifest().id.clone();
     let space = Space::create_with_id(dir.join(format!("{name}.knode")), "Garden", &id).unwrap();
     copy(&one.folder, &dir.join(format!("{name}-carrier")));
-    Device::new(dir, &one.person.phrase().to_string(), name, space)
+    Device::new(dir, one.person.phrase().as_ref(), name, space)
 }
 
 fn holds(space: &Space, text: &str) -> bool {
