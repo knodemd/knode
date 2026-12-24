@@ -17,7 +17,8 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::replica::{
-    Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, Source, Update, Waiting,
+    ADMIN_SNAPSHOT_CLOCK, Entity, Group, MAX_CLOCK, Op, Outgoing, Replica, SNAPSHOT_CLOCK, Source,
+    Update, Waiting,
 };
 use knode_format::{NodeId, Space, Timestamp};
 use serde_json::json;
@@ -2003,9 +2004,9 @@ impl Engine {
         }
         let cursor = cursor.as_str();
         let update = space.sync_snapshot()?;
-        if self.role(&trust.log)? < Role::Admin && has_purges(&update) {
-            // Nobody would take the purges from this person, and would miss them: an owner or an
-            // admin makes it.
+        let admin = self.role(&trust.log)? >= Role::Admin;
+        if !admin && has_purges(&update) || update.newest() > snapshot_clock(admin) {
+            // Nobody would take it whole from this person: an owner or an admin makes it.
             return Ok(true);
         }
         let covers: Vec<(String, u64)> = update
@@ -2278,10 +2279,23 @@ fn open_snapshot(
     let cursor = String::from_utf8(cursor.to_vec()).ok()?;
     let mut update = Update::decode(update).ok()?;
     // As in an update, only owners and admins erase for good.
-    if !trust.log.held(&snapshot.account, Role::Admin, at.n) {
+    let admin = trust.log.held(&snapshot.account, Role::Admin, at.n);
+    if !admin {
         drop_purges(&mut update);
     }
+    if update.newest() > snapshot_clock(admin) {
+        return None;
+    }
     Some((cursor, update))
+}
+
+/// The highest clock a snapshot may have. Nothing in it says what its author had seen, so past
+/// this one there is always room for what others write.
+fn snapshot_clock(admin: bool) -> u64 {
+    match admin {
+        true => ADMIN_SNAPSHOT_CLOCK,
+        false => SNAPSHOT_CLOCK,
+    }
 }
 
 /// Whether someone could write in the space where they were in its log, with that key.

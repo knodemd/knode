@@ -9,7 +9,7 @@ use super::state::{
     LINK_SEPARATOR, Shown, capture_choice, capture_field, date, file_of, in_state, in_tables,
     shared_view_settings, value_field,
 };
-use super::wire::Held;
+use super::wire::{CLOCK_STEP, Held, MAX_CLOCK};
 use super::{
     Bodies, Entity, Group, Op, Replica, Source, Update, Who, account_of, is_device, keys, store,
 };
@@ -52,6 +52,11 @@ impl Replica<'_> {
             Source::Update(device) => Some(device),
             Source::Snapshot => None,
         };
+        // No honest device writes a clock so far past all it had seen, so what it saw is to come.
+        let most = self.clock.saturating_add(CLOCK_STEP).max(MAX_CLOCK);
+        if signer.is_some() && update.newest() > most {
+            return Ok(false);
+        }
         self.apply_from(update, signer, bodies)
     }
 

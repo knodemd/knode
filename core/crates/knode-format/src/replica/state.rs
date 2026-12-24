@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::store::applied;
-use super::wire::{Held, MAX_CLOCK, is_device};
+use super::wire::{Held, LAST_CLOCK, is_device};
 use super::{Bodies, Entity, Op, Replica, SHARED_SETTINGS, Update, Who};
 use crate::attachments::fit;
 use crate::others::folder_capture;
@@ -565,7 +565,7 @@ pub(super) fn valid(op: &Op) -> bool {
             clock,
             edited,
             ..
-        } => is_id(node) && *clock <= MAX_CLOCK && *edited <= MAX_CLOCK,
+        } => is_id(node) && *clock <= LAST_CLOCK && *edited <= LAST_CLOCK,
         Op::Member {
             entity,
             id,
@@ -594,8 +594,8 @@ pub(super) fn valid(op: &Op) -> bool {
                 };
             is_id(id)
                 && member_ok
-                && *added <= MAX_CLOCK
-                && *removed <= MAX_CLOCK
+                && *added <= LAST_CLOCK
+                && *removed <= LAST_CLOCK
                 && value
                     .as_ref()
                     .is_none_or(|v| Held::parse(v).is_some_and(|held| DATES.contains(&held.at)))
@@ -625,7 +625,7 @@ pub(super) fn valid(op: &Op) -> bool {
                 Some(Some(held)) if !DATES.contains(&held.at) => false,
                 Some(Some(held)) => value_fits(*entity, id, field, &held.v),
             };
-            id_ok && value_ok && *clock <= MAX_CLOCK
+            id_ok && value_ok && *clock <= LAST_CLOCK
         }
     }
 }

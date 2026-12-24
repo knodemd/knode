@@ -12,9 +12,12 @@ program that does not sync ignores them: triggers, there only while the space sy
 `sync_dirty` every row it changes. An older version of Knode refuses a space of schema version 6, as with every migration.
 
 Every write has a **clock**: `milliseconds since 1970 << 16 | counter`, never lower than any clock
-the device has seen, and at most the year 2200: a device whose clock is past that does not sync, and
-a clock that reaches it stays there. Ties are broken by the name of the device (1.1),
-and then by the value.
+the device has seen. A device whose time is past the year 2200 does not sync, so only counting on from
+a clock someone else wrote goes past `2200`. Past it, an update waits while any of its clocks is more than
+2^24 above every clock the device knows: no honest one is. So whoever writes the highest clock they can
+leaves room above it for ever. A snapshot (3.4) says nothing of what its author had seen, so one of an editor
+is refused with a clock more than 2^40 past the year 2200, and one of an owner or an admin, more than 2^62.
+Ties are broken by the name of the device (1.1), and then by the value.
 
 | Kind of data | Rule |
 |---|---|
@@ -374,6 +377,8 @@ or a role, or keep the owners from taking someone out. `SECURITY.md` of the serv
   each other, so those of one are gone when those of the other come, or if one leaves sync before
   it knows, the devices may stay different and miss what one of the two sent. Each still has its
   own. A copied package, a backup put back and a computer set up from another are always told apart.
+- A member can send updates that wait for something that never comes. They stop no other update, but the
+  devices say that something is waiting, and make no new snapshot meanwhile.
 - If two devices add the same space at the same moment to a folder that lags, one of the two
   `space.json` stays and the other device stops with an error. Nothing is overwritten.
 

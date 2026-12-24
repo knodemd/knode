@@ -8,9 +8,22 @@ use crate::{ActorKind, Error, NodeId, Provenance, Result};
 /// The first byte of an update: the version of what follows.
 const VERSION: u8 = 1;
 
-/// The highest clock a device accepts, in the year 2200: a clock past it could never be passed
-/// by an honest edit.
+/// The highest clock the time of a device gives, in the year 2200. Only counting on from a clock
+/// someone else wrote goes past it.
 pub const MAX_CLOCK: u64 = 7_258_118_400_000 << 16;
+
+/// How far past every clock a device knows an update may go, once past [`MAX_CLOCK`]. So whoever
+/// writes the highest clock they can leaves room above for everyone else, for ever.
+pub(super) const CLOCK_STEP: u64 = 1 << 24;
+
+/// The highest clock there is.
+pub(super) const LAST_CLOCK: u64 = i64::MAX as u64;
+
+/// The highest clock in a snapshot of an editor.
+pub const SNAPSHOT_CLOCK: u64 = MAX_CLOCK + (1 << 40);
+
+/// The highest clock in a snapshot of an owner or an admin.
+pub const ADMIN_SNAPSHOT_CLOCK: u64 = MAX_CLOCK + (1 << 62);
 
 /// How an update came, which says what it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +276,18 @@ impl Update {
                 (self.devices.len() - 1) as u32
             }
         }
+    }
+
+    /// The highest clock in it.
+    pub fn newest(&self) -> u64 {
+        let ops = self.groups.iter().flat_map(|g| &g.ops);
+        ops.map(|op| match op {
+            Op::Field { clock, .. } => *clock,
+            Op::Member { added, removed, .. } => *added.max(removed),
+            Op::Body { clock, edited, .. } => *clock.max(edited),
+        })
+        .max()
+        .unwrap_or(0)
     }
 
     /// Whether there is nothing in it to send.

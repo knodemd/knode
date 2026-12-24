@@ -1276,3 +1276,88 @@ fn nobody_makes_the_folder_of_someone_else_take_more() {
     mac.sync();
     assert!(!mac.space().folder(&made.id).unwrap().unwrap().capture);
 }
+
+/// The highest clock there is leaves room above for everyone else.
+#[test]
+fn a_clock_at_the_end_of_time_wins_nothing_for_ever() {
+    let Some((garden, [mut mac, mut phone, mut laptop, _])) = garden() else {
+        return;
+    };
+    let ada = mac.who.clone();
+    let (note, other) = (mac.write("Plan", "text"), mac.write("Other", "text"));
+    settle(&mut [&mut mac, &mut phone, &mut laptop]);
+    for named in [device_of(&mut mac), device_of(&mut phone)] {
+        let gone = Op::Member {
+            entity: Entity::Node,
+            id: note.to_string(),
+            member: String::new(),
+            device: 0,
+            added: 0,
+            removed: MAX_CLOCK,
+            value: None,
+        };
+        let group = Group {
+            action: "node.delete".into(),
+            subject: note.to_string(),
+            ..change(&device_of(&mut laptop), vec![gone])
+        };
+        garden.forge(&mut laptop, None, &named, group);
+    }
+    laptop.sync();
+    settle(&mut [&mut mac, &mut phone]);
+    let undo = |device: &mut Device, note: &NodeId| {
+        let id = note.to_string();
+        let all = device.space().changes(50, None).unwrap().into_iter();
+        let gone = |c: &knode_format::Change| c.subject == id && c.action == "node.delete";
+        let change = all.filter(gone).map(|c| c.id).next().unwrap();
+        device.space().undo(change, &ada, true).unwrap();
+    };
+    assert_eq!(mac.body(&note), None);
+    undo(&mut mac, &note);
+    settle(&mut [&mut mac, &mut phone]);
+    assert!(phone.body(&note).is_some());
+    for i in 0..4 {
+        let device = if i % 2 == 0 { &mut mac } else { &mut phone };
+        let title = format!("Title {i}");
+        let update = NodeUpdate {
+            title: Some(title.clone()),
+            ..NodeUpdate::default()
+        };
+        device.space().update_node(&other, update, &ada).unwrap();
+        settle(&mut [&mut mac, &mut phone]);
+        let now = phone.space().get_node(&other).unwrap().unwrap().title;
+        assert_eq!(now, title);
+    }
+    mac.space().delete_node(&other, &ada).unwrap();
+    settle(&mut [&mut mac, &mut phone]);
+    undo(&mut phone, &other);
+    settle(&mut [&mut mac, &mut phone]);
+    assert!(mac.body(&other).is_some());
+
+    // A new device reads the clocks past it from a snapshot.
+    mac.compact();
+    let (dir, url) = (garden.dir.path(), garden.server.url());
+    let mut fresh = garden.ada.device(dir, &url, "Ada", "ada-new");
+    fresh.bring(dir, &garden.id);
+    fresh.sync();
+    let now = fresh.space().get_node(&other).unwrap().unwrap().title;
+    assert_eq!(now, "Title 3");
+
+    // One no device could have reached waits, and only that.
+    let far = field(
+        Entity::Node,
+        &other.to_string(),
+        "title",
+        held("Far".into()),
+        i64::MAX as u64,
+    );
+    garden.send(&mut laptop, vec![far]);
+    let later = mac.write("Later", "x");
+    for _ in 0..2 {
+        mac.sync();
+        phone.sync();
+    }
+    assert!(phone.body(&later).is_some());
+    let now = phone.space().get_node(&other).unwrap().unwrap().title;
+    assert_eq!(now, "Title 3");
+}

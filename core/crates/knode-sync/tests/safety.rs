@@ -567,8 +567,9 @@ fn what_cannot_travel_is_counted() {
     assert_eq!(engine.sync(&mut space, &carrier).unwrap().left_out, 0);
 }
 
+/// A device goes on past the last clock its time could give, and others take it.
 #[test]
-fn a_clock_never_passes_the_last_one_others_take() {
+fn a_clock_goes_on_past_the_last_one_of_the_time() {
     let dir = tempfile::tempdir().unwrap();
     let (mut engine, carrier, mut space) = alone(dir.path());
     let last = knode_format::replica::MAX_CLOCK;
@@ -583,7 +584,7 @@ fn a_clock_never_passes_the_last_one_others_take() {
     let highest: i64 = common::raw(&space)
         .query_row(highest, [], |r| r.get(0))
         .unwrap();
-    assert_eq!(highest as u64, last);
+    assert!((1..100).contains(&(highest as u64 - last)));
 }
 
 /// Something that cannot be read is asked for a few times, and then no more.

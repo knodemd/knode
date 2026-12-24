@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 
 pub use store::{Outgoing, Waiting};
-pub use wire::MAX_CLOCK;
+pub use wire::{ADMIN_SNAPSHOT_CLOCK, MAX_CLOCK, SNAPSHOT_CLOCK};
 pub use wire::{Entity, Group, Op, Source, Update, Who, is_device};
 
 use crate::attachments::remove_blob_files;
@@ -500,8 +500,7 @@ impl<'a> Replica<'a> {
     /// The next moment of the hybrid clock: later than every change this device has seen.
     fn tick(&mut self) -> u64 {
         let now = (Timestamp::now().0.max(0) as u64) << 16;
-        // Past it nobody would take what is written here.
-        self.clock = (self.clock + 1).max(now).min(wire::MAX_CLOCK);
+        self.clock = (self.clock + 1).max(now).min(wire::LAST_CLOCK);
         self.clock
     }
 

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::state::{PURGE, forget_state};
-use super::wire::{Held, MAX_CLOCK};
+use super::wire::{Held, LAST_CLOCK};
 use super::{Bodies, Entity, Replica, Who, account_of, keys, store};
 use crate::space::{
     DELETED_PROPERTIES, Write, add_change_with_detail, delete_in, new_id, provenance_id, read_node,
@@ -78,7 +78,7 @@ pub(crate) fn note_purge(
     let Some(device) = device else { return Ok(()) };
     let clock = (store::number(conn, keys::CLOCK)? + 1)
         .max((now.0.max(0) as u64) << 16)
-        .min(MAX_CLOCK);
+        .min(LAST_CLOCK);
     store::set(conn, keys::CLOCK, Some(&clock.to_string()))?;
     conn.execute(
         "INSERT OR IGNORE INTO sync_devices (device) VALUES (?1)",
