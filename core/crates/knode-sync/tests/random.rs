@@ -17,7 +17,7 @@ use knode_sync::{Engine, FolderTransport};
 use ulid::Ulid;
 
 mod common;
-use common::{Dice, KEEPER, act, copy, dump, raw};
+use common::{Dice, act, copy, dump, raw};
 
 /// What may happen in a seed.
 #[derive(Clone, Copy, Debug)]

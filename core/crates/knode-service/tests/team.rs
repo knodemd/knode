@@ -166,8 +166,10 @@ fn people_share_a_space_and_only_do_what_their_role_says() {
     assert!(mac.client.team_invites(mac.space()).unwrap().is_empty());
 
     // Who changed what, whatever the change says of itself.
-    let mut update = NodeUpdate::default();
-    update.body = Some("Ripe in August".into());
+    let update = NodeUpdate {
+        body: Some("Ripe in August".into()),
+        ..NodeUpdate::default()
+    };
     laptop
         .client
         .update_node(laptop.space(), &plums.id, update, &person())
