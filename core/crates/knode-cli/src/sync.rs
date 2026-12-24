@@ -71,6 +71,19 @@ pub enum Action {
     },
     /// Show the recovery phrase again.
     Phrase,
+    /// List your devices on the server.
+    Devices,
+    /// Sign another of your devices out of the server, such as one you lost. What it already has
+    /// stays on it.
+    SignOut {
+        /// The device, as `knode sync devices` shows it.
+        device: String,
+    },
+    /// Show or change the name others see you with.
+    Name {
+        /// The new name.
+        name: Option<String>,
+    },
     /// Stop sync on this device and forget its keys. The spaces keep their content.
     Stop,
 }
@@ -189,6 +202,21 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
             }
             show_phrase(&client.sync_phrase()?);
         }
+        Action::Devices => {
+            for device in client.sync_devices()? {
+                let seen = Timestamp(device.last_seen_at.saturating_mul(1000));
+                let this = if device.current { "  this one" } else { "" };
+                println!("{}  {}  last seen {seen}{this}", device.id, device.name);
+            }
+        }
+        Action::SignOut { device } => {
+            client.sync_sign_out(&device)?;
+            println!(
+                "It is signed out. Whoever has it could still join again with your recovery \
+                 phrase, if it is written there."
+            );
+        }
+        Action::Name { name } => println!("{}", client.sync_name(name.as_deref())?),
         Action::Stop => {
             client.sync_stop()?;
             println!("Sync is off on this device. Your spaces are as they were.");
@@ -206,7 +234,7 @@ fn find_synced(client: &Client, paths: &Paths, target: &str) -> Result<PathBuf> 
     spaces::find(paths, target)
 }
 
-fn show_phrase(phrase: &str) {
+pub fn show_phrase(phrase: &str) {
     let words: Vec<&str> = phrase.split(' ').collect();
     if !std::io::stdout().is_terminal() {
         println!("{phrase}");
@@ -229,12 +257,19 @@ fn list(client: &Client) -> Result<()> {
         println!("No space syncs yet.");
     }
     for space in spaces {
+        if space.waiting {
+            println!(
+                "{}  you accepted an invitation and wait to be let in",
+                space.id
+            );
+            continue;
+        }
         let place = match (&space.error, &space.space) {
             (Some(error), _) => error.clone(),
             (None, Some(path)) => path.display().to_string(),
             (None, None) => "not on this device".into(),
         };
-        println!("{}  {}  {place}", space.id, space.name);
+        println!("{}  {}  {}  {place}", space.id, space.name, space.role);
     }
     Ok(())
 }
@@ -267,6 +302,9 @@ fn show(status: &SyncStatus) {
         if let Some(at) = space.synced_at {
             println!("  last synced {}", Timestamp(at));
         }
+        if space.role.as_deref() == Some("reader") {
+            println!("  you can read it, not change it");
+        }
         if let Some(error) = &space.error {
             println!("  {error}");
         }
@@ -275,6 +313,14 @@ fn show(status: &SyncStatus) {
             (space.waiting, "updates wait for an earlier one"),
             (space.missing, "updates of other devices have not arrived"),
             (space.missing_files, "files are not on this device yet"),
+            (
+                space.kept_here,
+                "updates stay only here, because you can only read this space now",
+            ),
+            (
+                space.people_waiting,
+                "people wait to be let in: see `knode team people`",
+            ),
         ] {
             if count > 0 {
                 println!("  {count} {what}");

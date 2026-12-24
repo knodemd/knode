@@ -17,6 +17,7 @@ mod sign_in;
 mod sources;
 mod spaces;
 mod sync;
+mod team;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -296,6 +297,17 @@ enum Command {
         #[command(subcommand)]
         action: sync::Action,
     },
+    /// Share a space with other people through a server: invite them, say what each may do, or
+    /// take them out.
+    Team {
+        #[command(subcommand)]
+        action: team::Action,
+    },
+    /// Links that show one note to whoever has them.
+    Share {
+        #[command(subcommand)]
+        action: team::ShareAction,
+    },
     /// Keep or forget the Readwise access token `knode import --from readwise-api` uses.
     Readwise {
         #[command(subcommand)]
@@ -464,7 +476,8 @@ fn run(cli: Cli) -> Result<()> {
         Command::History { node, limit, json } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             let backend = service::backend(&space)?;
-            history::history(backend.as_ref(), node.as_deref(), limit, json)
+            let names = |changes: &[_]| team::others(&paths, &space, changes);
+            history::history(backend.as_ref(), node.as_deref(), limit, json, &names)
         }
         Command::Undo { change, force } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
@@ -546,6 +559,10 @@ fn run(cli: Cli) -> Result<()> {
             sources::run(&paths, &space, action, &person())
         }
         Command::Sync { action } => sync::run(&paths, action),
+        Command::Team { action } => team::run(&paths, action),
+        Command::Share { action } => {
+            team::share(|| existing_space(&paths, cli.space.as_deref()), action)
+        }
         Command::Readwise { action } => readwise::run(&paths, action),
         Command::Agents { action } => agents::run(&paths, action),
         Command::Spaces { action, json } => spaces::run(&paths, action, json),

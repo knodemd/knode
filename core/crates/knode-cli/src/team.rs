@@ -1,0 +1,354 @@
+//! `knode team` and `knode share`: a space with other people, and links that show one note to
+//! whoever has them. Both need a server; Knode Service does the work.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use clap::{Subcommand, ValueEnum};
+use knode_config::Paths;
+use knode_format::{ChangeId, Timestamp};
+use knode_service::{Client, SYNC_FILE, Team, TeamPerson};
+
+use crate::{history, service, sign_in, spaces, sync};
+
+/// What someone may do in a space.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum Role {
+    /// Reads.
+    Reader,
+    /// Reads and writes.
+    Editor,
+    /// Also invites and removes editors and readers.
+    Admin,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Role::Reader => "reader",
+            Role::Editor => "editor",
+            Role::Admin => "admin",
+        }
+    }
+}
+
+const DAY: u64 = 24 * 60 * 60;
+
+#[derive(Debug, Subcommand)]
+pub enum Action {
+    /// Show who is in a space and what they may do.
+    People {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// As JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make a link that lets one person into a space.
+    Invite {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// What the guest may do.
+        #[arg(long, value_enum, default_value = "editor")]
+        role: Role,
+        /// How many days the link works.
+        #[arg(long, default_value_t = 7, value_parser = clap::value_parser!(u64).range(1..=30))]
+        days: u64,
+    },
+    /// List the invitations nobody has used yet.
+    Invites {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+    },
+    /// End an invitation, so its link lets nobody in.
+    Cancel {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// The invitation, as `knode team invites` shows it.
+        id: String,
+    },
+    /// Accept an invitation. Asks for its link; it is never an argument.
+    Accept {
+        /// The name the others see you with. Needed the first time, when sync is off.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Let in someone who accepted an invitation and waits.
+    LetIn {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// Their name or their account, as `knode team people` shows them.
+        person: String,
+        /// What they may do. What the invitation says if left out.
+        #[arg(long, value_enum)]
+        role: Option<Role>,
+    },
+    /// Change what someone may do.
+    Role {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// Their name or their account.
+        person: String,
+        /// What they may do from now on.
+        #[arg(value_enum)]
+        role: Role,
+    },
+    /// Take someone out. They keep what they have and get nothing that comes next.
+    Remove {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// Their name or their account.
+        person: String,
+    },
+    /// Leave a space. Your copy stays on this device and does not sync any more.
+    Leave {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+    },
+    /// Make someone else the owner of a space. You stay as an admin.
+    Pass {
+        /// The space: its name or its .knode path.
+        #[arg(value_name = "SPACE")]
+        target: String,
+        /// Their name or their account.
+        person: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ShareAction {
+    /// Make a link that shows a note, as it is now, to whoever has it.
+    Note {
+        /// The note: its id or its exact title.
+        note: String,
+        /// How many days the link works. Until you end it if left out.
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=3650))]
+        days: Option<u32>,
+    },
+    /// List the links that work.
+    List,
+    /// End a link. Nobody can open it any more.
+    Stop {
+        /// The link, as `knode share list` shows it.
+        id: String,
+    },
+}
+
+/// One person, by account, by the start of it or by name. Two people may have the same name.
+fn one<'a>(team: &'a Team, person: &str, waiting: bool) -> Result<&'a TeamPerson> {
+    let wanted = person.trim().to_lowercase();
+    let found: Vec<&TeamPerson> = team
+        .people
+        .iter()
+        .filter(|p| p.waiting == waiting)
+        .filter(|p| {
+            p.name.to_lowercase() == wanted
+                || (wanted.len() >= 6 && p.account.to_lowercase().starts_with(&wanted))
+        })
+        .collect();
+    match found[..] {
+        [one] => Ok(one),
+        [] if waiting => bail!("nobody called {person:?} waits to be let in"),
+        [] => bail!("nobody called {person:?} is in this space: see `knode team people`"),
+        _ => bail!(
+            "more than one person is called {person:?}: give their account, as `knode team \
+             people` shows it"
+        ),
+    }
+}
+
+fn show(team: &Team) {
+    for person in &team.people {
+        let name = match person.name.as_str() {
+            "" => "(no name yet)",
+            name => name,
+        };
+        let role = person.role.as_deref().unwrap_or("");
+        let note = match (person.waiting, person.you) {
+            (true, _) => "  waits to be let in",
+            (_, true) => "  you",
+            _ => "",
+        };
+        println!("{}  {name}  {role}{note}", person.account);
+    }
+}
+
+fn date(seconds: i64) -> String {
+    Timestamp(seconds.saturating_mul(1000)).to_string()[..16].replace('T', " ")
+}
+
+pub fn run(paths: &Paths, action: Action) -> Result<()> {
+    let client = service::connect()?;
+    let find = |space: &str| -> Result<PathBuf> { spaces::find(paths, space) };
+    match action {
+        Action::People { target, json } => {
+            let team = client.team(find(&target)?)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&team)?);
+            } else {
+                show(&team);
+            }
+        }
+        Action::Invite { target, role, days } => {
+            let made = client.team_invite(find(&target)?, role.name(), Some(days * DAY))?;
+            println!("{}\n", made.link);
+            println!(
+                "Send it only to the person you invite: whoever has it comes in as {}, once, until \
+                 {}. It is not shown again. They open it with `knode team accept`.",
+                role.name(),
+                date(made.invite.expires_at)
+            );
+        }
+        Action::Invites { target } => {
+            let invites = client.team_invites(find(&target)?)?;
+            if invites.is_empty() {
+                println!("No invitation waits for anyone.");
+            }
+            for invite in invites {
+                let until = date(invite.expires_at);
+                println!("{}  {}  until {until}", invite.id, invite.role);
+            }
+        }
+        Action::Cancel { target, id } => {
+            client.team_cancel_invite(find(&target)?, &id)?;
+            println!("That link lets nobody in any more.");
+        }
+        Action::Accept { name } => accept(&client, name)?,
+        Action::LetIn {
+            target,
+            person,
+            role,
+        } => {
+            let space = find(&target)?;
+            let team = client.team(&space)?;
+            let person = one(&team, &person, true)?;
+            let role = role
+                .map(|r| r.name().to_owned())
+                .or_else(|| person.role.clone())
+                .context("say what they may do with --role")?;
+            show(&client.team_let_in(&space, &person.account, &role)?);
+        }
+        Action::Role {
+            target,
+            person,
+            role,
+        } => {
+            let space = find(&target)?;
+            let team = client.team(&space)?;
+            let person = one(&team, &person, false)?;
+            show(&client.team_set_role(&space, &person.account, role.name())?);
+        }
+        Action::Remove { target, person } => {
+            let space = find(&target)?;
+            let team = client.team(&space)?;
+            let person = one(&team, &person, false)?;
+            if person.you {
+                bail!("that is you: use `knode team leave`");
+            }
+            show(&client.team_remove(&space, &person.account)?);
+            println!("They keep what they already had. What comes next has a new key.");
+        }
+        Action::Leave { target } => {
+            let space = find(&target)?;
+            client.team_leave(&space)?;
+            println!(
+                "You left. {} stays on this device, only yours now.",
+                space.display()
+            );
+        }
+        Action::Pass { target, person } => {
+            let space = find(&target)?;
+            let team = client.team(&space)?;
+            let person = one(&team, &person, false)?;
+            show(&client.team_pass_ownership(&space, &person.account)?);
+        }
+    }
+    Ok(())
+}
+
+fn accept(client: &Client, name: Option<String>) -> Result<()> {
+    let off = client.sync_status()?.carrier.is_none();
+    if off && name.is_none() {
+        bail!("give the name the others will see you with: `knode team accept --name <name>`");
+    }
+    let link = sign_in::ask_hidden("Link of the invitation")?;
+    let done = client.team_accept(&link, name.as_deref())?;
+    if let Some(phrase) = &done.phrase {
+        println!("Sync is on. This is your recovery phrase:\n");
+        sync::show_phrase(phrase);
+        println!(
+            "\nWrite it down and keep it safe: another device needs it, and nobody can give it \
+             back to you.\n"
+        );
+    }
+    println!(
+        "You accepted the invitation of {} as {}. When a device of theirs is on it lets you in; \
+         then `knode sync spaces` shows the space and `knode sync get <space>` brings it.",
+        done.invited.name, done.invited.role
+    );
+    Ok(())
+}
+
+pub fn share(space: impl FnOnce() -> Result<PathBuf>, action: ShareAction) -> Result<()> {
+    let client = service::connect()?;
+    match action {
+        ShareAction::Note { note, days } => {
+            let space = space()?;
+            let backend = service::backend(&space)?;
+            let id = history::resolve(backend.as_ref(), &note)?;
+            let seconds = days.map(|d| i64::from(d) * DAY as i64);
+            let made = client.share_note(&space, &id, seconds)?;
+            println!("{}\n", made.link);
+            println!(
+                "Whoever has it reads the note as it is now. It is not shown again. End it with \
+                 `knode share stop {}`.",
+                made.id
+            );
+        }
+        ShareAction::List => {
+            let links = client.shared_notes()?;
+            if links.is_empty() {
+                println!("No link shows a note.");
+            }
+            for link in links {
+                let title = link.title.as_deref().unwrap_or("(made on another device)");
+                let until = match link.expires_at {
+                    Some(at) => format!("until {}", date(at)),
+                    None => "until you end it".into(),
+                };
+                println!("{}  {title}  {until}", link.id);
+            }
+        }
+        ShareAction::Stop { id } => {
+            client.unshare_note(&id)?;
+            println!("Nobody can open that link any more.");
+        }
+    }
+    Ok(())
+}
+
+/// The names of the other people who made some changes of a space, when it is shared. Without
+/// sync, or without Knode Service, there is nobody else.
+pub fn others(paths: &Paths, space: &Path, changes: &[ChangeId]) -> HashMap<ChangeId, String> {
+    if changes.is_empty() || !paths.home.join(SYNC_FILE).exists() {
+        return HashMap::new();
+    }
+    let found = service::connect()
+        .ok()
+        .and_then(|client| client.team_authors(space, changes).ok())
+        .unwrap_or_default();
+    found
+        .into_iter()
+        .filter(|a| !a.you && !a.name.is_empty())
+        .map(|a| (a.change, a.name))
+        .collect()
+}

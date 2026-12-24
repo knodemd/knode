@@ -1,0 +1,113 @@
+//! `knode team` and `knode share` through a real `knode-cloud` server. Skipped, with a message,
+//! when `KNODE_CLOUD_BIN` does not say where the server is.
+
+#[allow(dead_code)]
+#[path = "../../knode-sync/tests/common/cloud.rs"]
+mod cloud;
+mod common;
+
+use std::io::Write;
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
+
+use cloud::{Server, program};
+use common::Sandbox;
+
+fn accept(sb: &Sandbox, args: &[&str], link: &str) -> Output {
+    let mut child = sb
+        .cmd()
+        .args(["team", "accept"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It may say no before it asks.
+    let _ = writeln!(child.stdin.take().unwrap(), "{link}");
+    child.wait_with_output().unwrap()
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        let waited = start.elapsed();
+        assert!(waited < Duration::from_secs(40), "waited for {what}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+#[test]
+fn a_space_with_other_people_from_the_terminal() {
+    let Some(program) = program() else { return };
+    let (ada, grace) = (Sandbox::new(), Sandbox::new());
+    let server = Server::start(&program, &ada.path("server"));
+    ada.ok(&["init", "garden"]);
+    let note = ada.path("Plums.md");
+    std::fs::write(&note, "Ripe in July").unwrap();
+    ada.ok(&["import", note.to_str().unwrap()]);
+    ada.ok(&["sync", "setup", "--server", &server.url(), "--name", "Ada"]);
+    ada.ok(&["sync", "add", "garden"]);
+    until("the first round", || {
+        ada.ok(&["sync", "status"]).contains("up to date")
+    });
+
+    let out = ada.ok(&["team", "invite", "garden", "--role", "reader"]);
+    let link = out.lines().next().unwrap().to_owned();
+    assert!(link.starts_with(&format!("{}/i/", server.url())), "{out}");
+    assert!(ada.ok(&["team", "invites", "garden"]).contains("reader"));
+    let no_name = accept(&grace, &[], &link);
+    assert!(String::from_utf8_lossy(&no_name.stderr).contains("--name"));
+    let out = accept(&grace, &["--name", "Grace"], &link);
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(out.status.success(), "{out:?}");
+    assert!(said.contains("recovery phrase") && said.contains("invitation of Ada as reader"));
+    until("being let in", || {
+        grace.ok(&["sync", "spaces"]).contains("not on this device")
+    });
+    grace.ok(&["sync", "get", "garden"]);
+    until("the note", || {
+        grace.ok(&["search", "july"]).contains("Plums")
+    });
+    until("the role", || {
+        grace.ok(&["sync", "status"]).contains("not change it")
+    });
+    let people = ada.ok(&["team", "people", "garden"]);
+    assert!(
+        people.contains("Grace  reader") && people.contains("Ada  owner  you"),
+        "{people}"
+    );
+    let text = grace.path("Pears.md");
+    std::fs::write(&text, "Not here").unwrap();
+    let refused = grace.fails(&["import", text.to_str().unwrap()]);
+    assert!(refused.contains("ask its owner"), "{refused}");
+
+    ada.ok(&["team", "role", "garden", "grace", "editor"]);
+    until("the role", || {
+        !grace.ok(&["sync", "status"]).contains("not change it")
+    });
+    std::fs::write(&text, "Yes, here").unwrap();
+    grace.ok(&["import", text.to_str().unwrap()]);
+    until("her note", || ada.ok(&["search", "here"]).contains("Pears"));
+    let history = ada.ok(&["history"]);
+    assert!(history.contains("by Grace"), "{history}");
+
+    let out = ada.ok(&["share", "note", "Plums", "--days", "2"]);
+    assert!(out.contains("/s/"), "{out}");
+    let list = ada.ok(&["share", "list"]);
+    assert!(list.contains("Plums"), "{list}");
+    let id = list.split_whitespace().next().unwrap();
+    ada.ok(&["share", "stop", id]);
+    assert!(ada.ok(&["share", "list"]).contains("No link"));
+
+    let last = ada.fails(&["team", "leave", "garden"]);
+    assert!(last.contains("owner"), "{last}");
+    ada.fails(&["team", "remove", "garden", "Hal"]);
+    let left = ada.ok(&["team", "remove", "garden", "Grace"]);
+    assert!(!left.contains("Grace  editor"), "{left}");
+    until("the end", || {
+        grace.ok(&["sync", "status"]).contains("taken out of it")
+    });
+    assert!(grace.ok(&["search", "july"]).contains("Plums"));
+    assert!(ada.ok(&["sync", "devices"]).contains("this one"));
+}
