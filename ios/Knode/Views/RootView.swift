@@ -86,6 +86,7 @@ private struct ColumnsView: View {
             .errorAlert(model)
             .knodeStyle()
         }
+        .offersToEndLinks(model)
         .errorAlert(model)
     }
 }

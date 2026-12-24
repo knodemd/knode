@@ -51,6 +51,8 @@ final class AppModel {
     var query = ""
     var isSearching = false
     var sheet: Sheet?
+    /// A note just deleted that some links still show.
+    var linksLeft: LinksLeft?
     var toast: Toast?
     var error: String?
     /// The screens that can show an error, the one on top last.
@@ -245,7 +247,7 @@ final class AppModel {
     /// Deletes a note and offers to take it back.
     func delete(_ id: Node.ID, title: String) async {
         do {
-            let store = store
+            let (store, here) = (store, space.id)
             let isOpen = openNote?.node?.id == id
             if isOpen { await saveOpenNote?() }
             let change = try await store.delete(id)
@@ -258,6 +260,7 @@ final class AppModel {
             if let change { takeBack = { [weak self] in await self?.undoDelete(change, in: store) } }
             toast = Toast(message: "Deleted “\(title)”", undo: takeBack)
             AccessibilityNotification.Announcement(String(localized: "Deleted “\(title)”")).post()
+            linksLeft = LinksLeft(title: title, links: sync.links(showing: id, in: here))
         } catch { show(error) }
     }
 

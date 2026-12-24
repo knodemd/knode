@@ -87,6 +87,8 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "not_member", "not_waiting": String(localized: "This person is not there any more.")
         case "already_owner": String(localized: "You own this space already.")
         case "too_large": String(localized: "This is too long to send.")
+        case "contents_changed": String(localized: "What the link would show has changed. Look at it again before you make it.")
+        case "nothing_to_share": String(localized: "There is no note to show.")
         case "read_only": String(localized: "You can only read this space.")
         case "no_icloud": String(localized: "This version of Knode has no iCloud.")
         case "no_account": String(localized: "Nobody is signed in to iCloud on this device. Sign in in the Settings app.")

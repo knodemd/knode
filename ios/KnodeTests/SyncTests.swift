@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import KnodeCloudMirrorTesting
 import KnodeCore
 import Testing
@@ -142,7 +143,7 @@ struct SyncTests {
     @Test func everyCodeHasWordsOfItsOwn() {
         let codes = ["offline", "signed_out", "unknown_account", "invite_required", "no_invitation", "space_deleted", "gone", "other_phrase", "carrier_exists",
                      "other_carrier", "owns_shared", "wrong_name", "not_let_in", "log", "key", "wrong_host", "bad_address", "disk_full", "limit_reached",
-                     "last_owner", "owners_only", "not_allowed", "no_teams", "bad_link", "wrong_space", "already_member", "not_member", "not_waiting", "already_owner", "too_large"]
+                     "last_owner", "owners_only", "not_allowed", "no_teams", "bad_link", "wrong_space", "already_member", "not_member", "not_waiting", "already_owner", "too_large", "contents_changed", "nothing_to_share"]
         for code in codes {
             let said = SyncProblem(code, "RAW").localizedDescription
             #expect(code == "owns_shared" || !said.contains("RAW"), "\(code)")
@@ -361,15 +362,53 @@ struct SyncTests {
         #expect(fake.calls.contains("stopSharing l1"))
     }
 
+    @Test func erasingANoteEndsTheLinksThatShowItOnceTheServerAnswers() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let plums = "01JZN0TE000000000000000000"
+        // A change needs someone who made it.
+        _ = try await app.store.create(title: "Another", body: "")
+        _ = try await app.sync.share(plums, title: "Plums", of: app.space.id, days: nil)
+        fake.set { $0.links = [NoteLink(id: "l1", createdAt: 1, expiresAt: nil)] }
+        let server = app.sync.servers[0]
+        #expect(app.sync.links(showing: plums, in: app.space.id).map(\.title) == ["Plums"])
+        #expect(app.sync.links(showing: "another", in: app.space.id).isEmpty)
+        // Not here, and nobody erased it: it may come back.
+        let gone = try await app.sync.sharedNotes(on: server)
+        #expect(gone.map(\.isGone) == [true] && gone[0].over == nil)
+
+        // As the core leaves it when a person erases it, which the app cannot do.
+        var file: OpaquePointer?
+        #expect(sqlite3_open(app.space.url.appending(path: "knode.db").path, &file) == SQLITE_OK)
+        let purge = "INSERT INTO changes (changed_at, changed_by, action, subject) SELECT 1, MIN(id), 'node.purge', '\(plums)' FROM provenance"
+        #expect(sqlite3_exec(file, purge, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(file)
+        fake.set { $0.fails["stopSharing"] = .SyncOffline(message: "") }
+        #expect(try await app.sync.sharedNotes(on: server).map(\.over) == [.ending])
+        fake.set { $0.fails = [:]; $0.links = [] }
+        await app.sync.sync(app.space.id)
+        #expect(fake.calls.contains("stopSharing l1"))
+        let told = try await app.sync.sharedNotes(on: server)
+        #expect(told.map(\.title) == ["Plums"] && told[0].hasEnded)
+        try await app.sync.stopSharing("l1", on: server)
+        #expect(try await app.sync.sharedNotes(on: server).isEmpty && fake.calls.filter { $0 == "stopSharing l1" }.count == 2)
+    }
+
+    @Test func aBookOfBeforeLinksWereFollowedIsRead() throws {
+        let old = Data(#"{"carriers":[],"spaces":{},"phraseUnseen":false,"links":{"l1":"Plums"}}"#.utf8)
+        #expect(try JSONDecoder().decode(SyncBook.self, from: old).links == ["l1": "Plums"])
+    }
+
     @Test func aLinkToASpaceSaysWhatItShowsBefore() async throws {
         let test = try TestLibrary()
         let fake = FakeSync()
         let app = try await shared(test, fake)
         let shows = try await app.sync.previewLink(to: app.space.id, everything: false)
         #expect((shows.notes, shows.leftOut) == (3, 2))
-        #expect(fake.calls.contains("preview false"))
-        let made = try await app.sync.share(app.space.id, name: "Garden", everything: false, days: 1)
-        #expect(fake.calls.contains("shareSpace false 86400"))
+        #expect(fake.calls.contains("preview all false"))
+        let made = try await app.sync.share(app.space.id, everything: false, contents: shows, days: 1)
+        #expect(fake.calls.contains("shareSpace all false d3 86400"))
         fake.set {
             $0.links = [NoteLink(id: made.id, createdAt: 1, expiresAt: nil)]
             $0.storage = CloudStorage(space: 9, yours: 9, countsForYou: true, used: 95, limit: 100, almostFull: true)

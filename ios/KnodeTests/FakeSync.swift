@@ -81,6 +81,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     }
     func invites(space: KnodeSpace) throws -> [TeamInvite] { try did("invites").invites }
     func isOn(space: KnodeSpace) throws -> Bool { true }
+    func keptNotesSeen(space: KnodeSpace) throws { try did("keptNotesSeen"); state.withLock { $0.report.keptNotes = [] } }
     func leave(space: KnodeSpace) throws { try did("leave") }
     func letIn(space: KnodeSpace, account: String, role: String) throws { try did("letIn", "\(account) \(role)") }
     func listen(seconds: UInt32) throws -> Bool {
@@ -113,15 +114,16 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     func setRole(space: KnodeSpace, account: String, role: String) throws { try did("setRole", "\(account) \(role)") }
     func shareNote(space: KnodeSpace, note: String, expiresIn: Int64?) throws -> NewNoteLink {
         try did("share")
-        return NewNoteLink(id: "l1", link: "https://notes.example.com/s/l1#key")
+        return NewNoteLink(id: "l1", link: "https://notes.example.com/s/l1#key", shown: [note])
     }
-    func previewSpaceLink(space: KnodeSpace, everything: Bool) throws -> SpaceLinkContents {
-        try did("preview", "\(everything)")
-        return SpaceLinkContents(name: "Garden", notes: 3, leftOut: everything ? 0 : 2, tooLarge: false)
+    func previewSpaceLink(space: KnodeSpace, project: String?, everything: Bool) throws -> SpaceLinkContents {
+        try did("preview", "\(project ?? "all") \(everything)")
+        return SpaceLinkContents(name: "Garden", notes: everything ? 5 : 3, documents: everything ? 1 : 0, documentTitles: everything ? ["Bank statement"] : [],
+                                 others: everything ? 1 : 0, leftOut: everything ? 0 : 2, tooLarge: false, digest: "d3")
     }
-    func shareSpace(space: KnodeSpace, everything: Bool, expiresIn: Int64?) throws -> NewNoteLink {
-        try did("shareSpace", "\(everything) \(expiresIn ?? 0)")
-        return NewNoteLink(id: "l2", link: "https://notes.example.com/s/l2#key")
+    func shareSpace(space: KnodeSpace, project: String?, everything: Bool, digest: String, expiresIn: Int64?) throws -> NewNoteLink {
+        try did("shareSpace", "\(project ?? "all") \(everything) \(digest) \(expiresIn ?? 0)")
+        return NewNoteLink(id: "l2", link: "https://notes.example.com/s/l2#key", shown: try space.recent(limit: 10).map(\.id))
     }
     func cloudStorage(space: KnodeSpace) throws -> CloudStorage? { try did("cloudStorage").storage }
     func sharedNotes() throws -> [NoteLink] { try did("links").links }

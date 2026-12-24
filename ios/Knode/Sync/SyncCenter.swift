@@ -263,6 +263,7 @@ final class SyncCenter {
             if problems[entry.carrier]?.isOffline == true { problems[entry.carrier] = nil }
             if library.settings.icons[id] != icon { library.settings.icons[id] = icon }
             if report.changed || report.teamChanged || couldWrite != canWrite(in: id) || !report.keptNotes.isEmpty { didChange?(id) }
+            if book.linked?.isEmpty == false { await endLinksOfErased(in: id) }
             if carrier(of: id)?.kind == .iCloud {
                 if report.sent + report.filesSent > 0 { leftForICloud = true }
                 await mirror?.folderChanged()
@@ -791,19 +792,69 @@ final class SyncCenter {
 
     func share(_ note: Node.ID, title: String, of space: SpaceRef.ID, days: Int?) async throws -> NewNoteLink {
         let made = try await team(space, then: false) { try $0.shareNote(space: $1, note: note, expiresIn: days.map { Int64($0) * 86_400 }) }
+        await keep(made, title: title, of: space, days: days)
+        return made
+    }
+
+    func projects(of space: SpaceRef.ID) async -> [Project] { (try? await inLane(space) { try $0.projects() }) ?? [] }
+
+    /// What a link to a whole space, or to one of its projects, would show now.
+    func previewLink(to space: SpaceRef.ID, project: String? = nil, everything: Bool) async throws -> SpaceLinkContents {
+        try await team(space, then: false) { try $0.previewSpaceLink(space: $1, project: project, everything: everything) }
+    }
+
+    /// Makes a link that shows what the person saw in `contents`, and nothing else: it is refused if that changed.
+    func share(_ space: SpaceRef.ID, project: String? = nil, everything: Bool, contents: SpaceLinkContents, days: Int?) async throws -> NewNoteLink {
+        let made = try await team(space, then: false) {
+            try $0.shareSpace(space: $1, project: project, everything: everything, digest: contents.digest, expiresIn: days.map { Int64($0) * 86_400 })
+        }
+        await keep(made, title: project == nil ? String(localized: "All the notes of \(contents.name)") : String(localized: "The project \(contents.name)"), of: space, days: days)
+        return made
+    }
+
+    private func keep(_ made: NewNoteLink, title: String, of space: SpaceRef.ID, days: Int?) async {
         book.links[made.id] = title
-        return made
+        guard let carrier = carrier(of: space) else { return }
+        let ends = days.map { Date.now.addingTimeInterval(Double($0) * 86_400) }
+        book.linked = (book.linked ?? [:]).merging([made.id: .init(space: space, carrier: carrier.id, notes: made.shown, ends: ends)]) { $1 }
+        // Something may have been erased while the server answered.
+        await endLinksOfErased(in: space)
     }
 
-    /// What a link to a whole space would show now.
-    func previewLink(to space: SpaceRef.ID, everything: Bool) async throws -> SpaceLinkContents {
-        try await team(space, then: false) { try $0.previewSpaceLink(space: $1, everything: everything) }
+    /// The links this device made that show a note, asking no server.
+    func links(showing note: Node.ID, in space: SpaceRef.ID) -> [OpenLink] {
+        (book.linked ?? [:]).filter { $0.value.space == space && $0.value.over == nil && ($0.value.ends ?? .distantFuture) > .now && $0.value.notes.contains(note) }
+            .map { OpenLink(id: $0.key, title: book.links[$0.key]) }.sorted { $0.id < $1.id }
     }
 
-    func share(_ space: SpaceRef.ID, name: String, everything: Bool, days: Int?) async throws -> NewNoteLink {
-        let made = try await team(space, then: false) { try $0.shareSpace(space: $1, everything: everything, expiresIn: days.map { Int64($0) * 86_400 }) }
-        book.links[made.id] = String(localized: "All the notes of \(name)")
-        return made
+    func stopSharing(_ links: [OpenLink]) async throws {
+        for link in links {
+            guard let id = book.linked?[link.id]?.carrier, let carrier = book.carriers.first(where: { $0.id == id }) else { continue }
+            try await stopSharing(link.id, on: carrier)
+        }
+    }
+
+    /// Ends the links that show a note of the space that was erased for good, here or on another
+    /// device. One whose server does not answer waits for the next round.
+    private func endLinksOfErased(in space: SpaceRef.ID) async {
+        for (id, link) in book.linked ?? [:] where link.space == space && link.over == nil {
+            let notes = link.notes
+            guard let gone = try? await inLane(space, { try $0.gone(ids: notes) }), !gone.erased.isEmpty else { continue }
+            book.linked?[id]?.over = .ending
+        }
+        await endLinks()
+    }
+
+    private func endLinks() async {
+        for (id, link) in book.linked ?? [:] where link.over == .ending {
+            guard let carrier = book.carriers.first(where: { $0.id == link.carrier }) else { continue }
+            do {
+                try await ask(carrier) { try $0.stopSharing(id: id) }
+            } catch {
+                guard SyncProblem(error).code == "not_found" else { continue }
+            }
+            book.linked?[id]?.over = .ended(.now)
+        }
     }
 
     /// How much a space takes on its server; `nil` when it does not say.
@@ -811,13 +862,47 @@ final class SyncCenter {
         try? await team(space, then: false) { try $0.cloudStorage(space: $1) }
     }
 
-    func sharedNotes(on carrier: SyncCarrierInfo) async throws -> [(link: NoteLink, title: String?)] {
-        try await ask(carrier) { try $0.sharedNotes() }.map { ($0, book.links[$0.id]) }
+    /// The links that work, and those that ended because of a note that was erased, for 30 days.
+    func sharedNotes(on carrier: SyncCarrierInfo) async throws -> [OpenLink] {
+        let before = (book.linked ?? [:]).filter { $0.value.carrier == carrier.id }
+        for space in Set(before.values.map(\.space)) { await endLinksOfErased(in: space) }
+        let found = try await ask(carrier) { try $0.sharedNotes() }
+        let there = Set(found.map(\.id))
+        // Those that ended by themselves or from another device, and those told long enough.
+        for id in before.keys {
+            let done = switch book.linked?[id]?.over {
+            case nil, .ending: !there.contains(id)
+            case .ended(let at): at < .now.addingTimeInterval(-30 * 86_400)
+            }
+            if done { forgetLink(id) }
+        }
+        var links: [OpenLink] = []
+        for link in found {
+            let kept = book.linked?[link.id]
+            var gone = false
+            if let kept, kept.over == nil {
+                gone = if library.spaces().contains(where: { $0.id == kept.space }) {
+                    (try? await inLane(kept.space) { try $0.gone(ids: kept.notes) })?.deleted.isEmpty == false
+                } else { true }
+            }
+            links.append(OpenLink(id: link.id, title: book.links[link.id], expiresAt: link.expiresAt, isGone: gone, over: kept?.over))
+        }
+        for (id, link) in book.linked ?? [:] where link.carrier == carrier.id && !there.contains(id) {
+            if case .ended = link.over { links.append(OpenLink(id: id, title: book.links[id], over: link.over)) }
+        }
+        return links
     }
 
+    /// Stops a link, or takes one that ended already off the list.
     func stopSharing(_ id: String, on carrier: SyncCarrierInfo) async throws {
+        if case .ended = book.linked?[id]?.over { return forgetLink(id) }
         try await ask(carrier) { try $0.stopSharing(id: id) }
+        forgetLink(id)
+    }
+
+    private func forgetLink(_ id: String) {
         book.links[id] = nil
+        book.linked?[id] = nil
     }
 
     /// Whether to say that a space can only be read, which is said once.
