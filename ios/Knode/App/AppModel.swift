@@ -95,7 +95,7 @@ final class AppModel {
     /// Opens the library, with an empty space of its own on a new install.
     static func start(library: SpaceLibrary, services: SyncServices = SyncServices(), fetcher: (any ModelFetching)? = nil) async throws -> AppModel {
         let space = if let existing = library.defaultSpace() { existing } else {
-            try await library.create(named: String(localized: "Personal", comment: "The name of the first space"))
+            try await library.create(named: firstSpaceName)
         }
         let model = AppModel(library: library, space: space, sync: SyncCenter(library: library, services: services), fetcher: fetcher)
         if !library.settings.welcomed { model.sheet = .welcome }
@@ -106,21 +106,28 @@ final class AppModel {
     /// space they named or in the one they brought.
     func welcome(person: String, space name: String? = nil) async {
         setPerson(person)
-        if let name { await rename(space, to: name) }
         reloadSpaces()
-        if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) {
+        if let name {
+            // They asked for a space with this name: the empty one of a new install takes it, and no
+            // other, such as one brought here before they changed their mind.
+            if await isUntouched(space) { await rename(space, to: name) } else { guard await createSpace(named: name, icon: nil) else { return } }
+        } else if let brought = spaces.first(where: { sync.carrier(of: $0.id) != nil }) {
             let first = space
             await open(brought)
-            if !library.settings.welcomed, first.id != brought.id, await isUntouched(first) { await remove(first) }
+            // Someone who can only read there keeps a space of their own to write in.
+            if !library.settings.welcomed, first.id != brought.id, sync.canWrite(in: brought.id), await isUntouched(first) { await remove(first) }
         }
         library.settings.welcomed = true
         sheet = nil
     }
 
-    /// Whether nobody ever wrote in the empty space a new install starts with, so that it can go
-    /// once there is another. When it cannot be known, it stays.
+    static var firstSpaceName: String { String(localized: "Personal", comment: "The name of the first space") }
+
+    /// Whether this is the empty space a new install starts with and nobody ever wrote in it or
+    /// changed its name or icon, so that it can go once there is another. When it cannot be known,
+    /// it stays.
     private func isUntouched(_ space: SpaceRef) async -> Bool {
-        guard sync.carrier(of: space.id) == nil, !unsaved.notes.values.contains(where: { $0.space == space.id }) else { return false }
+        guard space.name == Self.firstSpaceName, library.settings.icons[space.id] == nil, sync.carrier(of: space.id) == nil, !unsaved.notes.values.contains(where: { $0.space == space.id }) else { return false }
         let store = library.store(for: space)
         let (notes, deleted) = (try? await store.recent(limit: 1), try? await store.deleted())
         await store.release()
@@ -297,9 +304,13 @@ final class AppModel {
     /// Erases a deleted note for good. Ask first.
     func erase(_ note: DeletedNote) async {
         do {
-            try await store.erase(note.id)
+            try await store.erase(note.id, version: note.version)
             changed()
-        } catch { show(error) }
+        } catch {
+            show(error)
+            // The note may be back, or gone already: the list shows what there is now.
+            changed()
+        }
     }
 
     // MARK: Text that is not saved yet

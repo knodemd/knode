@@ -29,6 +29,9 @@ belongs to, newest first.
   deleted, with their text, and brings one back or erases it for good. `knode deleted` lists them
   and `knode restore <note>` brings one back. When someone erases for good a note you had changed on
   this device, Knode tells you and your copy is there for 30 days.
+- **Erase a note for good on the iPhone**, from Recently Deleted, after asking. On every device,
+  nothing is erased if the note came back while the list was open.
+- **Links come back when both notes were deleted**, whichever is brought back first.
 - **A first run on the iPhone for people new to Knode**: start a space with the name you want, bring
   the one of your Mac, or open an invitation.
 - **A link that shows a space, or one project, to anyone**: `knode share space`, Settings > Spaces on the

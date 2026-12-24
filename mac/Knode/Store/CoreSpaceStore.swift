@@ -677,10 +677,10 @@ extension CoreSpaceStore: DeletedNotesStore {
         }
     }
 
-    public func eraseNode(_ id: Node.ID, in space: Space.ID) async throws {
+    public func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws {
         let core = try self.core(space)
         let author = author
-        try await run { try core.purge(id: id, by: author) }
+        try await run { try core.purge(id: id, version: version, by: author) }
     }
 }
 

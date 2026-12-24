@@ -909,6 +909,16 @@ pub(crate) struct NodeDeleteParams {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct PurgeParams {
+    pub space: PathBuf,
+    pub id: NodeId,
+    /// Erase it only if it is still in Recently Deleted with this version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
+    pub by: Provenance,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct LinkCreateParams {
     pub space: PathBuf,
     pub from: NodeId,

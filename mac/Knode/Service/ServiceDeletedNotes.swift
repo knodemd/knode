@@ -23,9 +23,9 @@ extension ServiceSpaceStore: DeletedNotesStore {
         return try await call("deleted.list", ["space": .string(path), "limit": .int(500)], as: [WireRecentlyDeleted].self).map(\.note)
     }
 
-    public func eraseNode(_ id: Node.ID, in space: Space.ID) async throws {
+    public func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws {
         let path = try path(space)
-        let params: [String: JSONValue] = ["space": .string(path), "id": .string(id), "by": author]
+        let params: [String: JSONValue] = ["space": .string(path), "id": .string(id), "version": .int(version), "by": author]
         _ = try await call("purge", params, as: WireChange.self, node: id)
     }
 }

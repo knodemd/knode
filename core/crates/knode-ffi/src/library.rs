@@ -91,10 +91,11 @@ impl KnodeSpace {
     }
 
     /// Erases a node and every version of it for good, as its person: nothing brings it back. If
-    /// the space syncs, the other devices move their copy to Recently Deleted for 30 days.
-    pub fn purge(&self, id: String, by: Provenance) -> Result<()> {
+    /// the space syncs, the other devices move their copy to Recently Deleted for 30 days. Only if
+    /// it is still in Recently Deleted with this `version`, the one `deleted_nodes` gave.
+    pub fn purge(&self, id: String, version: i64, by: Provenance) -> Result<()> {
         let id = parse_id(&id)?;
-        self.lock().purge(&id, &by.into())?;
+        self.lock().purge_deleted(&id, version, &by.into())?;
         Ok(())
     }
 

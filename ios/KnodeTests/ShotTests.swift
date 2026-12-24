@@ -125,7 +125,7 @@ struct ShotTests {
         try await shoot("27-note-by-someone", app, RootView())
         app.route = nil
 
-        fake.set { $0.report = FakeSync.report(refused: ["a change with a wrong signature"], keptNotes: ["Plums (Ada)"], keysMissing: [MissingSpaceKey(epoch: 3, madeBy: "grace")]) }
+        fake.set { $0.report = FakeSync.report(refused: ["a change with a wrong signature"], keptNotes: [KeptNote(id: "01", title: "Plums (Ada)")], keysMissing: [MissingSpaceKey(epoch: 3, madeBy: "grace")]) }
         await app.sync.sync(garden.id)
         try await shoot("30-space-incomplete", app, NavigationStack { SpaceSyncScreen(space: garden) })
         fake.set { $0.report = FakeSync.report(role: "reader", keptHere: 3) }

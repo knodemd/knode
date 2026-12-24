@@ -71,8 +71,8 @@ struct SpaceSyncForm: View {
                 KExplanation(SyncText.erasedElsewhere(notes))
                 HStack(spacing: KSpace.x2) {
                     KButton(String(localized: "Show my copy"), icon: .show, size: .small) {
-                        Task { await sync.keptSeen(notes.map(\.id), in: space) }
                         overlays?.recentlyDeleted = space
+                        Task { await sync.keptSeen(notes.map(\.id), in: space) }
                     }
                     KButton(String(localized: "Got it"), kind: .ghost, size: .small) { Task { await sync.keptSeen(notes.map(\.id), in: space) } }
                     Spacer()

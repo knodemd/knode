@@ -39,6 +39,12 @@ struct ModelTests {
         #expect(try await app.store.deleted().isEmpty)
         #expect(try await app.store.recent().map(\.node.title) == ["Plums"])
 
+        // A list read before the note came back erases nothing.
+        await app.erase(gone)
+        #expect(app.error != nil)
+        app.error = nil
+        #expect(try await app.store.recent().count == 1)
+
         _ = try await app.store.delete(node.id)
         await app.erase(try #require(try await app.store.deleted().first))
         #expect(app.error == nil)

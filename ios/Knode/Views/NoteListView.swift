@@ -400,12 +400,20 @@ private struct ErasingNote: ViewModifier {
     @Binding var isPresented: Bool
     var done: () -> Void
 
+    /// A space the person is out of, or that was deleted, reaches no other device.
+    private var syncs: Bool {
+        switch model.sync.status(of: model.space.id) {
+        case .localOnly, .over: false
+        default: true
+        }
+    }
+
     func body(content: Content) -> some View {
         content.confirmationDialog("Erase “\(note.title.isEmpty ? String(localized: "Untitled") : note.title)” for good?", isPresented: $isPresented, titleVisibility: .visible) {
             Button("Erase for good", role: .destructive) { Task { await model.erase(note); done() } }
         } message: {
             // The copy of a note erased on another device is only here.
-            if model.sync.carrier(of: model.space.id) != nil, note.until == nil {
+            if syncs, note.until == nil {
                 Text("Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. This can't be undone.")
             } else {
                 Text("Its text, its earlier versions and its files go from this device now. This can't be undone.")

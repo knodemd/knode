@@ -465,6 +465,26 @@ struct ICloudSyncTests {
         #expect(pad.error == nil)
     }
 
+    @Test func aNewSpaceAskedForAfterBringingOneIsAnother() async throws {
+        let one = try TestLibrary(), two = try TestLibrary()
+        let (cloud, shared) = (MemoryCloud(), MemorySecrets())
+        let phone = try await device(one, cloud, shared: shared)
+        try await phone.sync.setUpICloud()
+        try await phone.sync.turnOn(phone.space.id, through: #require(phone.sync.iCloud))
+        await phone.sync.syncAll()
+
+        let pad = try await device(two, cloud, shared: shared)
+        try await pad.sync.setUpICloud()
+        await pad.sync.becomeActive()
+        _ = try await pad.sync.bring(#require(pad.sync.offers.first))
+        pad.library.settings.welcomed = false
+        await pad.welcome(person: "Ada", space: "Ideas")
+        #expect(pad.space.name == "Ideas")
+        #expect(pad.sync.carrier(of: pad.space.id) == nil)
+        #expect(pad.spaces.count == 2)
+        #expect(pad.spaces.first { $0.id == phone.space.id }?.name == phone.space.name)
+    }
+
     @Test func theWelcomeKeepsAFirstSpaceSomeoneWroteIn() async throws {
         let one = try TestLibrary(), two = try TestLibrary()
         let (cloud, shared) = (MemoryCloud(), MemorySecrets())

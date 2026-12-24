@@ -212,10 +212,11 @@ final class SpaceStore: Sendable {
         return try await run { try $0.restore(id: id, seq: version, by: author) }
     }
 
-    /// Erases a deleted note, with every version of it, for good: nothing brings it back.
-    func erase(_ id: Node.ID) async throws {
+    /// Erases a deleted note, with every version of it, for good: nothing brings it back. Only
+    /// if it is still deleted at this version, the one the list gave.
+    func erase(_ id: Node.ID, version: Int64) async throws {
         let author = author
-        try await run { try $0.purge(id: id, by: author) }
+        try await run { try $0.purge(id: id, version: version, by: author) }
     }
 
     func createProject(named title: String) async throws -> Node {

@@ -69,6 +69,10 @@ private struct ColumnsView: View {
         .onChange(of: model.section) { _, section in
             if section != nil, compact == .sidebar { compact = .content }
         }
+        .onChange(of: model.sheet) { _, sheet in
+            // An invitation opened from a link takes the place of the first run, which then goes on.
+            if sheet == nil, !model.library.settings.welcomed { model.sheet = .welcome }
+        }
         .sheet(item: $model.sheet) { sheet in
             Group {
                 switch sheet {

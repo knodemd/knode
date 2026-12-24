@@ -33,7 +33,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
 
     static func report(
         changed: Bool = false, waiting: UInt64 = 0, missing: UInt64 = 0, missingFiles: UInt64 = 0, refused: [String] = [], role: String = "owner",
-        keptHere: UInt64 = 0, peopleWaiting: UInt64 = 0, keptNotes: [String] = [], keysMissing: [MissingSpaceKey] = []
+        keptHere: UInt64 = 0, peopleWaiting: UInt64 = 0, keptNotes: [KeptNote] = [], keysMissing: [MissingSpaceKey] = []
     ) -> SyncReport {
         SyncReport(
             sent: 0, received: 0, filesSent: 0, waiting: waiting, missing: missing, missingFiles: missingFiles, changed: changed, refused: refused, role: role,
@@ -81,7 +81,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     }
     func invites(space: KnodeSpace) throws -> [TeamInvite] { try did("invites").invites }
     func isOn(space: KnodeSpace) throws -> Bool { true }
-    func keptNotesSeen(space: KnodeSpace) throws { try did("keptNotesSeen"); state.withLock { $0.report.keptNotes = [] } }
+    func keptNotesSeen(space: KnodeSpace, ids: [String]) throws { try did("keptNotesSeen"); state.withLock { $0.report.keptNotes.removeAll { ids.contains($0.id) } } }
     func leave(space: KnodeSpace) throws { try did("leave") }
     func letIn(space: KnodeSpace, account: String, role: String) throws { try did("letIn", "\(account) \(role)") }
     func listen(seconds: UInt32) throws -> Bool {

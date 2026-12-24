@@ -295,10 +295,10 @@ final class SyncCenter {
     }
 
     /// The person was told of the copies, in Recently Deleted, of notes erased on another device.
-    func keptSeen(in id: SpaceRef.ID) async throws {
+    func keptSeen(_ notes: [KeptNote], in id: SpaceRef.ID) async throws {
         guard let entry = book.spaces[id], let client = client(entry.carrier) else { return }
-        try await inLane(id) { try client.keptNotesSeen(space: $0) }
-        reports[id]?.keptNotes = []
+        try await inLane(id) { try client.keptNotesSeen(space: $0, ids: notes.map(\.id)) }
+        reports[id]?.keptNotes.removeAll { note in notes.contains { $0.id == note.id } }
     }
 
     /// Runs work with a space open for sync only, and closes it.

@@ -375,8 +375,8 @@ extension RoutingSpaceStore: DeletedNotesStore {
         try await deleted(space) { store in try await store.recentlyDeleted(in: space) }
     }
 
-    public func eraseNode(_ id: Node.ID, in space: Space.ID) async throws {
-        try await deleted(space, retry: false) { store in try await store.eraseNode(id, in: space) }
+    public func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws {
+        try await deleted(space, retry: false) { store in try await store.eraseNode(id, version: version, in: space) }
     }
 
     private func deleted<T: Sendable>(_ space: Space.ID, retry: Bool = true, _ work: (any DeletedNotesStore) async throws -> T) async throws -> T {

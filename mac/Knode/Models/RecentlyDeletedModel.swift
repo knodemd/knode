@@ -53,7 +53,7 @@ final class RecentlyDeletedModel {
 
     /// Erases a note and every version of it for good. Ask first: nothing brings it back.
     func erase(_ note: RecentlyDeletedNote) async {
-        await work { try await self.store.eraseNode(note.id, in: self.spaceID) }
+        await work { try await self.store.eraseNode(note.id, version: note.version, in: self.spaceID) }
     }
 
     private func work(_ body: () async throws -> Void) async {

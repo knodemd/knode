@@ -806,9 +806,32 @@ impl Client {
         id: &NodeId,
         by: &Provenance,
     ) -> Result<knode_format::Change> {
-        let params = NodeDeleteParams {
-            space: space_path(space.as_ref())?,
+        self.purge_at(space.as_ref(), id, None, by)
+    }
+
+    /// Like [`purge`](Self::purge), of a node in Recently Deleted: only if it is still there with
+    /// this version, the one [`deleted_nodes`](Self::deleted_nodes) gave.
+    pub fn purge_deleted(
+        &self,
+        space: impl AsRef<Path>,
+        id: &NodeId,
+        version: i64,
+        by: &Provenance,
+    ) -> Result<knode_format::Change> {
+        self.purge_at(space.as_ref(), id, Some(version), by)
+    }
+
+    fn purge_at(
+        &self,
+        space: &Path,
+        id: &NodeId,
+        version: Option<i64>,
+        by: &Provenance,
+    ) -> Result<knode_format::Change> {
+        let params = PurgeParams {
+            space: space_path(space)?,
             id: *id,
+            version,
             by: by.clone(),
         };
         self.request(methods::PURGE, params)

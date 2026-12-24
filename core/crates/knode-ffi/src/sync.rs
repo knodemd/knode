@@ -349,6 +349,15 @@ pub struct CarriedSpace {
     pub refused: bool,
 }
 
+/// A note whose copy here is in Recently Deleted because someone erased it on another device.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct KeptNote {
+    /// The id of the copy, for [`KnodeSync::kept_notes_seen`].
+    pub id: String,
+    /// Its title.
+    pub title: String,
+}
+
 /// What one round did.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SyncReport {
@@ -381,10 +390,10 @@ pub struct SyncReport {
     pub team_changed: bool,
     /// How many people accepted an invitation and wait for someone to let them in.
     pub people_waiting: u64,
-    /// The titles of the notes someone erased for good on another device and the person had written
+    /// The notes someone erased for good on another device and the person had written
     /// in: what this device had of each is in Recently Deleted, only here, for 30 days. They are
     /// listed until [`KnodeSync::kept_notes_seen`].
-    pub kept_notes: Vec<String>,
+    pub kept_notes: Vec<KeptNote>,
     /// Why the carrier did not take a snapshot. The round was good anyway.
     pub snapshot_refused: Option<String>,
     /// Things that do not travel, because another program wrote in them something Knode never
@@ -1181,11 +1190,14 @@ impl KnodeSync {
         Ok(space.lock().sync_device()?.is_some())
     }
 
-    /// Notes that the person was told of the notes of [`SyncReport::kept_notes`].
-    pub fn kept_notes_seen(&self, space: &KnodeSpace) -> Result<(), KnodeError> {
-        let mut space = space.lock();
-        let ids: Vec<_> = space.sync_kept()?.into_iter().map(|(id, _)| id).collect();
-        Ok(space.sync_kept_seen(&ids)?)
+    /// Notes that the person was told of these notes, by id, of [`SyncReport::kept_notes`]. Others
+    /// that arrived meanwhile stay to be told.
+    pub fn kept_notes_seen(&self, space: &KnodeSpace, ids: Vec<String>) -> Result<(), KnodeError> {
+        let ids = ids
+            .iter()
+            .map(|id| crate::parse_id(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(space.lock().sync_kept_seen(&ids)?)
     }
 
     /// Stops syncing a space here. Its content stays, here and on the carrier.
@@ -1218,7 +1230,10 @@ impl KnodeSync {
         drop(shown);
         let report = done.map_err(sync_error)?;
         let (role, people_waiting) = standing.map_err(sync_error)?;
-        let kept_notes = other.sync_kept()?.into_iter().map(|(_, title)| title);
+        let kept_notes = other.sync_kept()?.into_iter().map(|(id, title)| KeptNote {
+            id: id.to_string(),
+            title,
+        });
         let kept_notes = kept_notes.collect();
         let mut refused: Vec<String> = report.refused.into_iter().map(|r| r.reason).collect();
         refused.extend(report.files_refused.into_iter().map(|(_, reason)| reason));
@@ -1490,9 +1505,16 @@ mod tests {
         here.lock().purge(&id, &ada.clone().into()).unwrap();
         assert!(mac.sync(&here).unwrap().kept_notes.is_empty());
         for _ in 0..2 {
-            assert_eq!(phone.sync(&there).unwrap().kept_notes, ["Plan"]);
+            let kept = phone.sync(&there).unwrap().kept_notes;
+            assert_eq!(kept.len(), 1);
+            assert_eq!(kept[0].title, "Plan");
         }
-        phone.kept_notes_seen(&there).unwrap();
+        // Only the ones shown: another may have arrived meanwhile.
+        phone.kept_notes_seen(&there, vec![]).unwrap();
+        let kept = phone.sync(&there).unwrap().kept_notes;
+        assert_eq!(kept.len(), 1);
+        let shown = kept.into_iter().map(|note| note.id).collect();
+        phone.kept_notes_seen(&there, shown).unwrap();
         assert!(phone.sync(&there).unwrap().kept_notes.is_empty());
         assert_eq!(there.deleted_nodes(10).unwrap().len(), 1);
 

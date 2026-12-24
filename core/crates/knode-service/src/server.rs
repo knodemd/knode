@@ -1306,11 +1306,14 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             to_value(space.deleted_nodes(p.limit.min(MAX_LIMIT))?)
         }
         methods::PURGE => {
-            let p: NodeDeleteParams = params(method, raw)?;
+            let p: PurgeParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let mut space = lock_ignoring_poison(&space);
             let mark = last_change(&space)?;
-            let change = space.purge(&p.id, &p.by)?;
+            let change = match p.version {
+                Some(version) => space.purge_deleted(&p.id, version, &p.by)?,
+                None => space.purge(&p.id, &p.by)?,
+            };
             crate::coedit::purged(state, &space, &p.id);
             state.notify_since(&space, mark)?;
             to_value(change)

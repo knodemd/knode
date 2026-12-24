@@ -19,8 +19,9 @@ public protocol DeletedNotesStore: Sendable {
     /// Recently Deleted: the notes that were deleted and can be brought back, the last one first.
     func recentlyDeleted(in space: Space.ID) async throws -> [RecentlyDeletedNote]
 
-    /// Erases a note and every version of it for good, as the person.
-    func eraseNode(_ id: Node.ID, in space: Space.ID) async throws
+    /// Erases a note and every version of it for good, as the person: only if it is still
+    /// deleted at this version, the one the list gave.
+    func eraseNode(_ id: Node.ID, version: Int64, in space: Space.ID) async throws
 }
 
 /// A note in Recently Deleted.
