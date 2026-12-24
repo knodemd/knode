@@ -192,10 +192,15 @@ struct VersionComparisonView: View {
             HStack(spacing: KSpace.x3) {
                 KSegmented(selection: $history.comparison, options: NoteHistoryModel.Comparison.allCases.map { KOption($0, $0.title) })
                     .fixedSize()
-                Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
-                    .kLineStyle(10)
-                    .foregroundStyle(theme.muted)
-                    .lineLimit(1)
+                // Whole or not at all: beside the longer buttons of some languages it does not fit.
+                ViewThatFits(in: .horizontal) {
+                    Text(history.isCurrent(version) ? String(localized: "Same as now") : String(localized: "Compared with now"))
+                        .kLineStyle(10)
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                        .fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }
                 Spacer(minLength: KSpace.x2)
                 KButton(String(localized: "Undo this change"), icon: .undo, size: .small) {
                     Task { await history.undo(version) }
