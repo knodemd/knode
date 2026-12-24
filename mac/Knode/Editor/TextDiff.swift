@@ -98,12 +98,31 @@ public enum TextDiff {
         return string as String
     }
 
-    /// The change from `old` to `new`, made to `text`, which came from `old` too.
+    /// The change from `old` to `new`, made to `text`, which came from `old` too. What either
+    /// inserted stays, and what either deleted goes. Of two insertions at the same place, the one
+    /// from `new` is first, unless it replaces what comes after both.
     public static func rebase(from old: String, to new: String, onto text: String) -> String {
-        let theirs = patches(from: old, to: text)
-        return apply(patches(from: old, to: new).map { patch in
-            TextPatch(range: transform(patch.range, through: theirs), replacement: patch.replacement)
-        }, to: text)
+        let old = Array(old.unicodeScalars)
+        let mine = scalarEdits(old, Array(new.unicodeScalars))
+        let theirs = scalarEdits(old, Array(text.unicodeScalars))
+        var out = String.UnicodeScalarView()
+        var (i, j, mineGone, theirsGone) = (0, 0, 0, 0)
+        for position in 0...old.count {
+            var replacing: [Unicode.Scalar] = []
+            while i < mine.count, mine[i].at == position {
+                if mine[i].delete == 0 { out.append(contentsOf: mine[i].insert) } else { replacing += mine[i].insert }
+                mineGone = max(mineGone, position + mine[i].delete)
+                i += 1
+            }
+            while j < theirs.count, theirs[j].at == position {
+                out.append(contentsOf: theirs[j].insert)
+                theirsGone = max(theirsGone, position + theirs[j].delete)
+                j += 1
+            }
+            out.append(contentsOf: replacing)
+            if position < old.count, position >= mineGone, position >= theirsGone { out.append(old[position]) }
+        }
+        return String(out)
     }
 
     /// Where a position in the old text is after the patches. A position inside a replaced run

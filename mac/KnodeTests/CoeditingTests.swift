@@ -67,6 +67,39 @@ struct TextDiffTests {
         #expect(TextDiff.rebase(from: "a b", to: "a bc", onto: "Soon: a b\nEnd") == "Soon: a bc\nEnd")
         #expect(TextDiff.rebase(from: "a b", to: "b", onto: "a b, and c") == "b, and c")
         #expect(TextDiff.rebase(from: "a", to: "a", onto: "ab") == "ab")
+        // Deleted or replaced right where others wrote: their text stays.
+        #expect(TextDiff.rebase(from: "one", to: "ne", onto: "Agent\none") == "Agent\nne")
+        #expect(TextDiff.rebase(from: "two", to: "six", onto: "Agent\ntwo") == "Agent\nsix")
+        #expect(TextDiff.rebase(from: "abcd", to: "aXbd", onto: "acd") == "aXd")
+        #expect(TextDiff.rebase(from: "ab", to: "a-b", onto: "😀x").contains("😀"))
+    }
+
+    /// Whatever the two did, no character either of them wrote is lost.
+    @Test func nothingWrittenIsLostWhenAnEditIsCarriedOver() {
+        var seed: UInt64 = 7
+        func roll(_ below: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(below))
+        }
+        func edited(_ text: String, writing marks: String) -> String {
+            var characters = Array(text)
+            for mark in marks {
+                let at = roll(characters.count + 1)
+                characters.removeSubrange(at..<min(characters.count, at + roll(3)))
+                characters.insert(mark, at: at)
+            }
+            return String(characters)
+        }
+        for _ in 0..<2_000 {
+            let old = String((0..<roll(8)).map { _ in "ab\n".randomElement()! })
+            let (mine, theirs) = (edited(old, writing: "XYZ"), edited(old, writing: "123"))
+            let both = TextDiff.rebase(from: old, to: mine, onto: theirs)
+            for mark in mine + theirs where "XYZ123".contains(mark) {
+                #expect(both.contains(mark), "\(old.debugDescription) \(mine.debugDescription) \(theirs.debugDescription)")
+            }
+            #expect(TextDiff.rebase(from: old, to: mine, onto: old) == mine)
+            #expect(TextDiff.rebase(from: old, to: old, onto: theirs) == theirs)
+        }
     }
 
     @Test func aSelectionKeepsCoveringItsWords() {
