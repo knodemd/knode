@@ -427,3 +427,32 @@ fn a_project_comes_back_from_another_device() {
         assert_eq!(texts(work).len(), 1);
     }
 }
+
+/// The package of a device is copied to another with what is in its Recently Deleted, and the copy
+/// restores a note there: it is alive on both, and its days are not counted any more.
+#[test]
+fn a_copy_restored_by_a_twin_of_the_package_is_not_erased_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut mac, mut phone, plan) = two(dir.path());
+    erase(&mut mac, &plan);
+    settle(&mut mac, &mut phone);
+    let copied = phone.space.deleted_nodes(9).unwrap().remove(0).id;
+    let twin = dir.path().join("twin.knode");
+    copy(phone.space.path(), &twin);
+    copy(&phone.folder, &dir.path().join("twin-carrier"));
+    let phrase = phone.person.phrase();
+    let mut space = Space::open(&twin).unwrap();
+    space.disable_sync().unwrap();
+    let mut twin = Device::new(dir.path(), phrase.as_ref(), "twin", space);
+    restore(&mut twin, &copied);
+    settle(&mut phone, &mut twin);
+    assert_eq!(texts(&phone), texts(&twin));
+    assert_eq!(count(&phone.space, "SELECT count(*) FROM sync_aside"), 0);
+    let now = Timestamp::now().0;
+    for day in 1..40 {
+        let at = Timestamp(now + day * DAY);
+        phone.space.free_expired(at, &Provenance::system()).unwrap();
+    }
+    assert!(!phone.space.history(&copied).unwrap().is_empty());
+    assert_eq!(phone.space.node_count().unwrap(), 1);
+}

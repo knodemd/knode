@@ -496,8 +496,15 @@ struct SyncTests {
         #expect(sqlite3_open(app.space.url.appending(path: "knode.db").path, &file) == SQLITE_OK)
         defer { sqlite3_close(file) }
         #expect(sqlite3_exec(file, "INSERT INTO sync_state VALUES ('device', '01JZDEV1CE0000000000000000'), ('read_only', '1')", nil, nil, nil) == SQLITE_OK)
-        await #expect(throws: (any Error).self) { try await app.store.create(title: "Plums", body: "") }
+        func known() -> Int32 {
+            var statement: OpaquePointer?
+            defer { sqlite3_finalize(statement) }
+            guard sqlite3_prepare_v2(file, "SELECT count(*) FROM sync_state WHERE key IN ('device', 'read_only')", -1, &statement, nil) == SQLITE_OK, sqlite3_step(statement) == SQLITE_ROW else { return -1 }
+            return sqlite3_column_int(statement, 0)
+        }
+        #expect(known() == 2)
         await app.sync.becomeActive()
+        #expect(known() == 0)
         _ = try await app.store.create(title: "Plums", body: "")
     }
 

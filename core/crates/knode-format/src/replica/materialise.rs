@@ -381,6 +381,10 @@ impl Replica<'_> {
         let new = current.is_none();
         match current {
             None => {
+                // A copy of one erased elsewhere, which a twin of this package restored: here too
+                // it is from now on a note like any other.
+                self.tx
+                    .execute("DELETE FROM sync_aside WHERE node_id = ?1", [key])?;
                 insert_node(
                     &self.tx,
                     &id,
