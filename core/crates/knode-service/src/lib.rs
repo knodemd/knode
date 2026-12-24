@@ -67,7 +67,7 @@ pub mod spaces;
 pub mod sync;
 pub mod team;
 
-pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, SpaceGrant};
+pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, RefusedSpace, SpaceGrant};
 pub use auth::{ACCESS_LOG_FILE, AGENTS_FILE, REMOTE_AGENT_KIND, REMOTE_AGENT_PREFIX};
 pub use capture::{CAPTURE_DIR, CAPTURE_STATE_FILE, CaptureOptions};
 pub use client::{

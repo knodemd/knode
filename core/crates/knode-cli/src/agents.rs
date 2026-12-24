@@ -236,7 +236,8 @@ fn grant(paths: &Paths, agent: &str, space: &str, level: GrantLevel) -> Result<(
         }
         client.set_grant(&name, &path, level, &crate::person())?;
         println!(
-            "Forgot {} for {name}: the space is not there any more.",
+            "Forgot {} for {name}: the space is not there any more. If it is somewhere else now, \
+             {name} cannot open it there either until you give it access again.",
             path.display()
         );
         return Ok(());

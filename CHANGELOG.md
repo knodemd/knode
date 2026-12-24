@@ -128,6 +128,8 @@ belongs to, newest first.
 - **`KNODE_HOME` keeps everything apart**: with it set, spaces are created in and listed from
   `$KNODE_HOME/spaces`, not `~/Knode`. `KNODE_SPACES_DIR` names another folder. Both are kept by
   `knode service install`, so the service started at login uses them too.
+- **Taking an agent's access to a space away counts also while its disk is not connected**: it stays
+  taken away when the disk is back.
 - **An agent forgets a space that is gone**: `knode agents list` and the app say it is missing, and
   `knode agents grant <agent> <space> none`, or Forget in the app, removes it. A space created where
   another was, while Knode Service runs, no longer answers with the old one and its access.

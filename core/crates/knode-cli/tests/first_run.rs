@@ -369,6 +369,149 @@ fn a_refusal_in_a_space_that_is_not_here_still_counts() {
 }
 
 #[test]
+fn access_taken_away_while_a_disk_is_away_stays_so_when_it_comes_back() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    let disk = fs::canonicalize(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let a = disk.join("A.knode");
+    let a = a.to_str().unwrap();
+    let away = sb.home().join("away");
+    fs::rename(&disk, &away).unwrap();
+    sb.ok(&["agents", "grant", "gemini-cli", a, "none"]);
+    sb.ok(&["init", "B", "--default"]);
+    let out = sb.ok(&["connect", "--detected"]);
+    assert!(!access_lines(&sb, "gemini-cli").contains("write"), "{out}");
+
+    // Back: the grant inside the space no longer counts, for an agent with its own key.
+    fs::rename(&away, &disk).unwrap();
+    let mcp = ["--space", a, "--agent", "gemini-cli"];
+    let refused = asked(&sb, &mcp);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    // Connecting it by name does not give it back, nor does a disk with another name.
+    sb.ok(&["connect", "gemini", "--space", a]);
+    let refused = asked(&sb, &mcp);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    let other = sb.home().join("Disk 1");
+    fs::rename(&disk, &other).unwrap();
+    let moved = other.join("A.knode");
+    let moved = moved.to_str().unwrap();
+    let there = ["--space", moved, "--agent", "gemini-cli"];
+    let refused = asked(&sb, &there);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    sb.ok(&["connect", "gemini", "--space", moved]);
+    let refused = asked(&sb, &there);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    fs::rename(&other, &disk).unwrap();
+    // Given again, it counts again.
+    sb.ok(&["agents", "grant", "gemini-cli", a, "read"]);
+    let allowed = asked(&sb, &mcp);
+    assert!(allowed.contains("Kept on the disk"), "{allowed}");
+}
+
+fn keep_a_note(sb: &Sandbox) {
+    let note = sb.home().join("Kept on the disk.md");
+    fs::write(&note, "Text").unwrap();
+    sb.ok(&["import", note.to_str().unwrap()]);
+}
+
+/// What an agent that starts `knode mcp` with `args` is told of the last changes, or why it could
+/// not start.
+fn asked(sb: &Sandbox, args: &[&str]) -> String {
+    let mut all = vec!["mcp"];
+    all.extend(args);
+    // Without input it ends at once, saying so only when it could start.
+    let ended = sb.fails(&all);
+    if !ended.contains("connection closed") {
+        return ended;
+    }
+    let mut agent = Client::start(sb, args);
+    agent.initialize("2025-06-18");
+    let answer = agent.call("recent", json!({}));
+    answer.to_string()
+}
+
+#[test]
+fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_with_it() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    let disk = sb.home().join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    let disk = fs::canonicalize(&disk).unwrap();
+    sb.ok(&["init", "A", "--dir", disk.to_str().unwrap()]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let away = sb.home().join("away");
+    fs::rename(&disk, &away).unwrap();
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    sb.ok(&["init", "B", "--default"]);
+    sb.ok(&["connect", "gemini"]);
+    fs::rename(&away, &disk).unwrap();
+
+    let a = disk.join("A.knode");
+    let refused = asked(
+        &sb,
+        &["--space", a.to_str().unwrap(), "--agent", "gemini-cli"],
+    );
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+    // What the person is shown says the same.
+    let listed = access_lines(&sb, "gemini-cli");
+    let lines = listed.lines().filter(|l| l.contains("A.knode"));
+    assert!(!lines.into_iter().any(|l| l.contains("write")), "{listed}");
+}
+
+/// A copy has the id of its space: that one of them is here does not say which was meant.
+#[test]
+fn an_agent_revoked_while_a_disk_is_away_gets_nothing_back_through_a_copy() {
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    let disk = fs::canonicalize(sb.space("A")).unwrap();
+    let away = disk.with_file_name("Away.knode");
+    let copy = disk.with_file_name("Copy.knode");
+    let (at, here) = (disk.to_str().unwrap(), copy.to_str().unwrap());
+    let copied = std::process::Command::new("cp")
+        .args(["-R", at, here])
+        .status();
+    assert!(copied.unwrap().success());
+    sb.ok(&["agents", "grant", "gemini-cli", here, "read"]);
+    fs::rename(&disk, &away).unwrap();
+    let said = sb.ok(&["agents", "grant", "gemini-cli", at, "none"]);
+    assert!(said.contains("somewhere else"), "{said}");
+    fs::rename(&away, &disk).unwrap();
+    let refused = asked(&sb, &["--space", at, "--agent", "gemini-cli"]);
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+}
+
+#[test]
+fn an_agent_revoked_while_a_space_cannot_be_opened_gets_nothing_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let sb = Sandbox::new();
+    fs::create_dir_all(sb.home().join(".gemini")).unwrap();
+    sb.ok(&["init", "A"]);
+    keep_a_note(&sb);
+    sb.ok(&["connect", "gemini"]);
+    sb.ok(&["init", "B", "--default"]);
+    sb.ok(&["service", "stop"]);
+    let a = sb.space("A");
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o000)).unwrap();
+    sb.ok(&["agents", "revoke", "gemini-cli"]);
+    fs::set_permissions(&a, fs::Permissions::from_mode(0o755)).unwrap();
+    sb.ok(&["connect", "gemini"]);
+    let refused = asked(
+        &sb,
+        &["--space", a.to_str().unwrap(), "--agent", "gemini-cli"],
+    );
+    assert!(!refused.contains("Kept on the disk"), "{refused}");
+}
+
+#[test]
 fn one_agent_found_here_is_connected_unless_it_was_revoked() {
     let sb = Sandbox::new();
     fs::create_dir_all(sb.home().join(".gemini")).unwrap();
