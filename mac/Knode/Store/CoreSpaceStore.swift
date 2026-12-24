@@ -415,7 +415,7 @@ extension CoreSpaceStore: MapStore {
 
     /// Every space a reference may lead to: those open here and those Knode knows.
     private var others: @Sendable () -> [String] {
-        let open = spaces.withLock { $0.values.map { $0.space.url.path(percentEncoded: false) } }
+        let open = spaces.withLock { $0.values.compactMap { $0.space.url?.path(percentEncoded: false) } }
         return { open + ((try? knownSpaces()) ?? []).filter { !open.contains($0) } }
     }
 

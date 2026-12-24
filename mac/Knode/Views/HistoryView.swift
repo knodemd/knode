@@ -232,9 +232,9 @@ struct VersionComparisonView: View {
 
     private var sideBySide: some View {
         HStack(spacing: 0) {
-            column(String(localized: "This version"), text: version.body)
+            column(String(localized: "This version"), text: CrossReference.hidden(in: version.body))
             Rectangle().fill(theme.line).frame(width: 1)
-            column(String(localized: "Now"), text: history.currentBody())
+            column(String(localized: "Now"), text: CrossReference.hidden(in: history.currentBody()))
         }
     }
 

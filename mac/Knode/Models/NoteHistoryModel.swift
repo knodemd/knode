@@ -142,7 +142,7 @@ final class NoteHistoryModel {
     /// The lines of a version compared with the note as it is now: removed lines are in the
     /// version only, added lines in the note only.
     func diff(_ version: NoteVersion) -> [LineDiff.Line] {
-        LineDiff.lines(from: version.body, to: currentBody())
+        LineDiff.lines(from: CrossReference.hidden(in: version.body), to: CrossReference.hidden(in: currentBody()))
     }
 
     /// Whether a version already holds what the note holds now.

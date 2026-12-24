@@ -1178,7 +1178,7 @@ private struct ProjectPage: View {
 
     /// The first paragraph of the project's own text, after its title heading.
     static func summary(of body: String) -> String {
-        body.components(separatedBy: "\n\n")
+        CrossReference.hidden(in: body).components(separatedBy: "\n\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
     }

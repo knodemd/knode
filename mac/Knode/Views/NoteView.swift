@@ -38,6 +38,8 @@ struct NoteView: View {
     @AppStorage("editorSplit") private var split = 0.5
     @State private var isDropTargeted = false
     @State private var player = RecordingPlayer()
+    /// The references of the note to notes of other spaces that lead somewhere on this Mac.
+    @State private var followed: Set<CrossReference.Target> = []
 
     var body: some View {
         HStack(spacing: 0) {
