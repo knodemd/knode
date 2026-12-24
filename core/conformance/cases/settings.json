@@ -1,0 +1,36 @@
+[
+{"id": "set-setting", "spec": "5.1, 15.1, 17.1", "about": "A setting is a change of a person; the id of the space never changes", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "set-setting", "key": "capture.enabled", "value": "off"},
+  {"sql": "SELECT value FROM settings WHERE key = 'capture.enabled'", "rows": [["off"]]},
+  {"sql": "SELECT action, subject, json_extract(detail, '$.value') FROM changes", "rows": [["settings.set", "capture.enabled", "off"]]},
+  {"op": "set-setting", "key": "capture.enabled", "value": null},
+  {"sql": "SELECT count(*) FROM settings", "rows": [[1]]},
+  {"op": "set-setting", "key": "space.icon", "value": "🌱", "by": "claude", "error": "person-only"},
+  {"op": "set-setting", "key": "space.id", "value": "x", "error": "invalid"}
+]},
+{"id": "set-folder", "spec": "15.2, 15.4, 16.6, 17.1", "about": "A folder is added, changed and removed by a person, and its rules are kept", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "set-folder", "kind": "notes", "path": "~/Notes", "capture": "on", "rules": {"exclude": ["drafts/**"], "later": 1}, "as": "f"},
+  {"op": "set-folder", "id": "${f}", "kind": "notes", "path": "~/Notes", "capture": "off", "rules": {"exclude": ["drafts/**"], "later": 1}},
+  {"sql": "SELECT id, kind, path, capture, json_extract(rules, '$.exclude[0]'), json_extract(rules, '$.later') FROM folders", "rows": [["${f}", "notes", "~/Notes", "off", "drafts/**", 1]]},
+  {"op": "set-folder", "kind": "notes", "path": "~/Other", "capture": "on", "rules": {}, "by": "claude", "error": "person-only"},
+  {"op": "remove-folder", "id": "${f}"},
+  {"sql": "SELECT count(*) FROM folders", "rows": [[0]]},
+  {"sql": "SELECT action, subject FROM changes ORDER BY id", "rows": [["folder.set", "${f}"], ["folder.set", "${f}"], ["folder.remove", "${f}"]]}
+]},
+{"id": "agents-and-grants", "spec": "16.3, 16.4, 16.5, 16.6, 16.8", "about": "An agent, its key and its level; an agent cannot give access", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "add-agent", "name": "codex", "kind": "codex", "as": "agent"},
+  {"op": "add-key", "agent": "${agent}", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab"},
+  {"op": "add-key", "agent": "${agent}", "fingerprint": "not-a-fingerprint", "error": "invalid"},
+  {"op": "set-grant", "agent": "${agent}", "level": "read"},
+  {"op": "set-grant", "agent": "${agent}", "level": "write", "by": "claude", "error": "person-only"},
+  {"op": "agents", "want": {"agents": [{"id": "${agent}", "name": "codex", "kind": "codex", "level": "read", "keys": [{"valid": true}]}]}},
+  {"op": "revoke-key", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab"},
+  {"op": "set-grant", "agent": "${agent}", "level": "none"},
+  {"sql": "SELECT revoked_at IS NOT NULL, revoked_by IS NOT NULL FROM agent_keys", "rows": [[1, 1]]},
+  {"sql": "SELECT level FROM grants", "rows": [["none"]]},
+  {"sql": "SELECT action FROM changes ORDER BY id", "rows": [["agent.add"], ["agent.key.add"], ["grant.set"], ["agent.key.revoke"], ["grant.set"]]}
+]}
+]

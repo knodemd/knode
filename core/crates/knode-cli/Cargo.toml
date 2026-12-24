@@ -9,6 +9,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
+publish = false
 
 [[bin]]
 name = "knode"
@@ -30,7 +31,7 @@ knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
 knode-remote = { path = "../knode-remote", version = "=0.0.0" }
 knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
 knode-vault = { path = "../knode-vault", version = "=0.0.0" }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tempfile = "=3.27.0"
 toml_edit = "=0.25.17"

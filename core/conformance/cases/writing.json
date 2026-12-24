@@ -1,0 +1,137 @@
+[
+{"id": "create-node", "spec": "5.2, 5.3, 5.4, 5.7, 12", "about": "Everything a new node writes, with its title, tags and provenance in their stored form", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "  Café  de IDEAS ", "body": "**Bold**", "tags": ["#Garden", "spring", "garden"], "by": "claude", "as": "a"},
+  {"sql": "SELECT kind, title, title_key, body, plain, created_at = updated_at, created_by = updated_by FROM nodes WHERE id = '${a}'", "rows": [["note", "Café de IDEAS", "café de ideas", "**Bold**", "Bold", 1, 1]]},
+  {"sql": "SELECT tag FROM tags ORDER BY tag", "rows": [["garden"], ["spring"]]},
+  {"sql": "SELECT p.actor_kind, p.actor, p.session, p.source FROM nodes n JOIN provenance p ON p.id = n.created_by", "rows": [["agent", "claude-code", "session-1", "~/Developer/garden"]]},
+  {"sql": "SELECT h.node_id, h.op, h.kind, h.title, h.body, h.tags, h.restored_from, c.action, c.subject = h.node_id, c.changed_by = h.changed_by, c.changed_at = h.changed_at FROM history h JOIN changes c ON c.id = h.change_id", "rows": [["${a}", "create", "note", "Café de IDEAS", "**Bold**", "[\"garden\",\"spring\"]", null, "node.create", 1, 1, 1]]}
+]},
+{"id": "shared-provenance", "spec": "5.2, 10", "about": "The same author and origin is one row, with absent values as empty text", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A"},
+  {"op": "create-node", "title": "B"},
+  {"sql": "SELECT actor_kind, actor, session, source FROM provenance", "rows": [["person", "Ada", "", ""]]}
+]},
+{"id": "refuse-node", "spec": "5.3, 5.4, 5.9, 12", "about": "Bad titles, kinds, tags and keys write nothing", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "  ", "error": "invalid"},
+  {"op": "create-node", "title": "a [b]", "error": "invalid"},
+  {"op": "create-node", "title": "a|b", "error": "invalid"},
+  {"op": "create-node", "title": "A", "kind": "Bad Kind", "error": "invalid"},
+  {"op": "create-node", "title": "A", "kind": "k23456789012345678901234567890123", "error": "invalid"},
+  {"op": "create-node", "title": "A", "tags": ["two words"], "error": "invalid"},
+  {"op": "create-node", "title": "A", "properties": {"Bad": "x"}, "error": "invalid"},
+  {"sql": "SELECT (SELECT count(*) FROM nodes), (SELECT count(*) FROM history), (SELECT count(*) FROM changes)", "rows": [[0, 0, 0]]}
+]},
+{"id": "update-node", "spec": "5.7, 11, 12", "about": "A change adds a version; a change of nothing adds nothing", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "body": "one", "as": "a"},
+  {"op": "update-node", "id": "${a}", "body": "two", "tags": ["x"], "by": "claude"},
+  {"op": "update-node", "id": "${a}", "body": "two", "title": "A"},
+  {"sql": "SELECT op, body, tags FROM history ORDER BY seq", "rows": [["create", "one", "[]"], ["update", "two", "[\"x\"]"]]},
+  {"sql": "SELECT action FROM changes ORDER BY id", "rows": [["node.create"], ["node.update"]]},
+  {"sql": "SELECT p.actor FROM nodes n JOIN provenance p ON p.id = n.updated_by", "rows": [["claude-code"]]}
+]},
+{"id": "session-run", "spec": "11", "about": "A run of updates by one agent session may be one row, which another author ends", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Talk", "body": "1", "by": "claude", "as": "a"},
+  {"op": "update-node", "id": "${a}", "body": "1 2", "by": "claude", "run": true},
+  {"op": "update-node", "id": "${a}", "body": "1 2 3", "by": "claude", "run": true},
+  {"sql": "SELECT op, body FROM history ORDER BY seq", "rows": [["create", "1"], ["update", "1 2 3"]]},
+  {"op": "update-node", "id": "${a}", "body": "1 2 3!"},
+  {"op": "update-node", "id": "${a}", "body": "1 2 3! 4", "by": "claude", "run": true},
+  {"sql": "SELECT op, body FROM history ORDER BY seq", "rows": [["create", "1"], ["update", "1 2 3"], ["update", "1 2 3!"], ["update", "1 2 3! 4"]]},
+  {"sql": "SELECT count(*) FROM changes", "rows": [[4]]}
+]},
+{"id": "import-node", "spec": "12", "about": "A node written elsewhere keeps its id, dates and authors; the change is of whoever imports it", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "import-node", "id": "01M5TZQ9000000000000000001", "title": "Old note", "body": "Kept.", "created_at": 1600000000000, "updated_at": 1600000001000, "created_by": "claude", "updated_by": "ada"},
+  {"sql": "SELECT n.id, n.created_at, n.updated_at, c.actor, u.actor FROM nodes n JOIN provenance c ON c.id = n.created_by JOIN provenance u ON u.id = n.updated_by", "rows": [["01M5TZQ9000000000000000001", 1600000000000, 1600000001000, "claude-code", "Ada"]]},
+  {"sql": "SELECT c.action, h.changed_at > 1600000001000 FROM history h JOIN changes c ON c.id = h.change_id", "rows": [["node.create", 1]]},
+  {"op": "import-node", "id": "01M5TZQ9000000000000000001", "title": "Again", "body": "", "created_at": 1, "updated_at": 1, "created_by": "ada", "updated_by": "ada", "error": "invalid"},
+  {"op": "import-node", "id": "01M5TZQ9000000000000000002", "title": "Backwards", "body": "", "created_at": 2, "updated_at": 1, "created_by": "ada", "updated_by": "ada", "error": "invalid"}
+]},
+{"id": "links-from-body", "spec": "5.5, 5.6, 7.1, 7.2, 7.3", "about": "Links of a body: by title, by id, with a heading, to itself, and waiting for a title", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Roadmap", "as": "r"},
+  {"op": "create-node", "title": "C# notes", "as": "c"},
+  {"op": "create-node", "title": "Hub", "body": "[[ROADMAP#Q4]] [[${r}]] [[C# notes]] [[Hub]] [[Later#Top|soon]] `[[Code]]`", "by": "claude", "as": "h"},
+  {"sql": "SELECT n.title FROM links l JOIN nodes n ON n.id = l.target_id WHERE l.kind = 'mentions' ORDER BY n.seq", "rows": [["Roadmap"], ["C# notes"], ["Hub"]]},
+  {"sql": "SELECT target_key, target FROM unresolved_links", "rows": [["later", "Later"]]},
+  {"op": "create-node", "title": "later", "as": "l"},
+  {"sql": "SELECT count(*) FROM unresolved_links", "rows": [[0]]},
+  {"sql": "SELECT p.actor FROM links l JOIN provenance p ON p.id = l.created_by WHERE l.target_id = '${l}'", "rows": [["Ada"]]},
+  {"op": "link", "from": "${h}", "kind": "related", "to": "${c}"},
+  {"op": "update-node", "id": "${h}", "body": "Only [[Roadmap]]."},
+  {"sql": "SELECT l.kind, n.title, p.actor FROM links l JOIN nodes n ON n.id = l.target_id JOIN provenance p ON p.id = l.created_by ORDER BY n.seq", "rows": [["mentions", "Roadmap", "claude-code"], ["related", "C# notes", "Ada"]]}
+]},
+{"id": "links-same-title", "spec": "7.2", "about": "Of several nodes of one title: the oldest, and a project before any other", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Marketing", "as": "old"},
+  {"op": "create-node", "title": "Marketing"},
+  {"op": "create-node", "title": "One", "body": "[[marketing]]", "as": "one"},
+  {"sql": "SELECT target_id FROM links WHERE source_id = '${one}'", "rows": [["${old}"]]},
+  {"op": "create-node", "title": "Marketing", "kind": "project", "as": "project"},
+  {"op": "create-node", "title": "Two", "body": "[[marketing]]", "as": "two"},
+  {"sql": "SELECT target_id FROM links WHERE source_id = '${two}'", "rows": [["${project}"]]}
+]},
+{"id": "links-by-path", "spec": "7.2, 7.3", "about": "Paths resolve by markdown.path, to the nearest note, and wait for one that comes later", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Status", "properties": {"markdown.path": "Alpha/Status.md"}, "as": "alpha"},
+  {"op": "create-node", "title": "Status", "properties": {"markdown.path": "Beta/Status.md"}, "as": "beta"},
+  {"op": "create-node", "title": "Plan", "body": "[[Status]] [[alpha/status.md]] [[Ideas/Later]]", "properties": {"markdown.path": "Beta/Sprint/Plan.md"}, "as": "plan"},
+  {"sql": "SELECT target_id FROM links WHERE source_id = '${plan}' ORDER BY target_id", "rows": [["${alpha}"], ["${beta}"]]},
+  {"sql": "SELECT target_key FROM unresolved_links", "rows": [["ideas/later"]]},
+  {"op": "create-node", "title": "Something", "as": "later"},
+  {"op": "set-properties", "id": "${later}", "properties": {"markdown.path": "Work/Ideas/Later.md"}},
+  {"sql": "SELECT count(*) FROM links WHERE source_id = '${plan}' AND target_id = '${later}'", "rows": [[1]]},
+  {"sql": "SELECT count(*) FROM unresolved_links", "rows": [[0]]}
+]},
+{"id": "rename-node", "spec": "7.4", "about": "Links written by title follow a rename; links by id stay as they are", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Old", "as": "a"},
+  {"op": "create-node", "title": "Hub", "body": "[[old#Q4|see]] ![[Old]] [[${a}]] `[[Old]]`", "as": "h"},
+  {"op": "update-node", "id": "${a}", "title": "New", "by": "claude"},
+  {"op": "node", "id": "${h}", "want": {"body": "[[New#Q4|see]] ![[New]] [[${a}]] `[[Old]]`", "updated_by": {"actor": "claude-code"}}},
+  {"sql": "SELECT count(*) FROM links WHERE source_id = '${h}' AND target_id = '${a}'", "rows": [[1]]},
+  {"sql": "SELECT count(DISTINCT change_id), count(*) FROM history WHERE op = 'update'", "rows": [[1, 2]]}
+]},
+{"id": "delete-node", "spec": "5.6, 5.7, 7.5, 12, 17.1, 17.3", "about": "What a delete takes away, and what it keeps", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Gone", "body": "x", "tags": ["t"], "properties": {"mood": "good"}, "as": "a"},
+  {"op": "create-node", "title": "Hub", "body": "[[Gone]]", "as": "h"},
+  {"op": "link", "from": "${h}", "kind": "related", "to": "${a}"},
+  {"op": "delete-node", "id": "${a}"},
+  {"sql": "SELECT (SELECT count(*) FROM links), (SELECT count(*) FROM tags), (SELECT count(*) FROM properties)", "rows": [[0, 0, 0]]},
+  {"sql": "SELECT source_id, target_key FROM unresolved_links", "rows": [["${h}", "gone"]]},
+  {"sql": "SELECT op, title, tags FROM history WHERE node_id = '${a}' ORDER BY seq DESC LIMIT 1", "rows": [["delete", "Gone", "[\"t\"]"]]},
+  {"sql": "SELECT action, json_extract(detail, '$.properties.${a}.mood') FROM changes ORDER BY id DESC LIMIT 1", "rows": [["node.delete", "good"]]},
+  {"sql": "SELECT op, kind, source_id, target_id FROM link_history ORDER BY seq", "rows": [["create", "related", "${h}", "${a}"], ["delete", "related", "${h}", "${a}"]]}
+]},
+{"id": "links-by-hand", "spec": "5.5, 17.1, 17.3, 18.1", "about": "Links made and removed by hand are changes; mentions and unknown kinds are not made by hand", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "create-node", "title": "B", "as": "b"},
+  {"op": "link", "from": "${a}", "kind": "mentions", "to": "${b}", "error": "invalid"},
+  {"op": "link", "from": "${a}", "kind": "nobody-defined", "to": "${b}", "error": "invalid"},
+  {"op": "link", "from": "${a}", "kind": "answers", "to": "${b}"},
+  {"op": "link", "from": "${a}", "kind": "answers", "to": "${b}"},
+  {"op": "link", "from": "${a}", "kind": "related", "to": "${b}"},
+  {"op": "link", "from": "${b}", "kind": "related", "to": "${a}"},
+  {"sql": "SELECT kind, source_id FROM links ORDER BY kind", "rows": [["answers", "${a}"], ["related", "${a}"]]},
+  {"op": "unlink", "from": "${a}", "kind": "answers", "to": "${b}"},
+  {"sql": "SELECT c.action, c.subject, h.op, h.kind FROM link_history h JOIN changes c ON c.id = h.change_id ORDER BY h.seq", "rows": [["link.create", "${a}", "create", "answers"], ["link.create", "${a}", "create", "related"], ["link.delete", "${a}", "delete", "answers"]]}
+]},
+{"id": "set-properties", "spec": "5.9", "about": "Properties carry their own provenance, and add no version and no change", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"sql": "SELECT updated_at FROM nodes", "as": "before"},
+  {"op": "set-properties", "id": "${a}", "properties": {"mood": "good"}, "by": "claude"},
+  {"op": "set-properties", "id": "${a}", "properties": {"mood": "better"}, "by": "claude"},
+  {"sql": "SELECT r.key, r.value, p.actor FROM properties r JOIN provenance p ON p.id = r.updated_by", "rows": [["mood", "better", "claude-code"]]},
+  {"sql": "SELECT updated_at, (SELECT count(*) FROM history), (SELECT count(*) FROM changes) FROM nodes", "rows": [["${before}", 1, 1]]},
+  {"op": "remove-property", "id": "${a}", "key": "mood"},
+  {"sql": "SELECT count(*) FROM properties", "rows": [[0]]}
+]}
+]

@@ -1,0 +1,27 @@
+[
+{"id": "loro-read", "spec": "21.2, 21.3", "about": "The document of a node holds its body", "space": "example-editing", "steps": [
+  {"op": "open"},
+  {"op": "node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"body": "Release v0.3 together."}},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.3 together."}},
+  {"sql": "SELECT p.actor FROM loro_peers l JOIN provenance p ON p.id = l.provenance ORDER BY p.actor", "rows": [["Ada"], ["codex"], ["knode"]]}
+]},
+{"id": "loro-write", "spec": "21.1, 21.2, 21.3, 21.4", "about": "The first edit makes the document from the body, with a peer for each author", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "body": "one", "as": "a"},
+  {"sql": "SELECT (SELECT count(*) FROM loro_docs), (SELECT count(*) FROM loro_peers)", "rows": [[0, 0]]},
+  {"op": "edit-body", "id": "${a}", "body": "one two", "by": "claude"},
+  {"file": "sync/nodes/${a}/updates", "exists": true},
+  {"sql": "SELECT body, (SELECT count(*) FROM loro_docs WHERE node_id = nodes.id) FROM nodes", "rows": [["one two", 1]]},
+  {"sql": "SELECT count(*), min(value) > 0 FROM loro_docs, json_each(version) JOIN loro_peers ON peer = key", "rows": [[2, 1]]},
+  {"sql": "SELECT p.actor_kind, p.actor FROM loro_peers l JOIN provenance p ON p.id = l.provenance ORDER BY p.actor", "rows": [["agent", "claude-code"], ["system", "knode"]]},
+  {"sql": "SELECT h.body, p.actor FROM history h JOIN provenance p ON p.id = h.changed_by ORDER BY h.seq", "rows": [["one", "Ada"], ["one two", "claude-code"]]}
+]},
+{"id": "loro-behind", "spec": "21.4, 21.5", "about": "A body written without Loro marks the document as behind, and the next edit brings it in step", "space": "example-editing", "steps": [
+  {"op": "open"},
+  {"op": "update-node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "body": "Release v0.4 together."},
+  {"sql": "SELECT count(*) FROM loro_docs", "rows": [[0]]},
+  {"op": "edit-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "body": "Release v0.4 together soon."},
+  {"sql": "SELECT count(*) > 1, min(value) > 0 FROM loro_docs, json_each(version) JOIN loro_peers ON peer = key", "rows": [[1, 1]]},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.4 together soon."}}
+]}
+]

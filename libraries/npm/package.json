@@ -1,0 +1,31 @@
+{
+  "name": "@knodemd/knode",
+  "version": "0.0.0",
+  "description": "Read and write .knode spaces from Node.js: notes, links, history and search in one local file.",
+  "license": "Apache-2.0",
+  "author": "Knode, a project by aaangelmartin",
+  "homepage": "https://knode.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knodemd/knode.git",
+    "directory": "libraries/npm"
+  },
+  "bugs": "https://github.com/knodemd/knode/issues",
+  "keywords": ["knode", "notes", "markdown", "memory", "agents", "sqlite", "wasm"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts", "knode.wasm", "example.js", "LICENSE", "NOTICE"],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "os": ["darwin", "linux"],
+  "scripts": {
+    "build": "./build.sh",
+    "test": "node --test"
+  }
+}

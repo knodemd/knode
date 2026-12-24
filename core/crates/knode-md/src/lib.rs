@@ -174,9 +174,10 @@ fn read(markdown: &str, mut blocks: Option<&mut Vec<Block>>) -> Extracted {
     }
     flush(&mut block, &mut out.plain, None);
 
-    // A label equal to the target is not a label: `[[Roadmap]]` has none.
+    // A label equal to the destination is not a label: `[[Roadmap]]` and `[[ Roadmap#Q4 ]]` have
+    // none.
     for link in &mut out.links {
-        if link.label.as_deref() == Some(link.target.as_str()) {
+        if link.label.as_deref().map(str::trim) == Some(link.destination.as_str()) {
             link.label = None;
         }
     }
