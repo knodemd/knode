@@ -623,6 +623,71 @@ fn routes_each_conversation_to_its_spaces() {
     assert_eq!((in_space(0), in_space(1)), (1, 2));
 }
 
+/// A router whose folders a person changes after a conversation was routed and before capture has
+/// the space.
+struct Changing<'a> {
+    router: &'a Router,
+    change: std::cell::RefCell<Option<Option<usize>>>,
+}
+
+impl knode_ingest::Destinations for Changing<'_> {
+    fn routing(&self) -> String {
+        self.router.routing()
+    }
+
+    fn route(&self, conversation: &knode_ingest::Conversation, file: &Path) -> Vec<String> {
+        self.router.route(conversation, file)
+    }
+
+    fn with_space(
+        &self,
+        key: &str,
+        write: &mut dyn FnMut(&mut Space) -> Result<(), knode_ingest::CaptureError>,
+    ) -> Result<(), knode_ingest::CaptureError> {
+        if let Some(to) = self.change.borrow_mut().take() {
+            self.router.routes.lock().unwrap()[0].1 = to;
+        }
+        self.router.with_space(key, write)
+    }
+}
+
+#[test]
+fn a_folder_changed_while_its_conversation_waits_to_be_written_is_followed() {
+    use knode_ingest::Destinations;
+
+    // Turned off, and moved to the other space.
+    for (to, expected) in [(None, (0, 0)), (Some(1), (0, 1))] {
+        let home = Home::new();
+        let spaces = ["Personal", "Work"].map(|name| {
+            let path = home.dir.path().join(format!("{name}.knode"));
+            let space = Space::create(path, name).unwrap();
+            (space.manifest().id.clone(), Mutex::new(space))
+        });
+        let router = Router {
+            spaces: spaces.into(),
+            routes: Mutex::new(vec![(PROJECT.into(), Some(0))]),
+        };
+        start_session(&home, PROJECT, SESSION);
+        let changing = Changing {
+            router: &router,
+            change: std::cell::RefCell::new(Some(to)),
+        };
+        let before = router.routing();
+        let mut capture = home.capture();
+        let report = capture.sync_all_to(&changing).unwrap();
+        assert_ne!(router.routing(), before);
+        assert!(report.changes.is_empty(), "{report:?}");
+        let in_space = |index: usize| conversations(&router.spaces[index].1.lock().unwrap()).len();
+        assert_eq!((in_space(0), in_space(1)), (0, 0));
+        let state = fs::read_to_string(home.state()).unwrap();
+        assert!(!state.contains("How do we store the index?"));
+
+        // The next sync, which the change asks for, takes it where it goes now.
+        capture.sync_all_to(&changing).unwrap();
+        assert_eq!((in_space(0), in_space(1)), expected);
+    }
+}
+
 #[test]
 fn reads_the_state_of_the_previous_version() {
     let mut home = Home::new();
