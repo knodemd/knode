@@ -1028,21 +1028,26 @@ grant counts as `read`.
 | `team.pass_ownership` | `space`, `account` | The team. The person stays as an admin. |
 | `team.authors` | `space`, `changes` | `[{ "change", "account", "name", "you" }]`: whose signature brought each change. One made here and never sent is not in it. |
 | `share.create` | `space`, `id`, `expires_in`? (seconds), `carrier`? | `{ "id", "link" }`: a link that shows the title and the text of one note, as it is now, to whoever has it. The key is after the `#`, which a browser does not send. It is not kept. |
-| `share.preview` | `space`, `project`?, `everything`? | `{ "name", "notes", "left_out", "too_large" }`: what `share.create_space` would show now. It asks no server. |
-| `share.create_space` | `space`, `project`?, `everything`?, `expires_in`?, `carrier`? | `{ "id", "link", "contents" }`: a link that lists the notes of the space, or of a project with the projects inside it, and shows the title and the text of each **as they are now**. What changes later does not show. Without `everything` it only has notes, decisions, ideas, sources and projects; `left_out` counts the rest: conversations, messages, events, people, photos, recordings and kinds Knode does not know. Canvases never go. Up to 5000 notes and 8 MiB. |
-| `share.list` | `carrier`? | `[{ "id", "carrier", "shows"?, "title"?, "space"?, "node"?, "deleted"?, "created_at", "expires_at"? }]`. `shows` is `note`, `space` or `project`, and `title` the name of what it shows. Only the device that made a link knows that. `deleted`: the note or the project is not in the space any more, and the link still shows it. |
-| `share.revoke` | `id`, `carrier`? | The links left. The server deletes its copy. Whoever had opened the link may have kept the text. |
+| `share.preview` | `space`, `project`?, `everything`? | `{ "name", "notes", "documents", "document_titles", "others", "left_out", "too_large", "digest" }`: what `share.create_space` would show now. `notes` counts all of it; `documents` are the imported ones among them, with the titles of the first five, and `others` the conversations, messages and the rest. `digest` says which nodes they are. It asks no server. |
+| `share.create_space` | `space`, `project`?, `everything`?, `digest`, `expires_in`?, `carrier`? | `{ "id", "link", "contents" }`: a link that lists the notes of the space, or of a project with the projects inside it, and shows the title and the text of each **as they are now**. What changes later does not show. `digest` is the one `share.preview` answered: if the link would show other nodes by now, none is made (`team_contents_changed`). Without `everything` it only has notes, decisions, ideas and projects; `left_out` counts the rest: imported documents, web pages and books (`source`), conversations, messages, events, people, photos, recordings and kinds Knode does not know. Canvases never go. Up to 5000 notes and 8 MiB. |
+| `share.showing` | `space`, `id` | The links made on this device that show a note now, as items of `share.list`. It asks no server, and knows of no link made elsewhere. |
+| `share.list` | `carrier`? | `[{ "id", "carrier", "shows"?, "title"?, "space"?, "node"?, "deleted"?, "over"?, "created_at", "expires_at"? }]`. `shows` is `note`, `space` or `project`, and `title` the name of what it shows. Only the device that made a link knows that. `deleted`: something it shows is not in the space any more, or the space is not where it was, and the link still shows it. `over`: a note it shows was erased for good, here or on another device, so the link is `ending` until the server answers and `ended` after. One that ended stays in the list for 30 days, or until `share.revoke`. |
+| `share.revoke` | `id`, `carrier`? | The links left. The server deletes its copy. Whoever had opened the link may have kept the text. For one that ended, it only leaves the list. |
 
 No link carries files, history, properties, dates or who wrote what, nor anything of another space: a
 reference to one is only the words of the author. The text is as written, so it may name notes that are not
 shared. The server has the size of a link, when it was made and ends, whose it is and which addresses open
 it, and cannot tell a note from a space.
 
+Anyone in a space, whatever their role, can make a link that shows all of it. The others in the space are
+not told and cannot list or end it. Erasing a note for good ends the links made on this device that show it;
+the other devices of the person end theirs when the erasure reaches them. Those made by other people go on.
+
 Their errors have in `data.kind`: `team_no_teams` (the carrier is a folder), `team_bad_link`,
 `team_wrong_space` (the server shows
 another space than the link says), `team_already_member`, `team_not_member`, `team_not_waiting`,
 `team_not_allowed`, `team_owners_only`, `team_bad_role`, `team_last_owner`, `team_already_owner`,
-`team_too_large`, `team_nothing_to_share`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
+`team_too_large`, `team_contents_changed`, `team_nothing_to_share`, `team_wrong_name`, `team_owns_shared`, and `sync_no_invitation` for one that was used, cancelled or has expired.
 
 ## Storage
 

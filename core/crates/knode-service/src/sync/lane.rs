@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 
 use knode_format::{ChangeId, MANIFEST_FILE, NodeId, Space, actions};
 use knode_sync::keys::{Person, plain_text};
-use knode_sync::links::LinkScope;
 use knode_sync::teams::{InviteLink, Invited, Standing, read_invite_name};
 use knode_sync::{
     Engine, FolderTransport, HttpTransport, Role, SyncError, Teams, Transport, TransportError,
@@ -21,18 +20,19 @@ use knode_sync::{
 };
 
 use super::{
-    COPIES, CarriedSpace, Carrier, Entry, Held, KeptLink, KeptNote, MissingKey, START_OVER,
-    STOP_TURN_WAIT, Shared, SyncOptions, SyncState, TURN_WAIT, device_name, failure, no_server,
-    now_ms,
+    COPIES, CarriedSpace, Carrier, Entry, Held, KeptNote, MissingKey, START_OVER, STOP_TURN_WAIT,
+    Shared, SyncOptions, SyncState, TURN_WAIT, device_name, failure, no_server, now_ms,
 };
 use crate::protocol::RpcError;
 use crate::server::{State, last_change, lock_ignoring_poison};
 use crate::sources::pause_all;
 use crate::spaces::{SpaceEventKind, captures_now};
 use crate::team::{
-    ChangeAuthor, CloudStorage, InviteCapture, LinkShows, NewNoteLink, NewTeamInvite, NoteLink,
-    SpaceLinkContents, SyncDevice, Team, TeamInvite, TeamPerson,
+    ChangeAuthor, CloudStorage, InviteCapture, NewTeamInvite, SyncDevice, Team, TeamInvite,
+    TeamPerson,
 };
+
+pub(super) mod links;
 
 /// The person with their carrier, ready to work.
 pub(super) struct Account {
@@ -108,6 +108,8 @@ struct Inner {
 enum Wake {
     /// The carrier may have something new.
     Remote,
+    /// A link has to end.
+    Links,
     /// The person asked, or changed what syncs: do not wait for the next try.
     Now,
     Stop,
@@ -238,6 +240,10 @@ impl Lane {
 
     pub(super) fn try_now(&self) {
         self.wake(Wake::Now);
+    }
+
+    pub(super) fn try_links(&self) {
+        self.wake(Wake::Links);
     }
 
     /// Waits for its turn to change what syncs, and asks the round that runs to end: what it did
@@ -775,109 +781,6 @@ impl Lane {
             .collect())
     }
 
-    // ---- read-only links ----
-
-    pub(super) fn share(
-        self: &Arc<Self>,
-        path: &Path,
-        node: NodeId,
-        expires_in: Option<i64>,
-    ) -> Result<NewNoteLink, RpcError> {
-        let account = self.account()?;
-        // The note need not be in a space that syncs: the link holds a copy of its text.
-        let space = Space::open(path)?;
-        let title = space
-            .get_node(&node)?
-            .ok_or(knode_format::Error::NotFound(node))?
-            .title;
-        let made = account
-            .engine()?
-            .share_note(&space, &*account.transport, &node, expires_in)?;
-        let kept = KeptLink {
-            id: made.id.clone(),
-            shows: LinkShows::Note,
-            title,
-            space: path.to_owned(),
-            node: Some(node),
-        };
-        self.shared.change(&self.id, |held| held.links.push(kept))?;
-        Ok(NewNoteLink {
-            id: made.id,
-            link: made.link,
-        })
-    }
-
-    pub(super) fn share_space(
-        self: &Arc<Self>,
-        path: &Path,
-        scope: &LinkScope,
-        expires_in: Option<i64>,
-    ) -> Result<(NewNoteLink, SpaceLinkContents), RpcError> {
-        let account = self.account()?;
-        let space = Space::open(path)?;
-        let (made, contents) =
-            account
-                .engine()?
-                .share_space(&space, &*account.transport, scope, expires_in)?;
-        let kept = KeptLink {
-            id: made.id.clone(),
-            shows: match scope.project {
-                Some(_) => LinkShows::Project,
-                None => LinkShows::Space,
-            },
-            title: contents.name.clone(),
-            space: path.to_owned(),
-            node: scope.project,
-        };
-        self.shared.change(&self.id, |held| held.links.push(kept))?;
-        let made = NewNoteLink {
-            id: made.id,
-            link: made.link,
-        };
-        Ok((made, contents.into()))
-    }
-
-    pub(crate) fn shared(self: &Arc<Self>) -> Result<Vec<NoteLink>, RpcError> {
-        let account = self.account()?;
-        let found = teams(&account)?.shared()?;
-        let kept = self.shared.held(&self.id).map_or(Vec::new(), |h| h.links);
-        // Links outlive what they show, and the person should know.
-        let mut spaces: HashMap<PathBuf, Option<Space>> = HashMap::new();
-        let mut is_deleted = |kept: &KeptLink| {
-            let space = spaces.entry(kept.space.clone());
-            let space = space.or_insert_with(|| Space::open(&kept.space).ok());
-            let (Some(node), Some(space)) = (kept.node, space) else {
-                return false;
-            };
-            matches!(space.get_node(&node), Ok(None))
-        };
-        let of = |id: &str| kept.iter().find(|k| k.id == id);
-        Ok(found
-            .into_iter()
-            .map(|link| {
-                let kept = of(&link.id);
-                NoteLink {
-                    carrier: self.id.clone(),
-                    shows: kept.map(|k| k.shows),
-                    deleted: kept.is_some_and(&mut is_deleted),
-                    title: kept.map(|k| k.title.clone()),
-                    space: kept.map(|k| k.space.clone()),
-                    node: kept.and_then(|k| k.node),
-                    id: link.id,
-                    created_at: link.created_at,
-                    expires_at: link.expires_at,
-                }
-            })
-            .collect())
-    }
-
-    pub(crate) fn unshare(self: &Arc<Self>, id: &str) -> Result<(), RpcError> {
-        let account = self.account()?;
-        teams(&account)?.unshare(id)?;
-        self.shared
-            .change(&self.id, |held| held.links.retain(|l| l.id != id))
-    }
-
     // ---- the account on a server ----
 
     /// How much a space takes on the server, asked now. `None` when the server does not say.
@@ -1000,9 +903,10 @@ fn work(state: &State, lane: &Arc<Lane>, woken: &Receiver<Wake>) {
     let mut open: HashMap<String, Open> = HashMap::new();
     let mut engine: Option<Engine> = None;
     let mut account_retry = (0u32, Instant::now());
+    let mut links_retry = (0u32, Instant::now());
     loop {
         let mut wakes = Vec::new();
-        if !lane.entries().is_empty() {
+        if !lane.entries().is_empty() || lane.has_ending_links() {
             match woken.recv_timeout(lane.shared.options.every) {
                 Ok(wake) => wakes.push(wake),
                 Err(RecvTimeoutError::Timeout) => {}
@@ -1028,7 +932,8 @@ fn work(state: &State, lane: &Arc<Lane>, woken: &Receiver<Wake>) {
                 .iter()
                 .any(|e| e.id == *id && e.path == o.space.path())
         });
-        if entries.is_empty() || (!now && Instant::now() < account_retry.1) {
+        let ending = lane.has_ending_links();
+        if (entries.is_empty() && !ending) || (!now && Instant::now() < account_retry.1) {
             continue;
         }
         let account = match lane.account() {
@@ -1047,6 +952,18 @@ fn work(state: &State, lane: &Arc<Lane>, woken: &Receiver<Wake>) {
                 continue;
             }
         };
+        if ending && (now || Instant::now() >= links_retry.1) {
+            links_retry = match lane.end_links(&account) {
+                Ok(()) => (0, Instant::now()),
+                Err(_) => (
+                    links_retry.0 + 1,
+                    Instant::now() + wait_after(&lane.shared.options, links_retry.0),
+                ),
+            };
+        }
+        if entries.is_empty() {
+            continue;
+        }
         let engine = match &mut engine {
             Some(engine) => engine,
             None => match account.engine() {
@@ -1160,6 +1077,9 @@ fn one(
     }
     // Even a round that failed may have applied something before.
     announce(state, &entry.path, &o.space, mark, name.as_deref());
+    if let Some(sync) = state.sync() {
+        sync.erased(&o.space);
+    }
     let (to_send, waiting) = o.space.sync_waiting().unwrap_or_default();
     let missing = o.space.missing_blobs().map_or(0, |m| m.len() as u64);
     match done {

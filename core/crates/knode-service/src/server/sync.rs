@@ -148,6 +148,8 @@ struct ShareSpaceParams {
     #[serde(default)]
     everything: bool,
     #[serde(default)]
+    digest: Option<String>,
+    #[serde(default)]
     expires_in: Option<i64>,
     #[serde(default)]
     carrier: Option<String>,
@@ -323,9 +325,21 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 let space = knode_format::Space::open(&p.space)?;
                 return to_value(SpaceLinkContents::from(link_contents(&space, &scope)?));
             }
-            let (made, contents) =
-                sync.share_space(&p.space, &scope, p.expires_in, p.carrier.as_deref())?;
+            let agreed = p.digest.ok_or_else(|| {
+                RpcError::invalid_params("give the digest of share.preview, which the person saw")
+            })?;
+            let (made, contents) = sync.share_space(
+                &p.space,
+                &scope,
+                &agreed,
+                p.expires_in,
+                p.carrier.as_deref(),
+            )?;
             to_value(NewSpaceLink { made, contents })
+        }
+        methods::SHARE_SHOWING => {
+            let p: ShareParams = params(method, raw)?;
+            to_value(sync.links_showing(&p.space, &p.id))
         }
         methods::SHARE_LIST => {
             let p: CarrierParams = params(method, raw)?;

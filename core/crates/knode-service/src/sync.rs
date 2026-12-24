@@ -28,9 +28,10 @@ use crate::keys::{KeyStore, write_private};
 use crate::protocol::{RpcError, codes};
 use crate::server::{State, lock_ignoring_poison};
 use crate::team::{
-    CloudStorage, InviteAccepted, InviteLook, LinkShows, NewNoteLink, SpaceLinkContents,
+    CloudStorage, InviteAccepted, InviteLook, NewNoteLink, NoteLink, SpaceLinkContents,
 };
 
+use lane::links::KeptLink;
 use lane::{Account, Lane};
 
 mod lane;
@@ -353,21 +354,10 @@ struct Held {
     /// What each read-only link shows: the server only knows its id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     links: Vec<KeptLink>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct KeptLink {
-    id: String,
-    #[serde(default = "one_note")]
-    shows: LinkShows,
-    title: String,
-    space: PathBuf,
-    #[serde(default)]
-    node: Option<NodeId>,
-}
-
-fn one_note() -> LinkShows {
-    LinkShows::Note
+    /// The links that show a whole space. Apart, because the versions before them read no `links`
+    /// without a node.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    space_links: Vec<KeptLink>,
 }
 
 #[derive(Default)]
@@ -895,6 +885,7 @@ impl SyncRuntime {
             device: ulid::Ulid::generate().to_string(),
             spaces: Vec::new(),
             links: Vec::new(),
+            space_links: Vec::new(),
         };
         let account_id = person.account_id();
         let words = person.phrase();
@@ -1288,11 +1279,27 @@ impl SyncRuntime {
         &self,
         path: &Path,
         scope: &LinkScope,
+        agreed: &str,
         expires_in: Option<i64>,
         carrier: Option<&str>,
     ) -> Result<(NewNoteLink, SpaceLinkContents), RpcError> {
         self.for_links(path, carrier)?
-            .share_space(path, scope, expires_in)
+            .share_space(path, scope, agreed, expires_in)
+    }
+
+    /// The links made on this device that show a node now. It asks nobody.
+    pub(crate) fn links_showing(&self, path: &Path, node: &NodeId) -> Vec<NoteLink> {
+        self.shared.links_showing(path, node)
+    }
+
+    /// After something may have been erased for good in a space: ends the links that show it, now
+    /// or when their servers answer.
+    pub(crate) fn erased(&self, space: &Space) {
+        match self.shared.end_links_of_erased(space) {
+            Ok(true) => self.lanes().iter().for_each(|lane| lane.try_links()),
+            Ok(false) => {}
+            Err(e) => eprintln!("Knode Service: links to erased notes: {}", e.message),
+        }
     }
 
     /// Where a link goes: the server of its space, or the one there is.
@@ -1327,7 +1334,7 @@ impl SyncRuntime {
         let made_here = || {
             let file = self.shared.file()?;
             let mut held = file.carriers.into_iter();
-            Some(held.find(|h| h.links.iter().any(|l| l.id == id))?.id)
+            Some(held.find(|h| h.made_link(id))?.id)
         };
         match carrier {
             Some(_) => self.choose(carrier, true),

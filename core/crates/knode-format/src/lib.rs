@@ -99,8 +99,8 @@ pub use space::Space;
 pub use storage::{DiskUsage, StoredBlob, StoredFile};
 pub use types::{
     ActorKind, Agent, AgentKey, Change, ChangeDetail, ChangeId, ChangeOp, DeletedNode, Folder,
-    FolderSpec, GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode, Node,
-    NodeId, NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
+    FolderSpec, Gone, GrantLevel, HistoryEntry, ImportedNode, Link, LinkHistoryEntry, NewNode,
+    Node, NodeId, NodeSummary, NodeUpdate, Properties, Provenance, SearchHit, Timestamp,
 };
 pub use views::{
     GraphViewSpec, GroupSpec, Position, PositionSpec, View, ViewDisplay, ViewGroup, Viewport,

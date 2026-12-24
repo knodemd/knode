@@ -395,6 +395,8 @@ pub mod methods {
     pub const SHARE_PREVIEW: &str = "share.preview";
     /// Makes a link that shows the notes of a space, or of a project, as they are now.
     pub const SHARE_CREATE_SPACE: &str = "share.create_space";
+    /// The links made here that show a note.
+    pub const SHARE_SHOWING: &str = "share.showing";
     /// The links that work.
     pub const SHARE_LIST: &str = "share.list";
     /// Ends a link.

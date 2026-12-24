@@ -10,7 +10,8 @@ use clap::{Subcommand, ValueEnum};
 use knode_config::Paths;
 use knode_format::{ChangeId, NodeId, Timestamp};
 use knode_service::{
-    Client, InviteCapture, LinkShows, NoteLink, SYNC_FILE, SpaceLinkContents, Team, TeamPerson,
+    Client, InviteCapture, LinkOver, LinkShows, NoteLink, SYNC_FILE, SpaceLinkContents, Team,
+    TeamPerson,
 };
 
 use crate::{history, service, sign_in, spaces, sync};
@@ -167,12 +168,14 @@ pub enum ShareAction {
         carrier: Option<String>,
     },
     /// Make a link that shows the notes of the space, or of one project, as they are now, to
-    /// whoever has it. Only titles and text: never files, nor their history.
+    /// whoever has it. Only titles and text: never files, nor their history. What was imported or
+    /// captured stays out unless you ask for --everything.
     Space {
         /// Only this project, with the projects inside it: its id or its exact name.
         #[arg(long, value_name = "PROJECT")]
         project: Option<String>,
-        /// Also its conversations, messages, events, people, photos and recordings, as text.
+        /// Also its imported documents, web pages and books, conversations, messages, events,
+        /// people, photos and recordings, as text.
         #[arg(long)]
         everything: bool,
         /// How many days the link works. Until you end it if left out.
@@ -314,6 +317,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 role.name(),
                 date(made.invite.expires_at)
             );
+            println!("\n{ANYONE_SHARES}");
             let space = made_in.display();
             match made.capture {
                 InviteCapture::Off => {}
@@ -383,6 +387,7 @@ pub fn run(paths: &Paths, action: Action) -> Result<()> {
                 is_them(person, code.as_deref(), &what)?;
             }
             show(&client.team_set_role(&space, &person.account, role.name())?);
+            println!("{ANYONE_SHARES}");
         }
         Action::Remove { target, person } => {
             let space = find(&target)?;
@@ -460,21 +465,68 @@ fn project_of(client: &Client, space: &Path, name: &str) -> Result<NodeId> {
 
 /// What the link of a space would show, before it is made.
 fn will_show(shows: &SpaceLinkContents) -> String {
-    let notes = match shows.notes {
-        1 => "1 note".to_owned(),
-        n => format!("{n} notes"),
+    let count = |n: usize, one: &str, many: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
     };
+    let written = shows.notes - shows.documents - shows.others;
+    let mut parts = vec![count(written, "note", "notes")];
+    if shows.documents > 0 {
+        let mut titles: Vec<String> = shows.document_titles.iter().map(quoted).collect();
+        match shows.documents - titles.len() {
+            0 => {}
+            more => titles.push(format!("{more} more")),
+        }
+        let documents = count(shows.documents, "imported document", "imported documents");
+        parts.push(format!("{documents} ({})", titles.join(", ")));
+    }
+    if shows.others > 0 {
+        parts.push(format!(
+            "{} from conversations, messages, events, people, photos and recordings",
+            shows.others
+        ));
+    }
     let left = match shows.left_out {
         0 => String::new(),
         n => format!(
-            " {n} more stay out: conversations, messages, events, people, photos and recordings. \
-             --everything adds their text."
+            " {n} more stay out: imported documents, web pages and books, conversations, messages, \
+             events, people, photos and recordings. --everything adds their text."
         ),
     };
     format!(
-        "The link shows the title and the text of {notes} of \"{}\", without files.{left}",
-        shows.name
+        "The link shows the title and the text of {} of {}, without attached files.{left}",
+        parts.join(", "),
+        quoted(&shows.name)
     )
+}
+
+fn quoted(title: &String) -> String {
+    format!("\"{title}\"")
+}
+
+/// Said to whoever makes the link of a space with other people in it, or lets someone in.
+const ANYONE_SHARES: &str = "Anyone in a space, also with the role of reader, can make a link that \
+                             shows all of it. Owners do not see those links and cannot end them.";
+
+/// After a note was deleted: the links made here that still show it.
+pub fn say_links_showing(space: &Path, note: &NodeId) {
+    // Without the service, or without sync, there is no link to tell of.
+    let Ok(client) = service::connect() else {
+        return;
+    };
+    let links = client.links_showing(space, note).unwrap_or_default();
+    if links.is_empty() {
+        return;
+    }
+    let (count, it) = match links.len() {
+        1 => ("1 link still shows".to_owned(), "it"),
+        n => (format!("{n} links still show"), "one"),
+    };
+    println!("{count} it to anyone who has it. End {it} with:");
+    for link in links {
+        println!("  knode share stop {}", link.id);
+    }
+    println!("Links made on other devices are not known here: see `knode share list`.");
 }
 
 fn agrees(question: &str) -> Result<bool> {
@@ -518,12 +570,17 @@ fn listed(links: &[NoteLink]) -> String {
                 Some(at) => format!("until {}", date(at)),
                 None => "until you end it".into(),
             };
-            let deleted = if link.deleted {
-                "  deleted here, and the link still shows it"
-            } else {
-                ""
+            let note = match link.over {
+                Some(LinkOver::Ended) => "  ended: a note it showed was erased for good",
+                Some(LinkOver::Ending) => {
+                    "  ends when the server answers: a note it shows was erased for good"
+                }
+                None if link.deleted => {
+                    "  something it shows is not here any more, and it still does"
+                }
+                None => "",
             };
-            let _ = writeln!(out, "  {}  {what}  {until}{deleted}", link.id);
+            let _ = writeln!(out, "  {}  {what}  {until}{note}", link.id);
         }
     }
     out
@@ -571,6 +628,10 @@ pub fn share(
             let project = project.as_ref();
             let shows = client.preview_space_link(&space, project, everything)?;
             println!("{}", will_show(&shows));
+            let team = client.team(&space).ok();
+            if team.is_some_and(|team| team.people.iter().any(|p| !p.you)) {
+                println!("It is a space with other people. {ANYONE_SHARES}");
+            }
             if shows.notes == 0 {
                 bail!("there is nothing to share");
             }
@@ -581,8 +642,9 @@ pub fn share(
                 return Ok(());
             }
             let seconds = days.map(|d| i64::from(d) * DAY);
-            let made =
-                client.share_space(&space, project, everything, seconds, carrier.as_deref())?;
+            let digest = &shows.digest;
+            let carrier = carrier.as_deref();
+            let made = client.share_space(&space, project, everything, digest, seconds, carrier)?;
             println!("{}\n", made.made.link);
             println!(
                 "Whoever has it reads those notes as they are now: what changes later does not \
@@ -602,7 +664,7 @@ pub fn share(
                 });
             }
             if links.is_empty() {
-                println!("No link works.");
+                println!("No link made with this account works.");
             }
             print!("{}", listed(&links));
         }

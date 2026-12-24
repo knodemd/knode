@@ -494,6 +494,30 @@ pub struct NewNoteLink {
     pub id: String,
     /// The whole link. It is not kept anywhere: it cannot be shown again.
     pub link: String,
+    /// The nodes it shows. The app keeps them: `KnodeSpace.gone` says later whether one was
+    /// deleted, and a link that shows one erased for good has to end.
+    pub shown: Vec<String>,
+}
+
+impl From<knode_sync::links::NewLink> for NewNoteLink {
+    fn from(made: knode_sync::links::NewLink) -> NewNoteLink {
+        NewNoteLink {
+            id: made.id,
+            link: made.link,
+            shown: made.shown.iter().map(ToString::to_string).collect(),
+        }
+    }
+}
+
+fn link_scope(project: Option<String>, everything: bool) -> Result<LinkScope, KnodeError> {
+    let project = project.map(|id| {
+        let parsed = format::NodeId::parse(&id);
+        parsed.map_err(|_| KnodeError::NotFound { id })
+    });
+    Ok(LinkScope {
+        project: project.transpose()?,
+        everything,
+    })
 }
 
 /// What the link of a space shows, or would show.
@@ -501,12 +525,20 @@ pub struct NewNoteLink {
 pub struct SpaceLinkContents {
     /// The name on its page.
     pub name: String,
-    /// How many notes it shows.
+    /// How many things it shows, whatever they are.
     pub notes: u64,
-    /// How many conversations, messages, events, people, photos and recordings stay out.
+    /// How many of them are imported documents, web pages and books.
+    pub documents: u64,
+    /// The titles of the first of those documents.
+    pub document_titles: Vec<String>,
+    /// How many of them are conversations, messages, events, people, photos and recordings.
+    pub others: u64,
+    /// How many documents, conversations, messages, events, people, photos and recordings stay out.
     pub left_out: u64,
     /// Whether it is too much for a link.
     pub too_large: bool,
+    /// Which ones these are: `share_space` takes it, and makes no link of others.
+    pub digest: String,
 }
 
 /// How much a space takes on its server, and the limit that stops this person first.
@@ -1023,51 +1055,48 @@ impl KnodeSync {
         let made = self.on(space, |engine, space, carrier| {
             engine.share_note(space, carrier, &id, expires_in)
         })?;
-        Ok(NewNoteLink {
-            id: made.id,
-            link: made.link,
-        })
+        Ok(made.into())
     }
 
-    /// What a link to the space would show now. With `everything`, also its conversations,
-    /// messages, events, people, photos and recordings. It asks nobody.
+    /// What a link to the space, or to one of its projects, would show now. With `everything`,
+    /// also its imported documents, conversations, messages, events, people, photos and
+    /// recordings. It asks nobody.
     pub fn preview_space_link(
         &self,
         space: &KnodeSpace,
+        project: Option<String>,
         everything: bool,
     ) -> Result<SpaceLinkContents, KnodeError> {
-        let scope = LinkScope {
-            project: None,
-            everything,
-        };
+        let scope = link_scope(project, everything)?;
         let found = link_contents(&aside(space)?, &scope).map_err(sync_error)?;
         Ok(SpaceLinkContents {
             name: found.name,
             notes: found.notes as u64,
+            documents: found.documents as u64,
+            document_titles: found.document_titles,
+            others: found.others as u64,
             left_out: found.left_out as u64,
             too_large: found.too_large,
+            digest: found.digest,
         })
     }
 
-    /// Makes a link that shows the notes of a space, as they are now, to whoever has it. The rest
-    /// is as in `share_note`.
+    /// Makes a link that shows the notes of a space, or of a project, as they are now, to whoever
+    /// has it. `digest` is the one `preview_space_link` said: when the link would show others by
+    /// now, none is made. The rest is as in `share_note`.
     pub fn share_space(
         &self,
         space: &KnodeSpace,
+        project: Option<String>,
         everything: bool,
+        digest: String,
         expires_in: Option<i64>,
     ) -> Result<NewNoteLink, KnodeError> {
-        let scope = LinkScope {
-            project: None,
-            everything,
-        };
+        let scope = link_scope(project, everything)?;
         let (made, _) = self.on(space, |engine, space, carrier| {
-            engine.share_space(space, carrier, &scope, expires_in)
+            engine.share_space(space, carrier, &scope, &digest, expires_in)
         })?;
-        Ok(NewNoteLink {
-            id: made.id,
-            link: made.link,
-        })
+        Ok(made.into())
     }
 
     /// How much a space takes on the server. `None` when the server does not say.
@@ -1487,11 +1516,15 @@ mod tests {
         mac.sync(&here).unwrap();
         here.delete_node(note.id.clone(), ada.clone()).unwrap();
         let id = note.id.parse().unwrap();
+        let ids = vec![note.id.clone()];
+        assert_eq!(here.gone(ids.clone()).unwrap().deleted, ids);
         here.lock().purge(&id, &ada.clone().into()).unwrap();
         assert!(mac.sync(&here).unwrap().kept_notes.is_empty());
         for _ in 0..2 {
             assert_eq!(phone.sync(&there).unwrap().kept_notes, ["Plan"]);
         }
+        // What it had is in Recently Deleted, and all the same the note was erased.
+        assert_eq!(there.gone(ids.clone()).unwrap().erased, ids);
         phone.kept_notes_seen(&there).unwrap();
         assert!(phone.sync(&there).unwrap().kept_notes.is_empty());
         assert_eq!(there.deleted_nodes(10).unwrap().len(), 1);
@@ -1585,12 +1618,16 @@ mod tests {
         let change = garden.changes_of(pears.id, 1).unwrap()[0].id;
         assert_eq!(ada.authors(&garden, vec![change]).unwrap()[0].name, "Grace");
 
-        let link = ada.share_note(&garden, note.id, Some(60)).unwrap();
+        let link = ada.share_note(&garden, note.id.clone(), Some(60)).unwrap();
         assert_eq!(ada.shared_notes().unwrap()[0].id, link.id);
         ada.stop_sharing(link.id).unwrap();
-        let shows = ada.preview_space_link(&garden, false).unwrap();
+        let shows = ada.preview_space_link(&garden, None, false).unwrap();
         assert!(shows.notes > 0 && !shows.too_large, "{shows:?}");
-        let link = ada.share_space(&garden, false, None).unwrap();
+        let digest = shows.digest.clone();
+        let old = ada.share_space(&garden, None, false, "other".into(), None);
+        assert_eq!(code(old), "contents_changed");
+        let link = ada.share_space(&garden, None, false, digest, None).unwrap();
+        assert!(link.shown.contains(&note.id));
         assert!(link.link.contains('#'));
         ada.stop_sharing(link.id).unwrap();
         let size = ada.cloud_storage(&garden).unwrap().unwrap();

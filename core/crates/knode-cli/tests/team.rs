@@ -136,13 +136,38 @@ fn a_space_with_other_people_from_the_terminal() {
     assert!(ada.ok(&["share", "list"]).contains("No link"));
     let not = ada.fails(&["share", "space", "--project", "Plums", "--yes"]);
     assert!(not.contains("not a project"), "{not}");
+    // A saved page is a document that came from elsewhere.
+    let page = ada.path("page.html");
+    let body = "The balance of the account is private. ".repeat(20);
+    let html = format!(
+        "<html><head><title>Bank statement</title></head><body><article><h1>Bank statement</h1><p>{body}</p></article></body></html>"
+    );
+    std::fs::write(&page, html).unwrap();
+    ada.ok(&["import", page.to_str().unwrap(), "--from", "web"]);
     let out = ada.ok(&["share", "space", "--yes"]);
     assert!(
         out.contains("The link shows") && out.contains("/s/"),
         "{out}"
     );
+    assert!(out.contains("1 more stay out: imported documents"), "{out}");
+    assert!(!out.contains("Bank statement"), "{out}");
+    assert!(out.contains("also with the role of reader"), "{out}");
     let list = ada.ok(&["--space", "garden", "share", "list"]);
     let id = id_of(&list, "all its notes");
+    let all = ada.ok(&["share", "space", "--everything", "--yes"]);
+    assert!(
+        all.contains("1 imported document (\"Bank statement\")"),
+        "{all}"
+    );
+    // Deleting a note says which links go on showing it.
+    let deleted = ada.ok(&["delete", "Pears", "--yes"]);
+    assert!(deleted.contains("2 links still show it"), "{deleted}");
+    assert!(
+        deleted.contains(&format!("knode share stop {id}")),
+        "{deleted}"
+    );
+    let list = ada.ok(&["share", "list"]);
+    assert!(list.contains("not here any more"), "{list}");
     ada.ok(&["share", "stop", &id]);
     let storage = ada.ok(&["spaces", "storage", "garden"]);
     assert!(storage.contains("sets you no limit"), "{storage}");

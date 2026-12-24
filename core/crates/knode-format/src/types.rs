@@ -406,6 +406,16 @@ pub struct DeletedNode {
     pub change: i64,
 }
 
+/// The nodes of a list that are not in the space any more, as
+/// [`Space::gone`](crate::Space::gone) finds them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Gone {
+    /// Those that may come back: deleted, or moved to another space.
+    pub deleted: Vec<NodeId>,
+    /// Those a person erased for good, here or on another device.
+    pub erased: Vec<NodeId>,
+}
+
 /// One version of a node in its history: the node as it was right after the change (or, for a
 /// delete, right before it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -5,18 +5,19 @@
 #[path = "../../knode-sync/tests/common/cloud.rs"]
 mod cloud;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cloud::{Server, program};
-use knode_format::{GrantLevel, NewNode, NodeUpdate, Provenance};
+use knode_format::{GrantLevel, NewNode, NodeId, NodeUpdate, Provenance};
 use knode_service::keys::{MemoryKeyStore, fingerprint, generate_key};
 use knode_service::protocol::codes;
 use knode_service::{
-    Carrier, Client, Config, Error, LinkShows, RpcError, ServiceHandle, StorageCheck, SyncOptions,
-    SyncState, Team, start,
+    Carrier, Client, Config, Error, LinkOver, LinkShows, RpcError, ServiceHandle, StorageCheck,
+    SyncOptions, SyncState, Team, start,
 };
 
 struct Device {
@@ -402,16 +403,31 @@ fn links_to_a_space_and_its_projects() {
         (shows.name.as_str(), shows.notes, shows.left_out),
         ("Garden", 2, 1)
     );
+    let digest = |everything: bool, project| {
+        let shows = mac
+            .client
+            .preview_space_link(mac.space(), project, everything);
+        shows.unwrap().digest
+    };
     // Nor does it sync: the link is a copy.
     mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
 
-    let whole = mac.client.share_space(mac.space(), None, true, None, None);
+    let whole = mac
+        .client
+        .share_space(mac.space(), None, true, &digest(true, None), None, None);
     let whole = whole.unwrap();
     assert_eq!(whole.contents.notes, 3);
     let some = Some(&orchard.id);
     let part = mac
         .client
-        .share_space(mac.space(), some, false, Some(3600), None)
+        .share_space(
+            mac.space(),
+            some,
+            false,
+            &digest(false, some),
+            Some(3600),
+            None,
+        )
         .unwrap();
     assert_eq!(
         (part.contents.name.as_str(), part.contents.notes),
@@ -436,14 +452,23 @@ fn links_to_a_space_and_its_projects() {
         assert!(!kept.contains(link.split_once('#').unwrap().1));
     }
 
-    // Deleting a note does not end its link, and the list says so.
+    let showing = |id: &NodeId| {
+        let links = mac.client.links_showing(mac.space(), id).unwrap();
+        links.into_iter().map(|l| l.id).collect::<BTreeSet<_>>()
+    };
+    let all = BTreeSet::from([&whole.made.id, &part.made.id, &one.id].map(String::clone));
+    assert_eq!(showing(&plums.id), all);
+    let two = BTreeSet::from([&whole.made.id, &part.made.id].map(String::clone));
+    assert_eq!(showing(&orchard.id), two);
+
+    // Deleting a note does not end the links that show it, and the list says so.
     mac.client
         .delete_node(mac.space(), &plums.id, &person())
         .unwrap();
     let links = mac.client.shared_notes(None).unwrap();
     let gone: Vec<_> = links.iter().filter(|l| l.deleted).collect();
-    assert_eq!(gone.len(), 1);
-    assert_eq!(gone[0].id, one.id);
+    assert_eq!(gone.len(), 3);
+    assert_eq!(showing(&plums.id), all);
     assert!(
         mac.client
             .share_note(mac.space(), &plums.id, None, None)
@@ -452,6 +477,76 @@ fn links_to_a_space_and_its_projects() {
 
     let left = mac.client.unshare_note(&whole.made.id, None).unwrap();
     assert_eq!(left.len(), 2);
+}
+
+/// Erasing a note for good ends the links that show it, also when the server only answers later,
+/// and no others. What ended is told until the person takes it off the list.
+#[test]
+fn erasing_a_note_ends_the_links_that_show_it() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let mut server = Server::start(&program, &dir.join("server"));
+    let carrier = Carrier::Cloud { url: server.url() };
+    let mac = Device::new(dir, "mac");
+    mac.client.create_space(mac.space(), "Garden").unwrap();
+    let plums = mac.write("Plums").unwrap();
+    let figs = mac.write("Figs").unwrap();
+    mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+    let shows = mac.client.preview_space_link(mac.space(), None, false);
+    let digest = shows.unwrap().digest;
+    let whole = mac
+        .client
+        .share_space(mac.space(), None, false, &digest, None, None)
+        .unwrap();
+    let share = |id: &NodeId| {
+        let made = mac.client.share_note(mac.space(), id, None, None);
+        made.unwrap().id
+    };
+    let (of_plums, of_figs) = (share(&plums.id), share(&figs.id));
+    // What the person agreed to is not what there is now.
+    mac.write("Pears").unwrap();
+    let changed = mac
+        .client
+        .share_space(mac.space(), None, false, &digest, None, None);
+    let changed = changed.unwrap_err().to_string();
+    assert!(changed.contains("has changed"), "{changed}");
+
+    server.kill();
+    mac.client
+        .delete_node(mac.space(), &plums.id, &person())
+        .unwrap();
+    mac.client.purge(mac.space(), &plums.id, &person()).unwrap();
+    assert!(
+        mac.client
+            .links_showing(mac.space(), &plums.id)
+            .unwrap()
+            .is_empty()
+    );
+    let kept = fs::read_to_string(mac.home.join("sync.json")).unwrap();
+    assert_eq!(kept.matches("\"ended\": false").count(), 2, "{kept}");
+    // The space does not sync, and the links end by themselves all the same.
+    server.run();
+    until("the links to end", || {
+        let kept = fs::read_to_string(mac.home.join("sync.json")).unwrap();
+        kept.matches("\"ended\": true").count() == 2
+    });
+    let links = mac.client.shared_notes(None).unwrap();
+    let over = |id: &str| links.iter().find(|l| l.id == id).unwrap().over;
+    assert_eq!(over(&whole.made.id), Some(LinkOver::Ended));
+    assert_eq!(over(&of_plums), Some(LinkOver::Ended));
+    assert_eq!(over(&of_figs), None);
+    for id in [&whole.made.id, &of_plums] {
+        mac.client.unshare_note(id, None).unwrap();
+    }
+    let links = mac.client.shared_notes(None).unwrap();
+    assert_eq!(links.len(), 1);
+    assert!(!links[0].deleted);
+
+    // A space that is not where it was, or another in its place, ends nothing.
+    fs::rename(mac.space(), dir.join("elsewhere")).unwrap();
+    let links = mac.client.shared_notes(None).unwrap();
+    assert!(links[0].deleted && links[0].over.is_none());
 }
 
 /// The limit of the server is said before anything is added, and a file that does not fit stays

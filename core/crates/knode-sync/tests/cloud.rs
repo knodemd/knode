@@ -10,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space};
 use knode_sync::keys::{Person, SpaceKey};
-use knode_sync::links::LinkScope;
+use knode_sync::links::{LinkScope, link_contents};
 use knode_sync::log::{Entry, Log, LogError};
 use knode_sync::teams::{InviteLink, Standing};
 use knode_sync::{
@@ -1038,15 +1038,22 @@ fn the_link_of_a_space_is_a_copy_the_server_cannot_read() {
     register("Ada", &mac);
     let id = mac.make(dir, "Garden of plums");
     let scope = LinkScope::default();
-    let nothing = mac.team(|e, s, t| e.share_space(s, t, &scope, None));
+    let agreed = |mac: &mut Device| link_contents(mac.space(), &scope).unwrap().digest;
+    let none = agreed(&mut mac);
+    let nothing = mac.team(|e, s, t| e.share_space(s, t, &scope, &none, None));
     assert_eq!(code(nothing), "nothing_to_share");
     let note = mac.write("Watering", "At **noon**. See [[Purged]]");
     let gone = mac.write("Purged", "a secret nobody should read");
     let who = mac.who.clone();
     mac.space().delete_node(&gone, &who).unwrap();
+    // Nobody agreed to these notes.
+    let changed = mac.team(|e, s, t| e.share_space(s, t, &scope, &none, None));
+    assert_eq!(code(changed), "contents_changed");
+    let now = agreed(&mut mac);
     let (made, contents) = mac
-        .team(|e, s, t| e.share_space(s, t, &scope, None))
+        .team(|e, s, t| e.share_space(s, t, &scope, &now, None))
         .unwrap();
+    assert_eq!(made.shown, [note]);
     assert_eq!((contents.notes, contents.left_out), (1, 0));
     let (_, key) = made.link.split_once('#').unwrap();
 

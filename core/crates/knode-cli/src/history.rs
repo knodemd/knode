@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, IsTerminal, Write};
+use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
 use knode_format::{ActorKind, Change, ChangeId, HistoryEntry, NodeId, Provenance, actions};
@@ -192,7 +193,13 @@ pub fn restore(backend: &dyn Backend, node: &str, version: i64, by: &Provenance)
 }
 
 /// Deletes a node as the person using the command, after asking unless `yes`.
-pub fn delete(backend: &dyn Backend, node: &str, yes: bool, by: &Provenance) -> Result<()> {
+pub fn delete(
+    backend: &dyn Backend,
+    space: &Path,
+    node: &str,
+    yes: bool,
+    by: &Provenance,
+) -> Result<()> {
     let reference = node.trim();
     let found = match NodeId::parse(reference) {
         Ok(id) => backend.get_node(&id)?.map(|node| (id, node.title)),
@@ -230,6 +237,7 @@ pub fn delete(backend: &dyn Backend, node: &str, yes: bool, by: &Provenance) -> 
         ),
         None => println!("Deleted \"{title}\" ({id})."),
     }
+    crate::team::say_links_showing(space, &id);
     Ok(())
 }
 

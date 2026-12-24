@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use knode_format::{
-    ActorKind, ChangeOp, Error, FolderSpec, GrantLevel, ImportedNode, NewNode, NodeId, NodeUpdate,
-    Properties, Provenance, SCHEMA_VERSION, Space, Timestamp, actions, folder_kinds, link_kinds,
-    property_keys, setting_keys,
+    ActorKind, ChangeOp, Error, FolderSpec, Gone, GrantLevel, ImportedNode, NewNode, NodeId,
+    NodeUpdate, Properties, Provenance, SCHEMA_VERSION, Space, Timestamp, actions, folder_kinds,
+    link_kinds, property_keys, setting_keys,
 };
 use tempfile::TempDir;
 
@@ -531,15 +531,23 @@ fn purge_erases_a_node_and_its_versions() {
         space.purge(&node.id, &Provenance::system()),
         Err(Error::PersonOnly(_))
     ));
+    let ids = [node.id, other.id];
+    assert_eq!(space.gone(&ids).unwrap(), Gone::default());
+    space.delete_node(&node.id, &ada()).unwrap();
+    let delete = last_change(&space);
+    assert_eq!(space.gone(&ids).unwrap().deleted, [node.id]);
+    space.undo(delete, &ada(), false).unwrap();
     let purge = space.purge(&node.id, &ada()).unwrap();
     assert_eq!(purge.action, actions::NODE_PURGE);
+    let gone = space.gone(&ids).unwrap();
+    assert_eq!((gone.deleted, gone.erased), (vec![], vec![node.id]));
     assert_eq!(purge.detail, serde_json::json!({}));
     assert!(space.get_node(&node.id).unwrap().is_none());
     assert!(space.history(&node.id).unwrap().is_empty());
     assert!(space.link_history(&node.id).unwrap().is_empty());
     assert_eq!(space.unresolved_links(&other.id).unwrap(), ["Secret"]);
     // The changes stay, without content.
-    assert_eq!(space.changes_of(&node.id.to_string(), 10).unwrap().len(), 3);
+    assert_eq!(space.changes_of(&node.id.to_string(), 10).unwrap().len(), 5);
     assert!(space.change(edit).unwrap().unwrap().versions.is_empty());
 
     assert!(matches!(
