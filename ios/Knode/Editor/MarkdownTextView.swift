@@ -209,12 +209,14 @@ struct MarkdownTextView: UIViewRepresentable {
         func textViewDidChange(_ view: UITextView) {
             let isComposing = view.markedTextRange != nil
             parent.onComposing(isComposing)
-            guard !isComposing else { return }
-            if let edited { MarkdownColours.update(view, edited: edited) }
-            edited = nil
+            // What is being composed is kept as it stands: the app may be left in the middle of it.
             let text = view.text ?? ""
             parent.onType(text, shown)
             shown = text
+            // New colours would end the composition.
+            guard !isComposing else { return }
+            if let edited { MarkdownColours.update(view, edited: edited) }
+            edited = nil
         }
 
         /// Shows in full the marks of the line the cursor came to, and quiets those it left.

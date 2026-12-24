@@ -46,9 +46,10 @@ private struct ColumnsView: View {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { hasSettled = true }
         }
-        // While the window appears or turns, the split view closes the sidebar by itself.
+        // While the window appears or turns, the split view opens or closes the sidebar by itself.
         .onChange(of: visibility) {
-            if isWide, !hasSettled, visibility != .all { visibility = .all }
+            let wanted: NavigationSplitViewVisibility = isWide ? .all : .doubleColumn
+            if !hasSettled, visibility != wanted { visibility = wanted }
         }
         .background(Color.kBackground)
         .overlay(alignment: .bottom) { ToastView() }

@@ -41,6 +41,9 @@ final class MainPathTests: XCTestCase {
         row.tap()
 
         app.buttons["note-menu"].firstMatch.tap()
+        // On an iPad the note is already there, and a tap may meet the bar while it is changed for
+        // the one of the note just chosen.
+        if !app.buttons["Delete"].firstMatch.waitForExistence(timeout: 2) { app.buttons["note-menu"].firstMatch.tap() }
         app.buttons["Delete"].firstMatch.tap()
         let undo = app.buttons["toast-undo"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))

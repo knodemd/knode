@@ -51,7 +51,7 @@ enum KFont {
 extension View {
     /// The lettering of the headers of sections: uppercase and slightly tracked out.
     func kLabel(_ size: CGFloat = 13) -> some View {
-        font(KFont.label(size)).textCase(.uppercase).tracking(size * 0.02)
+        font(KFont.label(size)).textCase(.uppercase).tracking(size * 0.02).lineLimit(1).minimumScaleFactor(0.6)
     }
 
     /// When, by whom, how large: small, in the typeface of the text.

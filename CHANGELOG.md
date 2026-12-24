@@ -22,6 +22,8 @@ belongs to, newest first.
   files, into the space and project you choose, with the app closed.
 - **Record voice notes and meetings on the iPhone**, turned into text on the device. It asks you to
   tell everyone first, shows a red bar while it records, and goes on with the screen locked.
+- **Nothing you write on the iPhone is lost**: when a note can't be saved, Knode says so, keeps the
+  text and tries again. What reaches a note while you type in it, such as a transcript, stays too.
 
 Sync is not in yet: a space stays on the device it was made on.
 

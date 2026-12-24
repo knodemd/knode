@@ -33,7 +33,7 @@ xcodebuild -project Knode.xcodeproj -scheme Knode \
 `KnodeTests` runs the stores over the real core, in folders of its own. `KnodeUITests` follows the
 main path: write a note, find it, change it, delete it, take that back; and shares a photo
 from Photos with the app closed. `FailureTests` is about what goes wrong on a phone: suspended apps,
-saves that fail, calls, spaces deleted meanwhile. Two of them record, so allow the microphone first:
+saves that fail, calls, spaces deleted meanwhile. One of them records, so allow the microphone first:
 `xcrun simctl privacy <device> grant microphone md.knode.Knode`. Debug builds take launch
 arguments for a library of their own and example notes: see `Knode/App/DebugLibrary.swift`.
 
