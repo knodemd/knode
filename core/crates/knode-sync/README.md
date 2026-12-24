@@ -23,8 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-It merges edits in one space, or updates that another device sends you. It does not send anything
-itself. Everything else about a space is in
+It also keeps a space the same on several devices and between people: `Engine` sends what changed,
+encrypted and signed, through a shared folder or a server that cannot read it. How that works, byte by
+byte, is in [sync-0.md](https://github.com/knodemd/format/blob/main/spec/sync-0.md) of the format.
+Everything else about a space is in
 [knode-format](https://crates.io/crates/knode-format).
 
 Licence: Apache 2.0.
