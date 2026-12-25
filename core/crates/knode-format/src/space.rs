@@ -1108,9 +1108,14 @@ pub(crate) fn check_link_kind(kind: &str) -> Result<String> {
     check_name("link kind", kind)
 }
 
+/// Tags as they are stored: lower case, without `#` nor characters nobody sees, each once.
 pub(crate) fn clean_tags(tags: &[String]) -> Result<Vec<String>> {
     let mut out = BTreeSet::new();
     for tag in tags {
+        let tag: String = tag
+            .chars()
+            .filter(|c| !c.is_control() || c.is_whitespace())
+            .collect();
         let tag = tag.trim().trim_start_matches('#').trim().to_lowercase();
         if tag.is_empty() {
             continue;
@@ -1399,7 +1404,9 @@ fn relative_target(tx: &Connection, from: Option<&NodeId>, target: &str) -> Resu
 
 /// Turns the unresolved links waiting for the file `path` into `mentions` links to `id`:
 /// those written as the path or as any of its endings that still has a `/`, with or without
-/// `.md`. `Work/Projects/Plan.md` takes `[[Work/Projects/Plan]]` and `[[Projects/Plan.md]]`.
+/// `.md`, and with or without a leading `/` or `./`. `Work/Projects/Plan.md` takes
+/// `[[Work/Projects/Plan]]`, `[[Projects/Plan.md]]` and `[[/Projects/Plan]]`. What waits with `./`
+/// is of a node without a path: that of one with it waits for the whole path it means.
 pub(crate) fn resolve_waiting_paths(
     tx: &Transaction<'_>,
     id: &NodeId,
@@ -1411,8 +1418,10 @@ pub(crate) fn resolve_waiting_paths(
     let mut keys = Vec::new();
     let mut rest = key.as_str();
     while rest.contains('/') {
-        keys.push(rest.to_string());
-        keys.push(format!("{rest}.md"));
+        for lead in ["", "/", "./"] {
+            keys.push(format!("{lead}{rest}"));
+            keys.push(format!("{lead}{rest}.md"));
+        }
         rest = rest.split_once('/').map_or("", |(_, r)| r);
     }
     for key in keys {
@@ -2274,5 +2283,8 @@ mod tests {
             clean_tags(&["#Rust".into(), "rust".into(), " ".into(), "Knode".into()]).unwrap();
         assert_eq!(tags, ["knode", "rust"]);
         assert!(clean_tags(&["two words".into()]).is_err());
+        assert!(clean_tags(&["two\nlines".into()]).is_err());
+        let unseen = clean_tags(&["\u{1f}h\u{1f}n".into(), "\u{1f}".into()]).unwrap();
+        assert_eq!(unseen, ["hn"]);
     }
 }
