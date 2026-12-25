@@ -210,7 +210,7 @@ impl World {
         let path = &self.folders[device.folder].path;
         let carrier = FolderTransport::new(path, &self.person());
         // Two clones that nothing here can tell apart are found by their updates. They must see
-        // each other's before those are removed: section 6 of SPEC-DRAFT.md.
+        // each other's before those are removed: section 6 of spec/sync-0.md of the format.
         if self.chaos.notes == Notes::Cloned && self.chaos.lagging && self.chaos.copies {
             return carrier;
         }
