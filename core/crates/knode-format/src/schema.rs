@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 
 use crate::{Error, Result};
 
@@ -52,6 +52,9 @@ pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
     Ok(())
 }
 
+/// The schema version that brings the tables of sync.
+const SYNC: u32 = 6;
+
 /// The schema version of a database: its `user_version`.
 pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
@@ -71,7 +74,11 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
         }
         Ok(found as usize)
     };
-    if check(version(conn)?)? == MIGRATIONS.len() {
+    let found = check(version(conn)?)?;
+    if found == SYNC as usize {
+        mend_early_sync(conn)?;
+    }
+    if found == MIGRATIONS.len() {
         return Ok(());
     }
     conn.busy_timeout(MIGRATION_BUSY)?;
@@ -94,9 +101,183 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     done
 }
 
+/// Programs built from the source before version 6 was final made other tables for sync, and some
+/// set a search index that many edits break. While nothing was ever written in the tables they are
+/// made again as they are now; those with something are left alone. The index is always mended.
+///
+/// A space that cannot be written now opens as it is, and this is done another time.
+fn mend_early_sync(conn: &mut Connection) -> Result<()> {
+    if !Early::of(conn)?.any() {
+        return Ok(());
+    }
+    let mended = (|| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Read again: another program may have done it while this one waited.
+        let early = Early::of(&tx)?;
+        if early.index {
+            tx.execute_batch(
+                "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 0);
+                 INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild');",
+            )?;
+        }
+        if !early.unused.is_empty() {
+            for table in &early.unused {
+                tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
+            }
+            tx.execute_batch(MIGRATIONS[SYNC as usize - 1])?;
+        }
+        tx.commit()
+    })();
+    match mended {
+        Err(rusqlite::Error::SqliteFailure(e, _))
+            if matches!(
+                e.code,
+                ErrorCode::ReadOnly | ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+            ) =>
+        {
+            Ok(())
+        }
+        done => Ok(done?),
+    }
+}
+
+/// What a space has from before version 6 was final.
+#[derive(Default)]
+struct Early {
+    /// The tables of sync, when nothing was ever written in them.
+    unused: Vec<String>,
+    /// Whether the search index has the `secure-delete` of FTS5, which breaks one with prefixes.
+    index: bool,
+}
+
+impl Early {
+    fn any(&self) -> bool {
+        self.index || !self.unused.is_empty()
+    }
+
+    fn of(conn: &Connection) -> rusqlite::Result<Self> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'sync_unnamed')";
+        let mut early = Self::default();
+        let index = "SELECT EXISTS (SELECT 1 FROM nodes_fts_config
+                                    WHERE k = 'secure-delete' AND v <> 0)";
+        early.index = conn.query_row(index, [], |row| row.get(0))?;
+        if conn.query_row(sql, [], |row| row.get(0))? {
+            return Ok(early);
+        }
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND substr(name, 1, 5) = 'sync_'",
+        )?;
+        let tables = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        for table in &tables {
+            // Whether the space was changed before it had them is noted again when they are made.
+            let but = match table.as_str() {
+                "sync_state" => "WHERE key <> 'residue'",
+                _ => "",
+            };
+            let sql = format!("SELECT EXISTS (SELECT 1 FROM \"{table}\" {but})");
+            if conn.query_row(&sql, [], |row| row.get(0))? {
+                return Ok(early);
+            }
+        }
+        early.unused = tables;
+        Ok(early)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A space of version 6 as a program built before it was final left it.
+    fn early() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        make_early(&conn);
+        conn
+    }
+
+    fn make_early(conn: &Connection) {
+        conn.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        for sql in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT) STRICT;
+             CREATE TABLE sync_devices (id INTEGER PRIMARY KEY, device TEXT NOT NULL) STRICT;
+             CREATE TABLE sync_docs (node_id TEXT NOT NULL,
+                 device INTEGER NOT NULL REFERENCES sync_devices (id)) STRICT;
+             CREATE TABLE sync_shown (node_id TEXT NOT NULL) STRICT;
+             CREATE INDEX sync_shown_node ON sync_shown (node_id);
+             INSERT INTO sync_state VALUES ('residue', '1');
+             INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 1);",
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", SYNC).unwrap();
+    }
+
+    fn tables(conn: &Connection) -> Vec<(String, String)> {
+        let sql = "SELECT name, coalesce(sql, '') FROM sqlite_schema
+                   WHERE substr(tbl_name, 1, 5) = 'sync_' ORDER BY name";
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn early_tables_of_sync_that_nothing_used_are_made_again() {
+        let mut fresh = Connection::open_in_memory().unwrap();
+        migrate(&mut fresh).unwrap();
+        let mut conn = early();
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), tables(&fresh));
+        assert!(!Early::of(&conn).unwrap().any());
+        assert_eq!(version(&conn).unwrap(), SCHEMA_VERSION);
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), tables(&fresh));
+    }
+
+    #[test]
+    fn early_tables_of_sync_with_something_are_left_alone() {
+        let mut conn = early();
+        conn.execute_batch("INSERT INTO sync_devices VALUES (1, 'ada/mac')")
+            .unwrap();
+        let before = tables(&conn);
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), before);
+        let device: String = conn
+            .query_row("SELECT device FROM sync_devices", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(device, "ada/mac");
+        assert!(!Early::of(&conn).unwrap().any());
+    }
+
+    #[test]
+    fn an_early_space_that_cannot_be_written_now_opens_and_is_mended_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("knode.db");
+        let mut conn = Connection::open(&path).unwrap();
+        make_early(&conn);
+        let before = tables(&conn);
+        conn.busy_timeout(Duration::ZERO).unwrap();
+
+        let writer = Connection::open(&path).unwrap();
+        writer
+            .execute_batch("PRAGMA journal_mode = WAL; BEGIN IMMEDIATE")
+            .unwrap();
+        migrate(&mut conn).unwrap();
+        assert_eq!(tables(&conn), before);
+        writer.execute_batch("ROLLBACK").unwrap();
+
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
+        let mut reader = Connection::open_with_flags(&path, flags).unwrap();
+        migrate(&mut reader).unwrap();
+        assert_eq!(tables(&reader), before);
+
+        migrate(&mut conn).unwrap();
+        assert_ne!(tables(&conn), before);
+        assert!(!Early::of(&conn).unwrap().any());
+    }
 
     #[test]
     fn migrates_an_empty_database_to_the_latest_version() {

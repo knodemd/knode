@@ -1,7 +1,7 @@
 //! [`Space`]: an open `.knode` package.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -644,7 +644,7 @@ impl Space {
     /// A `[[link]]` with this title points at the first one.
     pub fn find_by_title(&self, title: &str) -> Result<Vec<NodeSummary>> {
         self.query_summaries(
-            "WHERE n.title_key = ?1 ORDER BY n.seq",
+            &format!("WHERE n.title_key = ?1 ORDER BY {OLDEST}"),
             [knode_md::title_key(title)],
         )
     }
@@ -1197,11 +1197,15 @@ pub(crate) fn set_tags(tx: &Transaction<'_>, id: &NodeId, tags: &[String]) -> Re
     Ok(())
 }
 
+/// The order of the nodes `n` from the oldest, which is the one a name that several have means. In
+/// a synced space it goes by when they were created, which every device agrees on.
+const OLDEST: &str = "CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
+                      THEN n.created_at ELSE n.seq END, n.id";
+
 /// The node a `[[link]]` target names: a node id, or else the node with that title. When several
 /// nodes have it, a `project` goes before the rest: a project's name is what people and agents
 /// mean by it. Among those left, the one whose `markdown.path` is nearest to that of `from`, the
-/// linking node, as Obsidian resolves notes of the same name; else the oldest. In a synced space
-/// the oldest goes by when it was created, which every device agrees on.
+/// linking node, as Obsidian resolves notes of the same name; else the oldest.
 pub(crate) fn resolve(
     tx: &Connection,
     from: Option<&NodeId>,
@@ -1219,13 +1223,11 @@ pub(crate) fn resolve(
             return Ok(found);
         }
     }
-    let mut stmt = tx.prepare_cached(
+    let mut stmt = tx.prepare_cached(&format!(
         "SELECT n.id, p.value, n.kind = ?3 FROM nodes n
          LEFT JOIN properties p ON p.node_id = n.id AND p.key = ?2
-         WHERE n.title_key = ?1
-         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
-                  THEN n.created_at ELSE n.seq END, n.id",
-    )?;
+         WHERE n.title_key = ?1 ORDER BY {OLDEST}"
+    ))?;
     let candidates = stmt
         .query_map(
             params![
@@ -1339,12 +1341,10 @@ pub(crate) fn resolve_path(
     } else {
         "%".to_owned()
     };
-    let mut stmt = tx.prepare_cached(
+    let mut stmt = tx.prepare_cached(&format!(
         "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
-         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\'
-         ORDER BY CASE WHEN EXISTS (SELECT 1 FROM sync_state WHERE key = 'device')
-                  THEN n.created_at ELSE n.seq END, n.id",
-    )?;
+         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
+    ))?;
     let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like])?;
     let mut candidates = Vec::new();
     while let Some(row) = rows.next()? {
@@ -1603,6 +1603,55 @@ fn resolve_again_near(
     };
     for source in sources {
         refresh_body_links(tx, &NodeId::parse(&source)?, prov, now)?;
+    }
+    Ok(())
+}
+
+/// Reads again the links that could mean several nodes, once which of them is the oldest is decided
+/// another way (see [`OLDEST`]): the links to a node that shares its title, or the end of its path.
+pub(crate) fn resolve_shared_names_again(tx: &Transaction<'_>) -> Result<()> {
+    let mut shared: BTreeSet<String> = {
+        let mut stmt = tx.prepare(
+            "SELECT id FROM nodes WHERE title_key IN
+                 (SELECT title_key FROM nodes GROUP BY title_key HAVING count(*) > 1)",
+        )?;
+        let rows = stmt.query_map([], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    // A link by path has a folder at least, so it only means several when they share that too.
+    let mut ends: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    {
+        let mut stmt = tx.prepare("SELECT node_id, value FROM properties WHERE key = ?1")?;
+        let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+        while let Some(row) = rows.next()? {
+            let key = path_key(&row.get::<_, String>(1)?);
+            let end = match key.rmatch_indices('/').nth(1) {
+                Some((at, _)) => key[at + 1..].to_owned(),
+                None => key,
+            };
+            ends.entry(end).or_default().push(row.get(0)?);
+        }
+    }
+    shared.extend(ends.into_values().filter(|ids| ids.len() > 1).flatten());
+
+    let mut sources = BTreeSet::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT s.id, s.updated_by, s.updated_at FROM links l
+             JOIN nodes s ON s.id = l.source_id WHERE l.target_id = ?1 AND l.kind = ?2",
+        )?;
+        for id in &shared {
+            let rows = stmt.query_map(params![id, link_kinds::MENTIONS], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+            for row in rows {
+                let source: (String, i64, i64) = row?;
+                sources.insert(source);
+            }
+        }
+    }
+    for (source, prov, at) in sources {
+        refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
     }
     Ok(())
 }

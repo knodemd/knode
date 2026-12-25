@@ -290,6 +290,8 @@ impl Space {
         }
         store::set(&tx, keys::DEVICE, Some(device))?;
         store::set(&tx, keys::FOUNDER, founder.then_some("1"))?;
+        // Another device reads the links by this rule from the start.
+        crate::space::resolve_shared_names_again(&tx)?;
         tx.execute_batch(include_str!("../sql/sync-triggers.sql"))?;
         tx.execute_batch(
             "INSERT INTO sync_base (entity, id) VALUES ('space', '');
@@ -381,6 +383,7 @@ impl Space {
                                                        UNION SELECT device FROM sync_members
                                                        UNION SELECT device FROM sync_left);",
         )?;
+        crate::space::resolve_shared_names_again(&tx)?;
         tx.commit()?;
         Ok(())
     }
