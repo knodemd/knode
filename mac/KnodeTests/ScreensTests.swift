@@ -74,7 +74,7 @@ struct ScreensTests {
         let sources: SourcesModel
         let index: SearchIndexModel
         let service: ServiceMonitor
-        let recordings = RecordingsProcessor(store: RoutingSpaceStore(), transcriber: DeviceTranscriber(), summarizer: FoundationModelsSummarizer(), spaceURLs: { [] })
+        let recordings = RecordingsProcessor(store: RoutingSpaceStore(), transcriber: DeviceTranscriber(models: { nil }), summarizer: FoundationModelsSummarizer(), spaceURLs: { [] })
         let speech: SpeechModelStore
         let photos = PhotosProcessor(store: RoutingSpaceStore(), reader: FakePhotoReader(), spaceURLs: { [] })
         let recording: RecordingController
@@ -89,7 +89,7 @@ struct ScreensTests {
             index = SearchIndexModel(service: ServiceSearchIndex(socketURL: home.socketURL), settings: MemoryKnodeSettings())
             service = ServiceMonitor(socketURL: home.socketURL, launchAgentURL: folder.appending(path: "agent.plist"),
                                      command: { KnodeCommand(executable: URL(filePath: "/usr/bin/false")) })
-            speech = SpeechModelStore(home: home)
+            speech = SpeechModelStore(folder: home.speechModels)
             recording = RecordingController(recorder: FakeRecorder(), sink: StoreRecordingSink(store: RoutingSpaceStore()), processor: recordings,
                                             consent: MemoryRecordingConsentStore(hasAcknowledged: false), unsaved: UnsavedRecordingStore(home: home))
             media = MediaImporter(store: RoutingSpaceStore()) { _, _ in }

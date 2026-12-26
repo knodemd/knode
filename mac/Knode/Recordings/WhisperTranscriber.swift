@@ -1,14 +1,23 @@
 import AVFoundation
 import Foundation
+import Speakers
 import Synchronization
 import whisper
 
-/// Transcription with whisper.cpp and a model on this Mac, for the languages Apple's speech
-/// recognition does not know.
-struct WhisperTranscriber: TrackTranscriber {
+/// Transcription with Whisper and models on this device. It finds the moments when someone talks,
+/// hears which language it is, writes each moment on its own, leaves out what the microphone heard of
+/// the speakers, and tells the voices apart.
+struct WhisperTranscriber: Transcriber {
     let engine: WhisperEngine
+    /// The folder with the models that tell voices apart, or `nil` to keep one name for each track.
+    var voices: URL?
+    /// Names and jargon to listen for.
     var words: [String] = []
+    /// The languages the person speaks, for a recording that does not say its own.
+    var preferredLanguages: [String] = Locale.preferredLanguages
     var scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Decoding", directoryHint: .isDirectory)
+    /// Where the words written so far are kept, to go on after an interruption.
+    var drafts: URL = .cachesDirectory.appending(path: "Knode Transcripts", directoryHint: .isDirectory)
 
     /// Whether the model knows a language. Whisper goes by language alone, without regions.
     static func knows(_ locale: Locale) -> Bool { code(of: locale) != nil }
@@ -27,36 +36,53 @@ struct WhisperTranscriber: TrackTranscriber {
         return whisper_lang_id(code) >= 0 ? code : nil
     }
 
-    func resolveLocale(_ preferred: Locale?) async throws -> Locale {
-        guard let preferred else { return Locale(identifier: "en") }
-        guard Self.knows(preferred) else { throw TranscriptionError.unsupportedLocale(preferred.identifier(.bcp47)) }
-        return preferred
-    }
-
-    /// The language spoken in the middle of the file.
-    func language(of url: URL) async throws -> Locale? {
-        let opened = try await AudioReading.open(url, scratch: scratch)
-        defer { opened.removeTemporary() }
-        let reader = try SampleReader(opened.file)
-        reader.skip(to: max(0, reader.duration / 2 - 15))
-        let samples = try reader.read(seconds: 30)
-        guard !SampleReader.isSilent(samples) else { return nil }
-        return try await engine.language(of: samples).map { Locale(identifier: $0) }
-    }
-
-    func segments(of url: URL, locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws -> [TranscriptSegment] {
+    func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
+        let locale = if let locale { locale } else { try await language(of: tracks) }
         guard let code = Self.code(of: locale) else { throw TranscriptionError.unsupportedLocale(locale.identifier(.bcp47)) }
-        let opened = try await AudioReading.open(url, scratch: scratch)
-        defer { opened.removeTemporary() }
-        let reader = try SampleReader(opened.file)
+        SpeechDraft.clean(drafts)
+        var written: [SpeechDraft] = []
+        var own: [TranscriptSegment] = [], others: [TranscriptSegment] = []
+        for (index, track) in tracks.enumerated() {
+            let share = 1 / Double(tracks.count), from = Double(index) * share
+            let opened = try await AudioReading.open(track.url, scratch: scratch)
+            defer { opened.removeTemporary() }
+            var draft = SpeechDraft(of: track.url, recipe: [code] + words, in: drafts)
+            let sentences = HeardWord.grouped(try await words(of: opened.file, language: code, draft: &draft) { progress(from + share * 0.9 * $0) })
+            written.append(draft)
+            if track.role == .microphone {
+                own += Voices.named(sentences, turns: [], as: track.speaker)
+            } else {
+                others += Voices.named(sentences, turns: sentences.isEmpty ? [] : try await turns(of: opened.file.url), as: track.speaker)
+            }
+        }
+        progress(1)
+        written.forEach { $0.remove() }
+        let segments = (Echo.removed(from: own, heardIn: others).map { ($0, 0) } + others.map { ($0, 1) })
+            .sorted { ($0.0.startMs, $0.1) < ($1.0.startMs, $1.1) }.map(\.0)
+        return Transcript(locale: locale.identifier(.bcp47), segments: segments, engine: .whisper)
+    }
+
+    /// Who talks when. A transcript without names is better than none, so a failure here is no failure.
+    private func turns(of url: URL) async throws -> [VoiceTurn] {
+        guard let voices else { return [] }
+        do {
+            return try await VoiceSeparation.turns(of: url, models: voices)
+        } catch {
+            try Task.checkCancellation()
+            return []
+        }
+    }
+
+    /// Every word of a file with its time. Ten minutes at a time, so that a long recording does not
+    /// fill the memory; each part ends at a quiet moment, and what is after it goes with the next.
+    private func words(of file: AVAudioFile, language: String, draft: inout SpeechDraft, progress: @escaping @Sendable (Double) -> Void) async throws -> [HeardWord] {
+        let reader = try SampleReader(file)
         let duration = reader.duration
         guard duration > 0 else { return [] }
         let prompt = words.isEmpty ? nil : words.prefix(Vocabulary.limit).joined(separator: ", ") + "."
-        var segments: [TranscriptSegment] = []
+        var heard: [HeardWord] = []
         var carried: [Float] = []
         var offset = 0.0
-        // Ten minutes at a time, so a long recording does not fill the memory; each piece ends at a
-        // quiet moment, and what is after it goes with the next.
         while true {
             try Task.checkCancellation()
             var samples = carried
@@ -67,103 +93,191 @@ struct WhisperTranscriber: TrackTranscriber {
             carried = Array(samples[cut...])
             samples.removeSubrange(cut...)
             let length = Double(samples.count) / SampleReader.rate
-            if !SampleReader.isSilent(samples) {
-                let from = offset
-                let heard = try await engine.transcribe(samples, language: code, prompt: prompt) { value in
-                    progress(min((from + length * value) / duration, 0.99))
+            for piece in SpeechPieces.make(try await engine.speech(in: samples), duration: length) {
+                try Task.checkCancellation()
+                let start = Int((offset + piece.start) * 1000)
+                if let before = draft[start] {
+                    heard += before
+                } else {
+                    let new = try await engine.words(in: SampleReader.cut(samples, piece), language: language, prompt: prompt).map {
+                        HeardWord(text: $0.text, startMs: $0.startMs + start, endMs: $0.endMs + start)
+                    }
+                    draft.keep(new, at: start)
+                    heard += new
                 }
-                for segment in heard where !SampleReader.isSilent(samples, from: segment.startMs, to: segment.endMs) {
-                    var segment = segment
-                    segment.startMs += Int(offset * 1000)
-                    segment.endMs += Int(offset * 1000)
-                    segments.append(segment)
-                }
+                progress(min((offset + piece.end) / duration, 1))
             }
             offset += length
-            progress(min(offset / duration, 0.99))
             if isLast { break }
         }
         progress(1)
-        return segments
+        return heard
+    }
+
+    /// The language spoken: heard in the longest moments of speech of several parts of every track,
+    /// so neither a silent microphone nor a greeting in another language decides it.
+    func language(of tracks: [RecordedTrack]) async throws -> Locale {
+        var heard: [String: Double] = [:]
+        for track in tracks {
+            let opened = try await AudioReading.open(track.url, scratch: scratch)
+            defer { opened.removeTemporary() }
+            for part in [0.15, 0.4, 0.65, 0.9] {
+                let reader = try SampleReader(opened.file)
+                let window = 60.0
+                if reader.duration <= window, part > 0.15 { break }
+                reader.skip(to: max(0, min(reader.duration * part, reader.duration - window)))
+                let samples = try reader.read(seconds: window)
+                let pieces = SpeechPieces.make(try await engine.speech(in: samples), duration: Double(samples.count) / SampleReader.rate)
+                guard let longest = pieces.max(by: { $0.length < $1.length }), longest.length >= 1 else { continue }
+                for (language, likely) in try await engine.languages(of: SampleReader.cut(samples, longest)) {
+                    heard[language, default: 0] += Double(likely) * longest.length
+                }
+            }
+        }
+        return Self.language(heard, preferred: preferredLanguages)
+    }
+
+    /// The language with the most votes, in the person's own form (`es-ES`). One of theirs wins over a
+    /// close one that is not, such as Spanish over Galician.
+    static func language(_ votes: [String: Double], preferred: [String]) -> Locale {
+        let own = preferred.map(Locale.init(identifier:))
+        func form(_ code: String) -> Locale? { own.first { Self.code(of: $0) == code } }
+        guard let best = votes.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), best.value > 0 else {
+            return own.first(where: knows) ?? Locale(identifier: "en")
+        }
+        let mine = votes.filter { form($0.key) != nil }.max { ($0.value, $1.key) < ($1.value, $0.key) }
+        if let mine, mine.value * 2 >= best.value, let locale = form(mine.key) { return locale }
+        return Locale(identifier: best.key)
     }
 }
 
-/// A loaded Whisper model. It runs one piece of audio at a time, off the main thread.
+/// The loaded models. They take one piece of audio at a time, off the main thread.
 final class WhisperEngine: @unchecked Sendable {
     private let queue = DispatchQueue(label: "md.knode.whisper", qos: .utility)
     private let model: URL
+    private let detector: URL
+    private let useGPU: Bool
     private var context: OpaquePointer?
+    private var listening: OpaquePointer?
 
-    init(model: URL) { self.model = model }
+    /// `model` writes what is said; `detector` finds when someone talks.
+    init(model: URL, detector: URL, useGPU: Bool = true) {
+        self.useGPU = useGPU
+        self.model = model
+        self.detector = detector
+    }
 
-    deinit { if let context { whisper_free(context) } }
+    deinit {
+        if let context { whisper_free(context) }
+        if let listening { whisper_vad_free(listening) }
+    }
 
-    /// What the callbacks of a run need: whether to stop, and where to say how far it is.
-    private final class Run: Sendable {
-        let stopped = Atomic(false)
-        let progress: @Sendable (Double) -> Void
-        init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+    private static var broken: TranscriptionError {
+        .assetsUnavailable(String(localized: "it could not be opened. Remove it in Settings > Recordings and download it again"))
     }
 
     private func loaded() throws -> OpaquePointer {
         if let context { return context }
         whisper_log_set({ _, _, _ in }, nil)
-        guard let made = whisper_init_from_file_with_params(model.path(percentEncoded: false), whisper_context_default_params()) else {
-            throw TranscriptionError.assetsUnavailable(String(localized: "the Whisper model could not be opened. Remove it in Settings > Recordings and download it again"))
-        }
+        var params = whisper_context_default_params()
+        params.use_gpu = useGPU
+        guard let made = whisper_init_from_file_with_params(model.path(percentEncoded: false), params) else { throw Self.broken }
         context = made
         return made
     }
 
     private static var threads: Int32 { Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2))) }
 
-    func language(of samples: [Float]) async throws -> String? {
+    private func run<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
-            queue.async {
-                continuation.resume(with: Result {
-                    let context = try self.loaded()
-                    guard whisper_pcm_to_mel(context, samples, Int32(samples.count), Self.threads) == 0 else { return nil }
-                    let id = whisper_lang_auto_detect(context, 0, Self.threads, nil)
-                    return id >= 0 ? whisper_lang_str(id).map { String(cString: $0) } : nil
-                })
+            queue.async { continuation.resume(with: Result(catching: work)) }
+        }
+    }
+
+    /// When someone talks.
+    func speech(in samples: [Float]) async throws -> [SpeechSpan] {
+        guard samples.count >= 1600 else { return [] }
+        return try await run { [self] in
+            if listening == nil {
+                whisper_log_set({ _, _, _ in }, nil)
+                var params = whisper_vad_default_context_params()
+                params.n_threads = 4
+                params.use_gpu = false
+                listening = whisper_vad_init_from_file_with_params(detector.path(percentEncoded: false), params)
+            }
+            guard let listening else { throw Self.broken }
+            var params = whisper_vad_default_params()
+            params.min_speech_duration_ms = 150
+            params.min_silence_duration_ms = 200
+            params.max_speech_duration_s = Float(SpeechPieces.longest - 2)
+            params.speech_pad_ms = 60
+            guard let found = whisper_vad_segments_from_samples(listening, params, samples, Int32(samples.count)) else { return [] }
+            defer { whisper_vad_free_segments(found) }
+            let end = Double(samples.count) / SampleReader.rate
+            // Its times are hundredths of a second.
+            return (0..<whisper_vad_segments_n_segments(found)).map { index in
+                SpeechSpan(
+                    start: min(max(Double(whisper_vad_segments_get_segment_t0(found, index)) / 100, 0), end),
+                    end: min(Double(whisper_vad_segments_get_segment_t1(found, index)) / 100, end)
+                )
             }
         }
     }
 
-    func transcribe(_ samples: [Float], language: String, prompt: String?, progress: @escaping @Sendable (Double) -> Void) async throws -> [TranscriptSegment] {
-        let run = Run(progress: progress)
+    /// How likely each language is, by its code.
+    func languages(of samples: [Float]) async throws -> [String: Float] {
+        try await run { [self] in
+            let context = try loaded()
+            guard whisper_pcm_to_mel(context, samples, Int32(samples.count), Self.threads) == 0 else { return [:] }
+            var likely = [Float](repeating: 0, count: Int(whisper_lang_max_id()) + 1)
+            guard whisper_lang_auto_detect(context, 0, Self.threads, &likely) >= 0 else { return [:] }
+            var found: [String: Float] = [:]
+            for (id, value) in likely.enumerated() where value > 0.01 {
+                if let name = whisper_lang_str(Int32(id)) { found[String(cString: name)] = value }
+            }
+            return found
+        }
+    }
+
+    /// What a run is told while it goes on.
+    private final class Stop: Sendable {
+        let now = Atomic(false)
+    }
+
+    /// The words of one piece, in milliseconds from its start.
+    func words(in samples: [Float], language: String, prompt: String?) async throws -> [HeardWord] {
+        let stop = Stop()
         return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                queue.async {
-                    continuation.resume(with: Result { try self.run(run, samples, language: language, prompt: prompt) })
-                }
-            }
+            try await run { [self] in try words(in: samples, language: language, prompt: prompt, stop: stop) }
         } onCancel: {
-            run.stopped.store(true, ordering: .relaxed)
+            stop.now.store(true, ordering: .relaxed)
         }
     }
 
-    private func run(_ run: Run, _ samples: [Float], language: String, prompt: String?) throws -> [TranscriptSegment] {
+    private func words(in samples: [Float], language: String, prompt: String?, stop: Stop) throws -> [HeardWord] {
         let context = try loaded()
-        var params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
+        // Less than a second makes it guess.
+        var samples = samples
+        let least = Int(SampleReader.rate * 1.2)
+        if samples.count < least { samples += Array(repeating: 0, count: least - samples.count) }
+
+        var params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH)
+        params.beam_search.beam_size = 5
         params.n_threads = Self.threads
         params.print_progress = false
         params.print_realtime = false
         params.print_timestamps = false
         params.print_special = false
         params.suppress_nst = true
+        params.token_timestamps = true
+        // Each piece on its own: what was written for the last one never leads this one astray.
+        params.no_context = true
         params.carry_initial_prompt = prompt != nil
-        let pointer = Unmanaged.passUnretained(run).toOpaque()
         params.abort_callback = { data in
-            data.map { Unmanaged<Run>.fromOpaque($0).takeUnretainedValue().stopped.load(ordering: .relaxed) } ?? false
+            data.map { Unmanaged<Stop>.fromOpaque($0).takeUnretainedValue().now.load(ordering: .relaxed) } ?? false
         }
-        params.abort_callback_user_data = pointer
-        params.progress_callback = { _, _, percent, data in
-            data.map { Unmanaged<Run>.fromOpaque($0).takeUnretainedValue().progress(Double(percent) / 100) }
-        }
-        params.progress_callback_user_data = pointer
-
-        let status = withExtendedLifetime(run) {
+        params.abort_callback_user_data = Unmanaged.passUnretained(stop).toOpaque()
+        let status = withExtendedLifetime(stop) {
             language.withCString { language in
                 params.language = language
                 guard let prompt else { return whisper_full(context, params, samples, Int32(samples.count)) }
@@ -173,25 +287,48 @@ final class WhisperEngine: @unchecked Sendable {
                 }
             }
         }
-        if run.stopped.load(ordering: .relaxed) { throw CancellationError() }
+        if stop.now.load(ordering: .relaxed) { throw CancellationError() }
         guard status == 0 else { throw TranscriptionError.unreadableAudio(String(localized: "Whisper error \(String(status))")) }
-        return (0..<whisper_full_n_segments(context)).compactMap { index in
-            guard let text = whisper_full_get_segment_text(context, index) else { return nil }
-            let said = String(cString: text).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !said.isEmpty else { return nil }
-            let start = Int(whisper_full_get_segment_t0(context, index)) * 10
-            return TranscriptSegment(startMs: start, endMs: max(Int(whisper_full_get_segment_t1(context, index)) * 10, start), speaker: nil, text: said)
+
+        let end = whisper_token_eot(context)
+        let spaced = !["zh", "ja", "th", "lo", "my", "km", "yue"].contains(language)
+        var words: [HeardWord] = []
+        for segment in 0..<whisper_full_n_segments(context) {
+            // A letter may come in several tokens, and a word too.
+            var bytes: [UInt8] = [], start = 0, last = 0, sure: Float = 0, count: Float = 0
+            var written: [HeardWord] = []
+            func flush() {
+                guard !bytes.isEmpty else { return }
+                written.append(HeardWord(text: String(decoding: bytes, as: UTF8.self), startMs: start, endMs: max(last, start)))
+                bytes = []
+            }
+            for index in 0..<whisper_full_n_tokens(context, segment) {
+                let token = whisper_full_get_token_data(context, segment, index)
+                guard token.id < end, let text = whisper_full_get_token_text(context, segment, index) else { continue }
+                let piece = Array(UnsafeBufferPointer(start: text, count: strlen(text))).map(UInt8.init(bitPattern:))
+                if piece.first == 32 || (!spaced && String(validating: bytes, as: UTF8.self) != nil) { flush() }
+                if bytes.isEmpty { start = Int(token.t0) * 10 }
+                last = Int(token.t1) * 10
+                bytes += piece
+                sure += token.p
+                count += 1
+            }
+            flush()
+            guard count > 0, !Self.isInvented(sure: sure / count, silence: whisper_full_get_segment_no_speech_prob(context, segment)) else { continue }
+            words += written
         }
+        return words
+    }
+
+    /// Whether nobody said it: the model doubts its own words, or takes the sound for silence.
+    static func isInvented(sure: Float, silence: Float) -> Bool {
+        sure < 0.3 || (silence > 0.6 && sure < 0.6)
     }
 }
 
 /// Reads an audio file as the 16 kHz mono samples Whisper takes, a piece at a time.
 final class SampleReader {
     static let rate = 16_000.0
-    /// Quieter than about -56 dB: nobody is talking. Whisper writes words that nobody said over
-    /// silence, such as the other side's track of a call where only one person talks.
-    private static let silence: Float = 0.0016
-
     private let file: AVAudioFile
     private let converter: AVAudioConverter
     private let output: AVAudioFormat
@@ -234,17 +371,10 @@ final class SampleReader {
         return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
     }
 
-    /// Whether nobody talks between two moments: its loudest tenth of a second is silence.
-    static func isSilent(_ samples: [Float], from startMs: Int = 0, to endMs: Int = .max) -> Bool {
-        let start = min(max(0, startMs * 16), samples.count)
-        let end = endMs == .max ? samples.count : min(max(endMs * 16, start), samples.count)
-        var index = start
-        while index < end {
-            let next = min(index + 1600, end)
-            if loudness(samples[index..<next]) > silence { return false }
-            index = next
-        }
-        return true
+    /// The samples of a moment.
+    static func cut(_ samples: [Float], _ span: SpeechSpan) -> [Float] {
+        let start = min(max(Int(span.start * rate), 0), samples.count)
+        return Array(samples[start..<min(max(Int(span.end * rate), start), samples.count)])
     }
 
     /// The quietest moment of the last thirty seconds, to cut a long recording between words.

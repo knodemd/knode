@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import SwiftUI
+import Speakers
 import Testing
 @testable import Knode
 
@@ -118,35 +119,35 @@ struct TranscriptionTests {
 
     // MARK: The optional model
 
-    private func model(_ data: Data, at url: URL, sha256: String? = nil) async throws -> SpeechModelFile {
+    private func model(_ data: Data, at url: URL, sha256: String? = nil) async throws -> SpeechModel {
         try data.write(to: url)
         let sum = try await SpeechModelStore.sha256(of: url)
-        return SpeechModelFile(name: "Test", file: "test.bin", url: url, size: Int64(data.count), sha256: sha256 ?? sum)
+        return SpeechModel(files: [SpeechModelFile(path: "one/test.bin", url: url, size: Int64(data.count), sha256: sha256 ?? sum)])
     }
 
     @Test func theModelIsUsedOnlyOnceItsChecksumIsRight() async throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        let home = KnodeHome(url: folder.appending(path: "home", directoryHint: .isDirectory))
+        let home = folder.appending(path: "home", directoryHint: .isDirectory)
         let file = try await model(Data(repeating: 7, count: 100_000), at: folder.appending(path: "source"))
 
-        let store = SpeechModelStore(model: file, home: home)
+        let store = SpeechModelStore(model: file, folder: home)
         #expect(store.state == .missing, "Nothing is downloaded until the person asks.")
         store.download()
         #expect(store.isBusy)
         await store.wait()
         #expect(store.state == .ready)
-        #expect(SpeechModelStore(model: file, home: home).state == .ready, "It is found again.")
+        #expect(SpeechModelStore(model: file, folder: home).state == .ready, "It is found again.")
         try store.remove()
-        #expect(store.state == .missing && !FileManager.default.fileExists(atPath: store.location.path))
+        #expect(store.state == .missing && !FileManager.default.fileExists(atPath: home.appending(path: "one/test.bin").path))
 
         var wrong = file
-        wrong.sha256 = String(repeating: "0", count: 64)
-        let refused = SpeechModelStore(model: wrong, home: home)
+        wrong.files[0].sha256 = String(repeating: "0", count: 64)
+        let refused = SpeechModelStore(model: wrong, folder: home)
         refused.download()
         await refused.wait()
         #expect(refused.state == .failed(SpeechModelError.wrongFile.localizedDescription))
-        let left = try FileManager.default.contentsOfDirectory(atPath: refused.location.deletingLastPathComponent().path)
+        let left = try FileManager.default.contentsOfDirectory(atPath: home.appending(path: "one").path)
         #expect(left.isEmpty, "Neither the model nor the partial download is kept.")
     }
 
@@ -165,24 +166,128 @@ struct TranscriptionTests {
         #expect(abs(first.count + rest.count - 48_000) < 200)
         #expect(reader.isAtEnd)
         let samples = first + rest
-        #expect(!SampleReader.isSilent(samples))
-        #expect(SampleReader.isSilent(samples, from: 1100, to: 1900))
+        #expect(SampleReader.cut(samples, SpeechSpan(start: 0.5, end: 1.5)).count == 16_000)
+        #expect(SampleReader.cut(samples, SpeechSpan(start: 2.9, end: 9)).count == samples.count - 46_400)
         #expect((16_000...32_000).contains(SampleReader.quietMoment(in: samples)))
+    }
+
+    // MARK: Pieces, echo and voices
+
+    @Test func aRecordingIsCutWhereNobodyTalks() {
+        let speech = [(0.5, 9.0), (9.4, 18.0), (18.2, 29.0), (31.0, 32.0), (90.0, 91.0)].map { SpeechSpan(start: $0.0, end: $0.1) }
+        let pieces = SpeechPieces.make(speech, duration: 91.05)
+        #expect(pieces.count == 4, "Two that fit together, one too long to join, and two after a pause.")
+        #expect(pieces.allSatisfy { $0.length <= SpeechPieces.longest + 2 * SpeechPieces.margin })
+        #expect(abs(pieces[0].start - 0.3) < 0.001 && abs(pieces[0].end - 18.1) < 0.001, "The margin stops halfway to the next piece.")
+        #expect(pieces.last?.end == 91.05)
+        #expect(SpeechPieces.make([], duration: 10).isEmpty)
+    }
+
+    @Test func aTranscriptCutShortGoesOnWhereItWas() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let audio = folder.appending(path: "meeting.m4a"), drafts = folder.appending(path: "drafts")
+        try Data(repeating: 7, count: 5000).write(to: audio)
+        var draft = SpeechDraft(of: audio, recipe: ["es"], in: drafts)
+        #expect(draft[1200] == nil)
+        draft.keep(words("Hola a todos", from: 1200), at: 1200)
+        draft.keep([], at: 9000)
+
+        let again = SpeechDraft(of: audio, recipe: ["es"], in: drafts)
+        #expect(again[1200]?.map(\.text) == [" Hola", " a", " todos"])
+        #expect(again[9000]?.isEmpty == true, "Nothing was said there, which is known too.")
+        #expect(SpeechDraft(of: audio, recipe: ["en"], in: drafts)[1200] == nil, "Another language is another transcript.")
+
+        SpeechDraft.clean(drafts)
+        #expect(SpeechDraft(of: audio, recipe: ["es"], in: drafts)[1200] != nil)
+        SpeechDraft.clean(drafts, now: .now + SpeechDraft.kept + 60)
+        #expect(SpeechDraft(of: audio, recipe: ["es"], in: drafts)[1200] == nil, "Nobody came back to it.")
+        draft.keep([], at: 9000)
+        draft.remove()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: drafts.path).isEmpty)
+    }
+
+    private func said(_ text: String, _ start: Int, _ speaker: String) -> TranscriptSegment {
+        TranscriptSegment(startMs: start, endMs: start + 3000, speaker: speaker, text: text)
+    }
+
+    @Test func whatTheMicrophoneHeardOfTheSpeakersIsLeftOut() {
+        let others = [said("Entonces, ¿cuándo llegan las sillas del jardín?", 9000, "Others"), said("Sí, claro.", 14_000, "Others")]
+        let own = [
+            said("cuándo llegan las sillas del jardí", 9800, "Me"),
+            said("Sí, claro.", 14_500, "Me"),
+            said("Las mesas ya están pintadas de verde.", 13_000, "Me"),
+            said("Entonces, ¿cuándo llegan las sillas del jardín?", 60_000, "Me"),
+        ]
+        #expect(Echo.removed(from: own, heardIn: others) == Array(own[1...]), "Said again a minute later, it is the person.")
+        #expect(Echo.removed(from: own, heardIn: []) == own)
+    }
+
+    private func words(_ text: String, from start: Int, each: Int = 300) -> [HeardWord] {
+        text.split(separator: " ").enumerated().map { HeardWord(text: " \($1)", startMs: start + $0 * each, endMs: start + ($0 + 1) * each) }
+    }
+
+    @Test func eachVoiceGetsItsWords() {
+        let turns = [VoiceTurn(voice: "b", startMs: 0, endMs: 6000), VoiceTurn(voice: "a", startMs: 6000, endMs: 12_000), VoiceTurn(voice: "cough", startMs: 3000, endMs: 3200)]
+        let sentences = [
+            words("One two three four five", from: 0),
+            // Changes halfway, and one word a little late.
+            words("six seven eight nine ten eleven twelve thirteen", from: 4900),
+        ]
+        let named = Voices.named(sentences, turns: turns, as: "Others")
+        #expect(named.map(\.speaker) == ["Speaker 1", "Speaker 1", "Speaker 2"], "In the order they talk, without the cough.")
+        #expect(named.map(\.text) == ["One two three four five", "six seven eight nine", "ten eleven twelve thirteen"])
+        #expect(Voices.named(sentences, turns: [turns[0]], as: "Others").allSatisfy { $0.speaker == "Others" }, "One voice needs no number.")
+        #expect(Voices.named(sentences, turns: [], as: nil).map(\.speaker) == [nil, nil])
+    }
+
+    @Test func theTracksStayInStepWhenOneLosesSound() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "microphone.m4a")
+        let writer = try TrackWriter(role: .microphone, url: url)
+        let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1)!
+        let second = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 16_000)!
+        second.frameLength = 16_000
+        writer.append(second, at: 0.44)
+        writer.append(second, at: 1.46)
+        // Five seconds without a microphone, while the headphones connect.
+        writer.append(second, at: 7.44)
+        try writer.finish()
+        let file = try AVAudioFile(forReading: url)
+        #expect(abs(Double(file.length) / file.processingFormat.sampleRate - 8.44) < 0.1)
+    }
+
+    @Test func aPauseTakesNoTime() {
+        let timeline = RecordingTimeline()
+        func host(_ seconds: Double) -> UInt64 { AVAudioTime.hostTime(forSeconds: seconds) }
+        #expect(timeline.position(host(100)) == 0)
+        #expect(abs(timeline.position(host(103)) - 3) < 0.001)
+        timeline.pause(at: host(105))
+        timeline.pause(at: host(110))
+        timeline.resume(at: host(125))
+        #expect(abs(timeline.position(host(126)) - 6) < 0.001)
     }
 
     // MARK: Languages
 
     @Test func aLanguageNobodyKnowsHereAsksForTheModel() async throws {
-        let transcriber = DeviceTranscriber(words: { [] }, preferredLanguages: { ["en-US"] }, whisperModel: { nil })
+        let transcriber = DeviceTranscriber(words: { [] }, preferredLanguages: { ["en-US"] }, models: { nil })
         await #expect(throws: TranscriptionError.needsModel("Basque")) {
             _ = try await transcriber.transcribe([], locale: Locale(identifier: "eu"), progress: { _ in })
         }
         await #expect(throws: TranscriptionError.unsupportedLocale("ie")) {
             _ = try await transcriber.transcribe([], locale: Locale(identifier: "ie"), progress: { _ in })
         }
-        #expect(DeviceTranscriber.speaksUnknownLanguage(["en-US", "eu-ES"], known: [Locale(identifier: "en-US")]))
-        #expect(!DeviceTranscriber.speaksUnknownLanguage(["en-GB"], known: [Locale(identifier: "en-US")]))
-        #expect(DeviceTranscriber.locale(for: Locale(identifier: "es"), preferred: ["en-US", "es-MX"]).identifier(.bcp47) == "es-MX")
+    }
+
+    @Test func theLanguageIsTheOneHeardMostInThePersonsOwnForm() {
+        let own = ["en-GB", "es-ES"]
+        func language(_ votes: [String: Double]) -> String { WhisperTranscriber.language(votes, preferred: own).identifier(.bcp47) }
+        #expect(language(["es": 60, "en": 3]) == "es-ES")
+        #expect(language(["gl": 12, "es": 9]) == "es-ES", "A close language the person does not speak is most likely theirs.")
+        #expect(language(["ca": 40, "es": 4]) == "ca")
+        #expect(language([:]) == "en-GB")
     }
 
     @Test func theLanguagesToChooseStartWithThePersonsOwn() async {
@@ -198,8 +303,8 @@ struct TranscriptionTests {
     @Test func rendersTheScreens() throws {
         let defaults = try #require(UserDefaults(suiteName: "knode-transcription-\(UUID().uuidString)"))
         Vocabulary.store(["Ada Lovelace", "Knode", "Brightle"], in: defaults)
-        let processor = RecordingsProcessor(store: RoutingSpaceStore(), transcriber: DeviceTranscriber(), summarizer: FoundationModelsSummarizer(), spaceURLs: { [] })
-        let models = SpeechModelStore(home: KnodeHome(url: try folder()))
+        let processor = RecordingsProcessor(store: RoutingSpaceStore(), transcriber: DeviceTranscriber(models: { nil }), summarizer: FoundationModelsSummarizer(), spaceURLs: { [] })
+        let models = SpeechModelStore(folder: try folder())
         try Screens.render("transcription-settings", width: 640, height: 640) {
             TranscriptionSettingsView(processor: processor, models: models, defaults: defaults)
         }

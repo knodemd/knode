@@ -1,57 +1,35 @@
 import Foundation
 
-/// Speech recognition on this Mac: Apple's, and Whisper for a language Apple's does not know, when
-/// the person has downloaded its model.
+/// Speech recognition on this device: Whisper once its models are here, which reads meetings best, and
+/// Apple's until then.
 struct DeviceTranscriber: Transcriber {
     var apple = SpeechAnalyzerTranscriber()
     var words: @Sendable () -> [String] = { Vocabulary.stored() }
     var preferredLanguages: @Sendable () -> [String] = { Locale.preferredLanguages }
-    /// The Whisper model, or `nil` while it is not on this Mac.
-    var whisperModel: @Sendable () -> URL? = {
-        let model = SpeechModelFile.whisper
-        let location = model.location()
-        return SpeechModelStore.isInstalled(model, at: location) ? location : nil
-    }
+    /// The folder with the Whisper models, or `nil` while they are not on this device. It waits for a
+    /// download under way: a meeting is written once, and well.
+    var models: @Sendable () async -> URL?
+    /// Whether the graphics chip may be used now: iOS keeps it from an app that is not on screen.
+    var mayUseGPU: @Sendable () async -> Bool = { true }
 
     func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
-        let model = whisperModel()
-        let whisper = model.map { WhisperTranscriber(engine: WhisperEngine(model: $0), words: words()) }
+        let folder = await models()
+        try Task.checkCancellation()
+        if let folder, locale.map(WhisperTranscriber.knows) ?? true {
+            let engine = WhisperEngine(model: SpeechModel.writer(in: folder), detector: SpeechModel.detector(in: folder), useGPU: await mayUseGPU())
+            return try await WhisperTranscriber(engine: engine, voices: folder, words: words(), preferredLanguages: preferredLanguages())
+                .transcribe(tracks, locale: locale, progress: progress)
+        }
+        if let locale, folder == nil, WhisperTranscriber.knows(locale) {
+            let known = await SpeechAnalyzerTranscriber.supportedLocales()
+            guard TranscriptionLocale.bestMatch(preferred: [locale.identifier(.bcp47)], supported: known) != nil else {
+                throw TranscriptionError.needsModel(Self.name(of: locale))
+            }
+        }
         var apple = apple
         apple.words = words
         apple.preferredLanguages = preferredLanguages
-
-        let known = await SpeechAnalyzerTranscriber.supportedLocales()
-        var locale = locale
-        if locale == nil, let whisper, Self.speaksUnknownLanguage(preferredLanguages(), known: known) {
-            // One of the person's languages is one Apple's recognition does not know, so it would
-            // hear another in it: Whisper listens first to say which it is.
-            let track = tracks.first { $0.role == .microphone } ?? tracks.first
-            if let track, let heard = try await whisper.language(of: track.url) {
-                locale = Self.locale(for: heard, preferred: preferredLanguages())
-            }
-        }
-        guard let wanted = locale, TranscriptionLocale.bestMatch(preferred: [wanted.identifier(.bcp47)], supported: known) == nil else {
-            return try await apple.transcribe(tracks, locale: locale, progress: progress)
-        }
-        guard WhisperTranscriber.knows(wanted) else { throw TranscriptionError.unsupportedLocale(wanted.identifier(.bcp47)) }
-        guard let whisper else { throw TranscriptionError.needsModel(Self.name(of: wanted)) }
-        var transcript = try await whisper.transcribe(tracks, locale: wanted, progress: progress)
-        transcript.engine = .whisper
-        return transcript
-    }
-
-    static func speaksUnknownLanguage(_ preferred: [String], known: [Locale]) -> Bool {
-        preferred.contains { identifier in
-            TranscriptionLocale.bestMatch(preferred: [identifier], supported: known) == nil
-                && WhisperTranscriber.knows(Locale(identifier: identifier))
-        }
-    }
-
-    /// The person's own locale for a language, such as `es-ES` for Spanish, else the language.
-    static func locale(for language: Locale, preferred: [String]) -> Locale {
-        preferred.map(Locale.init(identifier:)).first {
-            $0.language.languageCode?.identifier == language.language.languageCode?.identifier
-        } ?? language
+        return try await apple.transcribe(tracks, locale: locale, progress: progress)
     }
 
     /// A language as the person calls it.
