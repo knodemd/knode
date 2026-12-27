@@ -809,41 +809,65 @@ pub fn project_destinations(spaces: &[SpaceFolders], folder: &Path) -> Vec<Mappe
 /// the project folder nearest to it, by the rule capture routes conversations with
 /// ([`project_destinations`]). When that folder is a project folder of several of `spaces`, the
 /// first of them in the order given wins, so callers put the default space first. `None` when no
-/// project folder of `spaces` holds `folder`, as given, with its links resolved, or, for a git
-/// worktree kept somewhere else, in the checkout it belongs to. Whether
+/// project folder of `spaces` holds `folder`, as given or with its links resolved. A git worktree
+/// counts as the checkout it belongs to ([`as_worked_in`]). Whether
 /// capture is on is not considered: it decides what is kept of conversations, not where an
 /// agent saves.
 pub fn working_space<'a>(spaces: &'a [SpaceFolders], folder: &Path) -> Option<&'a SpaceFolders> {
-    let found = as_worked_in(folder, |folder| {
+    let is_project = |folder: &Path| {
+        let recorded = record_path(folder);
+        project_folders(spaces).any(|f| f.path == recorded)
+    };
+    let found = as_worked_in(folder, is_project, |folder| {
         Some(project_destinations(spaces, folder)).filter(|found| !found.is_empty())
     })?;
     let first = found.first()?;
     spaces.iter().find(|space| space.space == first.space)
 }
 
-/// What `find` finds for the folder an agent works in: as given, else with its links resolved, else,
-/// inside a git worktree, for the same place in the checkout the worktree belongs to. Agents often
-/// work in worktrees outside the project folder, and what they save is about that project.
-fn as_worked_in<T>(folder: &Path, find: impl Fn(&Path) -> Option<T>) -> Option<T> {
-    if let Some(found) = find(folder) {
+/// What `find` finds for the folder an agent works in: as given, else with its links resolved.
+/// Inside a git worktree the same place in the checkout it belongs to goes first, since agents often
+/// work in worktrees kept next to other projects or outside them all, unless the worktree or a
+/// folder in it, down to this one, is a project folder itself (`is_project`).
+fn as_worked_in<T>(
+    folder: &Path,
+    is_project: impl Fn(&Path) -> bool,
+    find: impl Fn(&Path) -> Option<T>,
+) -> Option<T> {
+    let real = std::fs::canonicalize(folder).ok();
+    if let Some(real) = &real
+        && let Some((root, main)) = worktree(real)
+        && !real
+            .ancestors()
+            .take_while(|dir| dir.starts_with(&root))
+            .any(&is_project)
+        && let Some(found) = find(&main)
+    {
         return Some(found);
     }
-    let real = std::fs::canonicalize(folder).ok()?;
-    find(&real).or_else(|| find(&main_checkout(&real)?))
+    find(folder).or_else(|| find(&real?))
 }
 
-/// The folder in the main checkout that `folder`, in a linked git worktree, stands for. `None`
-/// outside a worktree, and for a submodule, which is a repository of its own. Reads two small files
-/// of git and runs nothing.
-fn main_checkout(folder: &Path) -> Option<PathBuf> {
+/// The root of the linked git worktree that holds `folder` (with its links resolved), and the
+/// folder in the main checkout that `folder` stands for. `None` outside a worktree, and for a
+/// submodule, which is a repository of its own. Reads a few small files of git and runs nothing.
+///
+/// A `.git` file can come in any downloaded folder and name any repository, so it is believed only
+/// when that repository names the worktree back, as git writes it.
+fn worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     let root = folder.ancestors().find(|dir| dir.join(".git").exists())?;
     // A worktree has a file where a checkout has a folder: `gitdir: <main>/.git/worktrees/<name>`.
     let link = std::fs::read_to_string(root.join(".git")).ok()?;
-    let git_dir = root.join(link.strip_prefix("gitdir:")?.trim());
-    let common = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
-    let common = std::fs::canonicalize(git_dir.join(common.trim())).ok()?;
-    let main = common.parent().filter(|_| common.ends_with(".git"))?;
-    Some(main.join(folder.strip_prefix(root).ok()?))
+    let git_dir = std::fs::canonicalize(root.join(link.strip_prefix("gitdir:")?.trim())).ok()?;
+    let common = git_dir.parent().filter(|p| p.ends_with(".git/worktrees"))?;
+    let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
+    let back = std::fs::canonicalize(git_dir.join(back.trim())).ok()?;
+    if back != std::fs::canonicalize(root.join(".git")).ok()? {
+        return None;
+    }
+    let main = common.parent()?.parent()?;
+    let inside = folder.strip_prefix(root).ok()?;
+    Some((root.to_path_buf(), main.join(inside)))
 }
 
 /// The project folder, of one space's `folders`, nearest to `folder` on this machine: the rule of [`working_space`], for what an agent saves there.
@@ -854,7 +878,13 @@ pub fn nearest_project_folder<'a>(folders: &'a [Folder], folder: &Path) -> Optio
             .into_iter()
             .next()
     };
-    as_worked_in(folder, find)
+    let is_project = |folder: &Path| {
+        let recorded = record_path(folder);
+        folders
+            .iter()
+            .any(|f| f.kind == folder_kinds::PROJECT && f.path == recorded)
+    };
+    as_worked_in(folder, is_project, find)
 }
 
 /// Links every conversation held in a project folder of the space `part-of` the project of the
@@ -1039,27 +1069,48 @@ mod tests {
         assert_eq!(working_in(&spaces, "/elsewhere"), None);
     }
 
+    /// Makes a worktree at `tree` of the checkout `main`, with the files git writes.
+    fn worktree_of(main: &Path, tree: &Path) -> PathBuf {
+        let git = main.join(".git/worktrees/fix");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        let back = tree.join(".git");
+        std::fs::write(&back, format!("gitdir: {}\n", git.display())).unwrap();
+        std::fs::write(git.join("gitdir"), format!("{}\n", back.display())).unwrap();
+        git
+    }
+
     #[test]
     fn a_git_worktree_belongs_to_the_project_of_its_checkout() {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let git = root.join("code/web/.git/worktrees/fix");
-        std::fs::create_dir_all(&git).unwrap();
-        std::fs::write(git.join("commondir"), "../..\n").unwrap();
-        let tree = root.join("trees/fix/src");
-        std::fs::create_dir_all(&tree).unwrap();
-        let link = format!("gitdir: {}\n", git.display());
-        std::fs::write(root.join("trees/fix/.git"), link).unwrap();
-
-        let web = root.join("code/web");
-        let folders = [project_at(&record_path(&web))];
-        let found = |folder: &Path| nearest_project_folder(&folders, folder).is_some();
-        assert!(found(&web));
-        assert!(found(&tree));
-        assert!(!found(&root.join("trees")));
-        // A submodule has a `.git` file too, and no `commondir`: it is another repository.
-        std::fs::remove_file(git.join("commondir")).unwrap();
-        assert!(!found(&tree));
+        let (web, tree) = (root.join("code/web"), root.join("trees/fix"));
+        let git = worktree_of(&web, &tree);
+        let project = |path: &Path| project_at(&record_path(path));
+        let mut folders = vec![project(&web), project(&root.join("trees"))];
+        let found = |folders: &[Folder], at: &Path| {
+            nearest_project_folder(folders, at).map(|f| f.path.clone())
+        };
+        // Its checkout's, also when the worktree is inside the folder of another project.
+        assert_eq!(found(&folders, &web), Some(record_path(&web)));
+        assert_eq!(found(&folders, &tree.join("src")), Some(record_path(&web)));
+        assert_eq!(
+            found(&folders, &root.join("trees")),
+            Some(record_path(&root.join("trees")))
+        );
+        let spaces = [
+            space("Personal", vec![project(&root.join("trees"))]),
+            space("Team", vec![project(&web)]),
+        ];
+        assert_eq!(working_space(&spaces, &tree).unwrap().name, "Team");
+        // A worktree added as a project folder is its own project.
+        folders.push(project(&tree));
+        assert_eq!(found(&folders, &tree.join("src")), Some(record_path(&tree)));
+        // A `.git` file that the repository does not know, as in a downloaded folder.
+        let fake = root.join("downloads/fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        std::fs::write(fake.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
+        assert_eq!(found(&folders, &fake), None);
     }
 
     #[test]

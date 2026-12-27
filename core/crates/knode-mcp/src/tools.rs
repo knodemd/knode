@@ -329,7 +329,7 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 [[their id|Their title]] names one exactly, and [[Space name:Title]] refers to a \
                 node of another space you read. With an id, \
                 edits that node. Without one, edits the node with this exact title if there is \
-                one, or creates it. Fields left out stay as they are; set append to add to the \
+                one, in the project given when you pass project, or creates it. Fields left out stay as they are; set append to add to the \
                 end of the body instead of replacing it. When you rewrite a body you read, pass \
                 the version read_node gave: if the user or another agent changed the node since, \
                 your edit is merged with theirs instead of overwriting it. Search first to avoid \
@@ -1151,6 +1151,49 @@ fn filing(
     }
 }
 
+/// The node that writing by title means, of those `named` so, oldest first. Projects often have
+/// notes of the same title, such as `Status`, and one must not be written over for another:
+///
+/// - a new project is only ever a project, never a note turned into one;
+/// - with a project, the note of that title in it, else one in no project; a note of another
+///   project is another note, so a new one is made;
+/// - without one, the note of the project of the folder the agent works in, else the oldest.
+fn same_note(
+    backend: &dyn Backend,
+    named: &[NodeSummary],
+    kind: Option<&str>,
+    filing: &Filing,
+    here: Option<NodeId>,
+) -> Result<Option<NodeId>, BackendError> {
+    if kind == Some(kinds::PROJECT) {
+        let project = named.iter().find(|n| n.kind == kinds::PROJECT);
+        return Ok(project.map(|n| n.id));
+    }
+    let wanted = match filing {
+        Filing::In(project) => Some(*project),
+        Filing::AsIs => here,
+        Filing::Nowhere => None,
+    };
+    let mut loose = None;
+    for node in named {
+        let links = backend.links_from(&node.id)?;
+        let mut parts = links
+            .iter()
+            .filter(|l| l.kind == link_kinds::PART_OF)
+            .peekable();
+        if parts.peek().is_none() {
+            loose = loose.or(Some(node.id));
+        } else if wanted.is_some() && parts.any(|l| Some(l.to) == wanted) {
+            return Ok(Some(node.id));
+        }
+    }
+    Ok(match filing {
+        Filing::In(_) => loose,
+        Filing::Nowhere => loose.or(named.first().map(|n| n.id)),
+        Filing::AsIs => named.first().map(|n| n.id),
+    })
+}
+
 /// Whether a node of this kind is a note that belongs in a project.
 fn is_filed(kind: &str) -> bool {
     ![kinds::PROJECT, kinds::CANVAS, "person"].contains(&kind)
@@ -1175,47 +1218,45 @@ fn is_inside(projects: &[Project], project: NodeId, node: NodeId) -> bool {
     false
 }
 
-/// Puts `node` in the project asked for, out of the others it is part of.
+/// Puts `node` in the project asked for, out of the others it is part of, and returns whether
+/// anything changed. The new place is written first: if the rest fails, the note is in both and not
+/// in none.
 fn file_node(
     backend: &dyn Backend,
     projects: &[Project],
     node: &NodeId,
     into: Option<NodeId>,
     by: &Provenance,
-) -> Result<(), BackendError> {
-    let mut there = false;
-    for link in backend.links_from(node)? {
-        if link.kind != link_kinds::PART_OF {
-            continue;
-        }
-        if Some(link.to) == into {
-            there = true;
-        } else if projects.iter().any(|p| p.node.id == link.to) {
+) -> Result<bool, BackendError> {
+    let mut links = backend.links_from(node)?;
+    links.retain(|l| l.kind == link_kinds::PART_OF);
+    let mut changed = false;
+    if let Some(project) = into
+        && !links.iter().any(|l| l.to == project)
+    {
+        backend.link(node, &project, link_kinds::PART_OF, by)?;
+        changed = true;
+    }
+    for link in links {
+        if Some(link.to) != into && projects.iter().any(|p| p.node.id == link.to) {
             backend.unlink(node, &link.to, link_kinds::PART_OF, by)?;
+            changed = true;
         }
     }
-    match into {
-        Some(project) if !there => backend
-            .link(node, &project, link_kinds::PART_OF, by)
-            .map(drop),
-        _ => Ok(()),
-    }
+    Ok(changed)
 }
 
-/// The project a node is part of, of `projects`, or whatever else it is part of: a note of a
-/// note of a project is in its place too.
+/// The project, of `projects`, a node is part of.
 fn filed_in(
     backend: &dyn Backend,
     node: &NodeId,
     projects: &[Project],
 ) -> Result<Option<String>, BackendError> {
-    let mut parts: Vec<Link> = backend
-        .links_from(node)?
+    let links = backend.links_from(node)?;
+    Ok(links
         .into_iter()
-        .filter(|l| l.kind == link_kinds::PART_OF)
-        .collect();
-    parts.sort_by_key(|l| !projects.iter().any(|p| p.node.id == l.to));
-    Ok(parts.into_iter().next().map(|l| l.to_title))
+        .find(|l| l.kind == link_kinds::PART_OF && projects.iter().any(|p| p.node.id == l.to))
+        .map(|l| l.to_title))
 }
 
 fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
@@ -1223,6 +1264,10 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
     let backend = home.backend;
     let title = non_empty(args.title.clone());
     let kind = non_empty(args.kind.clone());
+    // Before anything is written, so a project that is not there leaves nothing half done.
+    let projects = backend.projects()?;
+    let mut filing = filing(reach, &projects, args.project.clone())?;
+    let here = reach.working_project(&projects).map(|p| p.node.id);
     let existing = match non_empty(args.id.clone()) {
         Some(id) => {
             let id = parse_id(&id)?;
@@ -1241,16 +1286,14 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
                     "Pass a title to create a node, or the id of the node to edit.",
                 ));
             };
-            match backend.find_by_title(&title)?.first() {
-                Some(found) => backend.get_node(&found.id)?.map(|node| (node, None)),
+            let named = backend.find_by_title(&title)?;
+            match same_note(backend, &named, kind.as_deref(), &filing, here)? {
+                Some(id) => backend.get_node(&id)?.map(|node| (node, None)),
                 None => None,
             }
         }
     };
 
-    // Before anything is written, so a project that is not there leaves nothing half done.
-    let projects = backend.projects()?;
-    let mut filing = filing(reach, &projects, args.project.clone())?;
     if let (Filing::In(project), Some((node, _))) = (&filing, &existing)
         && is_inside(&projects, *project, node.id)
     {
@@ -1270,9 +1313,9 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
     if is_new
         && is_note
         && matches!(filing, Filing::AsIs)
-        && let Some(project) = reach.working_project(&projects)
+        && let Some(project) = here
     {
-        filing = Filing::In(project.node.id);
+        filing = Filing::In(project);
         by_folder = true;
     }
 
@@ -1320,11 +1363,16 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
     };
 
     let filed = match &filing {
-        Filing::AsIs => Ok(()),
+        Filing::AsIs => Ok(false),
         Filing::Nowhere => file_node(backend, &projects, &node.id, None, by),
         Filing::In(project) => file_node(backend, &projects, &node.id, Some(*project), by),
     };
     let project = filed_in(backend, &node.id, &projects)?;
+
+    let result = match (result, &filed) {
+        ("unchanged", Ok(true)) => "updated",
+        (result, _) => result,
+    };
 
     let verb = match result {
         "created" => "Created",
@@ -1870,29 +1918,44 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
     // before this was added does not know.
     let limit = clamp_limit(args.limit);
     let show = if asks_for_unfiled { limit } else { 0 };
-    let mut unfiled: u64 = 0;
+    // `None` when a space cannot say, rather than a count that leaves it out.
+    let mut unfiled: Option<u64> = Some(0);
     let mut loose = Vec::new();
     if wanted.is_none() || asks_for_unfiled {
         for (space, _) in &per_space {
             match space.backend.notes_without_project(show) {
                 Ok(found) => {
-                    unfiled += found.total;
+                    unfiled = unfiled.map(|n| n + found.total);
                     loose.extend(found.notes.into_iter().map(|note| (*space, note)));
                 }
-                Err(error) if asks_for_unfiled => return Err(error.into()),
-                Err(_) => {}
+                Err(error) if asks_for_unfiled && !several => return Err(error.into()),
+                Err(error) => {
+                    unfiled = None;
+                    if asks_for_unfiled {
+                        notes.push(format!(
+                            "\"{}\" could not be read: {error}",
+                            space.name.unwrap_or("A space")
+                        ));
+                    }
+                }
             }
         }
     }
     if asks_for_unfiled {
         loose.sort_by_key(|(_, note)| std::cmp::Reverse(note.updated_at));
         loose.truncate(limit);
+        for note in &notes {
+            let _ = writeln!(text, "Note: {note}\n");
+        }
         let _ = writeln!(
             text,
             "{} in no project{}. Some may be right there, such as how the user likes to work. Put \
              the others in theirs with write_node, passing id and project; it changes the space you \
              save to only.",
-            count(usize::try_from(unfiled).unwrap_or(usize::MAX), "note"),
+            match unfiled {
+                Some(n) => count(usize::try_from(n).unwrap_or(usize::MAX), "note"),
+                None => "Notes".to_string(),
+            },
             if loose.is_empty() {
                 String::new()
             } else {
@@ -1905,14 +1968,16 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
             space_line(&mut text, space, several);
         }
         text.push('\n');
-        let structured = json!({
+        let mut structured = json!({
             "projects": [],
             "notes": loose
                 .iter()
                 .map(|(space, note)| with_space(summary_json(note), space))
                 .collect::<Vec<_>>(),
-            "without_project": unfiled,
         });
+        if let Some(unfiled) = unfiled {
+            structured["without_project"] = json!(unfiled);
+        }
         return Ok(ToolOutput::ok(text, structured));
     }
     let Some(wanted) = wanted else {
@@ -1959,20 +2024,22 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
                 tree(&mut text, 0, None, all);
             }
         }
-        if unfiled > 0 {
+        if let Some(unfiled) = unfiled.filter(|n| *n > 0) {
             let _ = writeln!(
                 text,
                 "\n{} in no project: pass \"none\" as project to list them.",
                 count(usize::try_from(unfiled).unwrap_or(usize::MAX), "note")
             );
         }
-        let structured = json!({
-            "without_project": unfiled,
+        let mut structured = json!({
             "projects": per_space
                 .iter()
                 .flat_map(|(space, all)| all.iter().map(move |p| project_json(p, space)))
                 .collect::<Vec<_>>()
         });
+        if let Some(unfiled) = unfiled {
+            structured["without_project"] = json!(unfiled);
+        }
         return Ok(ToolOutput::ok(text, structured));
     };
     let key = wanted.to_lowercase();
@@ -2757,6 +2824,36 @@ mod tests {
         assert!(out.is_error);
         assert!(out.text.contains("\"web\""), "{}", out.text);
         assert!(backend.find_by_title("Third").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_title_two_projects_share_is_two_notes() {
+        let (_dir, backend) = backend();
+        for project in ["web", "app"] {
+            write(&backend, json!({ "title": project, "kind": "project" }));
+        }
+        let status = |project: &str, body: &str| {
+            let value = json!({ "title": "Status", "project": project, "body": body });
+            write(&backend, value).1
+        };
+        let web = status("web", "Web text.");
+        let app = status("app", "App text.");
+        assert_eq!(app["result"], "created");
+        assert_ne!(web["node"]["id"], app["node"]["id"]);
+        // Written again, each project's own.
+        let again = status("web", "New web text.");
+        assert_eq!(again["result"], "updated");
+        assert_eq!(again["node"]["id"], web["node"]["id"]);
+        let id = NodeId::parse(app["node"]["id"].as_str().unwrap()).unwrap();
+        assert_eq!(backend.get_node(&id).unwrap().unwrap().body, "App text.");
+
+        // One in no project is the one meant, and a project is never made out of a note.
+        let (_, loose) = write(&backend, json!({ "title": "Ideas", "project": "none" }));
+        let (_, filed) = write(&backend, json!({ "title": "Ideas", "project": "web" }));
+        assert_eq!(filed["node"]["id"], loose["node"]["id"]);
+        assert_eq!(filed["result"], "updated");
+        let (_, project) = write(&backend, json!({ "title": "Ideas", "kind": "project" }));
+        assert_eq!(project["result"], "created");
     }
 
     #[test]

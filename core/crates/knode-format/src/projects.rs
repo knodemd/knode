@@ -86,7 +86,7 @@ impl FolderProject {
 /// The kinds of node nobody files under a project one by one: projects themselves, what the
 /// connectors and capture bring in by themselves, people, canvases, and what hangs from
 /// another node, such as the transcript of a meeting.
-const FILED_APART: [&str; 9] = [
+const FILED_APART: [&str; 10] = [
     kinds::PROJECT,
     kinds::CANVAS,
     kinds::CONVERSATION,
@@ -96,6 +96,7 @@ const FILED_APART: [&str; 9] = [
     "event",
     "photo",
     "transcript",
+    "voice-memo",
 ];
 
 /// The notes of a space that are part of nothing, from [`Space::notes_without_project`].
