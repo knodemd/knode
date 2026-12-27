@@ -199,6 +199,9 @@ struct ScreensTests {
         try await fits("space-folders", in: all) { SpaceFoldersSheet(url: work) }
         try await fits("onboarding-space", in: all) { OnboardingSheet(run: Self.knode) }
         try await Screens.renderLoaded("connect-sources", width: 860, height: 700) { all(ConnectSourcesSheet()) }
+        try await Screens.renderLoaded("connect-sources-readers", width: 688, height: 120) {
+            SourceReadersRow(readers: ["Claude Code", "Codex"]) {}.padding(24)
+        }
         try await Screens.renderLoaded("service-menu", width: 340, height: 520) {
             all(ServiceMenu(monitor: all.service, model: all.model, searchIndex: all.index, recording: all.recording, recordings: all.recordings))
         }

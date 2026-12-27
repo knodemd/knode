@@ -14,6 +14,8 @@ belongs to, newest first.
 
 #### Added
 
+- **Mail and chats can go to a private space**: Connect your things says which agents read the space
+  you chose, and takes you to one that no agent reads, made with one click when you have none.
 - **What your agents save goes in its project**: `write_node` takes the project, and without it a new
   note goes in the project of the folder the agent works in. When a note ends in no project the agent
   is told, with the projects there are. A git worktree counts as the project of its checkout. `knode
