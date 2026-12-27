@@ -665,6 +665,26 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     );
     assert!(!out.is_error, "{}", out.text);
     assert!(out.structured.as_ref().unwrap().get("project").is_none());
+    // A note of that title in another project of the space is not written over from this folder.
+    let other = person
+        .create_node(&team, NewNode::note("Other", ""), &me)
+        .unwrap();
+    let kept = person
+        .create_node_in(
+            &team,
+            NewNode::note("Shared title", "Kept."),
+            Some(&other.id),
+            &me,
+        )
+        .unwrap();
+    let out = call(
+        &server,
+        "write_node",
+        json!({"title": "Shared title", "body": "Mine."}),
+    );
+    assert_eq!(out.structured.as_ref().unwrap()["result"], "created");
+    let kept = person.get_node(&team, &kept.id).unwrap().unwrap();
+    assert_eq!(kept.body, "Kept.");
     let unfiled = person.notes_without_project(&team, 10).unwrap();
     assert!(unfiled.notes.iter().any(|n| n.title == "How I work"));
     assert!(unfiled.notes.iter().all(|n| n.title != "Decision"));

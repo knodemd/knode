@@ -861,8 +861,9 @@ fn worktree(folder: &Path) -> Option<(PathBuf, PathBuf)> {
     let git_dir = std::fs::canonicalize(root.join(link.strip_prefix("gitdir:")?.trim())).ok()?;
     let common = git_dir.parent().filter(|p| p.ends_with(".git/worktrees"))?;
     let back = std::fs::read_to_string(git_dir.join("gitdir")).ok()?;
-    let back = std::fs::canonicalize(git_dir.join(back.trim())).ok()?;
-    if back != std::fs::canonicalize(root.join(".git")).ok()? {
+    // The folder it names, and not where a link to its `.git` leads.
+    let back = git_dir.join(back.trim());
+    if !back.ends_with(".git") || std::fs::canonicalize(back.parent()?).ok()? != root {
         return None;
     }
     let main = common.parent()?.parent()?;
@@ -1111,6 +1112,12 @@ mod tests {
         std::fs::create_dir_all(&fake).unwrap();
         std::fs::write(fake.join(".git"), format!("gitdir: {}\n", git.display())).unwrap();
         assert_eq!(found(&folders, &fake), None);
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(fake.join(".git")).unwrap();
+            std::os::unix::fs::symlink(tree.join(".git"), fake.join(".git")).unwrap();
+            assert_eq!(found(&folders, &fake), None);
+        }
     }
 
     #[test]

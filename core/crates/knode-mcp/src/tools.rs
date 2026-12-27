@@ -1155,9 +1155,12 @@ fn filing(
 /// notes of the same title, such as `Status`, and one must not be written over for another:
 ///
 /// - a new project is only ever a project, never a note turned into one;
-/// - with a project, the note of that title in it, else one in no project; a note of another
-///   project is another note, so a new one is made;
-/// - without one, the note of the project of the folder the agent works in, else the oldest.
+/// - with a project, given or that of the folder the agent works in, the note of that title in it,
+///   else one in no project; a note of another project is another note, so a new one is made;
+/// - for no project, one in none, else a new one;
+/// - when nothing says a project, the oldest.
+///
+/// Without `project`, the title of a project is that project.
 fn same_note(
     backend: &dyn Backend,
     named: &[NodeSummary],
@@ -1165,14 +1168,17 @@ fn same_note(
     filing: &Filing,
     here: Option<NodeId>,
 ) -> Result<Option<NodeId>, BackendError> {
-    if kind == Some(kinds::PROJECT) {
+    let here = here.as_ref();
+    if kind == Some(kinds::PROJECT) || matches!(filing, Filing::AsIs) {
         let project = named.iter().find(|n| n.kind == kinds::PROJECT);
-        return Ok(project.map(|n| n.id));
+        if project.is_some() || kind == Some(kinds::PROJECT) {
+            return Ok(project.map(|n| n.id));
+        }
     }
-    let wanted = match filing {
-        Filing::In(project) => Some(*project),
-        Filing::AsIs => here,
-        Filing::Nowhere => None,
+    let wanted = match (filing, here) {
+        (Filing::In(project), _) | (Filing::AsIs, Some(project)) => Some(project),
+        (Filing::Nowhere, _) => None,
+        (Filing::AsIs, None) => return Ok(named.first().map(|n| n.id)),
     };
     let mut loose = None;
     for node in named {
@@ -1182,16 +1188,13 @@ fn same_note(
             .filter(|l| l.kind == link_kinds::PART_OF)
             .peekable();
         if parts.peek().is_none() {
-            loose = loose.or(Some(node.id));
-        } else if wanted.is_some() && parts.any(|l| Some(l.to) == wanted) {
+            let is_note = is_filed(&node.kind) && node.kind != kinds::CONVERSATION;
+            loose = loose.or(is_note.then_some(node.id));
+        } else if parts.any(|l| wanted.is_some_and(|project| l.to == *project)) {
             return Ok(Some(node.id));
         }
     }
-    Ok(match filing {
-        Filing::In(_) => loose,
-        Filing::Nowhere => loose.or(named.first().map(|n| n.id)),
-        Filing::AsIs => named.first().map(|n| n.id),
-    })
+    Ok(loose)
 }
 
 /// Whether a node of this kind is a note that belongs in a project.
@@ -1919,7 +1922,7 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
     let limit = clamp_limit(args.limit);
     let show = if asks_for_unfiled { limit } else { 0 };
     // `None` when a space cannot say, rather than a count that leaves it out.
-    let mut unfiled: Option<u64> = Some(0);
+    let mut unfiled: Option<u64> = notes.is_empty().then_some(0);
     let mut loose = Vec::new();
     if wanted.is_none() || asks_for_unfiled {
         for (space, _) in &per_space {
@@ -1932,10 +1935,11 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
                 Err(error) => {
                     unfiled = None;
                     if asks_for_unfiled {
-                        notes.push(format!(
-                            "\"{}\" could not be read: {error}",
+                        let _ = writeln!(
+                            text,
+                            "Note: \"{}\" could not be read: {error}\n",
                             space.name.unwrap_or("A space")
-                        ));
+                        );
                     }
                 }
             }
@@ -1944,9 +1948,6 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
     if asks_for_unfiled {
         loose.sort_by_key(|(_, note)| std::cmp::Reverse(note.updated_at));
         loose.truncate(limit);
-        for note in &notes {
-            let _ = writeln!(text, "Note: {note}\n");
-        }
         let _ = writeln!(
             text,
             "{} in no project{}. Some may be right there, such as how the user likes to work. Put \
@@ -2847,6 +2848,14 @@ mod tests {
         let id = NodeId::parse(app["node"]["id"].as_str().unwrap()).unwrap();
         assert_eq!(backend.get_node(&id).unwrap().unwrap().body, "App text.");
 
+        // For no project it is another note too, and a project is not written over by its title.
+        let (_, none) = write(&backend, json!({ "title": "Status", "project": "none" }));
+        assert_eq!(none["result"], "created");
+        let (_, note) = write(&backend, json!({ "title": "app", "project": "web" }));
+        assert_eq!(note["result"], "created");
+        let (_, page) = write(&backend, json!({ "title": "app", "body": "About it." }));
+        assert_eq!(page["node"]["kind"], "project");
+
         // One in no project is the one meant, and a project is never made out of a note.
         let (_, loose) = write(&backend, json!({ "title": "Ideas", "project": "none" }));
         let (_, filed) = write(&backend, json!({ "title": "Ideas", "project": "web" }));
@@ -2868,7 +2877,7 @@ mod tests {
             let out = run(
                 &backend,
                 "write_node",
-                json!({ "title": "org", "project": inside }),
+                json!({ "title": "org", "kind": "project", "project": inside }),
             );
             assert!(out.is_error, "{}", out.text);
         }
