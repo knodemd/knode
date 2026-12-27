@@ -866,12 +866,29 @@ fn propose(source: Option<PathBuf>, mounts: BTreeMap<String, PathBuf>, mode: Mod
     Ok(plan)
 }
 
+/// The other guides for agents: what comes after bringing the notes in. [`agent_guide`] is the
+/// first one.
+pub const GUIDES: [(&str, &str); 4] = [
+    ("connectors", include_str!("guides/connectors.md")),
+    ("devices", include_str!("guides/devices.md")),
+    ("remote", include_str!("guides/remote.md")),
+    ("tidy", include_str!("guides/tidy.md")),
+];
+
+/// The guide about `topic`, one of [`GUIDES`].
+pub fn guide(topic: &str) -> Option<&'static str> {
+    GUIDES
+        .iter()
+        .find(|(name, _)| *name == topic)
+        .map(|(_, text)| *text)
+}
+
 /// The step-by-step guide an agent follows to bring a person's notes into Knode: `knode onboard
 /// guide`. Agents decide what needs judgment (which notes are the person's, which projects keep
 /// their files); the deterministic parts stay in [`analyze`] and [`apply`].
 /// With several `sources`, the commands name each one.
 pub fn agent_guide(sources: &[PathBuf]) -> String {
-    let guide = include_str!("onboarding_guide.md");
+    let guide = include_str!("guides/start.md");
     match sources {
         [path] => guide.replace("{source}", &path.display().to_string()),
         [_, ..] => guide

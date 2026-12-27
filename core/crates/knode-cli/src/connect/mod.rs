@@ -12,7 +12,7 @@
 
 mod check;
 mod json;
-mod places;
+pub(crate) mod places;
 mod projects;
 
 use std::ffi::OsStr;

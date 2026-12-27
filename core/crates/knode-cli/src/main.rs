@@ -14,6 +14,7 @@ mod projects;
 mod readwise;
 mod remote;
 mod service;
+mod setup;
 mod sign_in;
 mod sources;
 mod spaces;
@@ -305,6 +306,15 @@ enum Command {
     Sources {
         #[command(subcommand)]
         action: sources::Action,
+    },
+    /// What there is to set up: what is done, what is missing, how to go on and what only the
+    /// person can do. Changes nothing. `knode setup guide <topic>` prints the guide for an agent.
+    Setup {
+        #[command(subcommand)]
+        action: Option<setup::Action>,
+        /// Print it as JSON.
+        #[arg(long)]
+        json: bool,
     },
     /// Your devices: connect a phone or another computer with a QR, see them all, or take one out.
     Devices {
@@ -649,6 +659,7 @@ fn run(cli: Cli) -> Result<()> {
             let space = existing_space(&paths, cli.space.as_deref())?;
             sources::run(&paths, &space, action, &person())
         }
+        Command::Setup { action, json } => setup::run(&paths, action, json),
         Command::Devices { action } => {
             let action = action.unwrap_or(devices::Action::List);
             devices::run(&paths, action, cli.space.as_deref())

@@ -18,6 +18,10 @@ belongs to, newest first.
   show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
   lists them all, and `join`, `rename`, `remove` and `stop` do the rest.
+- **`knode setup`** says everything there is to set up, what is done, what is missing, how to go on and what
+  only you can do. Your agent reads it too, and `knode setup guide` (or the `setup_guide` tool) now has a guide for
+  each part: your notes, your mail, chats and meetings, your devices, Claude and ChatGPT elsewhere, and how to
+  keep the memory in order.
 - **Search everything with Command-K**: one field in the Mac app finds notes in every open space,
   projects, spaces and settings, and runs any command. `>` lists only commands.
 - **A home for each space**: with no note open, the Mac app shows what to do next, the notes to pick

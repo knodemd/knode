@@ -607,18 +607,27 @@ pub fn definitions() -> Vec<ToolDefinition> {
     tools.push(ToolDefinition {
         name: "setup_guide",
         title: "Set up Knode",
-        description: "Get the step-by-step guide to set Knode up for the user: bring their notes, \
-            their projects and the memory their agents keep into Knode, with the knode command on \
-            this machine. Use it when Knode's instructions say this space is not set up yet, or \
-            when the user asks to set Knode up or to bring their notes in. Follow the guide in \
-            order, ask the user only what it says to ask, in their language, and never change \
-            the folder their notes are in.",
+        description: "Get the step-by-step guide to set up a part of Knode for the user, with the \
+            knode command on this machine. start (the default) brings their notes, their projects \
+            and the memory their agents keep into Knode: use it when Knode's instructions say \
+            this space is not set up yet, or when the user asks to set Knode up or to bring their \
+            notes in. connectors: their mail, chats, calendar and meetings. devices: their phone \
+            or another computer. remote: Claude on the phone, claude.ai and ChatGPT. tidy: how to \
+            write notes that are found later, and how to put a memory in order. Follow the guide \
+            in order, ask the user only what it says to ask, in their language, and never change \
+            the folder their notes are in. `knode setup` lists what is set up and what is missing.",
         input_schema: json!({
             "type": "object",
             "properties": {
+                "topic": {
+                    "type": "string",
+                    "enum": ["start", "connectors", "devices", "remote", "tidy"],
+                    "default": "start",
+                    "description": "The part to set up."
+                },
                 "source": {
                     "type": "string",
-                    "description": "The folder the user's notes are in, absolute or starting with ~/, if they already said. Leave it out and the guide says to ask them."
+                    "description": "For start: the folder the user's notes are in, absolute or starting with ~/, if they already said. Leave it out and the guide says to ask them."
                 }
             }
         }),
@@ -702,7 +711,7 @@ pub fn call_in(
             let backend = of("node");
             parse(arguments).and_then(|args| maps::read_attachment(backend, args))
         }
-        "setup_guide" => parse(arguments).map(|args| setup_guide(home, args)),
+        "setup_guide" => parse(arguments).and_then(|args| setup_guide(home, args)),
         _ => return None,
     };
     Some(output.unwrap_or_else(|e| e))
@@ -1808,12 +1817,22 @@ fn unlink_nodes(reach: &Reach<'_>, args: LinkArgs, by: &Provenance) -> Outcome {
 
 #[derive(Deserialize)]
 struct SetupGuideArgs {
+    topic: Option<String>,
     source: Option<String>,
 }
 
-/// The guide an agent follows to set Knode up, with the folder of the user's notes filled in and
-/// the space the agent is connected to, which is the one to set up.
-fn setup_guide<B: Backend + ?Sized>(backend: &B, args: SetupGuideArgs) -> ToolOutput {
+/// The guide an agent follows to set Knode up. The first one has the folder of the user's notes
+/// filled in, and the space the agent is connected to, which is the one to set up.
+fn setup_guide<B: Backend + ?Sized>(backend: &B, args: SetupGuideArgs) -> Outcome {
+    if let Some(topic) = non_empty(args.topic).filter(|topic| topic != "start") {
+        let Some(guide) = knode_vault::onboarding::guide(&topic) else {
+            return Err(ToolOutput::error(format!(
+                "there is no guide about {topic:?}: use start, connectors, devices, remote or tidy"
+            )));
+        };
+        let structured = json!({ "source": Value::Null, "guide": guide });
+        return Ok(ToolOutput::ok(guide.to_owned(), structured));
+    }
     let source = non_empty(args.source)
         .map(|s| crate::backend::resolve_folder(&s).unwrap_or_else(|| s.into()));
     let mut guide = knode_vault::onboarding::agent_guide(source.as_slice());
@@ -1831,7 +1850,7 @@ fn setup_guide<B: Backend + ?Sized>(backend: &B, args: SetupGuideArgs) -> ToolOu
         "source": source.as_ref().map(|p| p.display().to_string()),
         "guide": guide,
     });
-    ToolOutput::ok(guide, structured)
+    Ok(ToolOutput::ok(guide, structured))
 }
 
 #[derive(Deserialize)]
@@ -3274,6 +3293,20 @@ mod tests {
             out.text
         );
         assert_eq!(out.structured.unwrap()["source"], Value::Null);
+
+        // The other parts have a guide of their own, the ones the tool offers and no more.
+        for (topic, text) in knode_vault::onboarding::GUIDES {
+            let out = run(&backend, "setup_guide", json!({ "topic": topic }));
+            check_schema("setup_guide", &out);
+            assert_eq!(out.text, text);
+        }
+        assert!(run(&backend, "setup_guide", json!({ "topic": "other" })).is_error);
+        let tools = definitions();
+        let tool = tools.iter().find(|t| t.name == "setup_guide").unwrap();
+        let offered = tool.input_schema["properties"]["topic"]["enum"].clone();
+        let mut all = vec!["start"];
+        all.extend(knode_vault::onboarding::GUIDES.map(|(topic, _)| topic));
+        assert_eq!(offered, json!(all));
     }
 
     #[test]

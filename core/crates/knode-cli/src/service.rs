@@ -174,7 +174,7 @@ fn take_away(paths: &Paths) -> Result<()> {
     }
 }
 
-fn login() -> Result<LoginService> {
+pub fn login() -> Result<LoginService> {
     Ok(LoginService::for_this_system()?)
 }
 
@@ -212,6 +212,10 @@ fn status(paths: &Paths) -> Result<()> {
                 Some(space) if status.capture_waits => println!(
                     "Capture: waiting until {} is set up. `knode spaces capture <space> on` \
                      keeps conversations from now on.",
+                    space.display()
+                ),
+                Some(space) if !crate::spaces::captures(Some(&client), space) => println!(
+                    "Capture: off for {}; `knode spaces capture <space> on` turns it on.",
                     space.display()
                 ),
                 Some(space) => println!("Capture: on, into {}", space.display()),

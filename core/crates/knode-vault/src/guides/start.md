@@ -169,6 +169,11 @@ For each repository with unchecked documents, look at their paths (and open a fe
   `LICENSE`, `CODE_OF_CONDUCT`, `AGENTS.md`, `CLAUDE.md`, API and architecture docs of the code,
   and anything generated.
 
+A folder of loose notes is not a project, though the plan makes it a group. Give each of its documents the
+group of what it is about (add a group when there is none, such as a trip or a course), and after step 4 put
+what is about the person or about everything, such as how they like to work, in no project: `write_node`
+with its `id` and `project: "none"`.
+
 Then look at the included documents for noise:
 
 - notes that only list or link every other file, such as Obsidian maps, dashboards or indexes of
@@ -238,9 +243,10 @@ knode --space "<space>" folders add <project folder> --kind project
 It joins the project of the same name that the import made. When the name it prints is another one
 (the group was renamed), say so to the person. Leave out folders nobody works in, such as archives.
 
-Leave out `--sessions` if the person said no. Existing spaces are never overwritten. Both leave
-capture off: if the person chose it in step 3, `knode spaces capture "<space>" on`, which keeps
-conversations from now on, not earlier ones. If a new space is to be their main memory:
+Leave out `--sessions` if the person said no. Existing spaces are never overwritten. Then set capture as
+the person chose in step 3, always, because a space that is set up may start keeping conversations:
+`knode spaces capture "<space>" off`, or `on` to keep them from now on, not earlier ones. Check it with
+`knode spaces`. If a new space is to be their main memory:
 `knode spaces default "$HOME/Knode/<Name>.knode"`. In the steps below,
 use the space you applied into wherever they say `$HOME/Knode/<Name>.knode`, and skip connecting
 again in step 6 the agents already connected to it.
@@ -313,3 +319,17 @@ and how many projects and notes it holds, what
 stayed as files, what changed in their agents and instruction files (with the backups), that
 `knode onboard archive --target "<space>"` puts the copy aside if they want to start again, and
 how many tokens the onboarding used, or where they can see it (in Claude Code, `/cost`).
+
+## 9. The rest of Knode
+
+Run `knode setup`. It lists everything there is to set up, what is done and what is missing. Go through
+what is missing with the person: one line for each thing, saying what it is good for, and let them choose.
+Do not push: a person with only their notes and their agents in Knode has a working memory.
+
+For what they choose, follow its guide to the end: `knode setup guide connectors` (mail, chats, calendar,
+meetings), `knode setup guide devices` (their phone and other computers), `knode setup guide remote`
+(Claude and ChatGPT away from this computer). `knode setup guide tidy` says how to write notes that are
+found later: read it before you save the first ones.
+
+When you finish, run `knode setup` again, and tell them what is left and that any agent can go on
+from there.

@@ -9,6 +9,7 @@ $(SRCROOT)/../core/crates/knode-ffi/Cargo.toml
 $(SRCROOT)/../core/crates/knode-ffi/src/attachments.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/bin/uniffi-bindgen.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/calendar.rs
+$(SRCROOT)/../core/crates/knode-ffi/src/devices.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/lib.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/library.rs
 $(SRCROOT)/../core/crates/knode-ffi/src/maps.rs
@@ -134,6 +135,7 @@ $(SRCROOT)/../core/crates/knode-service/src/auth/mod.rs
 $(SRCROOT)/../core/crates/knode-service/src/auth/registry.rs
 $(SRCROOT)/../core/crates/knode-service/src/capture.rs
 $(SRCROOT)/../core/crates/knode-service/src/client.rs
+$(SRCROOT)/../core/crates/knode-service/src/client/devices.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/import.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/maps.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/photos.rs
@@ -141,6 +143,8 @@ $(SRCROOT)/../core/crates/knode-service/src/client/recordings.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/sources.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/sync.rs
 $(SRCROOT)/../core/crates/knode-service/src/coedit.rs
+$(SRCROOT)/../core/crates/knode-service/src/devices.rs
+$(SRCROOT)/../core/crates/knode-service/src/devices/host.rs
 $(SRCROOT)/../core/crates/knode-service/src/error.rs
 $(SRCROOT)/../core/crates/knode-service/src/import.rs
 $(SRCROOT)/../core/crates/knode-service/src/index.rs
@@ -160,6 +164,7 @@ $(SRCROOT)/../core/crates/knode-service/src/remote.rs
 $(SRCROOT)/../core/crates/knode-service/src/search.rs
 $(SRCROOT)/../core/crates/knode-service/src/server.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/calendar.rs
+$(SRCROOT)/../core/crates/knode-service/src/server/devices.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/import.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/maps.rs
 $(SRCROOT)/../core/crates/knode-service/src/server/moving.rs
@@ -192,6 +197,7 @@ $(SRCROOT)/../core/crates/knode-service/src/spaces.rs
 $(SRCROOT)/../core/crates/knode-service/src/sync.rs
 $(SRCROOT)/../core/crates/knode-service/src/sync/lane.rs
 $(SRCROOT)/../core/crates/knode-service/src/sync/lane/links.rs
+$(SRCROOT)/../core/crates/knode-service/src/tailscale.rs
 $(SRCROOT)/../core/crates/knode-service/src/team.rs
 $(SRCROOT)/../core/crates/knode-sync/Cargo.toml
 $(SRCROOT)/../core/crates/knode-sync/src/bodies.rs
@@ -206,6 +212,7 @@ $(SRCROOT)/../core/crates/knode-sync/src/keys.rs
 $(SRCROOT)/../core/crates/knode-sync/src/lib.rs
 $(SRCROOT)/../core/crates/knode-sync/src/links.rs
 $(SRCROOT)/../core/crates/knode-sync/src/log.rs
+$(SRCROOT)/../core/crates/knode-sync/src/pairing.rs
 $(SRCROOT)/../core/crates/knode-sync/src/teams.rs
 $(SRCROOT)/../core/crates/knode-sync/src/transport.rs
 $(SRCROOT)/../core/crates/knode-sync/src/trying.rs
@@ -230,6 +237,11 @@ $(SRCROOT)/../core/crates/knode-vault/src/claude_memory.rs
 $(SRCROOT)/../core/crates/knode-vault/src/compare.rs
 $(SRCROOT)/../core/crates/knode-vault/src/found.rs
 $(SRCROOT)/../core/crates/knode-vault/src/frontmatter.rs
+$(SRCROOT)/../core/crates/knode-vault/src/guides/connectors.md
+$(SRCROOT)/../core/crates/knode-vault/src/guides/devices.md
+$(SRCROOT)/../core/crates/knode-vault/src/guides/remote.md
+$(SRCROOT)/../core/crates/knode-vault/src/guides/start.md
+$(SRCROOT)/../core/crates/knode-vault/src/guides/tidy.md
 $(SRCROOT)/../core/crates/knode-vault/src/import.rs
 $(SRCROOT)/../core/crates/knode-vault/src/lib.rs
 $(SRCROOT)/../core/crates/knode-vault/src/live.rs
@@ -244,7 +256,6 @@ $(SRCROOT)/../core/crates/knode-vault/src/migration.rs
 $(SRCROOT)/../core/crates/knode-vault/src/mirror.rs
 $(SRCROOT)/../core/crates/knode-vault/src/names.rs
 $(SRCROOT)/../core/crates/knode-vault/src/onboarding.rs
-$(SRCROOT)/../core/crates/knode-vault/src/onboarding_guide.md
 $(SRCROOT)/../core/crates/knode-vault/src/preview.rs
 $(SRCROOT)/../core/crates/knode-vault/src/reading/book.rs
 $(SRCROOT)/../core/crates/knode-vault/src/reading/dates.rs
