@@ -20,6 +20,10 @@ struct SettingsView: View {
                         LabeledContent { Text(model.meaning.state.title).foregroundStyle(Color.kMuted) } label: { KLabel("Search by meaning", glyph: .search) }
                     }
                     .accessibilityIdentifier("meaning")
+                    NavigationLink { TranscriptsView() } label: {
+                        LabeledContent { Text(model.recorder.speech.title).foregroundStyle(Color.kMuted) } label: { KLabel("Better transcripts", glyph: .microphone) }
+                    }
+                    .accessibilityIdentifier("transcripts")
                 }
                 Section {
                     ForEach(model.spaces) { space in

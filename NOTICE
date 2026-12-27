@@ -10,6 +10,18 @@ The Mac app bundles the Geist and Geist Mono typefaces, Copyright 2024 The Geist
 (https://github.com/vercel/geist-font), under the SIL Open Font License 1.1
 (mac/Knode/DesignSystem/Fonts/OFL-Geist.txt).
 
-The Mac app bundles whisper.cpp, Copyright 2023-2024 The ggml authors
+The Mac and iPhone apps bundle whisper.cpp, Copyright 2023-2024 The ggml authors
 (https://github.com/ggml-org/whisper.cpp), under the MIT License
 (mac/Knode/Recordings/MIT-whisper.cpp.txt).
+
+The Mac and iPhone apps bundle FluidAudio, Copyright Fluid Inference
+(https://github.com/FluidInference/FluidAudio), under the Apache License 2.0 (LICENSE).
+With it comes fastcluster, Copyright 2011 Daniel Müllner and, for some changes, Google Inc.
+(http://danifold.net), under the BSD 2-Clause License
+(mac/Knode/Recordings/BSD-fastcluster.txt), and a version in Swift of VBx, Copyright 2021-2024 BUT
+Speech@FIT (https://github.com/BUTSpeechFIT/VBx), under the Apache License 2.0 (LICENSE).
+
+Neither app bundles the transcription models. Each person downloads them from huggingface.co: Whisper
+large-v3-turbo by OpenAI and Silero VAD, both under the MIT License, and the speaker models of
+pyannote.audio and WeSpeaker, as converted by Fluid Inference, under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).

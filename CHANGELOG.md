@@ -14,6 +14,12 @@ belongs to, newest first.
 
 #### Added
 
+- **Much better transcripts, on the Mac and the iPhone.** The first recording offers to download Knode's
+  transcription models (about 600 MB, once, from huggingface.co). They run on the device, make far fewer
+  mistakes than Apple's recognition, know about 100 languages and tell the voices of a meeting apart as
+  Speaker 1, Speaker 2 and so on. What the microphone hears of the speakers is no longer written as
+  yours, a call in Spanish is no longer written as English, and both sides stay in step when you put in
+  your AirPods halfway. A transcription cut short goes on where it was.
 - **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
   another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
   add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.
@@ -168,8 +174,6 @@ belongs to, newest first.
   there, and a link such as `[[Title#00:12:30]]` opens the note at that moment. (#229)
 - **Pause, retry and choose the language of a transcription**, and give Knode the names and terms
   it should know in Settings > Recordings. (#229)
-- **An optional Whisper model for languages Apple's transcription does not know.** It downloads only
-  when asked, says its size first, is verified, and can be removed. It runs on the Mac. (#229)
 - **Choose what a space keeps of its media**: the original, a smaller copy or only the text, for one
   file or for everything from a source. What goes can be restored for 30 days, also
   after its project moves to another space. Pictures that are animated, have several pages or have

@@ -25,7 +25,7 @@ enum TranscriptionError: Error, LocalizedError, Equatable {
         case .unreadableAudio(let reason):
             String(localized: "The audio could not be read: \(reason).")
         case .needsModel(let language):
-            String(localized: "Apple's speech recognition does not know \(language). Download the Whisper model in Settings > Recordings, then retry.")
+            String(localized: "Apple's speech recognition does not know \(language). Download the transcription models in Settings > Recordings, then retry.")
         }
     }
 }
@@ -80,7 +80,7 @@ extension TrackTranscriber {
     func languageSample(of url: URL) async throws -> URL? { nil }
 
     /// The language spoken, for a recording that has none: with one of the user's languages that
-    /// one; with several, a clip of the microphone (or the first track) is transcribed in each and
+    /// one; with several, a clip of each track is transcribed in each and
     /// the one whose words read most like that language wins. A person whose Mac is in English and
     /// who speaks Spanish gets a Spanish transcript.
     func detectLocale(_ tracks: [RecordedTrack]) async throws -> Locale {
@@ -89,15 +89,21 @@ extension TrackTranscriber {
             if let only = candidates.first { return only }
             return try await resolveLocale(nil)
         }
-        guard let track = tracks.first(where: { $0.role == .microphone }) ?? tracks.first,
-              let clip = try await languageSample(of: track.url)
-        else { return candidates[0] }
-        defer { try? FileManager.default.removeItem(at: clip) }
+        // Every track: a person who listens leaves a microphone with nothing to go by.
+        var clips: [URL] = []
+        defer { for clip in clips { try? FileManager.default.removeItem(at: clip) } }
+        for track in tracks {
+            if let clip = try await languageSample(of: track.url) { clips.append(clip) }
+        }
+        guard !clips.isEmpty else { return candidates[0] }
         var heard: [(Locale, String)] = []
         for candidate in candidates {
-            try Task.checkCancellation()
-            let segments = try await segments(of: clip, locale: candidate) { _ in }
-            heard.append((candidate, segments.map(\.text).joined(separator: " ")))
+            var text: [String] = []
+            for clip in clips {
+                try Task.checkCancellation()
+                text += try await segments(of: clip, locale: candidate) { _ in }.map(\.text)
+            }
+            heard.append((candidate, text.joined(separator: " ")))
         }
         return TranscriptionLocale.mostLikely(heard) ?? candidates[0]
     }
