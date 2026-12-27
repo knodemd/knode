@@ -19,6 +19,15 @@ pub enum Action {
         #[arg(long)]
         json: bool,
     },
+    /// List the notes that are in no project, most recently changed first.
+    Unfiled {
+        /// How many to list.
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+        /// Print them as JSON, with how many there are.
+        #[arg(long)]
+        json: bool,
+    },
     /// Move a project to another space, with the projects inside it, their notes, files, links
     /// and history, and the project folders that hold them. `knode undo` takes the move back.
     Move {
@@ -39,6 +48,7 @@ pub enum Action {
 pub fn run(paths: &Paths, space: &Path, action: Option<Action>, by: &Provenance) -> Result<()> {
     match action.unwrap_or(Action::List { json: false }) {
         Action::List { json } => list(space, json),
+        Action::Unfiled { limit, json } => unfiled(space, limit, json),
         Action::Move {
             project,
             to,
@@ -81,6 +91,39 @@ fn list(space: &Path, json: bool) -> Result<()> {
         }
     }
     print(&children, None, 0);
+    // A Knode Service of before this was added does not know: then nothing is said.
+    if let Ok(unfiled) = service::backend(space)?.notes_without_project(0)
+        && unfiled.total > 0
+    {
+        println!(
+            "\n{} in no project: see `knode projects unfiled`.",
+            plural(unfiled.total, "note", "notes")
+        );
+    }
+    Ok(())
+}
+
+fn unfiled(space: &Path, limit: usize, json: bool) -> Result<()> {
+    let found = service::backend(space)?.notes_without_project(limit)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&found)?);
+        return Ok(());
+    }
+    if found.total == 0 {
+        println!("Every note is in a project.");
+        return Ok(());
+    }
+    for note in &found.notes {
+        println!("{}  {}  {}", note.id, note.kind, note.title);
+    }
+    let shown = found.notes.len() as u64;
+    if shown < found.total {
+        println!("... and {} more: use --limit.", found.total - shown);
+    }
+    println!(
+        "\n{} in no project. Put one in its project with `knode link <note> <project> --kind part-of`.",
+        plural(found.total, "note", "notes")
+    );
     Ok(())
 }
 

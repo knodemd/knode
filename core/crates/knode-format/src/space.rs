@@ -245,6 +245,27 @@ impl Space {
         self.create_node_with_properties(new, &Properties::new(), by)
     }
 
+    /// Creates a node that is part of `project`, as one change, so undoing it takes both back.
+    /// See [`create_node`](Self::create_node).
+    pub fn create_node_in(
+        &mut self,
+        new: NewNode,
+        project: &NodeId,
+        by: &Provenance,
+    ) -> Result<Node> {
+        self.require_exists(project)?;
+        let properties = Properties::new();
+        let (id, content) = self.prepare_node(new, &properties)?;
+        let tx = self.conn.transaction()?;
+        let now = id.created_at();
+        let change = write_new_node(&tx, &id, content, &properties, by, now)?;
+        let prov = provenance_id(&tx, by)?;
+        let write = Write { prov, now, change };
+        insert_link(&tx, &id, link_kinds::PART_OF, project, &write)?;
+        tx.commit()?;
+        self.require_node(&id)
+    }
+
     /// Creates a node with its properties in one transaction, and returns it. See
     /// [`create_node`](Self::create_node) and [`set_properties`](Self::set_properties).
     pub fn create_node_with_properties(
@@ -1007,13 +1028,13 @@ pub(crate) fn write_new_node(
     properties: &Properties,
     by: &Provenance,
     now: Timestamp,
-) -> Result<()> {
+) -> Result<ChangeId> {
     let prov = provenance_id(tx, by)?;
     let change = add_change(tx, now, prov, actions::NODE_CREATE, &id.to_string(), None)?;
     insert_node(tx, id, &content, (now, prov), prov, now)?;
     write_properties(tx, id, properties, prov, now)?;
     record(tx, id, ChangeOp::Create, prov, now, change, None)?;
-    Ok(())
+    Ok(change)
 }
 
 pub(crate) fn check_title(title: &str) -> Result<String> {

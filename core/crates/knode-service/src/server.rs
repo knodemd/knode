@@ -1109,7 +1109,10 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 body: p.body,
                 tags: p.tags,
             };
-            let node = space.create_node(new, &p.by)?;
+            let node = match &p.project {
+                Some(project) => space.create_node_in(new, project, &p.by)?,
+                None => space.create_node(new, &p.by)?,
+            };
             state.notify(&space, node.id, ChangeKind::Create);
             to_value(node)
         }
@@ -1253,6 +1256,12 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
                 });
             }
             to_value(receipt?)
+        }
+        methods::PROJECTS_UNFILED => {
+            let p: RecentParams = params(method, raw)?;
+            let space = state.space(&p.space)?;
+            let space = lock_ignoring_poison(&space);
+            to_value(space.notes_without_project(p.limit.min(MAX_LIMIT))?)
         }
         methods::PROJECT_NOTES => {
             let p: ProjectNotesParams = params(method, raw)?;
