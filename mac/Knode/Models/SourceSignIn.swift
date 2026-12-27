@@ -72,12 +72,13 @@ struct SourceSignIns: Sendable {
 /// - Gmail and Slack: the service's sign-in page, opened in the browser; the sheet waits until
 ///   the browser comes back to Knode.
 /// - Mail (IMAP): the address, the server unless Knode knows it, and an app password, in one step.
+/// - Granola: an API key, in one step.
 struct ServiceSourceSignIn: SourceSignIn {
     let client: any SourcesClient
 
     /// How a connector's account is named and signed in to.
     enum Style: Equatable {
-        case phone, browser, mail, account
+        case phone, browser, mail, apiKey, account
     }
 
     static func style(of source: String) -> Style {
@@ -85,6 +86,7 @@ struct ServiceSourceSignIn: SourceSignIn {
         case "telegram": .phone
         case "gmail", "slack": .browser
         case "imap": .mail
+        case "granola": .apiKey
         default: .account
         }
     }
@@ -105,6 +107,12 @@ struct ServiceSourceSignIn: SourceSignIn {
             if case .passwordNeeded = next {
                 // As typed: an app password is given as it is.
                 next = try await client.signIn(source, .password(values["password"] ?? ""))
+            }
+            state = next
+        case "key":
+            var next = try await client.signIn(source, .start(account: ""))
+            if case .passwordNeeded = next {
+                next = try await client.signIn(source, .password(value("key")))
             }
             state = next
         case "code":
@@ -196,6 +204,13 @@ struct ServiceSourceSignIn: SourceSignIn {
                     .init(id: "server", label: String(localized: "IMAP server"), placeholder: String(localized: "Not needed for Gmail, iCloud, Outlook, Yahoo or Fastmail"), isCode: true, isOptional: true),
                     .init(id: "password", label: String(localized: "App password"), isSecret: true),
                 ],
+                continueTitle: String(localized: "Sign in")
+            )
+        case .apiKey:
+            return SourceSignInStep(
+                id: "key", title: String(localized: "Your API key"),
+                message: String(localized: "Knode keeps the key in the Keychain of this Mac, reads your meetings with it and changes nothing."),
+                fields: [.init(id: "key", label: String(localized: "API key"), placeholder: "grn_…", isSecret: true)],
                 continueTitle: String(localized: "Sign in")
             )
         case .account:

@@ -101,6 +101,25 @@ struct SourceConnectPreset: Equatable, Sendable {
         linkTitle: String(localized: "Open App passwords"),
         link: URL(string: "https://myaccount.google.com/apppasswords")!
     )
+
+    /// Granola, signed in with an API key made in its app.
+    static let granolaKey = SourceConnectPreset(
+        stepID: "key",
+        values: [:],
+        title: String(localized: "An API key from Granola"),
+        steps: [
+            String(localized: "Open Personal API keys in Granola. It needs a Business or Enterprise plan."),
+            String(localized: "Create a key with access to your personal notes and copy it. It does not need to delete anything."),
+            String(localized: "Paste it here. A Granola folder named like one of your projects files its meetings there."),
+        ],
+        linkTitle: String(localized: "Open API keys"),
+        link: URL(string: "https://grano.la/app?path=%2Fsettings%2Fintegrations%2Fapi-keys")!
+    )
+
+    /// The guide a source always shows when it signs in.
+    static func standard(for source: String) -> SourceConnectPreset? {
+        source == "granola" ? .granolaKey : nil
+    }
 }
 
 /// What a source's tile shows in Connect your things.

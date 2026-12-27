@@ -111,7 +111,7 @@ struct StoredRecording: Identifiable, Hashable, Sendable {
     }
 
     enum TranscriptState: String, Hashable, Sendable {
-        case pending, done, failed
+        case pending, done, failed, unavailable
     }
 
     enum SummaryState: String, Hashable, Sendable {

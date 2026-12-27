@@ -23,6 +23,7 @@ enum SourceApps {
         "obsidian": ["md.obsidian"],
         "notion": ["notion.id"],
         "discord": ["com.hnc.Discord"],
+        "granola": ["com.granola.app"],
     ]
 
     /// The bundle ids of the app a source reads. Variants such as `whatsapp-mac` or
@@ -47,7 +48,7 @@ enum SourceApps {
         if has("mail", "imap") { return .mail }
         if has("calendar") { return .calendar }
         if has("photo") { return .image }
-        if has("voice", "memo", "recording") { return .people }
+        if has("voice", "memo", "recording", "granola") { return .people }
         if has("message", "whatsapp", "telegram", "slack", "discord", "chat") { return .chat }
         if has("note", "bear", "obsidian", "notion") { return .note }
         return .import

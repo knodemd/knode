@@ -32,6 +32,7 @@ pub mod apple_mail;
 pub mod calendar;
 pub mod contacts;
 pub mod gmail;
+pub mod granola;
 pub mod imap;
 mod mail_live;
 #[cfg(test)]
@@ -117,6 +118,7 @@ pub fn builtin_connectors_with(contacts: &Arc<ContactBook>) -> Vec<Arc<dyn Conne
     connectors.push(Arc::new(telegram::connector()));
     connectors.push(Arc::new(gmail::GmailConnector::new()));
     connectors.push(Arc::new(imap::ImapConnector::new()));
+    connectors.push(Arc::new(granola::GranolaConnector::new()));
     connectors.push(Arc::new(knode_ingest::slack::SlackConnector::from_env()));
     connectors
 }

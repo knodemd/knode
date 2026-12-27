@@ -18,6 +18,8 @@
 //! they produce and keeps track of what is still to do ([`pending`]) and what did not get through
 //! ([`failed`]). Nothing is sent anywhere.
 
+pub mod imported;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
@@ -47,13 +49,13 @@ pub mod keys {
     pub const ENDED_AT: &str = "recording.ended_at";
     /// How long it lasted, in milliseconds.
     pub const DURATION_MS: &str = "recording.duration_ms";
-    /// Where it came from: `recorder`, `voice-memos` or `file`.
+    /// Where it came from: `recorder`, `voice-memos`, `file` or `granola`.
     pub const SOURCE: &str = "recording.source";
     /// A key that finds it again, such as the unique id of a voice memo.
     pub const KEY: &str = "recording.key";
     /// The language of its transcript, BCP-47, such as `es-ES`.
     pub const LANGUAGE: &str = "recording.language";
-    /// Its transcript: `pending`, `done` or `failed`.
+    /// Its transcript: `pending`, `done`, `failed` or `unavailable`.
     pub const TRANSCRIPT: &str = "recording.transcript";
     /// Its summary: `pending`, `done`, `off`, `unavailable` or `failed`.
     pub const SUMMARY: &str = "recording.summary";
@@ -140,6 +142,8 @@ string_enum! {
         VoiceMemos => "voice-memos",
         /// An audio file added by hand.
         File => "file",
+        /// Recorded, transcribed and summarised by Granola.
+        Granola => "granola",
     }
 }
 
@@ -164,6 +168,9 @@ string_enum! {
         Done => "done",
         /// Making it failed; [`Recording::error`] says why.
         Failed => "failed",
+        /// There is none and none can be made: the app that recorded it gave neither its
+        /// transcript nor its audio.
+        Unavailable => "unavailable",
     }
 }
 
@@ -741,9 +748,37 @@ pub fn set_transcript(
     by: &Provenance,
 ) -> Result<Recording> {
     let recording = get(space, id)?;
+    place_transcript(space, &recording, render_transcript(transcript), by)?;
+    let mut props = Properties::from([(
+        keys::TRANSCRIPT.to_string(),
+        TranscriptState::Done.to_string(),
+    )]);
+    if let Some(language) = transcript
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+    {
+        props.insert(keys::LANGUAGE.into(), language.to_string());
+    }
+    space.set_properties(id, &props, by)?;
+    if recording.summary != SummaryState::Failed && recording.summary != SummaryState::Unavailable {
+        space.remove_property(id, keys::ERROR)?;
+    }
+    get(space, id)
+}
+
+/// Writes `body` as the transcript of `recording`: a node of its own, `derived-from` it and
+/// linked from its body, or the one it has already.
+fn place_transcript(
+    space: &mut Space,
+    recording: &Recording,
+    body: String,
+    by: &Provenance,
+) -> Result<()> {
+    let id = &recording.id;
     let base = transcript_title(&recording.title, recording.started_at, &Local);
     let title = free_title(space, &base, recording.transcript_id)?;
-    let body = render_transcript(transcript);
     let old_title = match recording.transcript_id {
         Some(existing) => space.get_node(&existing)?.map(|n| n.title),
         None => None,
@@ -791,23 +826,7 @@ pub fn set_transcript(
             by,
         )?;
     }
-    let mut props = Properties::from([(
-        keys::TRANSCRIPT.to_string(),
-        TranscriptState::Done.to_string(),
-    )]);
-    if let Some(language) = transcript
-        .language
-        .as_deref()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-    {
-        props.insert(keys::LANGUAGE.into(), language.to_string());
-    }
-    space.set_properties(id, &props, by)?;
-    if recording.summary != SummaryState::Failed && recording.summary != SummaryState::Unavailable {
-        space.remove_property(id, keys::ERROR)?;
-    }
-    get(space, id)
+    Ok(())
 }
 
 /// Writes the minutes of a recording into its body, between the lines [`MINUTES_START`] and
@@ -821,11 +840,24 @@ pub fn set_summary(
     by: &Provenance,
 ) -> Result<Recording> {
     let recording = get(space, id)?;
+    place_minutes(space, &recording, &render_summary(summary), by)?;
+    space.set_property(id, keys::SUMMARY, SummaryState::Done.as_str(), by)?;
+    if recording.transcript != TranscriptState::Failed {
+        space.remove_property(id, keys::ERROR)?;
+    }
+    get(space, id)
+}
+
+/// Writes `minutes` between the markers in the body of `recording`.
+fn place_minutes(
+    space: &mut Space,
+    recording: &Recording,
+    minutes: &str,
+    by: &Provenance,
+) -> Result<()> {
+    let id = &recording.id;
     let current = space.get_node(id)?.ok_or(Error::NotFound(*id))?;
-    let block = format!(
-        "{MINUTES_START}\n{}\n{MINUTES_END}",
-        render_summary(summary)
-    );
+    let block = format!("{MINUTES_START}\n{minutes}\n{MINUTES_END}");
     let body = match minutes_range(&current.body) {
         Some((start, end)) => format!("{}{block}{}", &current.body[..start], &current.body[end..]),
         None => {
@@ -848,11 +880,7 @@ pub fn set_summary(
             by,
         )?;
     }
-    space.set_property(id, keys::SUMMARY, SummaryState::Done.as_str(), by)?;
-    if recording.transcript != TranscriptState::Failed {
-        space.remove_property(id, keys::ERROR)?;
-    }
-    get(space, id)
+    Ok(())
 }
 
 /// Marks a stage of a recording as failed or unavailable, with why. A transcript is only ever
@@ -898,6 +926,12 @@ pub fn set_failed(
 /// (the first may have been wrong), and minutes already written are made again from it.
 pub fn retry(space: &mut Space, id: &NodeId, stage: Stage, by: &Provenance) -> Result<Recording> {
     let recording = get(space, id)?;
+    if recording.source == Source::Granola {
+        return Err(Error::Invalid(format!(
+            "{}: Granola wrote it and its audio is not here, so it cannot be done again",
+            recording.title
+        )));
+    }
     match stage {
         Stage::Transcript => {
             // Without all its audio the transcript it has would only be marked failed.
@@ -1213,8 +1247,14 @@ fn render_transcript(transcript: &Transcript) -> String {
         head.push_str(&format!(" ({language})"));
     }
     head.push('.');
+    format!("{head}{}", render_turns(&transcript.segments, true))
+}
+
+/// The turns of a transcript, each a paragraph after a blank line, with the time it started
+/// when the times are `timed`: known, not made up.
+fn render_turns(segments: &[Segment], timed: bool) -> String {
     let mut turns: Vec<(String, i64, Vec<String>, i64, usize)> = Vec::new();
-    for segment in &transcript.segments {
+    for segment in segments {
         let text = one_line(&segment.text);
         if text.is_empty() {
             continue;
@@ -1242,13 +1282,14 @@ fn render_transcript(transcript: &Transcript) -> String {
             }
         }
     }
-    let mut body = head;
+    let mut body = String::new();
     for (speaker, start, texts, _, _) in turns {
-        body.push_str(&format!(
-            "\n\n**{speaker}** ({}): {}",
-            timestamp(start),
-            texts.join(" ")
-        ));
+        let at = if timed {
+            format!(" ({})", timestamp(start))
+        } else {
+            String::new()
+        };
+        body.push_str(&format!("\n\n**{speaker}**{at}: {}", texts.join(" ")));
     }
     body.push('\n');
     body

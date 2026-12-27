@@ -32,7 +32,7 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
             SignInState::SignedOut => SignInStep::Start {
                 account: match source {
                     // The workspace is picked on Slack's page.
-                    "slack" => String::new(),
+                    "slack" | "granola" => String::new(),
                     "gmail" => {
                         ask_optional("Your Gmail address (Return to choose it on Google's page)")?
                     }
@@ -58,6 +58,11 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
             SignInState::PasswordNeeded { hint } => SignInStep::Password {
                 password: ask_hidden(&match hint {
                     Some(hint) if source == "imap" => format!("App password ({hint})"),
+                    _ if source == "granola" => {
+                        "API key, made in Granola under Connect > Personal API keys \
+                                             (Business or Enterprise plan)"
+                            .to_string()
+                    }
                     Some(hint) if !hint.is_empty() => format!("Password (hint: {hint})"),
                     _ => "Password".to_string(),
                 })?,
