@@ -105,6 +105,8 @@ final class SpeechModelStore {
     private(set) var state: State
     let model: SpeechModel
     @ObservationIgnored let folder: URL
+    /// Where the transcripts begun with these models are.
+    @ObservationIgnored private let drafts: URL
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Whether it may also come over a mobile or metered network.
@@ -113,9 +115,10 @@ final class SpeechModelStore {
     @ObservationIgnored private lazy var downloader = Downloader(folder: folder, configuration: configuration)
 
     /// The usual session keeps no cookies and nothing of the requests.
-    init(model: SpeechModel = .transcription, folder: URL, configuration: URLSessionConfiguration = .ephemeral) {
+    init(model: SpeechModel = .transcription, folder: URL, drafts: URL = SpeechDraft.folder, configuration: URLSessionConfiguration = .ephemeral) {
         self.model = model
         self.folder = folder
+        self.drafts = drafts
         self.configuration = configuration
         state = model.missing(in: folder).isEmpty ? .ready : .missing
     }
@@ -163,7 +166,7 @@ final class SpeechModelStore {
             let url = folder.appending(path: file.path)
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
-        SpeechDraft.removeAll()
+        SpeechDraft.removeAll(drafts)
         state = .missing
     }
 

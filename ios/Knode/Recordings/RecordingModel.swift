@@ -68,6 +68,8 @@ final class RecordingModel: NSObject {
     private var target: String?
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var processing: Task<Void, Never>?
+    /// How many times it was told to stop, so what was waiting its turn then stops too.
+    @ObservationIgnored private var pauses = 0
     @ObservationIgnored private var recovering = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
 
@@ -402,8 +404,11 @@ final class RecordingModel: NSObject {
     /// Reads the photos and transcribes the recordings the space still waits for, one at a time.
     /// Where this device cannot, they stay pending: the Mac does it when they reach it.
     func processPending() async {
-        // One that was told to stop may still be stopping: what it leaves is for this one.
+        // One that was told to stop may still be stopping: what it leaves is for this one, unless
+        // everything was told to stop while it waited.
+        let asked = pauses
         while let running = processing { await running.value }
+        guard asked == pauses else { return }
         guard let app else { return }
         let store = app.store
         let task = Task {
@@ -416,6 +421,7 @@ final class RecordingModel: NSObject {
 
     /// Stops before the space is let go; it starts again when the app is back.
     func pauseProcessing() async {
+        pauses += 1
         processing?.cancel()
         await processing?.value
     }

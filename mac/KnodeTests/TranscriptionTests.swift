@@ -131,7 +131,7 @@ struct TranscriptionTests {
         let home = folder.appending(path: "home", directoryHint: .isDirectory)
         let file = try await model(Data(repeating: 7, count: 100_000), at: folder.appending(path: "source"))
 
-        let store = SpeechModelStore(model: file, folder: home)
+        let store = SpeechModelStore(model: file, folder: home, drafts: folder.appending(path: "drafts"))
         #expect(store.state == .missing, "Nothing is downloaded until the person asks.")
         store.download()
         #expect(store.isBusy)

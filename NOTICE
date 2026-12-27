@@ -18,7 +18,8 @@ The Mac and iPhone apps bundle FluidAudio, Copyright Fluid Inference
 (https://github.com/FluidInference/FluidAudio), under the Apache License 2.0 (LICENSE).
 With it comes fastcluster, Copyright 2011 Daniel Müllner and, for some changes, Google Inc.
 (http://danifold.net), under the BSD 2-Clause License
-(mac/Knode/Recordings/BSD-fastcluster.txt).
+(mac/Knode/Recordings/BSD-fastcluster.txt), and a version in Swift of VBx, Copyright 2021-2024 BUT
+Speech@FIT (https://github.com/BUTSpeechFIT/VBx), under the Apache License 2.0 (LICENSE).
 
 Neither app bundles the transcription models. Each person downloads them from huggingface.co: Whisper
 large-v3-turbo by OpenAI and Silero VAD, both under the MIT License, and the speaker models of
