@@ -1,0 +1,90 @@
+//! [`Client`] methods for `devices.*`. People only.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use super::{Client, space_path};
+use crate::Result;
+use crate::devices::{Connecting, DevicesHost, DevicesHostStarted, PersonDevices};
+use crate::protocol::methods;
+
+impl Client {
+    /// Where the person's devices meet, or what is missing for this computer to be it.
+    pub fn devices_host(&self) -> Result<DevicesHost> {
+        self.request(methods::DEVICES_HOST, json!({}))
+    }
+
+    /// Has a server for the devices, running Knode Cloud here when there is none. `name` is what
+    /// others see the person with. It may take a minute the first time: other requests on the same
+    /// connection wait for it.
+    pub fn devices_host_start(&self, name: Option<&str>) -> Result<DevicesHostStarted> {
+        self.request(methods::DEVICES_HOST_START, json!({ "name": name }))
+    }
+
+    /// Stops the Knode Cloud of this computer and takes its address away. What it holds stays.
+    pub fn devices_host_stop(&self) -> Result<DevicesHost> {
+        self.request(methods::DEVICES_HOST_STOP, json!({}))
+    }
+
+    /// Makes a QR to connect a device, with the spaces that go to it. Its `link` is what the QR
+    /// says.
+    pub fn devices_connect(
+        &self,
+        spaces: &[impl AsRef<Path>],
+        carrier: Option<&str>,
+    ) -> Result<Connecting> {
+        let spaces: Result<Vec<_>> = spaces.iter().map(|s| space_path(s.as_ref())).collect();
+        self.request(
+            methods::DEVICES_CONNECT,
+            json!({ "spaces": spaces?, "carrier": carrier }),
+        )
+    }
+
+    /// How connecting a device goes, from either side. Ask about once a second.
+    pub fn devices_connecting(&self, id: &str) -> Result<Connecting> {
+        self.request(methods::DEVICES_CONNECTING, json!({ "id": id }))
+    }
+
+    /// Lets the device that asks in, after the person said that `number` is what it shows.
+    pub fn devices_approve(&self, id: &str, number: Option<&str>) -> Result<Connecting> {
+        self.request(
+            methods::DEVICES_APPROVE,
+            json!({ "id": id, "number": number }),
+        )
+    }
+
+    /// Says no, or closes the QR, or stops asking to come in.
+    pub fn devices_refuse(&self, id: &str) -> Result<Connecting> {
+        self.request(methods::DEVICES_REFUSE, json!({ "id": id }))
+    }
+
+    /// Asks to come in with the text of the QR of another device. The spaces chosen there come to
+    /// `folder`, or to where new spaces go.
+    pub fn devices_join(
+        &self,
+        link: &str,
+        device_name: Option<&str>,
+        folder: Option<&Path>,
+    ) -> Result<Connecting> {
+        self.request(
+            methods::DEVICES_JOIN,
+            json!({ "link": link, "device_name": device_name, "folder": folder }),
+        )
+    }
+
+    /// The devices of the person, on all their servers.
+    pub fn devices_list(&self) -> Result<PersonDevices> {
+        self.request(methods::DEVICES_LIST, json!({}))
+    }
+
+    /// Signs a device out. What it has stays on it.
+    pub fn devices_remove(&self, id: &str) -> Result<PersonDevices> {
+        self.request(methods::DEVICES_REMOVE, json!({ "id": id }))
+    }
+
+    /// Gives a device another name.
+    pub fn devices_rename(&self, id: &str, name: &str) -> Result<PersonDevices> {
+        self.request(methods::DEVICES_RENAME, json!({ "id": id, "name": name }))
+    }
+}

@@ -14,6 +14,10 @@ belongs to, newest first.
 
 #### Added
 
+- **Connect a device with a QR**, in the core and the terminal: `knode devices connect` shows it, both devices
+  show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
+  type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
+  lists them all, and `join`, `rename`, `remove` and `stop` do the rest.
 - **Mail and chats can go to a private space**: Connect your things says which agents read the space
   you chose, and takes you to one that no agent reads, made with one click when you have none.
 - **What your agents save goes in its project**: `write_node` takes the project, and without it a new

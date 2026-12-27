@@ -581,6 +581,16 @@ impl Lane {
         server.ok_or_else(no_server)
     }
 
+    /// The server itself, signed in as this device.
+    pub(crate) fn transport(self: &Arc<Self>) -> Result<Arc<HttpTransport>, RpcError> {
+        self.server()
+    }
+
+    /// The id of this carrier and that of this device there.
+    pub(crate) fn ids(&self) -> (&str, &str) {
+        (&self.id, &self.device)
+    }
+
     /// Who is in a space. Asks the carrier when it can, and says what is known when it cannot.
     pub(crate) fn team(self: &Arc<Self>, path: &Path) -> Result<Team, RpcError> {
         let account = self.account()?;

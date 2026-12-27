@@ -356,6 +356,33 @@ pub mod methods {
     /// The name the others see, after changing it if there is a new one.
     pub const SYNC_NAME: &str = "sync.name";
 
+    // The devices of the person, people only.
+
+    /// What every `devices.*` method starts with.
+    pub const DEVICES_PREFIX: &str = "devices.";
+    /// What this computer would do to be where the devices meet ([`DevicesHost`](crate::DevicesHost)).
+    pub const DEVICES_HOST: &str = "devices.host";
+    /// Has a server for the devices, running one here when there is none.
+    pub const DEVICES_HOST_START: &str = "devices.host_start";
+    /// Stops the server of this computer.
+    pub const DEVICES_HOST_STOP: &str = "devices.host_stop";
+    /// Makes a QR to connect a device ([`Connecting`](crate::Connecting)).
+    pub const DEVICES_CONNECT: &str = "devices.connect";
+    /// How connecting a device goes.
+    pub const DEVICES_CONNECTING: &str = "devices.connecting";
+    /// Lets the device that asks in.
+    pub const DEVICES_APPROVE: &str = "devices.approve";
+    /// Says no, or closes the QR.
+    pub const DEVICES_REFUSE: &str = "devices.refuse";
+    /// Asks to come in with the QR of another device.
+    pub const DEVICES_JOIN: &str = "devices.join";
+    /// The devices of the person, on all their servers.
+    pub const DEVICES_LIST: &str = "devices.list";
+    /// Signs a device out everywhere.
+    pub const DEVICES_REMOVE: &str = "devices.remove";
+    /// Gives a device another name.
+    pub const DEVICES_RENAME: &str = "devices.rename";
+
     // The people of a space that syncs through a server, people only.
 
     /// What every `team.*` method starts with.

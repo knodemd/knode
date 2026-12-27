@@ -53,6 +53,7 @@ mod http;
 pub mod keys;
 pub mod links;
 pub mod log;
+pub mod pairing;
 pub mod teams;
 mod transport;
 mod trying;

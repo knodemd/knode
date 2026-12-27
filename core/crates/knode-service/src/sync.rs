@@ -609,7 +609,7 @@ impl fmt::Display for Carrier {
 }
 
 /// The one thing a carrier is told about the device: it is not worth more than that.
-fn device_name() -> &'static str {
+pub(crate) fn device_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "Mac"
     } else {
@@ -764,6 +764,32 @@ impl SyncRuntime {
                 ))
                 .with_kind("sync_which_carrier"))
             }
+        }
+    }
+
+    /// The servers of this device, with their addresses.
+    pub(crate) fn servers(&self) -> Vec<(String, Arc<Lane>)> {
+        let lanes = self.lanes().into_iter();
+        lanes
+            .filter_map(|lane| match &lane.carrier {
+                Carrier::Cloud { url } => Some((url.clone(), lane.clone())),
+                Carrier::Folder { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The account this device syncs with, or whose phrase it keeps.
+    pub(crate) fn account(&self) -> Result<Option<String>, RpcError> {
+        let kept = {
+            let kept = lock_ignoring_poison(&self.shared.kept);
+            if let Some(why) = &kept.damaged {
+                return Err(failure(why));
+            }
+            kept.file.as_ref().map(|file| file.account.clone())
+        };
+        match kept {
+            Some(account) => Ok(Some(account)),
+            None => Ok(self.shared.kept_person()?.map(|p| p.account_id())),
         }
     }
 

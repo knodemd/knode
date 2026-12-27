@@ -155,6 +155,12 @@ fn stop(paths: &Paths) -> Result<()> {
 
 /// Takes away the public port of remote access, when the service was killed or could not.
 fn take_away(paths: &Paths) -> Result<()> {
+    let options = knode_service::DevicesOptions::default();
+    if let Err(e) = knode_service::devices::take_away(&paths.home, &options) {
+        bail!(
+            "The service is stopped, but the address of your Knode Cloud may still be there: {e}"
+        );
+    }
     let tailscale = std::env::var_os(knode_remote::tailscale::TAILSCALE_VAR).map(PathBuf::from);
     match knode_remote::take_away(&paths.home, tailscale.as_deref()) {
         Ok(false) => Ok(()),

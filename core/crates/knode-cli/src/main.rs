@@ -2,6 +2,7 @@
 
 mod agents;
 mod connect;
+mod devices;
 mod history;
 mod import;
 mod index;
@@ -304,6 +305,11 @@ enum Command {
     Sources {
         #[command(subcommand)]
         action: sources::Action,
+    },
+    /// Your devices: connect a phone or another computer with a QR, see them all, or take one out.
+    Devices {
+        #[command(subcommand)]
+        action: Option<devices::Action>,
     },
     /// Keep spaces the same on all your devices, through a folder or a server that can read
     /// nothing.
@@ -642,6 +648,10 @@ fn run(cli: Cli) -> Result<()> {
         Command::Sources { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             sources::run(&paths, &space, action, &person())
+        }
+        Command::Devices { action } => {
+            let action = action.unwrap_or(devices::Action::List);
+            devices::run(&paths, action, cli.space.as_deref())
         }
         Command::Sync { action } => sync::run(&paths, action),
         Command::Team { action } => team::run(&paths, action),

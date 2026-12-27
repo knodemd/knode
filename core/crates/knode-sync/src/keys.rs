@@ -54,7 +54,7 @@ pub enum KeyError {
 type Result<T> = std::result::Result<T, KeyError>;
 
 /// `n` random bytes from the system.
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     OsRng.fill_bytes(&mut bytes);
     bytes
@@ -184,6 +184,11 @@ impl Person {
         let mnemonic = bip39::Mnemonic::from_entropy(self.secret.as_ref())
             .expect("32 bytes make a phrase of 24 words");
         Zeroizing::new(mnemonic.to_string())
+    }
+
+    /// The secret itself, only to seal it to another device of the person.
+    pub(crate) fn secret(&self) -> &[u8; 32] {
+        &self.secret
     }
 
     /// The public signing key.

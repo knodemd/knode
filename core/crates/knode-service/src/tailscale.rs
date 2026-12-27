@@ -1,5 +1,7 @@
-//! Tailscale Funnel: makes one local port reachable at an `https` address of the person's own
-//! tailnet. TLS ends in Tailscale on this computer, so nobody on the way reads anything.
+//! Tailscale: makes one local port reachable at an `https` address of the person's own tailnet,
+//! from the whole internet with Funnel (remote access) or only from the devices of the tailnet
+//! with Serve (Knode Cloud on this computer). TLS ends in Tailscale on this computer, so nobody on
+//! the way reads anything.
 //!
 //! Knode never signs in to Tailscale or changes anything else in it. It adds one public port
 //! that nothing used, and takes away only what leads to its own local port. It does so while it
@@ -25,6 +27,10 @@ pub const PORTS: [u16; 3] = [443, 8443, 10000];
 /// The first version without TS-2026-008: before it, anyone could keep a processor busy with
 /// one request to a Funnel.
 const OLDEST: (u32, u32, u32) = (1, 98, 9);
+/// The ports for what only the tailnet sees, in the order they are tried. Remote access takes 443.
+const PRIVATE_PORTS: [u16; 3] = [8443, 10000, 443];
+/// The first version that writes `serve` as Knode does.
+const OLDEST_PRIVATE: (u32, u32, u32) = (1, 52, 0);
 /// How long the program may take in all, when a person waits for it.
 pub const PATIENT: Duration = Duration::from_secs(30);
 /// The same when the service is stopping, or trying again by itself.
@@ -40,6 +46,9 @@ pub enum Readiness {
     NotRunning,
     /// It is too old to publish anything safely.
     TooOld,
+    /// The tailnet gives no `https` certificates: they are off, or something other than Tailscale
+    /// runs it, such as Headscale.
+    NoCertificates,
     /// Every public port is taken by something else.
     NoFreePort,
     /// It can.
@@ -413,6 +422,201 @@ fn is_public(status: &Value, https_port: &str) -> bool {
                 .iter()
                 .any(|(host, on)| host.ends_with(&ending) && on.as_bool() == Some(true))
         })
+}
+
+/// Asks what the tailnet sees of this computer. Changes nothing.
+const PRIVATE_STATUS: [&str; 3] = ["serve", "status", "--json"];
+
+/// Where the tailnet can reach a local port.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrivatePlace {
+    /// The `tailscale` program.
+    pub program: PathBuf,
+    /// The address, with `https`.
+    pub url: String,
+    /// The port of the address.
+    pub https_port: u16,
+}
+
+/// The address of a port on this computer, or what is missing. `choose`
+/// takes the port, from what Tailscale serves now. Changes nothing.
+fn place(
+    given: Option<&Path>,
+    choose: impl FnOnce(&Value) -> Option<u16>,
+) -> Result<PrivatePlace, (Readiness, String)> {
+    let stop = |readiness, advice: &str| (readiness, advice.to_owned());
+    let program = find(given).ok_or_else(|| {
+        stop(
+            Readiness::NotInstalled,
+            "Install Tailscale from https://tailscale.com/download on this computer and on your \
+             other devices, and sign in with the same account. It is free for personal use.",
+        )
+    })?;
+    let until = Instant::now() + PATIENT;
+    let status = json(&program, &["status", "--json", "--peers=false"], until);
+    let status = status.unwrap_or(Value::Null);
+    let name = status
+        .pointer("/Self/DNSName")
+        .and_then(Value::as_str)
+        .map(|name| name.trim_end_matches('.').to_ascii_lowercase())
+        .filter(|name| name.contains('.'));
+    let running = status.get("BackendState").and_then(Value::as_str) == Some("Running");
+    let (true, Some(name)) = (running, name) else {
+        return Err(stop(
+            Readiness::NotRunning,
+            "Open Tailscale, sign in and turn it on, with MagicDNS on for your tailnet.",
+        ));
+    };
+    let found = status.get("Version").and_then(Value::as_str).unwrap_or("");
+    if version(found).is_none_or(|v| v < OLDEST_PRIVATE) {
+        return Err(stop(
+            Readiness::TooOld,
+            "Update Tailscale on this computer.",
+        ));
+    }
+    let certificates = status.get("CertDomains").and_then(Value::as_array);
+    let has_one = certificates.into_iter().flatten().any(|domain| {
+        domain
+            .as_str()
+            .is_some_and(|domain| domain.eq_ignore_ascii_case(&name))
+    });
+    if !has_one {
+        return Err(stop(
+            Readiness::NoCertificates,
+            "Your tailnet gives no HTTPS certificates: turn them on in the DNS page of \
+             https://login.tailscale.com/admin/dns. If Headscale or another server runs your \
+             tailnet it cannot, and you need a Knode Cloud with an address of its own.",
+        ));
+    }
+    let served = json(&program, &PRIVATE_STATUS, until).map_err(|e| (Readiness::NotRunning, e))?;
+    let https_port = choose(&served).ok_or_else(|| {
+        stop(
+            Readiness::NoFreePort,
+            "Tailscale already uses its ports 8443, 10000 and 443 for other things. Free one of \
+             them, then try again.",
+        )
+    })?;
+    let url = match https_port {
+        443 => format!("https://{name}"),
+        port => format!("https://{name}:{port}"),
+    };
+    Ok(PrivatePlace {
+        program,
+        url,
+        https_port,
+    })
+}
+
+/// Finds the address at which the tailnet, and nobody else, can reach the local port `port`.
+pub fn plan_private(given: Option<&Path>, port: u16) -> Result<PrivatePlace, (Readiness, String)> {
+    place(given, |served| {
+        let uses = |wanted: Use| {
+            PRIVATE_PORTS
+                .into_iter()
+                // One that Funnel was left on would be public the moment something is there.
+                .filter(|p| !is_public(served, &p.to_string()))
+                .find(|p| used_for(served, *p, port) == wanted)
+        };
+        uses(Use::Knode).or_else(|| uses(Use::Free))
+    })
+}
+
+/// Lets the tailnet, and nobody else, reach the local port `port` at the port `https_port` of
+/// `url`, which has to be the address this computer has now: devices keep it and sign it.
+pub fn publish_private(
+    program: &Path,
+    url: Option<&str>,
+    https_port: u16,
+    port: u16,
+    wait: Duration,
+) -> Result<(), String> {
+    let public = https_port.to_string();
+    let open_to_all = || {
+        format!(
+            "the port {https_port} of Tailscale is open to the whole internet: turn that off with \
+             `tailscale funnel --https={https_port} off`"
+        )
+    };
+    let mut before = Value::Null;
+    let now = place(Some(program), |served| {
+        before = served.clone();
+        Some(https_port)
+    })
+    .map_err(|(_, advice)| advice)?;
+    if let Some(url) = url.filter(|url| now.url != *url) {
+        return Err(format!(
+            "this computer is {} in Tailscale now, and your devices know it as {url}: give it its \
+             name back in Tailscale",
+            now.url
+        ));
+    }
+    if is_public(&before, &public) {
+        return Err(open_to_all());
+    }
+    match used_for(&before, https_port, port) {
+        Use::Other => {
+            return Err(format!(
+                "Tailscale uses its port {https_port} for something else"
+            ));
+        }
+        Use::Knode => return Ok(()),
+        Use::Free => {}
+    }
+    let until = Instant::now() + wait;
+    let output = run(
+        program,
+        &[
+            "serve",
+            "--bg",
+            &format!("--https={https_port}"),
+            &target(port),
+        ],
+        until,
+    )?;
+    let after = json(program, &PRIVATE_STATUS, until.max(Instant::now() + BRIEF))?;
+    if used_for(&after, https_port, port) == Use::Knode {
+        if is_public(&after, &public) {
+            let _ = unpublish_private(program, port, BRIEF);
+            return Err(open_to_all());
+        }
+        return Ok(());
+    }
+    let text = said(&output);
+    let page = text
+        .split_whitespace()
+        .find(|word| word.starts_with("https://login.tailscale.com/"));
+    Err(match page {
+        Some(page) => format!(
+            "Your tailnet does not allow Serve yet. Open {page} to allow it, then try again."
+        ),
+        None => format!("Tailscale did not make Knode Cloud reachable. It said: {text}"),
+    })
+}
+
+/// Takes away every port of the tailnet that serves only the local port `port`, and returns `Ok`
+/// only after Tailscale said that none is left. What others published is left alone.
+pub fn unpublish_private(program: &Path, port: u16, wait: Duration) -> Result<(), String> {
+    let until = Instant::now() + wait;
+    let ours = |status: &Value| {
+        let mut ports = PRIVATE_PORTS.into_iter();
+        ports.find(|p| used_for(status, *p, port) == Use::Knode)
+    };
+    let mut status = json(program, &PRIVATE_STATUS, until)?;
+    for _ in PRIVATE_PORTS {
+        let Some(https_port) = ours(&status) else {
+            break;
+        };
+        let off = format!("--https={https_port}");
+        run(program, &["serve", &off, "off"], until)?;
+        status = json(program, &PRIVATE_STATUS, until)?;
+    }
+    match ours(&status) {
+        None => Ok(()),
+        Some(https_port) => Err(format!(
+            "the port {https_port} of Tailscale still leads to Knode Cloud: take it away with \
+             `tailscale serve --https={https_port} off`"
+        )),
+    }
 }
 
 /// Takes away every public port that serves only the local port `port`, and returns `Ok` only
