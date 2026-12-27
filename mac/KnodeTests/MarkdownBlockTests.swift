@@ -23,7 +23,7 @@ import Testing
         """
         #expect(MarkdownBlock.parse(markdown) == [
             .heading(level: 1, text: "Title"),
-            .paragraph("First line continues here."),
+            .paragraph("First line\ncontinues here."),
             .quote("A quote"),
             .bullet("item", checked: nil),
             .bullet("todo", checked: false),
