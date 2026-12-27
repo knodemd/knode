@@ -14,6 +14,14 @@ belongs to, newest first.
 
 #### Added
 
+- **Search everything with Command-K**: one field in the Mac app finds notes in every open space,
+  projects, spaces and settings, and runs any command. `>` lists only commands.
+- **A home for each space**: with no note open, the Mac app shows what to do next, the notes to pick
+  up again and the projects with the most notes. An empty space shows its first three steps.
+- **Settings you can search**, in groups, with three new sections: **Appearance** (light or dark, two
+  palettes, and the size, width and layout of notes), **Shortcuts** (every command's keys, and a click
+  changes them) and **About Knode**.
+- **Undo right after deleting a note**, from a message at the bottom of the window.
 - **Mail and chats can go to a private space**: Connect your things says which agents read the space
   you chose, and takes you to one that no agent reads, made with one click when you have none.
 - **What your agents save goes in its project**: `write_node` takes the project, and without it a new
@@ -124,6 +132,10 @@ belongs to, newest first.
 
 #### Changed
 
+- **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
+  Settings > Appearance > Palette goes back to ink and paper.
+- The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
+  icons alone: Home, Graph and Sources. *Connect your agents* is now *Connect your AIs*.
 - Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
   after that. Several programs can do it at the same moment: one moves the space and the rest wait.
 

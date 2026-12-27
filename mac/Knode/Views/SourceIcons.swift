@@ -164,7 +164,7 @@ struct SourceIcon: View {
                     .fill(theme.indigo.opacity(theme.isDark ? 0.22 : 0.16))
                     .overlay {
                         KIcon(SourceApps.glyph(for: sourceID), size: size >= 32 ? .md : .sm,
-                              color: theme.isDark ? theme.indigo : theme.fg)
+                              color: theme.mark)
                     }
                     .padding(size * 0.06)
             }

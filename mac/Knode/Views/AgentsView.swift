@@ -170,7 +170,7 @@ struct ConnectAgentView: View {
                 VStack(alignment: .leading, spacing: KSpace.x2) {
                     HStack(spacing: KSpace.x2) {
                         KIcon(output.succeeded ? (output.preview ? .show : .done) : .warning, size: .sm,
-                              color: output.succeeded ? (theme.isDark ? theme.indigo : theme.fg) : theme.danger)
+                              color: output.succeeded ? (theme.mark) : theme.danger)
                         Text(output.preview ? String(localized: "What it will do") : (output.succeeded ? String(localized: "Connected") : String(localized: "It did not work")))
                             .kLineStyle(11)
                             .foregroundStyle(output.succeeded ? theme.fg : theme.danger)
@@ -216,7 +216,7 @@ struct GrantsExplanation: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             HStack(spacing: KSpace.x2) {
-                KIcon(.private, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
+                KIcon(.private, size: .sm, color: theme.mark)
                 Text("Each agent sees only the spaces you give it").font(KFont.ui(13, .semibold))
             }
             KExplanation(String(localized: "No Access hides a space from the agent completely. Read lets it read and search. Read and Write also lets it write, and undo its own changes. Changes take effect on the agent's next call."))
@@ -332,7 +332,7 @@ enum AgentSpaces {
     }
 }
 
-/// Connect your agents: the agents of this machine, Claude Code first, each with a Connect button,
+/// Connect your AIs: the agents of this machine, Claude Code first, each with a Connect button,
 /// and what to do next once one is connected. On the first run and in Get started.
 struct ConnectAgentsPanel: View {
     @Environment(AppModel.self) private var model
@@ -457,7 +457,7 @@ struct ConnectAgentsPanel: View {
     }
 }
 
-/// The Connect your agents step on its own, after the `knode` command is installed on the first
+/// The Connect your AIs step on its own, after the `knode` command is installed on the first
 /// run and from the Knode menu.
 struct ConnectAgentsSheet: View {
     var run: @MainActor ([String]) async throws -> String = KnodeCommand.runWithShellPath
@@ -465,7 +465,7 @@ struct ConnectAgentsSheet: View {
 
     var body: some View {
         KSheetSurface(width: 560) {
-            KSheetTitle(kicker: String(localized: "Get started"), title: String(localized: "Connect your agents"), close: { model.sheet = nil })
+            KSheetTitle(kicker: String(localized: "Get started"), title: String(localized: "Connect your AIs"), close: { model.sheet = nil })
             KSheetScroll { ConnectAgentsPanel(run: run) }
             HStack {
                 Spacer()
@@ -539,7 +539,7 @@ struct AgentCheckView: View {
             VStack(alignment: .leading, spacing: KSpace.x2) {
                 if check.ok {
                     HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
-                        KIcon(.done, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
+                        KIcon(.done, size: .sm, color: theme.mark)
                         Text(Self.okText(check)).font(KFont.ui(12)).foregroundStyle(theme.fg)
                             .fixedSize(horizontal: false, vertical: true)
                     }

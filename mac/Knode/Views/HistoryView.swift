@@ -168,7 +168,7 @@ struct VersionComparisonView: View {
         VStack(alignment: .leading, spacing: KSpace.x4) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Version").kLineStyle(11).foregroundStyle(theme.isDark ? theme.indigo : theme.muted)
+                    Text("Version").kLineStyle(11).foregroundStyle(theme.mark)
                     Text(version.title).font(KFont.ui(20, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
                     HStack(spacing: 6) {
                         Text(VersionRow.action(of: version))

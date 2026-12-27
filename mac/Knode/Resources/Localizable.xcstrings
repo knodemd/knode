@@ -3790,16 +3790,6 @@
         }
       }
     },
-    "Attachments (Shift-Command-A)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adjuntos (Mayúsculas-Comando-A)"
-          }
-        }
-      }
-    },
     "Attendees' addresses" : {
       "localizations" : {
         "es" : {
@@ -4496,26 +4486,6 @@
         }
       }
     },
-    "Choose a note in the sidebar, or start a new one." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige una nota en la barra lateral o empieza una nueva."
-          }
-        }
-      }
-    },
-    "Choose a note in the sidebar." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige una nota en la barra lateral."
-          }
-        }
-      }
-    },
     "Choose a separate working folder so the source stays unchanged." : {
       "localizations" : {
         "es" : {
@@ -5035,36 +5005,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conecta uno para que lea o escriba en tus espacios."
-          }
-        }
-      }
-    },
-    "Connect your agents" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conecta tus agentes"
-          }
-        }
-      }
-    },
-    "Connect Your Agents…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conectar tus agentes…"
-          }
-        }
-      }
-    },
-    "Connect your mail, chats and other apps to a space" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conecta tu correo, tus chats y otras apps a un espacio"
           }
         }
       }
@@ -6844,16 +6784,6 @@
         }
       }
     },
-    "Graph (Shift-Command-M)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Grafo (Mayúsculas-Comando-M)"
-          }
-        }
-      }
-    },
     "Graph of %lld notes and %lld links" : {
       "localizations" : {
         "es" : {
@@ -6960,16 +6890,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historial"
-          }
-        }
-      }
-    },
-    "History (Command-Y)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Historial (Comando-Y)"
           }
         }
       }
@@ -7123,16 +7043,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Importar"
-          }
-        }
-      }
-    },
-    "Import projects" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar proyectos"
           }
         }
       }
@@ -8845,16 +8755,6 @@
         }
       }
     },
-    "Links (Shift-Command-L)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enlaces (Mayúsculas-Comando-L)"
-          }
-        }
-      }
-    },
     "Links anyone can open" : {
       "localizations" : {
         "es" : {
@@ -9438,9 +9338,6 @@
         }
       }
     },
-    "Naturally." : {
-      "shouldTranslate" : false
-    },
     "needed by" : {
       "localizations" : {
         "es" : {
@@ -9537,16 +9434,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nuevo lienzo"
-          }
-        }
-      }
-    },
-    "New canvas (Option-Command-N)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuevo lienzo (Opción-Comando-N)"
           }
         }
       }
@@ -9817,16 +9704,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ninguna nota coincide."
-          }
-        }
-      }
-    },
-    "No note open" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay ninguna nota abierta"
           }
         }
       }
@@ -10747,16 +10624,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Abre antes un espacio para añadirle fotos, grabaciones o vídeos."
-          }
-        }
-      }
-    },
-    "Open a space to see what you and your agents remember." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre un espacio para ver lo que recordáis tú y tus agentes."
           }
         }
       }
@@ -13025,16 +12892,6 @@
         }
       }
     },
-    "Settings (Command-Comma)" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes (Comando-Coma)"
-          }
-        }
-      }
-    },
     "settings.search" : {
       "comment" : "Title of the settings of search, a noun",
       "extractionState" : "extracted_with_value",
@@ -13483,16 +13340,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las fuentes traen cosas a un espacio. Cada espacio tiene las suyas."
-          }
-        }
-      }
-    },
-    "Sources of this space" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fuentes de este espacio"
           }
         }
       }
@@ -17676,6 +17523,1634 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sale de %@ en todos los dispositivos, también para las personas de ese espacio. Encontrarán sus notas en Borradas hace poco."
+          }
+        }
+      }
+    },
+    "“%@” has those keys. Change them there first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ya usa esas teclas. Cámbialas ahí primero."
+          }
+        }
+      }
+    },
+    "“%@” is in Recently Deleted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» está en Borradas hace poco"
+          }
+        }
+      }
+    },
+    "%lld points" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld puntos"
+          }
+        }
+      }
+    },
+    "24 words backup key" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "24 palabras copia clave recuperar"
+          }
+        }
+      }
+    },
+    "About Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acerca de Knode"
+          }
+        }
+      }
+    },
+    "Actions" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acciones"
+          }
+        }
+      }
+    },
+    "agent access permissions privacy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agentes acceso permisos privacidad"
+          }
+        }
+      }
+    },
+    "Appearance" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apariencia"
+          }
+        }
+      }
+    },
+    "Appearance: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apariencia: %@"
+          }
+        }
+      }
+    },
+    "appearance.dark" : {
+      "comment" : "Appearance: dark",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Dark"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oscuro"
+          }
+        }
+      }
+    },
+    "appearance.light" : {
+      "comment" : "Appearance: light",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Light"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro"
+          }
+        }
+      }
+    },
+    "appearance.system" : {
+      "comment" : "Appearance: light or dark as the system",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Match the Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como el Mac"
+          }
+        }
+      }
+    },
+    "Ask, or write the first note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta, o escribe la primera nota"
+          }
+        }
+      }
+    },
+    "Attachments of this note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adjuntos de esta nota"
+          }
+        }
+      }
+    },
+    "Back to the default" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a lo predeterminado"
+          }
+        }
+      }
+    },
+    "background process daemon stop start" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "segundo plano proceso parar iniciar"
+          }
+        }
+      }
+    },
+    "backlinks related" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "relacionadas referencias"
+          }
+        }
+      }
+    },
+    "Bigger text" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto más grande"
+          }
+        }
+      }
+    },
+    "Bigger Text" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto más grande"
+          }
+        }
+      }
+    },
+    "board draw" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tablero pizarra dibujar"
+          }
+        }
+      }
+    },
+    "Bring in projects and notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traer proyectos y notas"
+          }
+        }
+      }
+    },
+    "Bring in what you know" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trae lo que sabes"
+          }
+        }
+      }
+    },
+    "call audio transcribe" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "llamada audio transcribir"
+          }
+        }
+      }
+    },
+    "Change" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar"
+          }
+        }
+      }
+    },
+    "Change the icon of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el icono de %@"
+          }
+        }
+      }
+    },
+    "Colors" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colores"
+          }
+        }
+      }
+    },
+    "Colors, and how your notes read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los colores y cómo se leen tus notas."
+          }
+        }
+      }
+    },
+    "column line length" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "columna línea largo"
+          }
+        }
+      }
+    },
+    "Connect your AIs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta tus IA"
+          }
+        }
+      }
+    },
+    "Connect your AIs, decide what each one may read, and the rest." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar tus IA, decidir qué puede leer cada una y lo demás."
+          }
+        }
+      }
+    },
+    "Connect Your AIs…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar tus IA…"
+          }
+        }
+      }
+    },
+    "conversations save chats" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "conversaciones guardar chats"
+          }
+        }
+      }
+    },
+    "Create and open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear y abrir"
+          }
+        }
+      }
+    },
+    "create write" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "crear escribir"
+          }
+        }
+      }
+    },
+    "default space memory write" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "espacio predeterminado memoria escribir"
+          }
+        }
+      }
+    },
+    "Delete this note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar esta nota"
+          }
+        }
+      }
+    },
+    "Devices and people" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositivos y personas"
+          }
+        }
+      }
+    },
+    "dictionary names vocabulary" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "diccionario nombres vocabulario"
+          }
+        }
+      }
+    },
+    "Dinner with Grace" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cena con Grace"
+          }
+        }
+      }
+    },
+    "Down" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abajo"
+          }
+        }
+      }
+    },
+    "Everything you know," : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo que sabes,"
+          }
+        }
+      }
+    },
+    "Everything you know, in one file." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo que sabes, en un solo archivo."
+          }
+        }
+      }
+    },
+    "files" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "archivos ficheros"
+          }
+        }
+      }
+    },
+    "Find and move around" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar y moverse"
+          }
+        }
+      }
+    },
+    "Folders and capture of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carpetas y captura de %@"
+          }
+        }
+      }
+    },
+    "font bigger smaller zoom" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "letra fuente grande pequeña zoom"
+          }
+        }
+      }
+    },
+    "Free and open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Libre y abierto"
+          }
+        }
+      }
+    },
+    "Friday at nine, four of us, at the place by the river. Alan doesn’t eat fish." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El viernes a las nueve, somos cuatro, en el sitio junto al río. Alan no come pescado."
+          }
+        }
+      }
+    },
+    "Go to Home" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir al inicio"
+          }
+        }
+      }
+    },
+    "Go to the space's home" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir al inicio del espacio"
+          }
+        }
+      }
+    },
+    "Help" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayuda"
+          }
+        }
+      }
+    },
+    "Hide Sidebar" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar barra lateral"
+          }
+        }
+      }
+    },
+    "History of this note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historial de esta nota"
+          }
+        }
+      }
+    },
+    "Home" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicio"
+          }
+        }
+      }
+    },
+    "How long a line runs before it breaks." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuánto ocupa una línea antes de partirse."
+          }
+        }
+      }
+    },
+    "import obsidian notion folder markdown" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "importar obsidian notion carpeta markdown"
+          }
+        }
+      }
+    },
+    "In a new chat, ask one AI what you told another." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En un chat nuevo, pregúntale a una IA lo que le contaste a otra."
+          }
+        }
+      }
+    },
+    "in one file." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en un solo archivo."
+          }
+        }
+      }
+    },
+    "In the order of the sidebar." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el orden de la barra lateral."
+          }
+        }
+      }
+    },
+    "Ink and paper" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tinta y papel"
+          }
+        }
+      }
+    },
+    "Keyboard shortcuts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajos de teclado"
+          }
+        }
+      }
+    },
+    "keys hotkeys keybindings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "teclas teclado"
+          }
+        }
+      }
+    },
+    "Knode finds the ones on this Mac. You choose what each one may read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode encuentra las que hay en este Mac. Tú eliges qué puede leer cada una."
+          }
+        }
+      }
+    },
+    "Last 7 days" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 7 días"
+          }
+        }
+      }
+    },
+    "Last 30 days" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Últimos 30 días"
+          }
+        }
+      }
+    },
+    "launch open automatically boot" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abrir arrancar automáticamente iniciar sesión"
+          }
+        }
+      }
+    },
+    "Learn Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprende a usar Knode"
+          }
+        }
+      }
+    },
+    "Light or dark" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claro u oscuro"
+          }
+        }
+      }
+    },
+    "Links of this note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlaces de esta nota"
+          }
+        }
+      }
+    },
+    "Looking" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando"
+          }
+        }
+      }
+    },
+    "map links" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mapa enlaces"
+          }
+        }
+      }
+    },
+    "More than %lld notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más de %lld notas"
+          }
+        }
+      }
+    },
+    "Move" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moverse"
+          }
+        }
+      }
+    },
+    "Near black and warm white." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Casi negro y blanco cálido."
+          }
+        }
+      }
+    },
+    "New canvas" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo lienzo"
+          }
+        }
+      }
+    },
+    "No setting is called that" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún ajuste se llama así"
+          }
+        }
+      }
+    },
+    "No text yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía sin texto"
+          }
+        }
+      }
+    },
+    "None yet. A space is one file with everything in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía ninguno. Un espacio es un solo archivo con todo dentro."
+          }
+        }
+      }
+    },
+    "note.width.comfortable" : {
+      "comment" : "Width of the text of a note",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Comfortable"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómodo"
+          }
+        }
+      }
+    },
+    "note.width.full" : {
+      "comment" : "Width of the text of a note",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Full"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completo"
+          }
+        }
+      }
+    },
+    "note.width.narrow" : {
+      "comment" : "Width of the text of a note",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Narrow"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estrecho"
+          }
+        }
+      }
+    },
+    "Nothing here yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no hay nada."
+          }
+        }
+      }
+    },
+    "Of notes. The rest of Knode stays as it is." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El de las notas. El resto de Knode no cambia."
+          }
+        }
+      }
+    },
+    "On GitHub. Never paste your notes there: anyone can read it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En GitHub. No pegues ahí tus notas: lo puede leer cualquiera."
+          }
+        }
+      }
+    },
+    "Only actions" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo acciones"
+          }
+        }
+      }
+    },
+    "Open %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir %@"
+          }
+        }
+      }
+    },
+    "Open notes in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir las notas en"
+          }
+        }
+      }
+    },
+    "Open one of the first nine spaces" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir uno de los nueve primeros espacios"
+          }
+        }
+      }
+    },
+    "Palette" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paleta"
+          }
+        }
+      }
+    },
+    "Palette: %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paleta: %@"
+          }
+        }
+      }
+    },
+    "Pause or resume recording" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar o seguir grabando"
+          }
+        }
+      }
+    },
+    "phone mobile web tailscale" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "móvil teléfono web tailscale"
+          }
+        }
+      }
+    },
+    "Pick up where you left off" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue donde lo dejaste"
+          }
+        }
+      }
+    },
+    "Press the new keys" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pulsa las teclas nuevas"
+          }
+        }
+      }
+    },
+    "project files watch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proyecto archivos vigilar"
+          }
+        }
+      }
+    },
+    "Read it, build it, change it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Léelo, compílalo, cámbialo."
+          }
+        }
+      }
+    },
+    "Ready in three steps." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listo en tres pasos."
+          }
+        }
+      }
+    },
+    "Record a meeting" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar una reunión"
+          }
+        }
+      }
+    },
+    "Record a meeting, or stop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar una reunión, o parar"
+          }
+        }
+      }
+    },
+    "Record in person" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar en persona"
+          }
+        }
+      }
+    },
+    "Redo the last change to the note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rehacer el último cambio de la nota"
+          }
+        }
+      }
+    },
+    "remove trash" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "borrar quitar papelera"
+          }
+        }
+      }
+    },
+    "Rename %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el nombre de %@"
+          }
+        }
+      }
+    },
+    "Report a problem" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisar de un problema"
+          }
+        }
+      }
+    },
+    "Reset all" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restablecer todos"
+          }
+        }
+      }
+    },
+    "save chats automatically privacy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "guardar chats automáticamente privacidad"
+          }
+        }
+      }
+    },
+    "Search everything" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en todo"
+          }
+        }
+      }
+    },
+    "Search Everything…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en todo…"
+          }
+        }
+      }
+    },
+    "Search in the space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar en el espacio"
+          }
+        }
+      }
+    },
+    "Search notes, or type what you want to do" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca notas o escribe qué quieres hacer"
+          }
+        }
+      }
+    },
+    "Search settings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar ajustes"
+          }
+        }
+      }
+    },
+    "semantic model download embeddings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "semántica modelo descargar"
+          }
+        }
+      }
+    },
+    "Send it along when you report a problem." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclúyela cuando avises de un problema."
+          }
+        }
+      }
+    },
+    "share invite team devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "compartir invitar equipo dispositivos"
+          }
+        }
+      }
+    },
+    "share public" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "compartir públicos"
+          }
+        }
+      }
+    },
+    "shortcut keys" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "atajo teclas"
+          }
+        }
+      }
+    },
+    "Shortcuts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atajos"
+          }
+        }
+      }
+    },
+    "Show notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar las notas"
+          }
+        }
+      }
+    },
+    "Show or hide the graph" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar u ocultar el grafo"
+          }
+        }
+      }
+    },
+    "Show or hide the sidebar" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar u ocultar la barra lateral"
+          }
+        }
+      }
+    },
+    "Show Sidebar" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar barra lateral"
+          }
+        }
+      }
+    },
+    "Show the graph" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar el grafo"
+          }
+        }
+      }
+    },
+    "Smaller text" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto más pequeño"
+          }
+        }
+      }
+    },
+    "Smaller Text" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto más pequeño"
+          }
+        }
+      }
+    },
+    "source split preview markdown reading layout" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "editar dividir vista previa markdown lectura"
+          }
+        }
+      }
+    },
+    "sources mail messages calendar photos import" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fuentes correo mensajes calendario fotos importar"
+          }
+        }
+      }
+    },
+    "Sync and people of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sincronización y personas de %@"
+          }
+        }
+      }
+    },
+    "terminal cli install uninstall" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "terminal instalar desinstalar"
+          }
+        }
+      }
+    },
+    "Text size" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamaño del texto"
+          }
+        }
+      }
+    },
+    "Text width" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancho del texto"
+          }
+        }
+      }
+    },
+    "The .knode format" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El formato .knode"
+          }
+        }
+      }
+    },
+    "The buttons above a note change it too." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También lo cambian los botones de encima de cada nota."
+          }
+        }
+      }
+    },
+    "The keys of every command. Click one to change it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las teclas de cada comando. Haz clic en una para cambiarla."
+          }
+        }
+      }
+    },
+    "The open note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La nota abierta"
+          }
+        }
+      }
+    },
+    "theme colors" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tema colores"
+          }
+        }
+      }
+    },
+    "theme mode night appearance" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tema modo noche apariencia"
+          }
+        }
+      }
+    },
+    "theme mode night light dark" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tema modo noche claro oscuro"
+          }
+        }
+      }
+    },
+    "theme violet ink paper black white" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tema violeta tinta papel negro blanco"
+          }
+        }
+      }
+    },
+    "This version, help and the code." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versión, la ayuda y el código."
+          }
+        }
+      }
+    },
+    "Those keys are taken by macOS, the text or the spaces." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esas teclas ya las usan macOS, el texto o los espacios."
+          }
+        }
+      }
+    },
+    "trash bring back restore" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "papelera recuperar restaurar"
+          }
+        }
+      }
+    },
+    "Try another word, such as “sync” or “dark”." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba otra palabra, como «sincronización» u «oscuro»."
+          }
+        }
+      }
+    },
+    "Try fewer words, or other ones." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prueba con menos palabras, o con otras."
+          }
+        }
+      }
+    },
+    "Undo the last change to the note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deshacer el último cambio de la nota"
+          }
+        }
+      }
+    },
+    "Up" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arriba"
+          }
+        }
+      }
+    },
+    "update release" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "actualizar novedades"
+          }
+        }
+      }
+    },
+    "versions restore undo who changed" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "versiones restaurar deshacer quién cambió"
+          }
+        }
+      }
+    },
+    "Violet, as knode.md." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Violeta, como knode.md."
+          }
+        }
+      }
+    },
+    "voice memo audio transcribe" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nota de voz audio transcribir"
+          }
+        }
+      }
+    },
+    "What changed in each version." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué cambió en cada versión."
+          }
+        }
+      }
+    },
+    "What is inside your file. It is public, so your notes never depend on this app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que hay dentro de tu archivo. Es público, así que tus notas nunca dependen de esta app."
+          }
+        }
+      }
+    },
+    "What is new" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novedades"
+          }
+        }
+      }
+    },
+    "Who can read %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién puede leer %@"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayer"
+          }
+        }
+      }
+    },
+    "Your AIs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus IA"
+          }
+        }
+      }
+    },
+    "Your mail, messages, calendar and notes, each only if you connect it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu correo, mensajes, calendario y notas, cada cosa solo si la conectas."
+          }
+        }
+      }
+    },
+    "Your mail, messages, notes, meetings and AI chats, so the AIs you allow can find answers in them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu correo, mensajes, notas, reuniones y chats con IA, para que las IA que permitas encuentren ahí las respuestas."
+          }
+        }
+      }
+    },
+    "Your memory" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu memoria"
           }
         }
       }

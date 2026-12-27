@@ -7,20 +7,23 @@ import Testing
 @MainActor
 struct DesignSystemTests {
     @Test func themeTokensMatchTheWebsite() {
-        #expect(KPalette.dark == KPalette(bg: 0x0B0B14, panel: 0x11111C, line: 0x24243B, fg: 0xF3F2EE,
-                                          muted: 0xA3A2BA, accent: 0x818CF8, onAccent: 0x0B0B14))
-        #expect(KPalette.light == KPalette(bg: 0xF3F2EE, panel: 0xFFFFFF, line: 0xDAD8E2, fg: 0x0B0B14,
-                                           muted: 0x5E5D73, accent: 0x0B0B14, onAccent: 0xF3F2EE))
-        #expect(KPalette.indigo == 0x818CF8)
+        // `src/index.css` of knodemd/web.
+        let dark = KPalette.dark, light = KPalette.light
+        #expect([dark.bg, dark.panel, dark.line, dark.fg, dark.muted, dark.mark, dark.accent, dark.onAccent]
+            == [0x17123A, 0x231D57, 0x393278, 0xECEEFF, 0xB7B4E4, 0x818CF8, 0x818CF8, 0x0B0B14])
+        #expect([light.bg, light.panel, light.line, light.fg, light.muted, light.mark, light.accent, light.onAccent]
+            == [0xDBDFFF, 0xEAECFF, 0xB3BBF5, 0x17123A, 0x453F7D, 0x4F46E5, 0x4338CA, 0xFFFFFF])
     }
 
-    @Test func themeFollowsTheColorScheme() {
+    @Test func themeFollowsTheColorSchemeAndTheColors() {
         #expect(KTheme.resolved(for: .dark) == .dark)
         #expect(KTheme.resolved(for: .light) == .light)
         #expect(KTheme.dark.isDark && !KTheme.light.isDark)
+        #expect(KTheme.resolved(for: .dark, colors: .ink).palette == .ink)
         // On paper indigo is never text: the hover colour stays ink and gets an underline.
-        #expect(KTheme.light.hover == KTheme.light.fg && KTheme.light.hoverUnderline)
-        #expect(KTheme.dark.hover == KTheme.dark.indigo && !KTheme.dark.hoverUnderline)
+        let paper = KTheme.resolved(for: .light, colors: .ink)
+        #expect(paper.hover == paper.fg && paper.hoverUnderline)
+        #expect(!KTheme.light.hoverUnderline && !KTheme.dark.hoverUnderline)
     }
 
     @Test func appKitColorsResolveForEachAppearance() throws {
@@ -34,10 +37,10 @@ struct DesignSystemTests {
             return UInt32((c.redComponent * 255).rounded()) << 16 | UInt32((c.greenComponent * 255).rounded()) << 8
                 | UInt32((c.blueComponent * 255).rounded())
         }
-        #expect(try hex(bg, .darkAqua) == 0x0B0B14)
-        #expect(try hex(bg, .aqua) == 0xF3F2EE)
-        #expect(try hex(KColor.ns(\.accent), .aqua) == 0x0B0B14)
-        #expect(try hex(KColor.indigo, .aqua) == 0x818CF8)
+        #expect(try hex(bg, .darkAqua) == KColors.current.palette(dark: true).bg)
+        #expect(try hex(bg, .aqua) == KColors.current.palette(dark: false).bg)
+        #expect(try hex(KColor.ns(\.accent), .aqua) == KColors.current.palette(dark: false).accent)
+        #expect(try hex(KColor.indigo, .aqua) == KColors.current.palette(dark: false).glow)
     }
 
     @Test func fontsAreRegisteredAtLaunch() {

@@ -350,7 +350,7 @@ struct GraphCanvas: View {
 /// The label of a link on a map: Knode Line in a pill, indigo for typed links.
 enum MapLinkLabel {
     static func draw(_ label: String, at point: CGPoint, typed: Bool, inks: MapInks, in context: inout GraphicsContext) {
-        let ink = Color(hex: KPalette.dark.bg)
+        let ink = inks.onIndigo
         let resolved = context.resolve(Text(label.uppercased()).font(KFont.line(10)).tracking(0.2).foregroundStyle(typed ? ink : inks.muted))
         let textSize = resolved.measure(in: CGSize(width: 240, height: 40))
         let box = CGRect(x: point.x - textSize.width / 2 - 6, y: point.y - textSize.height / 2 - 3, width: textSize.width + 12, height: textSize.height + 6)
@@ -449,14 +449,14 @@ struct GraphBar: View {
     private var filterButton: some View {
         Button { isFiltering.toggle() } label: {
             HStack(spacing: 6) {
-                KIcon(.filter, size: .xs, color: graph.filter.isEmpty ? nil : (theme.isDark ? theme.indigo : theme.fg))
+                KIcon(.filter, size: .xs, color: graph.filter.isEmpty ? nil : (theme.mark))
                 Text("Filter")
                 if graph.filter.count > 0 {
                     Text("\(graph.filter.count)")
                         .font(KFont.ui(10, .semibold))
                         .foregroundStyle(theme.onAccent)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(Capsule().fill(theme.isDark ? theme.indigo : theme.accent))
+                        .background(Capsule().fill(theme.accent))
                 }
             }
         }

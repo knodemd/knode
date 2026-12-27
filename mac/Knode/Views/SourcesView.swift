@@ -456,7 +456,7 @@ private struct FullDiskAccessStep: View {
         KCard(padding: KSpace.x4) {
             VStack(alignment: .leading, spacing: KSpace.x3) {
                 HStack(spacing: KSpace.x2) {
-                    KIcon(.private, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
+                    KIcon(.private, size: .sm, color: theme.mark)
                     Text("Give Knode Full Disk Access").font(KFont.ui(13, .semibold))
                 }
                 KExplanation(String(localized: "\(flow.source.name) keeps its data where macOS lets an app read only with Full Disk Access. Knode reads a copy of it, never changes it, and keeps what it reads on this Mac."))

@@ -61,7 +61,7 @@ struct SyncPoint: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: KSpace.x3) {
-            KIcon(glyph, size: .sm, color: theme.isDark ? theme.indigo : theme.fg).padding(.top, 2).accessibilityHidden(true)
+            KIcon(glyph, size: .sm, color: theme.mark).padding(.top, 2).accessibilityHidden(true)
             Text(text).font(KFont.ui(13)).foregroundStyle(theme.fg).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

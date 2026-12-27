@@ -153,21 +153,21 @@ final class MarkdownHighlighter: NSObject, NSTextStorageDelegate {
 /// appearance by themselves, so switching between dark and light needs no restyling.
 @MainActor
 enum MarkdownStyle {
-    static let size: CGFloat = 13.5
-    static let font = KFont.nsMono(size)
-    static let bold = KFont.nsMono(size, .bold)
+    /// A little smaller than the text of the preview: Geist Mono is wide.
+    static var size: CGFloat { NoteText.current * 0.9 }
+    static var font: NSFont { KFont.nsMono(size) }
+    static var bold: NSFont { KFont.nsMono(size, .bold) }
     static let obliqueness: CGFloat = 0.16
 
     static let fg = KColor.ns(\.fg)
     static let muted = KColor.ns(\.muted)
     static let panel = KColor.ns(\.panel)
-    /// Links and tags: indigo on ink; on paper ink, as indigo is never small text there.
-    static let link = NSColor(name: nil) { appearance in
-        NSColor(hex: isDark(appearance) ? KPalette.indigo : KPalette.light.fg)
-    }
-    /// Wiki links on paper carry an indigo underline, like the preview; on ink, none.
+    /// Links and tags, in the colour of the brand.
+    static let link = KColor.ns(\.mark)
+    /// Wiki links carry an underline where the mark is plain ink, like the preview.
     static let linkUnderline = NSColor(name: nil) { appearance in
-        isDark(appearance) ? .clear : NSColor(hex: KPalette.indigo)
+        let palette = KColors.current.palette(dark: isDark(appearance))
+        return palette.mark == palette.fg ? NSColor(hex: palette.glow) : .clear
     }
 
     /// Lines a little apart, like the web's code blocks.
@@ -177,15 +177,14 @@ enum MarkdownStyle {
         return style
     }()
 
-    static let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: fg, .paragraphStyle: paragraphStyle]
-
-    private static let headings: [NSFont] = [
-        KFont.nsMono(22, .bold), KFont.nsMono(19, .bold), KFont.nsMono(16.5, .bold),
-        KFont.nsMono(15, .semibold), KFont.nsMono(size, .semibold), KFont.nsMono(size, .semibold),
-    ]
+    static var base: [NSAttributedString.Key: Any] { [.font: font, .foregroundColor: fg, .paragraphStyle: paragraphStyle] }
 
     /// Headings bigger and bolder by level, still in Geist Mono.
-    static func heading(_ level: Int) -> NSFont { headings[max(1, min(level, 6)) - 1] }
+    static func heading(_ level: Int) -> NSFont {
+        let scale: [(CGFloat, KFont.Weight)] = [(1.63, .bold), (1.41, .bold), (1.22, .bold), (1.11, .semibold), (1, .semibold), (1, .semibold)]
+        let (times, weight) = scale[max(1, min(level, 6)) - 1]
+        return KFont.nsMono(size * times, weight)
+    }
 
     nonisolated private static func isDark(_ appearance: NSAppearance) -> Bool {
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

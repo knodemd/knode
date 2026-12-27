@@ -9,6 +9,8 @@ import Testing
 ///
 ///     TEST_RUNNER_KNODE_SCREENS=/tmp/shots xcodebuild test -scheme Knode \
 ///         -testLanguage es -only-testing:KnodeTests/ScreensTests
+///
+/// `TEST_RUNNER_KNODE_SCREENS_DARK=1` draws them in the dark.
 @MainActor
 struct ScreensTests {
     private struct Agents: AgentDirectory {
@@ -126,6 +128,10 @@ struct ScreensTests {
         defer { all.clean() }
         try await Screens.renderLoaded("main-empty", width: 1200, height: 760) { all(ContentView()) }
         await all.model.openExampleSpace()
+        try await Screens.renderLoaded("main-home", width: 1200, height: 760) { all(ContentView()) }
+        all.model.togglePalette()
+        try await Screens.renderLoaded("main-palette", width: 1200, height: 760) { all(ContentView()) }
+        all.model.togglePalette()
         await all.model.openNode(all.model.nodes.first?.id)
         try await Screens.renderLoaded("main", width: 1200, height: 760) { all(ContentView()) }
         all.model.isShowingLinks = true
