@@ -19,7 +19,7 @@ struct WelcomeView: View {
                     case .new: FirstSpaceForm { await model.welcome(person: name, space: $0) }
                     case .mine: BringSpaceForm { await model.welcome(person: name) }
                     case .invited:
-                        OpenInvitationForm().bottomButton {
+                        OpenInvitationForm().bottomButton(givesWay: true) {
                             Button("Go to my notes") { Task { await model.welcome(person: name) } }.buttonStyle(KPrimaryButtonStyle())
                         }
                     }
@@ -46,11 +46,6 @@ private struct WelcomeIntro: View {
                     WelcomePoint(.microphone, "Say it instead", "Record a thought or a meeting. It becomes text on this device.")
                     WelcomePoint(.connect, "Your AIs, from the Mac", "They connect in Knode for Mac. What you write here reaches them when your Mac has the same space.")
                 }
-                TextField("Your name", text: $name)
-                    .textContentType(.givenName).submitLabel(.done)
-                    .padding(.horizontal, 16).frame(minHeight: 52)
-                    .background(Color.kPanel, in: .rect(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.kLine) }
             }
             .padding(28)
             .padding(.top, 20)
@@ -60,10 +55,18 @@ private struct WelcomeIntro: View {
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.kBackground)
         .toolbarVisibility(.hidden, for: .navigationBar)
+        // With the button, so that a small screen shows it too.
         .bottomButton {
-            Button("Continue", action: next)
-                .buttonStyle(KPrimaryButtonStyle())
-                .accessibilityIdentifier("continue")
+            VStack(spacing: 12) {
+                TextField("Your name", text: $name)
+                    .textContentType(.givenName).submitLabel(.done)
+                    .padding(.horizontal, 16).frame(minHeight: 52)
+                    .background(Color.kPanel, in: .rect(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.kLine) }
+                Button("Continue", action: next)
+                    .buttonStyle(KPrimaryButtonStyle())
+                    .accessibilityIdentifier("continue")
+            }
         }
     }
 }

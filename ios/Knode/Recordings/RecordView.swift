@@ -145,10 +145,7 @@ private struct RecordingSetup: View {
             do {
                 try await model.recorder.start(kind, title: name.isEmpty ? defaultTitle : name, in: chosen, project: project.isEmpty ? nil : project)
                 if better, model.recorder.speech.state != .ready { model.recorder.getSpeechModels() }
-            } catch {
-                model.sheet = nil
-                model.show(error)
-            }
+            } catch { model.show(error) }
         }
     }
 }
