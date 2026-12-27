@@ -55,6 +55,8 @@ mirror_enum! {
         VoiceMemos,
         /// An audio file added by hand.
         File,
+        /// Recorded, transcribed and summarised by Granola.
+        Granola,
     }
 }
 
@@ -79,6 +81,8 @@ mirror_enum! {
         Done,
         /// Making it failed; the recording's `error` says why.
         Failed,
+        /// There is none and none can be made.
+        Unavailable,
     }
 }
 

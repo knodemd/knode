@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 
 /// How the Connect sheet notices that Full Disk Access was turned on, without the person clicking
 /// anything: it asks Knode Service, which is what reads the source, and looks at whether this app
@@ -100,6 +101,25 @@ struct SourceConnectPreset: Equatable, Sendable {
         linkTitle: String(localized: "Open App passwords"),
         link: URL(string: "https://myaccount.google.com/apppasswords")!
     )
+
+    /// Granola, signed in with an API key made in its app.
+    static let granolaKey = SourceConnectPreset(
+        stepID: "key",
+        values: [:],
+        title: String(localized: "An API key from Granola"),
+        steps: [
+            String(localized: "Open Personal API keys in Granola. It needs a Business or Enterprise plan."),
+            String(localized: "Create a key with access to your personal notes and copy it. It does not need to delete anything."),
+            String(localized: "Paste it here. A Granola folder named like one of your projects files its meetings there."),
+        ],
+        linkTitle: String(localized: "Open API keys"),
+        link: URL(string: "https://grano.la/app?path=%2Fsettings%2Fintegrations%2Fapi-keys")!
+    )
+
+    /// The guide a source always shows when it signs in.
+    static func standard(for source: String) -> SourceConnectPreset? {
+        source == ConnectSources.granola ? .granolaKey : nil
+    }
 }
 
 /// What a source's tile shows in Connect your things.
@@ -159,6 +179,7 @@ enum ConnectSources {
     static let gmail = "gmail"
     static let appleMail = "apple-mail"
     static let imap = "imap"
+    static let granola = "granola"
 
     /// How Apple Mail can stand in for Gmail.
     enum AppleMailOption: Equatable {
@@ -185,6 +206,26 @@ enum ConnectSources {
         }
         let imap = sources.contains { $0.id == imap && $0.unsupportedReason == nil && $0.state != .unavailable }
         return GmailWays(appleMail: appleMail, appPassword: imap)
+    }
+
+    /// Who reads what comes into a space. Access is given per space, so whoever reads it reads the
+    /// mail and the chats a source brings in too.
+    static func readers(of space: URL, among agents: [AgentInfo]) -> [String] {
+        // A grant whose level cannot be read now counts: never say nobody reads it without knowing.
+        agents.filter { agent in agent.validKey != nil && agent.grant(for: space).map { $0.level != GrantLevel.none } == true }
+            .map { ConnectableAgent(agent: $0.name)?.title ?? $0.name }
+    }
+
+    /// A space no agent reads, to bring private things into: the first of the person's own that is
+    /// not their default one, which agents connected later get.
+    static func privateSpace(_ spaces: [SpaceItem], agents: [AgentInfo]) -> SpaceItem? {
+        spaces.first { !$0.isDefault && readers(of: $0.url, among: agents).isEmpty }
+    }
+
+    /// `name`, or `name 2` and so on when `folder` has a space of that name.
+    static func freeName(_ name: String, in folder: URL) -> String {
+        let names = [name] + (2 ... 99).map { "\(name) \($0)" }
+        return names.first { !FileManager.default.fileExists(atPath: folder.appending(path: KnodeCore.packageName(name: $0)).path(percentEncoded: false)) } ?? name
     }
 
     /// The space Connect your things starts on: the default space, else the open one, else the

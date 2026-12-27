@@ -48,6 +48,41 @@ import Testing
         #expect(list[4].readiness == nil)
     }
 
+    // MARK: Who reads what comes in
+
+    @Test func theAgentsThatReadTheSpaceAreNamedAndAPrivateOneIsFound() {
+        func agent(_ name: String, reads: [URL], revoked: Bool = false) -> AgentInfo {
+            AgentInfo(
+                id: name, name: name, kind: name, createdAt: 1,
+                keys: [AgentInfo.Key(fingerprint: "x", createdAt: 1, revokedAt: revoked ? 2 : nil)],
+                spaces: reads.map { AgentInfo.Grant(space: $0.path(percentEncoded: false), level: .read) }
+            )
+        }
+        func item(_ url: URL, isDefault: Bool = false) -> SpaceItem {
+            SpaceItem(url: url, name: "x", icon: nil, isDefault: isDefault, isMissing: false, isExample: false)
+        }
+        let mine = URL(filePath: "/tmp/Private.knode", directoryHint: .isDirectory)
+        let agents = [agent("claude-code", reads: [space]), agent("remote-chatgpt", reads: [space]), agent("codex", reads: [mine], revoked: true)]
+        #expect(ConnectSources.readers(of: space, among: agents) == ["Claude Code", "remote-chatgpt"])
+        #expect(ConnectSources.readers(of: mine, among: agents).isEmpty)
+        var unknown = agent("codex", reads: [mine])
+        unknown.spaces[0].level = nil
+        #expect(ConnectSources.readers(of: mine, among: [unknown]) == ["Codex"])
+        unknown.spaces[0].level = GrantLevel.none
+        #expect(ConnectSources.readers(of: mine, among: [unknown]).isEmpty)
+        #expect(ConnectSources.privateSpace([item(space), item(mine)], agents: agents)?.url == mine)
+        // The default space is what agents connected later get, so it is never the private one.
+        #expect(ConnectSources.privateSpace([item(mine, isDefault: true)], agents: agents) == nil)
+    }
+
+    @Test func aSecondPrivateSpaceTakesAnotherName() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder.appending(path: "Private.knode"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(ConnectSources.freeName("Private", in: folder) == "Private 2")
+        #expect(ConnectSources.freeName("Mail", in: folder) == "Mail")
+    }
+
     // MARK: Tiles
 
     @Test func tilesShowEveryConnectorOfThisMacWithItsState() {
@@ -171,6 +206,23 @@ import Testing
         flow.values["password"] = "abcd efgh ijkl"
         await flow.submitSignIn()
         #expect(client.actions.contains("sign-in imap start ada@gmail.com imap.gmail.com"))
+        #expect(flow.step == .history)
+    }
+
+    @Test func granolaSignsInWithAKeyInOneStep() async throws {
+        let client = FakeSourcesClient([Self.connector("granola", "Granola", permissions: [.signIn, .network], readiness: .ready)])
+        let model = SourcesModel(client: client, pollInterval: .milliseconds(20))
+        await model.select(space)
+        let granola = try #require(model.connectors.first)
+        let flow = try #require(model.connectFlow(for: granola))
+        await flow.begin()
+        guard case .signIn(let step) = flow.step else { Issue.record("no sign-in step: \(flow.step)"); return }
+        #expect(step.id == "key")
+        #expect(step.fields.map(\.isSecret) == [true])
+        #expect(flow.preset == .granolaKey)
+        flow.values["key"] = " grn_1234 "
+        await flow.submitSignIn()
+        #expect(client.actions.contains { $0.hasPrefix("sign-in granola password") })
         #expect(flow.step == .history)
     }
 

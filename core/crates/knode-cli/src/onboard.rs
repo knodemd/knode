@@ -735,7 +735,7 @@ pub(crate) fn bring_sessions(
                 .iter()
                 .any(|l| l.to == context && l.kind == link_kinds::PART_OF);
             if !linked {
-                space.link(&node.id, &context, link_kinds::PART_OF, &by)?;
+                space.file_under(&node.id, &context, &by)?;
             }
             *brought.projects.entry(project.clone()).or_default() += 1;
         }

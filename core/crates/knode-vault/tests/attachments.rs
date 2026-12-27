@@ -204,6 +204,40 @@ fn notes_from_other_apps_attach_the_files_they_embed() {
     );
 }
 
+/// Obsidian can keep every attachment in one folder and embeds them by name alone.
+#[test]
+fn a_name_alone_finds_its_file_in_another_folder_when_only_one_has_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let vault = tmp.path().join("vault");
+    put(
+        &vault,
+        "Garden/Beds.md",
+        "![[layout.png]] ![[twice.png]] ![[near.png]]\n",
+    );
+    put(&vault, "attachments/layout.png", PHOTO);
+    put(&vault, "attachments/near.png", PHOTO);
+    put(&vault, "attachments/twice.png", PHOTO);
+    put(&vault, "old/twice.png", BEDS);
+    put(&vault, "Garden/near.png", BEDS);
+
+    let mut space = Space::create(tmp.path().join("Vault.knode"), "Vault").unwrap();
+    let report = import(&mut space, &vault, &me()).unwrap();
+    assert_eq!(
+        report.attached,
+        ["Garden/near.png", "attachments/layout.png"]
+    );
+    let beds = space.find_by_title("Beds").unwrap()[0].id;
+    let near = space.attachment(&beds, "near.png").unwrap().unwrap();
+    assert_eq!(space.read_blob(&near.hash).unwrap().unwrap(), BEDS);
+
+    // Again changes nothing, and an export finds it next to the note.
+    let again = import(&mut space, &vault, &me()).unwrap();
+    assert_eq!((again.updated.len(), again.unchanged), (0, 1));
+    let out = tmp.path().join("out");
+    knode_vault::export(&space, &out).unwrap();
+    assert!(out.join("Garden/layout.png").exists() || out.join("layout.png").exists());
+}
+
 #[test]
 fn standard_markdown_images_attach_like_embeds() {
     let tmp = tempfile::tempdir().unwrap();

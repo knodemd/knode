@@ -554,7 +554,8 @@ impl Space {
         })
     }
 
-    /// Every project of the space, by title.
+    /// Every project of the space, by title. In a loop of projects inside each other, which two
+    /// devices can make apart, the first by title has no parent, so that none is out of reach.
     pub fn projects(&self) -> Result<Vec<Project>> {
         let sql = format!(
             "SELECT {SUMMARY_COLUMNS},
@@ -583,7 +584,9 @@ impl Space {
                 })
             },
         )?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut projects: Vec<Project> = rows.collect::<rusqlite::Result<_>>()?;
+        open_loops(&mut projects);
+        Ok(projects)
     }
 
     /// The sessions (`conversation.session`) of the conversations that were part of something
@@ -685,6 +688,26 @@ impl Space {
                 i64::try_from(limit).unwrap_or(i64::MAX)
             ],
         )
+    }
+}
+
+/// Takes the parent of the first project of each loop.
+fn open_loops(projects: &mut [Project]) {
+    let mut parents: HashMap<NodeId, Option<NodeId>> =
+        projects.iter().map(|p| (p.node.id, p.parent)).collect();
+    for project in projects {
+        let mut at = project.parent;
+        for _ in 0..parents.len() {
+            match at {
+                Some(id) if id == project.node.id => {
+                    project.parent = None;
+                    parents.insert(id, None);
+                    break;
+                }
+                Some(id) => at = parents.get(&id).copied().flatten(),
+                None => break,
+            }
+        }
     }
 }
 
@@ -1541,5 +1564,38 @@ mod tests {
         assert_eq!(notes, ["Status", "Plan"]);
         assert_eq!(space.project_notes(&app, 1).unwrap().len(), 1);
         assert!(space.project_notes(&org, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn projects_inside_each_other_are_refused_and_still_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("a.knode"), "A").unwrap();
+        let by = Provenance::person("ada");
+        let project = |space: &mut Space, title: &str| {
+            let new = NewNode {
+                kind: kinds::PROJECT.into(),
+                ..NewNode::note(title, "")
+            };
+            space.create_node(new, &by).unwrap().id
+        };
+        let (a, b, c) = (
+            project(&mut space, "A"),
+            project(&mut space, "B"),
+            project(&mut space, "C"),
+        );
+        space.link(&a, &b, link_kinds::PART_OF, &by).unwrap();
+        space.link(&b, &c, link_kinds::PART_OF, &by).unwrap();
+        assert!(space.link(&a, &a, link_kinds::PART_OF, &by).is_err());
+        assert!(space.link(&c, &a, link_kinds::PART_OF, &by).is_err());
+        // Another kind has no such rule, and the same link again is still the same link.
+        space.link(&c, &a, link_kinds::RELATED, &by).unwrap();
+        space.link(&a, &b, link_kinds::PART_OF, &by).unwrap();
+
+        // Two devices apart can still make one, which comes with the sync.
+        let mut listed = space.projects().unwrap();
+        listed[2].parent = Some(a);
+        super::open_loops(&mut listed);
+        let parents: Vec<_> = listed.iter().map(|p| p.parent).collect();
+        assert_eq!(parents, [None, Some(c), Some(a)]);
     }
 }

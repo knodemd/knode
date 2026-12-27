@@ -7,6 +7,9 @@ import SwiftUI
 struct ConnectSourcesSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(SourcesModel.self) private var sources
+    @Environment(AgentsModel.self) private var agents
+    @Environment(RecordingController.self) private var recorder
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.kOverlays) private var overlays
     @Environment(\.openSettings) private var openSettingsAction
     @State private var space: URL?
@@ -27,6 +30,7 @@ struct ConnectSourcesSheet: View {
                 GmailWaysView(ways: ways, connect: { connect($0, preset: $1) }, back: { showsGmailWays = false })
             } else {
                 spaceRow
+                if let space, agents.state == .loaded { SourceReadersRow(readers: ConnectSources.readers(of: space, among: agents.agents), usesPrivateSpace: usePrivateSpace) }
                 if let space { FoundMemoryRow(space: space) }
                 content
             }
@@ -50,6 +54,19 @@ struct ConnectSourcesSheet: View {
             await sources.select(space)
             await sources.watch()
         }
+        .task { await agents.load() }
+    }
+
+    /// Goes to a space no agent reads, made now when there is none.
+    private func usePrivateSpace() async {
+        if let ready = ConnectSources.privateSpace(spaces, agents: agents.agents) {
+            space = ready.url
+            return
+        }
+        let before = Set(spaces.map(\.url))
+        let folder = model.settings.spacesFolder
+        await model.createSpace(named: ConnectSources.freeName(String(localized: "Private"), in: folder), in: folder)
+        if let made = spaces.first(where: { !before.contains($0.url) }) { space = made.url }
     }
 
     private var spaceRow: some View {
@@ -73,14 +90,25 @@ struct ConnectSourcesSheet: View {
             if tiles.isEmpty {
                 KExplanation(String(localized: "This version of Knode has no connectors yet."))
             } else {
+                let granola = tiles.first { $0.id == ConnectSources.granola }
                 KScrollView {
-                    SourceTilesGrid(tiles: tiles, open: open)
-                        .disabled(sources.isBusy)
-                        .padding(2)
+                    VStack(alignment: .leading, spacing: KSpace.x4) {
+                        MeetingWays(granola: granola, record: recordMeeting, open: open)
+                        SourceTilesGrid(tiles: tiles.filter { $0.id != ConnectSources.granola }, open: open)
+                    }
+                    .disabled(sources.isBusy)
+                    .padding(2)
                 }
                 .frame(maxHeight: 420)
             }
         }
+    }
+
+    /// Asks for a recording in its own window, which says what it needs before anything starts.
+    private func recordMeeting() {
+        model.sheet = nil
+        recorder.begin(.online(.allApps))
+        RecordingWindow.show(openWindow)
     }
 
     private func open(_ source: SourceStatus) {
@@ -106,6 +134,86 @@ struct ConnectSourcesSheet: View {
         overlays?.afterConnectingSource = { [model] in model.showConnectSources() }
         model.sheet = nil
         overlays?.connectingSource = flow
+    }
+}
+
+/// Which agents will read what a source brings into the chosen space, and a private space instead.
+struct SourceReadersRow: View {
+    let readers: [String]
+    let usesPrivateSpace: () async -> Void
+    @State private var isBusy = false
+
+    var body: some View {
+        if readers.isEmpty {
+            KExplanation(String(localized: "No agent reads this space. You can let one in later, in Settings > Agents and access."))
+        } else {
+            KSettingRow(String(localized: "Who will read it"),
+                        detail: String(localized: "\(readers.formatted(.list(type: .and))) can read everything in this space, also the mail and chats you bring in.")) {
+                KButton(String(localized: "Use a private space"), size: .small) {
+                    isBusy = true
+                    Task {
+                        await usesPrivateSpace()
+                        isBusy = false
+                    }
+                }
+                .disabled(isBusy)
+            }
+        }
+    }
+}
+
+/// The two ways to have meetings in a space: recorded by Knode, or by Granola and brought in.
+struct MeetingWays: View {
+    /// `nil` when the service that runs has no Granola connector.
+    let granola: SourceStatus?
+    let record: () -> Void
+    let open: (SourceStatus) -> Void
+    @Environment(RecordingController.self) private var recorder
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KSpace.x2) {
+            Text("Your meetings").font(KFont.ui(13, .semibold))
+            HStack(alignment: .top, spacing: KSpace.x3) {
+                way(title: String(localized: "Record with Knode"),
+                    detail: String(localized: "Calls and conversations in person, written down and summarised on this Mac. You need no other app.")) {
+                    KIcon(.record, size: .md)
+                } action: {
+                    KButton(String(localized: "Record Meeting…"), icon: .record, size: .small, action: record)
+                        .disabled(!recorder.commandState.canStart)
+                }
+                if let granola {
+                    way(title: String(localized: "Keep using Granola"),
+                        detail: String(localized: "Its meetings come in with their summary and transcript. It needs Granola Business or Enterprise.")) {
+                        SourceIcon(sourceID: granola.id, size: 24)
+                    } action: {
+                        switch ConnectSources.state(of: granola) {
+                        case .connected:
+                            KButton(String(localized: "Connected"), icon: .done, size: .small) { open(granola) }
+                        case .needsAccess:
+                            KButton(String(localized: "Needs access"), size: .small) { open(granola) }
+                        default:
+                            KButton(String(localized: "Connect Granola"), icon: .connect, size: .small) { open(granola) }
+                        }
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func way(title: String, detail: String, @ViewBuilder icon: () -> some View, @ViewBuilder action: () -> some View) -> some View {
+        KCard(padding: KSpace.x4) {
+            VStack(alignment: .leading, spacing: KSpace.x2) {
+                HStack(spacing: KSpace.x2) {
+                    icon().frame(width: 24, height: 24)
+                    Text(title).font(KFont.ui(13, .semibold))
+                }
+                KExplanation(detail)
+                Spacer(minLength: 0)
+                action()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
     }
 }
 

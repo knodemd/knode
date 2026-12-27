@@ -149,7 +149,7 @@ pub const DELETED_REASON: &str =
 
 const LIMITS: &[&str] = &[
     "Obsidian settings, plugins, themes, workspaces and canvases are not migrated; plugin queries stay as text.",
-    "Only files next to the note that names them are attached; shared attachment folders are listed as missing attachments.",
+    "A file in another folder is attached only when the note gives its name with no path and no other file has that name; the rest are listed as missing attachments.",
     "This report checks the import, not a round trip: compare an export with `knode export <dir> --compare <vault>`.",
 ];
 
@@ -321,7 +321,7 @@ fn left_out(path: &str) -> &'static str {
     } else if lower.ends_with(".md") {
         "only files ending in lowercase .md are read as notes"
     } else {
-        "not a note, and no note next to it embeds or links to it"
+        "not a note, and no note embeds or links to it in a way Knode follows"
     }
 }
 
@@ -434,15 +434,13 @@ fn missing(
         found.sort();
         let reason = if found.is_empty() {
             "no such file in the folder".to_string()
-        } else if found
-            .iter()
-            .any(|f| folder_of(f) == folder_of(path) && failed.contains(f.as_str()))
-        {
-            "next to the note but could not be attached: see the failed files".to_string()
+        } else if found.iter().any(|f| failed.contains(f.as_str())) {
+            "it could not be attached: see the failed files".to_string()
         } else if found.iter().any(|f| folder_of(f) == folder_of(path)) {
             OTHER_PATH.to_string()
         } else {
-            "elsewhere in the folder: only files next to the note are attached".to_string()
+            "elsewhere in the folder: attached only when named with no path, and by one file only"
+                .to_string()
         };
         out.push(MissingAttachment {
             path: path.to_string(),

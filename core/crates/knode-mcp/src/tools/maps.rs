@@ -163,7 +163,8 @@ pub(super) fn definitions(node_ref: &str, provenance: &Value) -> Vec<ToolDefinit
                     "name": { "type": "string", "description": "The file name, such as diagram.svg. Required with content_base64; with path, defaults to the file's name." },
                     "content_base64": { "type": "string", "description": "The bytes of the file, in base64." }
                 },
-                "required": ["node"]
+                "required": ["node"],
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -452,6 +453,7 @@ fn canvas_ref<B: Backend + ?Sized>(backend: &B, reference: &str) -> Result<NodeI
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct AttachArgs {
     node: String,
     path: Option<String>,

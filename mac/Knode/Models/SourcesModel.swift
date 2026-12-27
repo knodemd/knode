@@ -213,7 +213,7 @@ final class SourcesModel {
             contactNames: contactNames,
             onChange: { [weak self] status in self?.apply(status) },
             onSignIn: { [weak self] in Task { await self?.loadAccounts() } },
-            accessCheck: accessCheck, preset: preset
+            accessCheck: accessCheck, preset: preset ?? .standard(for: source.id)
         )
     }
 

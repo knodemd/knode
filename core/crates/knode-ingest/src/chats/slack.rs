@@ -591,7 +591,7 @@ pub(crate) fn write_conversation(
             if let Some(channel_id) = &channel_id {
                 writer
                     .space
-                    .link(&thread_id, channel_id, link_kinds::PART_OF, &writer.by)?;
+                    .file_under(&thread_id, channel_id, &writer.by)?;
             }
             relate(workspace, writer, &thread_id, &thread_writers)?;
         }

@@ -428,7 +428,9 @@ struct ConnectAgentsPanel: View {
                 Text(agent.title).font(KFont.ui(13, .semibold))
                 if !agent.detected { Text("Not found on this Mac").font(KFont.ui(11)).foregroundStyle(theme.muted) }
                 Spacer()
-                if agent.connected {
+                if agent.connected, case .checked(let check) = checks.results[agent.agent], !check.ok {
+                    HStack(spacing: KSpace.x1) { KIcon(.warning, size: .sm); Text("Needs attention").font(KFont.ui(12)) }
+                } else if agent.connected {
                     HStack(spacing: KSpace.x1) { KIcon(.done, size: .sm); Text("Connected").font(KFont.ui(12)) }
                 } else if connect.outcomes[agent.agent] == .connecting {
                     KSpinner()

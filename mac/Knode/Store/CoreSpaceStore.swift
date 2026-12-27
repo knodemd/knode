@@ -811,6 +811,7 @@ extension StoredRecording {
         case .pending: .pending
         case .done: .done
         case .failed: .failed
+        case .unavailable: .unavailable
         }
         let summary: SummaryState = switch recording.summary {
         case .pending: .pending

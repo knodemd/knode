@@ -181,6 +181,10 @@ final class FakeSourcesClient: SourcesClient {
             case ("imap", .password(let password)):
                 guard password == "abcd efgh ijkl", let account = state.mailAccount else { throw wrong("the server refused the app password") }
                 next = .signedIn(account: account.components(separatedBy: " ")[0])
+            case ("granola", .start): next = .passwordNeeded(hint: "an API key from Granola")
+            case ("granola", .password(let key)):
+                guard key == "grn_1234" else { throw wrong("that is not a Granola API key: they start with grn_") }
+                next = .signedIn(account: "API key ending in 1234")
             default: throw wrong("that step does not apply")
             }
             state.accounts[source] = next.isSignedIn ? next : state.accounts[source] ?? .signedOut

@@ -25,7 +25,7 @@ mod files;
 pub mod imessage;
 mod model;
 mod render;
-mod slack;
+pub(crate) mod slack;
 pub mod slack_live;
 mod telegram;
 pub mod telegram_live;

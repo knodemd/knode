@@ -250,8 +250,9 @@ pub fn import_claude_code_memory(
                 if edited || !changed {
                     imported = true;
                     if let Some((project_id, project_title)) = &project {
-                        space.link(&id, project_id, link_kinds::PART_OF, &source)?;
-                        *report.linked.entry(project_title.clone()).or_default() += 1;
+                        if space.file_under(&id, project_id, &source)? {
+                            *report.linked.entry(project_title.clone()).or_default() += 1;
+                        }
                     }
                     report.notes.push(MemoryNote {
                         id,

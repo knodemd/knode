@@ -322,7 +322,7 @@ fn a_vault_import_writes_a_report_and_an_export_compares_with_the_vault() {
     };
     put(
         "Welcome.md",
-        b"See [[Plan]], [[Missing]] and ![[shared.png]].\n",
+        b"See [[Plan]], [[Missing]] and ![[shared.png]] and ![[gone.png]].\n",
     );
     put("Projects/Plan.md", b"---\ntags: [project]\n---\nShip.\n");
     put("assets/shared.png", &[1, 2, 3]);
@@ -341,7 +341,7 @@ fn a_vault_import_writes_a_report_and_an_export_compares_with_the_vault() {
         "{out}"
     );
     assert!(
-        out.contains("missing attachment in Welcome.md: shared.png"),
+        out.contains("missing attachment in Welcome.md: gone.png"),
         "{out}"
     );
     let report: Value = serde_json::from_str(&fs::read_to_string(&report_file).unwrap()).unwrap();
@@ -362,14 +362,14 @@ fn a_vault_import_writes_a_report_and_an_export_compares_with_the_vault() {
     let out_dir = sb.path("Export");
     let out = sb.ok(&["export", s(&out_dir), "--compare", s(&vault)]);
     assert!(
-        out.contains("0 identical, 2 with only frontmatter changes, 0 changed, 0 moved, 1 missing"),
+        out.contains("0 identical, 2 with only frontmatter changes, 0 changed, 1 moved, 0 missing"),
         "{out}"
     );
     assert!(
         out.contains("Frontmatter keys that differ: id (2)."),
         "{out}"
     );
-    assert!(out.contains("missing: assets/shared.png"), "{out}");
+    assert!(out.contains("assets/shared.png"), "{out}");
     assert!(out.contains("not imported: .obsidian"), "{out}");
     let json: Value =
         serde_json::from_str(&sb.ok(&["export", s(&out_dir), "--compare", s(&vault), "--json"]))
