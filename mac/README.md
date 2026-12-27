@@ -86,12 +86,31 @@ clients see it.
 
 ## Settings
 
-Settings (Command-Comma, or the gear at the bottom of the sidebar) has a sidebar of sections, as in
-System Settings: **Sources**, **Recordings**, **Spaces**, **Sync**, **Agents and access**, **Search** and **General**. Up and
-Down move between them. Each source shows with the icon of its app, read from the copy installed on
+Settings (Command-Comma, or the sliders at the bottom of the sidebar) has a sidebar of sections in
+groups: **General**, **Appearance** and **Shortcuts**; your memory (**Spaces**, **Sources**, **Recordings**,
+**Search**); your AIs (**Agents and access**, **Remote access**); devices and people (**Sync**); and
+**About Knode**. Up and Down move between them. Command-F searches every setting, also by words that are
+not on screen (`SettingsSearch.entries`), and choosing one scrolls to its group and lights up its row. A
+new setting goes in that list. Each source shows with the icon of its app, read from the copy installed on
 this Mac (no third-party logo ships with Knode), or a web app named after it, or a Knode icon when
 neither is here, such as IMAP. **Connect…** at the top of Sources opens Connect your things in the
 main window.
+
+**Appearance** keeps its choices in the app's preferences (`Knode/Store/AppearanceSettings.swift`). The
+palette **Knode** has the colours of knode.md, and **Ink and paper** those the app had before.
+`PaletteTests` checks the contrast of every text in each palette, in light and in dark.
+
+## Command palette and shortcuts
+
+**Search Everything…** (Command-K) finds notes in the open spaces, projects, other spaces and settings, and
+runs commands; `>` lists only commands. `CommandPaletteModel` ranks what it finds and
+`CommandPaletteHost` lists the commands there are: a new command goes there too.
+
+Every command with keys is a case of `KShortcut`. The menus, the hints and tooltips, and Settings >
+Shortcuts read the keys from `ShortcutStore`, which keeps only what the person changed and refuses keys
+that something else has.
+
+With no note open, `SpaceHome` shows the home of the space (Shift-Command-H).
 
 ## Sync and people
 
@@ -111,7 +130,7 @@ capture is off until someone turns it on, and a reader's Knode hides what would 
 
 **Connect your things** shows every connector of this Mac as a big tile: the icon of its app, its
 name, a line of what it brings and its state (**Connect**, **Connected**, **Needs access** or
-**Coming soon**). It opens by itself once, after the first run's Get started, Connect your agents
+**Coming soon**). It opens by itself once, after the first run's Get started, Connect your AIs
 or New Space sheet closes and there is a space; and from the welcome screen, the sidebar's
 **Sources** button, **Knode > Connect Your Things…** and **Connect…** in Settings > Sources. The
 space things come into is chosen once at the top (the default space first). A click opens that

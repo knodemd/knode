@@ -59,7 +59,7 @@ struct SearchResultRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if hit.summary.kind == NodeKind.canvas {
-                    KIcon(.canvas, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                    KIcon(.canvas, size: .xs, color: theme.mark)
                 }
                 Text(hit.summary.title.isEmpty ? String(localized: "Untitled") : hit.summary.title)
                     .font(KFont.ui(13, .semibold))
@@ -92,16 +92,16 @@ struct SearchResultRow: View {
         .padding(.vertical, 2)
     }
 
-    /// The snippet with each match marked: indigo on ink; ink on an indigo wash on paper, where
-    /// indigo is never small text.
+    /// The snippet with each match marked: in the colour of the brand, or ink on an indigo wash where
+    /// the mark is plain ink.
     static func snippet(_ runs: [(text: String, bold: Bool)], theme: KTheme) -> AttributedString {
         var text = AttributedString()
         for run in runs {
             var part = AttributedString(run.text.replacing("\n", with: " "))
             if run.bold {
                 part.font = KFont.ui(12, .semibold)
-                if theme.isDark {
-                    part.foregroundColor = theme.indigo
+                if !theme.hoverUnderline {
+                    part.foregroundColor = theme.mark
                 } else {
                     part.foregroundColor = theme.fg
                     part.backgroundColor = theme.indigo.opacity(0.22)
@@ -172,7 +172,7 @@ struct SearchIndexSections: View {
         KSettingsSection(String(localized: "Search model")) {
             HStack(spacing: KSpace.x2) {
                 KIcon(status.isActive ? SearchMode.meaning.glyph : SearchMode.words.glyph, size: .sm,
-                      color: status.isActive ? (theme.isDark ? theme.indigo : theme.fg) : theme.muted)
+                      color: status.isActive ? (theme.mark) : theme.muted)
                 Text(status.summary).font(KFont.ui(13, .medium)).fixedSize(horizontal: false, vertical: true)
             }
             if status.isActive {

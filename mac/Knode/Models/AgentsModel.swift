@@ -166,7 +166,7 @@ final class AgentsModel {
     }
 }
 
-// MARK: Connect your agents
+// MARK: Connect your AIs
 
 /// An agent as `knode connect --list --json` describes it: the core decides what is on this
 /// machine and what is already connected; the app only shows it.
@@ -201,7 +201,7 @@ struct AgentOnThisMachine: Decodable, Equatable, Identifiable, Sendable {
         return try JSONDecoder().decode(List.self, from: Data(json.utf8)).agents
     }
 
-    /// The agents the Connect your agents step shows, in order: the ones Knode can be added to
+    /// The agents the Connect your AIs step shows, in order: the ones Knode can be added to
     /// that are on this machine or already connected. Claude Code first, then Codex, then the
     /// others in the order the core lists them.
     static func shown(_ all: [AgentOnThisMachine]) -> [AgentOnThisMachine] {
@@ -219,7 +219,7 @@ struct AgentOnThisMachine: Decodable, Equatable, Identifiable, Sendable {
     }
 }
 
-/// The Connect your agents step, on the first run and in Get started: the agents of this machine
+/// The Connect your AIs step, on the first run and in Get started: the agents of this machine
 /// with a Connect button each, run through `knode connect <agent>`. Once connected, the person
 /// opens a new session of the agent and it sets their memory up.
 @MainActor

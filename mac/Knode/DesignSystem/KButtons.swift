@@ -141,14 +141,17 @@ struct KButton: View {
 struct KIconButton: View {
     var icon: KGlyph
     var title: String
+    /// Its keyboard shortcut, shown in the tooltip.
+    var keys: [KKey] = []
     var isActive = false
     var size: KControlSize = .regular
     var action: () -> Void
 
-    init(_ icon: KGlyph, title: String, isActive: Bool = false, size: KControlSize = .regular,
+    init(_ icon: KGlyph, title: String, keys: [KKey] = [], isActive: Bool = false, size: KControlSize = .regular,
          action: @escaping () -> Void) {
         self.icon = icon
         self.title = title
+        self.keys = keys
         self.isActive = isActive
         self.size = size
         self.action = action
@@ -160,7 +163,7 @@ struct KIconButton: View {
         }
         .buttonStyle(KIconButtonStyle(isActive: isActive, size: size))
         .accessibilityLabel(title)
-        .kTooltip(title)
+        .kTooltip(title, keys: keys)
     }
 }
 
@@ -185,7 +188,7 @@ private struct KIconButtonBody: View {
         let side = size.height - (size == .regular ? 4 : 0)
         let shape = RoundedRectangle(cornerRadius: KRadius.small, style: .continuous)
         configuration.label
-            .foregroundStyle(isActive ? (theme.isDark ? theme.indigo : theme.fg) : (hovering && isEnabled ? theme.hover : theme.muted))
+            .foregroundStyle(isActive ? (theme.mark) : (hovering && isEnabled ? theme.hover : theme.muted))
             .frame(width: side, height: side)
             .background(shape.fill(isActive ? theme.highlight : (hovering || configuration.isPressed) && isEnabled ? theme.hoverFill : .clear))
             .contentShape(shape)

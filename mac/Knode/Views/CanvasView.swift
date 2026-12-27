@@ -464,7 +464,7 @@ struct GroupBox: View {
                 .accessibilityLabel(group.collapsed ? String(localized: "Expand") : String(localized: "Collapse"))
                 Text(group.label.isEmpty ? String(localized: "Group") : group.label)
                     .kLineStyle(12)
-                    .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
+                    .foregroundStyle(theme.mark)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }

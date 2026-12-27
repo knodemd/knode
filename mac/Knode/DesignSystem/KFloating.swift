@@ -223,7 +223,7 @@ extension View {
     }
 
     /// Our tooltip: the title in a small card below the view after the pointer rests on it.
-    func kTooltip(_ title: String?) -> some View { modifier(KTooltipModifier(title: title)) }
+    func kTooltip(_ title: String?, keys: [KKey] = []) -> some View { modifier(KTooltipModifier(title: title, keys: keys)) }
 
     /// Our context menu: opens at the pointer on a secondary click (or Control-click).
     func kContextMenu(_ entries: @escaping () -> [KMenuEntry]) -> some View {
@@ -233,6 +233,7 @@ extension View {
 
 private struct KTooltipModifier: ViewModifier {
     var title: String?
+    var keys: [KKey]
     @State private var showing = false
     @State private var pending: Task<Void, Never>?
 
@@ -252,7 +253,7 @@ private struct KTooltipModifier: ViewModifier {
                 }
                 .simultaneousGesture(TapGesture().onEnded { pending?.cancel(); showing = false })
                 .background(KFloatingHost(isPresented: $showing, edge: .below, interactive: false, point: nil,
-                                          panel: KTooltipCard(title: title)))
+                                          panel: KTooltipCard(title: title, keys: keys)))
         } else {
             content
         }
@@ -261,12 +262,14 @@ private struct KTooltipModifier: ViewModifier {
 
 private struct KTooltipCard: View {
     var title: String
+    var keys: [KKey]
     @Environment(\.kTheme) private var theme
 
     var body: some View {
-        Text(title)
-            .font(KFont.ui(12, .medium))
-            .foregroundStyle(theme.fg)
+        HStack(spacing: KSpace.x2) {
+            Text(title).font(KFont.ui(12, .medium)).foregroundStyle(theme.fg)
+            if !keys.isEmpty { KKeyHint(keys) }
+        }
             .padding(.horizontal, 8)
             .frame(height: 24)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(theme.panel))

@@ -71,7 +71,7 @@ private struct DesignGalleryPage: View {
     private var header: some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                Text("Design system").kLineStyle(13).foregroundStyle(theme.isDark ? theme.indigo : theme.muted)
+                Text("Design system").kLineStyle(13).foregroundStyle(theme.mark)
                 Text("Knode for Mac").kBlockStyle(40)
             }
             Spacer()

@@ -168,7 +168,7 @@ struct KnodeApp: App {
                 .environment(connectSources)
                 .task { languages = await DeviceTranscriber.languages() }
                 .task {
-                    // Once the knode command is installed on the first run: Connect your agents,
+                    // Once the knode command is installed on the first run: Connect your AIs,
                     // unless Get started is open, which shows the same step.
                     appDelegate.installer.whenReadyOnFirstRun { [model] in model.showConnectAgents() }
                 }
@@ -205,7 +205,7 @@ struct KnodeApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Install Command Line Tool…") { Task { await appDelegate.installer.install() } }
                 Button("Uninstall Command Line Tool…") { Task { await appDelegate.installer.uninstall() } }
-                Button("Connect Your Agents…") { model.showConnectAgents() }
+                Button("Connect Your AIs…") { model.showConnectAgents() }
                     .disabled(!model.canShowConnectAgents)
                 Button("Connect Your Things…") { model.showConnectSources() }
                     .disabled(!model.canShowConnectSources)
@@ -265,6 +265,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let installer = CommandLineToolInstaller()
     let mover = ApplicationMover()
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before any window shows, and not in `KnodeApp.init`, where there is no application yet.
+        KAppearance.current().apply()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Never while tests run in the app: the sheet would wait for a click.
         guard !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("XCTest") }) else { return }
@@ -317,11 +322,11 @@ struct RecordingCommands: Commands {
                     begin(.online(.allApps))
                 }
             }
-            .keyboardShortcut("r", modifiers: [.command, .shift])
+            .keyboardShortcut(.record)
             .disabled(!state.canStart && !state.canStop)
 
             Button("Record In Person…") { begin(.inPerson) }
-                .keyboardShortcut("r", modifiers: [.command, .option, .shift])
+                .keyboardShortcut(.recordInPerson)
                 .disabled(!state.canStart)
 
             Divider()
@@ -329,7 +334,7 @@ struct RecordingCommands: Commands {
             Button(state.pauseTitle) {
                 state.isPaused ? controller.resume() : controller.pause()
             }
-            .keyboardShortcut("p", modifiers: [.command, .option])
+            .keyboardShortcut(.pauseRecording)
             .disabled(!state.canPauseOrResume)
 
             Button("Show Recording") { RecordingWindow.show(openWindow) }
@@ -381,25 +386,28 @@ struct RecordingCommands: Commands {
 struct SpaceCommands: Commands {
     let model: AppModel
     let media: MediaImporter
+    @AppStorage("sidebarCollapsed") private var sidebarCollapsed = false
+    @AppStorage(NoteText.sizeKey) private var textSize = NoteText.standard
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Note") {
                 Task { await model.createNode() }
             }
-            .keyboardShortcut("n")
+            .keyboardShortcut(.newNote)
             .disabled(model.selectedSpaceID == nil || model.isReadOnly)
 
             Button("New Canvas") {
                 Task { await model.createCanvas() }
             }
-            .keyboardShortcut("n", modifiers: [.command, .option])
+            .keyboardShortcut(.newCanvas)
             .disabled(!model.hasMap || model.isReadOnly)
 
             Button("New Space…") {
                 model.sheet = .newSpace
             }
-            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .keyboardShortcut(.newSpace)
 
             Button("Open Invitation…") { model.openInvitation("") }
                 .disabled(model.sync == nil)
@@ -411,7 +419,7 @@ struct SpaceCommands: Commands {
             Button("Open Space…") {
                 if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
             }
-            .keyboardShortcut("o")
+            .keyboardShortcut(.openSpace)
 
             Menu("Open Recent") {
                 ForEach(model.recentSpaceURLs, id: \.self) { url in
@@ -451,13 +459,13 @@ struct SpaceCommands: Commands {
             Button("Undo Last Change to Note") {
                 Task { if await !model.undoLastChange() { NSSound.beep() } }
             }
-            .keyboardShortcut("z", modifiers: [.command, .option])
+            .keyboardShortcut(.undoChange)
             .disabled(model.editor == nil || model.isReadOnly)
 
             Button("Redo Last Change to Note") {
                 Task { if await !model.redoLastChange() { NSSound.beep() } }
             }
-            .keyboardShortcut("z", modifiers: [.command, .option, .shift])
+            .keyboardShortcut(.redoChange)
             .disabled(model.editor == nil || model.isReadOnly)
 
             Button(model.lastDeletedNote.map { String(localized: "Undo Delete of “\($0.title)”") } ?? String(localized: "Undo Delete Note")) {
@@ -474,29 +482,51 @@ struct SpaceCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
+            Button("Search Everything…") {
+                // From another window, or with none, the main one comes first.
+                openWindow(id: "main")
+                model.togglePalette()
+            }
+                .keyboardShortcut(.palette)
+            Button(sidebarCollapsed ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar")) { sidebarCollapsed.toggle() }
+                .keyboardShortcut(.sidebar)
+            Divider()
+
+            Button("Go to Home") { Task { await model.goHome() } }
+                .keyboardShortcut(.home)
+                .disabled(model.selectedSpaceID == nil)
+
             Button(model.mode == .graph ? String(localized: "Show Notes") : String(localized: "Show Graph")) {
                 model.toggleGraph()
             }
-            .keyboardShortcut("m", modifiers: [.command, .shift])
+            .keyboardShortcut(.graph)
             .disabled(!model.hasMap)
 
             Button(model.isShowingLinks ? String(localized: "Hide Links") : String(localized: "Show Links")) {
                 model.toggleLinks()
             }
-            .keyboardShortcut("l", modifiers: [.command, .shift])
+            .keyboardShortcut(.links)
             .disabled(model.editor == nil || model.links == nil)
 
             Button(model.isShowingAttachments ? String(localized: "Hide Attachments") : String(localized: "Show Attachments")) {
                 model.isShowingAttachments.toggle()
             }
-            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .keyboardShortcut(.attachments)
             .disabled(model.editor == nil || !model.canAttach)
 
             Button(model.isShowingHistory ? String(localized: "Hide History") : String(localized: "Show History")) {
                 model.toggleHistory()
             }
-            .keyboardShortcut("y")
+            .keyboardShortcut(.history)
             .disabled(model.editor == nil)
+
+            Divider()
+            Button("Bigger Text") { textSize = NoteText.step(from: textSize, by: 1) }
+                .keyboardShortcut(.biggerText)
+                .disabled(textSize >= NoteText.sizes[NoteText.sizes.count - 1])
+            Button("Smaller Text") { textSize = NoteText.step(from: textSize, by: -1) }
+                .keyboardShortcut(.smallerText)
+                .disabled(textSize <= NoteText.sizes[0])
         }
     }
 }

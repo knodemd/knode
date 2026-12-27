@@ -32,7 +32,7 @@ struct KSegmented<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 6) {
                         if let icon = option.icon {
-                            KIcon(icon, size: .xs, color: selected ? (theme.isDark ? theme.indigo : theme.fg) : nil)
+                            KIcon(icon, size: .xs, color: selected ? (theme.mark) : nil)
                         }
                         if showsTitles || option.icon == nil { Text(option.title) }
                     }
@@ -150,7 +150,7 @@ struct KSearchField: View {
     var body: some View {
         let isFocused = focus?.wrappedValue ?? ownFocus
         KFieldBox(focused: isFocused, size: size) {
-            KIcon(.search, size: .sm, color: isFocused ? (theme.isDark ? theme.indigo : theme.fg) : theme.muted)
+            KIcon(.search, size: .sm, color: isFocused ? (theme.mark) : theme.muted)
             field
             if !text.isEmpty {
                 Button { text = "" } label: { KIcon(.close, size: .xs) }
@@ -217,7 +217,7 @@ private struct KToggleBody: View {
                 configuration.label.foregroundStyle(theme.fg)
                 Spacer(minLength: 0)
                 Capsule()
-                    .fill(on ? (theme.isDark ? theme.indigo : theme.accent) : theme.line)
+                    .fill(on ? (theme.accent) : theme.line)
                     .frame(width: 32, height: 18)
                     .overlay(alignment: on ? .trailing : .leading) {
                         Circle().fill(on ? theme.onAccent : (theme.isDark ? theme.muted : theme.panel))
@@ -266,7 +266,7 @@ struct KCheckmark: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: side * 0.3, style: .continuous)
-        let fill = theme.isDark ? theme.indigo : theme.accent
+        let fill = theme.accent
         shape.fill(isOn ? fill : theme.field)
             .overlay(shape.strokeBorder(isOn ? fill : hovering ? theme.muted : theme.line, lineWidth: 1.5))
             .overlay { if isOn { KIcon(.done, points: side * 0.62, color: theme.onAccent) } }
@@ -302,7 +302,7 @@ struct KCheckbox: View {
 
 /// A key of a keyboard shortcut hint.
 enum KKey: Hashable, Sendable {
-    case command, shift, option, control, `return`, escape
+    case command, shift, option, control, `return`, escape, up, down
     case char(String)
 
     var glyph: KGlyph? {
@@ -312,6 +312,8 @@ enum KKey: Hashable, Sendable {
         case .option: .keyOption
         case .control: .up
         case .return: .keyReturn
+        case .up: .up
+        case .down: .down
         case .escape, .char: nil
         }
     }
@@ -324,6 +326,8 @@ enum KKey: Hashable, Sendable {
         case .control: String(localized: "Control")
         case .return: String(localized: "Return")
         case .escape: "Esc"
+        case .up: String(localized: "Up")
+        case .down: String(localized: "Down")
         case .char(let c): c.uppercased()
         }
     }
@@ -349,7 +353,7 @@ struct KKeyHint: View {
                 .foregroundStyle(theme.muted)
                 .padding(.horizontal, 4)
                 .frame(minWidth: 16, minHeight: 16)
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.line))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(theme.muted.opacity(0.35)))
             }
         }
         .accessibilityElement(children: .ignore)
