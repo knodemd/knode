@@ -57,6 +57,17 @@ enum KFont {
 
     private static func variable(_ name: String, size: CGFloat, weight: Weight) -> NSFont {
         register()
+        let key = "\(name) \(size) \(weight.rawValue)" as NSString
+        if let font = made.object(forKey: key) { return font }
+        let font = make(name, size: size, weight: weight)
+        made.setObject(font, forKey: key)
+        return font
+    }
+
+    /// The fonts made so far: the source asks for them again for every line it styles.
+    nonisolated(unsafe) private static let made = NSCache<NSString, NSFont>()
+
+    private static func make(_ name: String, size: CGFloat, weight: Weight) -> NSFont {
         guard let base = NSFont(name: name, size: size) else { return NSFont.systemFont(ofSize: size) }
         guard weight != .regular else { return base }
         let wght = NSNumber(value: 0x7767_6874) // 'wght'

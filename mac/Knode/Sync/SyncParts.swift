@@ -10,7 +10,7 @@ struct SyncBadge: View {
     var body: some View {
         HStack(spacing: KSpace.x1) {
             if peopleWaiting > 0 {
-                KIcon(.people, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                KIcon(.people, size: .xs, color: theme.mark)
                     .kTooltip(String(localized: "\(peopleWaiting) people wait to be let in"))
                     .accessibilityLabel(String(localized: "\(peopleWaiting) people wait to be let in"))
             }

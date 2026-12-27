@@ -349,7 +349,7 @@ private struct GmailWaysView: View {
                         .foregroundStyle(theme.onAccent)
                         .frame(width: 18, height: 18)
                         .background(Circle().fill(theme.accent))
-                    KIcon(glyph, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
+                    KIcon(glyph, size: .sm, color: theme.mark)
                     Text(title).font(KFont.ui(13, .semibold))
                 }
                 content()

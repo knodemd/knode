@@ -98,6 +98,8 @@ struct ContentView: View {
                 DeletedNotesSheet(deleted: deleted)
             }
         }
+        .modifier(CommandPaletteHost())
+        .kToasts(model.toasts)
         .kOverlayHost(overlays)
         .onChange(of: model.invitation?.id) { openInvitation() }
         .onAppear { openInvitation() }
@@ -265,19 +267,19 @@ private struct TopBar: View {
         HStack(spacing: KSpace.x2) {
             if collapsed {
                 Color.clear.frame(width: WindowChrome.trafficLightsWidth - KSpace.x3)
-                KIconButton(.sidebar, title: String(localized: "Show sidebar"), action: expand)
+                KIconButton(.sidebar, title: String(localized: "Show sidebar"), keys: KShortcut.sidebar.keys, action: expand)
             }
             breadcrumb
             Spacer(minLength: KSpace.x4)
             RecordButton()
             if model.editor != nil, model.canvas == nil, model.mode == .notes {
-                KIconButton(.link, title: String(localized: "Links (Shift-Command-L)"), isActive: model.isShowingLinks) { model.toggleLinks() }
+                KIconButton(.link, title: KShortcut.links.title, keys: KShortcut.links.keys, isActive: model.isShowingLinks) { model.toggleLinks() }
                     .disabled(model.links == nil)
-                KIconButton(.attach, title: String(localized: "Attachments (Shift-Command-A)"), isActive: model.isShowingAttachments) {
+                KIconButton(.attach, title: KShortcut.attachments.title, keys: KShortcut.attachments.keys, isActive: model.isShowingAttachments) {
                     model.isShowingAttachments.toggle()
                 }
                 .disabled(!model.canAttach)
-                KIconButton(.history, title: String(localized: "History (Command-Y)"), isActive: model.isShowingHistory) { model.toggleHistory() }
+                KIconButton(.history, title: KShortcut.history.title, keys: KShortcut.history.keys, isActive: model.isShowingHistory) { model.toggleHistory() }
                 if model.canDeleteNotes {
                     KIconButton(.delete, title: String(localized: "Delete Note…")) { model.askToDeleteNote() }
                 }
@@ -333,11 +335,8 @@ private struct MainArea: View {
             ProjectPage(project: project)
                 .id(project.id)
         } else {
-            KEmptyState(icon: .note, title: String(localized: "No note open"), message: model.isReadOnly ? String(localized: "Choose a note in the sidebar.") : String(localized: "Choose a note in the sidebar, or start a new one.")) {
-                if !model.isReadOnly {
-                    KButton(String(localized: "New note"), icon: .add, kind: .primary) { Task { await model.createNode() } }
-                }
-            }
+            SpaceHome()
+                .id(model.selectedSpaceID)
         }
     }
 }
@@ -357,7 +356,7 @@ private struct Sidebar: View {
         VStack(spacing: 0) {
             HStack {
                 Spacer()
-                KIconButton(.sidebar, title: String(localized: "Hide sidebar"), action: collapse)
+                KIconButton(.sidebar, title: String(localized: "Hide sidebar"), keys: KShortcut.sidebar.keys, action: collapse)
             }
             .padding(.horizontal, KSpace.x3)
             .frame(height: WindowChrome.barHeight)
@@ -398,14 +397,21 @@ private struct SpacesSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            KnodeLogo(markColor: theme.isDark ? theme.indigo : theme.fg, height: 15)
+            KnodeLogo(markColor: theme.mark, height: 15)
                 .foregroundStyle(theme.fg)
                 .padding(.horizontal, KSpace.x5)
                 .padding(.top, KSpace.x1)
                 .padding(.bottom, KSpace.x6)
+            SidebarLink(glyph: .search, title: String(localized: "Search everything"), keys: KShortcut.palette.keys) { model.togglePalette() }
+                .padding(.horizontal, KSpace.x2)
+                .padding(.bottom, KSpace.x4)
             KSectionLabel(String(localized: "Spaces"))
                 .padding(.horizontal, KSpace.x5)
                 .padding(.bottom, KSpace.x2)
+            if model.sidebarSpaces.isEmpty {
+                KExplanation(String(localized: "None yet. A space is one file with everything in it."))
+                    .padding(.horizontal, KSpace.x5)
+            }
             KScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.sidebarSpaces.enumerated()), id: \.element.id) { index, item in
@@ -422,24 +428,20 @@ private struct SpacesSidebar: View {
             }
             .kKeyboardList(ids: model.sidebarSpaces.map(\.url), selection: cursor, focus: $listFocused,
                            select: { cursor = $0 }, activate: openSpace)
-            VStack(alignment: .leading, spacing: KSpace.x1) {
+            VStack(alignment: .leading, spacing: 1) {
                 if model.isShowingExample {
                     ExampleNotice().padding(.bottom, KSpace.x2)
                 }
-                KButton(String(localized: "Import projects"), icon: .folder, kind: .ghost, size: .small) { model.sheet = .onboarding }
-                KButton(String(localized: "New space"), icon: .add, kind: .ghost, size: .small) { model.sheet = .newSpace }
-                KButton(String(localized: "Open space"), icon: .folder, kind: .ghost, size: .small) {
+                SidebarLink(glyph: .add, title: String(localized: "New space"), keys: KShortcut.newSpace.keys) { model.sheet = .newSpace }
+                SidebarLink(glyph: .folder, title: String(localized: "Open space"), keys: KShortcut.openSpace.keys) {
                     if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
                 }
-                HStack(spacing: KSpace.x1) {
-                    KButton(String(localized: "Sources"), icon: .import, kind: .ghost, size: .small) { model.showConnectSources() }
-                        .kTooltip(String(localized: "Connect your mail, chats and other apps to a space"))
-                    Spacer(minLength: 0)
-                    KIconButton(.settings, title: String(localized: "Settings (Command-Comma)")) { openSettings(nil) }
-                }
+                SidebarLink(glyph: .import, title: String(localized: "Bring in projects and notes")) { model.sheet = .onboarding }
+                SidebarLink(glyph: .connect, title: String(localized: "Connect your things")) { model.showConnectSources() }
+                SidebarLink(glyph: .settings, title: String(localized: "Settings"), keys: [.command, .char(",")]) { openSettings(nil) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(KSpace.x3)
+            .padding(KSpace.x2)
             .overlay(alignment: .top) { KDivider() }
         }
         .onAppear {
@@ -471,6 +473,36 @@ private struct SpacesSidebar: View {
     private func openSettings(_ tab: SettingsTab?) { SettingsTab.open(tab, with: openSettingsAction) }
 }
 
+/// Somewhere to go or something to do, as a line of the sidebar. Its keys show under the pointer.
+struct SidebarLink: View {
+    let glyph: KGlyph
+    let title: String
+    var keys: [KKey] = []
+    var isSelected = false
+    let action: () -> Void
+    @Environment(\.kTheme) private var theme
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: KRadius.small, style: .continuous)
+        Button(action: action) {
+            HStack(spacing: KSpace.x2) {
+                KIcon(glyph, size: .sm, color: isSelected ? theme.mark : theme.muted).frame(width: 18)
+                Text(title).font(KFont.ui(13, isSelected ? .semibold : .medium)).foregroundStyle(theme.fg).lineLimit(1)
+                Spacer(minLength: KSpace.x1)
+                if hovering, !keys.isEmpty { KKeyHint(keys) }
+            }
+            .padding(.horizontal, KSpace.x3)
+            .frame(height: 30)
+            .background(shape.fill(isSelected ? theme.highlight : hovering ? theme.hoverFill : .clear))
+            .contentShape(shape)
+        }
+        .buttonStyle(KPlainButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
 /// One space in the sidebar: its icon, its name, and a mark on the default space.
 struct SpaceRow: View {
     let item: SpaceItem
@@ -492,7 +524,7 @@ struct SpaceRow: View {
                 .lineLimit(1)
             Spacer(minLength: KSpace.x1)
             if item.isDefault {
-                KIcon(.pin, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                KIcon(.pin, size: .xs, color: theme.mark)
                     .kTooltip(String(localized: "Default space: agents and capture write here"))
                     .accessibilityLabel("Default space for agents")
             }
@@ -521,7 +553,7 @@ struct SpaceIconView: View {
         if let icon {
             Text(icon).font(KFont.ui(14))
         } else {
-            KIcon(.knode, size: .sm, color: theme.isDark ? theme.indigo : theme.fg)
+            KIcon(.knode, size: .sm, color: theme.mark)
         }
     }
 }
@@ -660,7 +692,7 @@ private struct SpaceSidebar: View {
             .padding(.bottom, KSpace.x3)
 
             HStack(spacing: KSpace.x1) {
-                KSearchField(placeholder: String(localized: "Search"), text: $model.searchText, hint: [.command, .char("F")],
+                KSearchField(placeholder: String(localized: "Search"), text: $model.searchText, hint: KShortcut.find.keys,
                              focus: $searchFocused, onSubmit: { enterList() })
                     // Down from the search field goes on to the first result, as Return does.
                     .onKeyPress(.downArrow) { enterList() ? .handled : .ignored }
@@ -669,7 +701,7 @@ private struct SpaceSidebar: View {
             .padding(.horizontal, KSpace.x3)
             .background {
                 Button("Search") { searchFocused = true }
-                    .keyboardShortcut("f")
+                    .keyboardShortcut(.find)
                     .opacity(0)
                     .accessibilityHidden(true)
             }
@@ -695,6 +727,19 @@ private struct SpaceSidebar: View {
             .padding(.horizontal, KSpace.x3)
             .padding(.top, KSpace.x2)
 
+            if model.searchResults == nil {
+                VStack(spacing: 1) {
+                    SidebarLink(glyph: .home, title: String(localized: "Home"), keys: KShortcut.home.keys, isSelected: model.isHome) { Task { await model.goHome() } }
+                    if model.hasMap {
+                        SidebarLink(glyph: .map, title: String(localized: "Graph"), keys: KShortcut.graph.keys, isSelected: model.mode == .graph) { model.toggleGraph() }
+                    }
+                    if !model.isShowingExample {
+                        SidebarLink(glyph: .import, title: String(localized: "Sources")) { openSettings(.sources) }
+                    }
+                }
+                .padding(.horizontal, KSpace.x2)
+            }
+
             if !model.projects.isEmpty, model.searchResults == nil {
                 KSegmented(selection: $model.listMode, options: [
                     KOption(SidebarListMode.projects, String(localized: "Projects"), icon: .folder),
@@ -705,14 +750,17 @@ private struct SpaceSidebar: View {
                 .padding(.top, KSpace.x3)
             }
 
-            KSectionLabel(sectionTitle) {
-                Text(sectionCount)
-                    .font(KFont.mono(11))
-                    .foregroundStyle(theme.muted)
+            // The recent notes come under their dates, which are label enough.
+            if model.searchResults != nil || model.showsProjects {
+                KSectionLabel(sectionTitle) {
+                    Text(sectionCount)
+                        .font(KFont.mono(11))
+                        .foregroundStyle(theme.muted)
+                }
+                .padding(.horizontal, KSpace.x5)
+                .padding(.top, KSpace.x3)
+                .padding(.bottom, KSpace.x1)
             }
-            .padding(.horizontal, KSpace.x5)
-            .padding(.top, KSpace.x3)
-            .padding(.bottom, KSpace.x1)
 
             NoteList(focus: $listFocused)
                 .frame(maxHeight: .infinity)
@@ -724,14 +772,14 @@ private struct SpaceSidebar: View {
                         Task { await model.createNode() }
                     }
                     .fixedSize()
+                    if model.hasMap {
+                        KIconButton(.canvas, title: KShortcut.newCanvas.title, keys: KShortcut.newCanvas.keys) { Task { await model.createCanvas() } }
+                            .padding(.leading, KSpace.x1)
+                    }
                 }
                 Spacer(minLength: 0)
-                KIconButton(.map, title: String(localized: "Graph (Shift-Command-M)"), isActive: model.mode == .graph) { model.toggleGraph() }
-                    .disabled(!model.hasMap)
-                KIconButton(.canvas, title: String(localized: "New canvas (Option-Command-N)")) { Task { await model.createCanvas() } }
-                    .disabled(!model.hasMap || model.isReadOnly)
-                KIconButton(.import, title: String(localized: "Sources of this space")) { openSettings(.sources) }
-                KIconButton(.settings, title: String(localized: "Settings (Command-Comma)")) { openSettings(nil) }
+                KIconButton(.search, title: KShortcut.palette.title, keys: KShortcut.palette.keys) { model.togglePalette() }
+                KIconButton(.settings, title: String(localized: "Settings"), keys: [.command, .char(",")]) { openSettings(nil) }
             }
             .padding(KSpace.x3)
             .overlay(alignment: .top) { KDivider() }
@@ -767,13 +815,7 @@ extension SpaceSidebar {
 
     private var sectionCount: String {
         if let results = model.searchResults { return "\(results.hits.count)" }
-        if model.showsProjects {
-            return "\(model.selectedProject?.notes ?? model.projects.count)"
-        }
-        // The list holds the most recent notes only: say so when it is full.
-        let shown = model.recentNotes.count
-        if let limit = model.listLimit, model.nodes.count >= limit { return "\(shown)+" }
-        return "\(shown)"
+        return "\(model.selectedProject?.notes ?? model.projects.count)"
     }
 }
 
@@ -830,13 +872,19 @@ private struct NoteList: View {
                             .id(hit.id)
                         }
                     } else {
-                        ForEach(model.recentNotes) { node in
-                            KRow(isSelected: model.selectedNodeID == node.id, isFocused: isFocused(node.id), action: { choose(node.id) }) {
-                                NodeRow(node: node)
+                        ForEach(NoteDateGroup.groups(of: model.recentNotes)) { group in
+                            KSectionLabel(group.title)
+                                .padding(.horizontal, KSpace.x3)
+                                .padding(.top, KSpace.x3)
+                                .padding(.bottom, 2)
+                            ForEach(group.notes) { node in
+                                KRow(isSelected: model.selectedNodeID == node.id, isFocused: isFocused(node.id), action: { choose(node.id) }) {
+                                    NodeRow(node: node)
+                                }
+                                .kContextMenu { noteMenuEntries(node.id, model: model) }
+                                .draggable(node.id)
+                                .id(node.id)
                             }
-                            .kContextMenu { noteMenuEntries(node.id, model: model) }
-                            .draggable(node.id)
-                            .id(node.id)
                         }
                     }
                 }
@@ -900,7 +948,7 @@ struct NodeRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 if node.kind == NodeKind.canvas {
-                    KIcon(.canvas, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                    KIcon(.canvas, size: .xs, color: theme.mark)
                         .accessibilityLabel("Canvas")
                 }
                 Text(node.title.isEmpty ? String(localized: "Untitled") : node.title)
@@ -942,21 +990,18 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: KSpace.x6) {
             KnodeMark()
-                .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
+                .foregroundStyle(theme.mark)
                 .frame(height: 48)
             VStack(spacing: KSpace.x2) {
-                Text("Connect your thoughts.").kBlockStyle(30).foregroundStyle(theme.fg)
-                Text("Naturally.").kBlockStyle(30)
-                    .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
-                    .background(alignment: .bottom) {
-                        if !theme.isDark { theme.indigo.frame(height: 12).offset(y: -2) }
-                    }
+                Text("Everything you know,").kBlockStyle(34).foregroundStyle(theme.fg)
+                Text("in one file.").kBlockStyle(34).foregroundStyle(theme.mark)
             }
             .multilineTextAlignment(.center)
-            Text("Open a space to see what you and your agents remember.")
+            Text("Your mail, messages, notes, meetings and AI chats, so the AIs you allow can find answers in them.")
                 .font(KFont.ui(15))
                 .foregroundStyle(theme.muted)
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
             WelcomeActions()
             if !model.recentSpaceURLs.isEmpty {
                 RecentSpacesList().padding(.top, KSpace.x4)
@@ -964,6 +1009,7 @@ struct WelcomeView: View {
         }
         .padding(KSpace.x10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(KGround())
         .background(theme.bg)
     }
 }
@@ -981,12 +1027,12 @@ struct WelcomeActions: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        KButton(String(localized: "Open space"), icon: .folder, kind: .primary, size: .large) {
+        KButton(String(localized: "Get started"), icon: .add, kind: .primary, size: .large) { model.sheet = .onboarding }
+            .fixedSize()
+        KButton(String(localized: "Open space"), icon: .folder, size: .large) {
             if let url = SpacePanels.chooseSpace() { Task { await model.openSpace(at: url) } }
         }
         .fixedSize()
-        KButton(String(localized: "Get started"), icon: .add, size: .large) { model.sheet = .onboarding }
-            .fixedSize()
         if model.sidebarSpaces.contains(where: { !$0.isExample && !$0.isMissing }) {
             KButton(String(localized: "Connect your things"), icon: .connect, size: .large) { model.showConnectSources() }
                 .fixedSize()
@@ -1097,7 +1143,7 @@ private struct ProjectRow: View {
 
     var body: some View {
         KRow(isSelected: model.selectedProjectID == project.id, action: { Task { await model.selectProject(project.id) } }) {
-            KIcon(.folder, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+            KIcon(.folder, size: .xs, color: theme.mark)
             Text(project.title)
                 .font(KFont.ui(13, .semibold))
                 .foregroundStyle(theme.fg)
@@ -1164,7 +1210,7 @@ private struct ProjectPage: View {
                                 Button { Task { await model.selectProject(child.id) } } label: {
                                     KCard(padding: KSpace.x3) {
                                         HStack(spacing: KSpace.x2) {
-                                            KIcon(.folder, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                                            KIcon(.folder, size: .xs, color: theme.mark)
                                             Text(child.title).font(KFont.ui(13, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
                                             Spacer(minLength: 0)
                                             Text("\(child.notes)").font(KFont.mono(11)).foregroundStyle(theme.muted)

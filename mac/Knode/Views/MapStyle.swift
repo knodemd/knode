@@ -51,6 +51,8 @@ struct MapInks {
     var line: Color
     var muted: Color
     var indigo: Color
+    /// Text on a fill of `indigo`.
+    var onIndigo: Color
 
     init(_ theme: KTheme) {
         foreground = theme.fg
@@ -59,9 +61,9 @@ struct MapInks {
         line = theme.line
         muted = theme.muted
         indigo = theme.indigo
+        // On the indigo of paper, near black; elsewhere what goes on the accent, which it is close to.
+        onIndigo = theme.hoverUnderline ? theme.fg : theme.onAccent
     }
-
-    init(_ scheme: ColorScheme) { self.init(KTheme.resolved(for: scheme)) }
 
     /// Fills and outlines a glyph's path: filled kinds in their ink ringed with the background so
     /// they stay apart where they touch, outlined kinds as a ring of their ink on the panel colour.

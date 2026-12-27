@@ -7,14 +7,31 @@ import SwiftUI
 struct KSettingsPane<Content: View>: View {
     @ViewBuilder var content: Content
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        KScrollView {
-            VStack(alignment: .leading, spacing: KSpace.x6) { content }
-                .padding(.horizontal, KSpace.x8)
-                .padding(.vertical, KSpace.x6)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { proxy in
+            KScrollView {
+                VStack(alignment: .leading, spacing: KSpace.x6) { content }
+                    .padding(.horizontal, KSpace.x8)
+                    .padding(.vertical, KSpace.x6)
+                    // Wider, the switches would be too far from what they switch.
+                    .frame(maxWidth: 780, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+            }
+            .task(id: SettingsTarget.shared.asked) {
+                guard let group = SettingsTarget.shared.group else { return }
+                // The pane may have just come on screen: its groups are laid out a moment later.
+                try? await Task.sleep(for: .milliseconds(60))
+                withAnimation(KMotion.animation(reduceMotion: reduceMotion)) { proxy.scrollTo(SettingsGroupID(title: group), anchor: .top) }
+            }
         }
     }
+}
+
+/// What a group of settings is scrolled to by.
+struct SettingsGroupID: Hashable {
+    var title: String
 }
 
 /// A group of settings: a Knode Line label above a card.
@@ -40,6 +57,7 @@ struct KSettingsSection<Content: View, Accessory: View>: View {
                 VStack(alignment: .leading, spacing: KSpace.x3) { content }
             }
         }
+        .id(SettingsGroupID(title: title))
     }
 }
 
@@ -64,6 +82,7 @@ struct KSettingRow<Trailing: View>: View {
             Spacer(minLength: KSpace.x3)
             trailing
         }
+        .settingsTarget(title)
     }
 }
 
@@ -104,6 +123,7 @@ struct KSettingToggle: View {
     var body: some View {
         Toggle(isOn: $isOn) { KSettingText(title: title, detail: detail) }
             .toggleStyle(KToggleStyle())
+            .settingsTarget(title)
     }
 }
 
@@ -142,7 +162,7 @@ struct KWarningText: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
-            KIcon(.warning, size: .sm, color: theme.isDark ? theme.indigo : theme.fg).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+            KIcon(.warning, size: .sm, color: theme.mark).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
             Text(message).font(KFont.ui(12)).foregroundStyle(theme.fg)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)

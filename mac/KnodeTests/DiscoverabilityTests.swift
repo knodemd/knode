@@ -140,16 +140,16 @@ struct SettingsTabTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        #expect(SettingsTab.selected(in: defaults) == .sources)
+        #expect(SettingsTab.selected(in: defaults) == .general)
         SettingsTab.select(.agents, in: defaults)
         #expect(SettingsTab.selected(in: defaults) == .agents)
         #expect(defaults.string(forKey: SettingsTab.storageKey) == "agents")
         defaults.set("accounts", forKey: SettingsTab.storageKey)
-        #expect(SettingsTab.selected(in: defaults) == .sources)
+        #expect(SettingsTab.selected(in: defaults) == .general)
     }
 
-    @Test func listsSourcesFirstAndEverySectionOnce() {
-        #expect(SettingsTab.allCases.first == .sources)
+    @Test func listsGeneralFirstAndEverySectionOnce() {
+        #expect(SettingsTab.allCases.first == .general)
         #expect(Set(SettingsTab.allCases.map(\.title)).count == SettingsTab.allCases.count)
         #expect(SettingsTab.allCases.allSatisfy { !$0.subtitle.isEmpty })
     }

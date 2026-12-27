@@ -61,8 +61,8 @@ struct RecordButton: View {
     private func menu(_ state: RecordingCommandState) -> some View {
         KMenuButton(entries: {
             [
-                .action(String(localized: "Record Meeting…"), icon: .people, shortcut: [.shift, .command, .char("R")]) { begin(.online(.allApps)) },
-                .action(String(localized: "Record In Person…"), icon: .chat, shortcut: [.option, .shift, .command, .char("R")]) { begin(.inPerson) },
+                .action(String(localized: "Record Meeting…"), icon: .people, shortcut: KShortcut.record.keys) { begin(.online(.allApps)) },
+                .action(String(localized: "Record In Person…"), icon: .chat, shortcut: KShortcut.recordInPerson.keys) { begin(.inPerson) },
             ]
         }) {
             HStack(spacing: 6) {

@@ -58,7 +58,7 @@ struct KSectionLabel<Accessory: View>: View {
 
     var body: some View {
         HStack(spacing: KSpace.x2) {
-            Text(title).kLineStyle(11).foregroundStyle(theme.muted)
+            Text(title).kLineStyle(11).foregroundStyle(theme.muted).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             accessory
         }
@@ -112,14 +112,14 @@ struct KChip: View {
         .foregroundStyle(foreground)
         .padding(.horizontal, 8)
         .frame(height: 20)
-        .background(Capsule().fill(kind == .solid ? (theme.isDark ? theme.indigo : theme.accent) : .clear))
+        .background(Capsule().fill(kind == .solid ? (theme.accent) : .clear))
         .overlay(Capsule().strokeBorder(kind == .accent ? theme.indigo : kind == .solid ? .clear : theme.line))
     }
 
     private var foreground: Color {
         switch kind {
         case .neutral: theme.muted
-        case .accent: theme.isDark ? theme.indigo : theme.fg
+        case .accent: theme.mark
         case .solid: theme.onAccent
         }
     }
@@ -254,7 +254,7 @@ struct KEmptyState<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: KSpace.x4) {
-            KIcon(icon, size: .xl, color: theme.isDark ? theme.indigo : theme.fg)
+            KIcon(icon, size: .xl, color: theme.mark)
             Text(title).kBlockStyle(20).multilineTextAlignment(.center).foregroundStyle(theme.fg)
             if let message {
                 Text(message).font(KFont.ui(13)).foregroundStyle(theme.muted).multilineTextAlignment(.center)
@@ -315,7 +315,7 @@ struct KBanner<Actions: View>: View {
     private var tint: Color {
         switch kind {
         case .info: theme.muted
-        case .warning: theme.isDark ? theme.indigo : theme.fg
+        case .warning: theme.mark
         case .error: theme.danger
         }
     }
@@ -326,6 +326,15 @@ struct KToastItem: Identifiable, Equatable {
     let id = UUID()
     var message: String
     var icon: KGlyph?
+    /// What can still be done about it, such as undoing it.
+    var action: KToastAction?
+
+    static func == (a: KToastItem, b: KToastItem) -> Bool { a.id == b.id }
+}
+
+struct KToastAction {
+    var title: String
+    var run: @MainActor () -> Void
 }
 
 /// The toasts of a window. Put `.kToasts(center)` on the window's root view.
@@ -333,8 +342,8 @@ struct KToastItem: Identifiable, Equatable {
 final class KToastCenter {
     private(set) var toasts: [KToastItem] = []
 
-    func show(_ message: String, icon: KGlyph? = .done, seconds: Double = 3) {
-        let item = KToastItem(message: message, icon: icon)
+    func show(_ message: String, icon: KGlyph? = .done, seconds: Double = 3, action: KToastAction? = nil) {
+        let item = KToastItem(message: message, icon: icon, action: action)
         toasts.append(item)
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -355,10 +364,19 @@ private struct KToastOverlay: ViewModifier {
             VStack(spacing: KSpace.x2) {
                 ForEach(center.toasts) { toast in
                     HStack(spacing: KSpace.x2) {
-                        if let icon = toast.icon { KIcon(icon, size: .sm, color: theme.isDark ? theme.indigo : theme.fg) }
-                        Text(toast.message).font(KFont.ui(13, .medium)).foregroundStyle(theme.fg)
+                        if let icon = toast.icon { KIcon(icon, size: .sm, color: theme.mark) }
+                        Text(toast.message).font(KFont.ui(13, .medium)).foregroundStyle(theme.fg).lineLimit(1)
+                        if let action = toast.action {
+                            KButton(action.title, kind: .secondary, size: .small) {
+                                center.dismiss(toast.id)
+                                action.run()
+                            }
+                        }
                     }
-                    .padding(.horizontal, KSpace.x4)
+                    .frame(maxWidth: 520)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.leading, KSpace.x4)
+                    .padding(.trailing, toast.action == nil ? KSpace.x4 : 6)
                     .frame(height: 38)
                     .background(Capsule().fill(theme.panel))
                     .overlay(Capsule().strokeBorder(theme.line))

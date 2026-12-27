@@ -7,7 +7,7 @@ enum SpaceSheet: Identifiable, Hashable {
     case newSpace
     case onboarding
     case onboardingReview(URL)
-    /// Connect your agents, on its own.
+    /// Connect your AIs, on its own.
     case connectAgents
     /// Connect your things: the sources of a space, as big tiles.
     case connectSources
@@ -56,12 +56,27 @@ final class AppModel {
     private(set) var defaultSpaceURL: URL?
     /// The sheet shown over the window, if any.
     var sheet: SpaceSheet?
+    /// Whether the command palette is over the window.
+    var isShowingPalette = false
+    /// What just happened, said for a moment at the bottom of the window.
+    let toasts = KToastCenter()
 
-    /// Whether Connect your agents can open now: never over another sheet, which may be busy (Get
+    /// Shows or hides the command palette. Never over a sheet, which may be busy.
+    func togglePalette() {
+        if isShowingPalette {
+            isShowingPalette = false
+            KFocus.giveBack()
+        } else if sheet == nil {
+            KFocus.remember()
+            isShowingPalette = true
+        }
+    }
+
+    /// Whether Connect your AIs can open now: never over another sheet, which may be busy (Get
     /// started importing, for one) and shows its own way there.
     var canShowConnectAgents: Bool { sheet == nil || sheet == .connectAgents }
 
-    /// Opens Connect your agents unless another sheet is open.
+    /// Opens Connect your AIs unless another sheet is open.
     func showConnectAgents() {
         if canShowConnectAgents { sheet = .connectAgents }
     }
@@ -75,7 +90,7 @@ final class AppModel {
     }
 
     /// Whether Connect your things opens by itself once, after a first-run sheet closes: Get
-    /// started, Connect your agents or a new space, once there is a space to connect things to.
+    /// started, Connect your AIs or a new space, once there is a space to connect things to.
     static func shouldOfferConnectSources(after closed: SpaceSheet?, now: SpaceSheet?, offered: Bool, hasSpace: Bool) -> Bool {
         guard !offered, hasSpace, now == nil, let closed else { return false }
         switch closed {
@@ -803,6 +818,46 @@ final class AppModel {
         }
     }
 
+    // MARK: Going places
+
+    /// The home of the open space: no note, project or graph.
+    func goHome() async {
+        mode = .notes
+        searchText = ""
+        await openNode(nil)
+        await selectProject(nil)
+    }
+
+    /// Whether the home of the open space is what shows.
+    var isHome: Bool { mode == .notes && editor == nil && selectedSpace != nil && (selectedProject == nil || !showsProjects) }
+
+    /// Opens a note, also from the graph or from another open space.
+    func goToNote(_ id: Node.ID, in space: Space.ID? = nil) async {
+        if let space, space != selectedSpaceID { await selectSpace(space) }
+        mode = .notes
+        await openNode(id)
+    }
+
+    /// Opens the page of a project and its notes in the sidebar.
+    func goToProject(_ id: Node.ID) async {
+        mode = .notes
+        searchText = ""
+        listMode = .projects
+        await selectProject(id)
+    }
+
+    /// The notes `words` find in every open space, those of the selected one first. The sidebar
+    /// and its own search stay as they are.
+    func findEverywhere(_ words: String, limit: Int = 6) async -> [FoundNote] {
+        var found: [FoundNote] = []
+        for space in spaces.filter({ $0.id == selectedSpaceID }) + spaces.filter({ $0.id != selectedSpaceID }) {
+            guard !Task.isCancelled else { break }
+            let hits = (try? await store(for: space.id).search(words, mode: searchMode, in: space.id))?.hits ?? []
+            found += hits.prefix(limit).map { FoundNote(hit: $0, space: space) }
+        }
+        return found
+    }
+
     /// Creates an empty note at the top of the list and opens it.
     func createNode() async {
         guard !isReadOnly, let space = selectedSpaceID else { return }
@@ -904,6 +959,11 @@ final class AppModel {
             try await deleter.deleteNode(id, in: space)
             guard space == selectedSpaceID else { return }
             lastDeletedNote = deletion
+            toasts.show(String(localized: "“\(deletion.title)” is in Recently Deleted"), icon: .delete, seconds: 7,
+                        action: KToastAction(title: String(localized: "Undo")) { [weak self] in
+                            guard let self, self.lastDeletedNote == deletion, self.selectedSpaceID == space else { return }
+                            Task { await self.undoDeleteNote() }
+                        })
             if let sync, let url = selectedSpace?.url {
                 let links = await sync.links(showing: id, in: url)
                 if !links.isEmpty { linksLeft = LinksLeft(note: deletion, links: links) }

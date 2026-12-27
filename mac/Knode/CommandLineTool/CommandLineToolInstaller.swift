@@ -48,7 +48,7 @@ final class CommandLineToolInstaller {
 
     /// The command is a link into another copy of Knode, gone or elsewhere: agents and the
     /// terminal would keep running that copy's version. Asked once per other copy. On the first
-    /// run, pointing it at this copy also goes on to Connect your agents.
+    /// run, pointing it at this copy also goes on to Connect your AIs.
     private func offerToRelink(_ link: URL) async {
         guard !isOffering else { return }
         isOffering = true
@@ -70,7 +70,7 @@ final class CommandLineToolInstaller {
         }
     }
 
-    /// What to do once the command is installed on the first run: Connect your agents.
+    /// What to do once the command is installed on the first run: Connect your AIs.
     private var onReadyOnFirstRun: (@MainActor () -> Void)?
     /// The command became ready on the first run before anyone asked to be told.
     private var readyOnFirstRun = false
@@ -96,7 +96,7 @@ final class CommandLineToolInstaller {
     }
 
     /// On the first run, offers to install the command, unless one is installed already. Once it
-    /// is installed, or when it already was, the app goes on to Connect your agents.
+    /// is installed, or when it already was, the app goes on to Connect your AIs.
     func offerOnFirstRun() async {
         guard !defaults.bool(forKey: Self.offeredKey), !isOffering else { return }
         isOffering = true
