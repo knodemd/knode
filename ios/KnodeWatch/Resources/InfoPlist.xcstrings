@@ -1,0 +1,16 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode graba con tu micrófono solo cuando empiezas una nota de voz o una conversación. Tu iPhone pasa el audio a texto y nunca se envía a ningún otro sitio."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

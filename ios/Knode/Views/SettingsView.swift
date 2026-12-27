@@ -20,6 +20,9 @@ struct SettingsView: View {
                         LabeledContent { Text(model.meaning.state.title).foregroundStyle(Color.kMuted) } label: { KLabel("Search by meaning", glyph: .search) }
                     }
                     .accessibilityIdentifier("meaning")
+                    if model.watch.isPaired {
+                        NavigationLink { WatchSettingsView() } label: { KLabel("Apple Watch", glyph: .microphone) }
+                    }
                     NavigationLink { TranscriptsView() } label: {
                         LabeledContent { Text(model.recorder.speech.title).foregroundStyle(Color.kMuted) } label: { KLabel("Better transcripts", glyph: .microphone) }
                     }

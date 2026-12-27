@@ -39,6 +39,8 @@ final class AppModel {
     let meaning: MeaningCenter
     let recorder: RecordingModel
     let unsaved: UnsavedNotes
+    /// The Apple Watch. The one that listens since the launch takes the place of this one.
+    var watch = WatchReceiver()
 
     private(set) var spaces: [SpaceRef] = []
     private(set) var space: SpaceRef
@@ -410,7 +412,7 @@ final class AppModel {
             // Out of time: the spaces close all the same. What was not saved is in its file.
             MainActor.assumeIsolated { self?.sync.stopTalking() }
             Task { @MainActor in
-                await self?.closeSpaces()
+                await self?.closeSpaces(now: true)
                 end()
             }
         }
@@ -464,7 +466,55 @@ final class AppModel {
         if backgroundWork == 0 { await closeSpaces() }
     }
 
-    private func closeSpaces() async {
+    /// Where the recordings of the Apple Watch go: the space chosen for them, or the first one the
+    /// person can write in, starting with the default one.
+    var watchSpace: SpaceRef {
+        let mine = spaces.filter { sync.canWrite(in: $0.id) }
+        return mine.first { $0.id == library.settings.watchSpace } ?? mine.first { $0.id == library.defaultSpace()?.id } ?? mine.first ?? space
+    }
+
+    /// Tells the watch which space and projects there are.
+    func tellWatch() async {
+        guard watch.isPaired, !isInBackground else { return }
+        let chosen = watchSpace
+        let store = chosen.id == space.id ? store : library.store(for: chosen)
+        let projects = try? await store.projects()
+        if chosen.id != space.id { await store.release() }
+        // One that could not be read is not one without projects.
+        guard let projects else { return }
+        watch.tell(WatchLink.Destination(
+            space: chosen.id, spaceName: chosen.name,
+            projects: projects.prefix(WatchLink.Destination.maxProjects).map { .init(id: $0.id, title: $0.node.title) }
+        ))
+    }
+
+    /// Recordings came from the watch: they go into their space, and into text while there is time.
+    /// What is half written goes on while the device charges, or when the app opens.
+    func takeFromWatch() async {
+        guard isInBackground else {
+            await recorder.recoverInterrupted()
+            await recorder.processPending()
+            return
+        }
+        await workInBackground {
+            await recorder.recoverInterrupted()
+            await recorder.processPending()
+        }
+        BackgroundIndexing.schedule()
+    }
+
+    /// The time iOS gave for the watch is over: the spaces close, done or not. A recording that is
+    /// not in one yet is still in its folder.
+    func outOfTimeForWatch() async {
+        guard isInBackground else { return }
+        await recorder.pauseProcessing()
+        await closeSpaces(now: true)
+    }
+
+    /// Closes the spaces unless something still works on them, which closes them when it ends. `now`
+    /// closes them anyway, because iOS is about to suspend the app: that work waits for the app.
+    private func closeSpaces(now: Bool = false) async {
+        guard now || backgroundWork == 0 else { return }
         guard isInBackground else { return }
         await library.gate.close()
         // The app came back meanwhile.
@@ -486,6 +536,7 @@ final class AppModel {
         // Beside the rest: a slow server keeps nobody waiting.
         Task { await sync.becomeActive() }
         recorder.resumeSpeechModels()
+        Task { await tellWatch() }
         await recorder.recoverInterrupted()
         await recorder.processPending()
     }
