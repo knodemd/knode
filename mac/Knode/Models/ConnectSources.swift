@@ -191,7 +191,8 @@ enum ConnectSources {
     /// Who reads what comes into a space. Access is given per space, so whoever reads it reads the
     /// mail and the chats a source brings in too.
     static func readers(of space: URL, among agents: [AgentInfo]) -> [String] {
-        agents.filter { $0.validKey != nil && $0.level(for: space) != .none }
+        // A grant whose level cannot be read now counts: never say nobody reads it without knowing.
+        agents.filter { agent in agent.validKey != nil && agent.grant(for: space).map { $0.level != GrantLevel.none } == true }
             .map { ConnectableAgent(agent: $0.name)?.title ?? $0.name }
     }
 

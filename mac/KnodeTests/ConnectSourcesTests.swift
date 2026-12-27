@@ -65,6 +65,11 @@ import Testing
         let agents = [agent("claude-code", reads: [space]), agent("remote-chatgpt", reads: [space]), agent("codex", reads: [mine], revoked: true)]
         #expect(ConnectSources.readers(of: space, among: agents) == ["Claude Code", "remote-chatgpt"])
         #expect(ConnectSources.readers(of: mine, among: agents).isEmpty)
+        var unknown = agent("codex", reads: [mine])
+        unknown.spaces[0].level = nil
+        #expect(ConnectSources.readers(of: mine, among: [unknown]) == ["Codex"])
+        unknown.spaces[0].level = GrantLevel.none
+        #expect(ConnectSources.readers(of: mine, among: [unknown]).isEmpty)
         #expect(ConnectSources.privateSpace([item(space), item(mine)], agents: agents)?.url == mine)
         // The default space is what agents connected later get, so it is never the private one.
         #expect(ConnectSources.privateSpace([item(mine, isDefault: true)], agents: agents) == nil)
