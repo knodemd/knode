@@ -458,6 +458,8 @@ final class RecordingsProcessor {
         switch recording.transcript {
         case .failed: return .failed(recording.error ?? String(localized: "The transcript failed."))
         case .pending: return .deferred(String(localized: "The transcript is still to be made."))
+        // Another app recorded it and gave none: there is nothing to do here.
+        case .unavailable: return .done(note: nil)
         case .done:
             switch recording.summary {
             case .unavailable, .failed: return .done(note: recording.error)

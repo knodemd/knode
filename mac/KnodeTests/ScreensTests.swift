@@ -23,7 +23,8 @@ struct ScreensTests {
     [{"id": "apple-mail", "name": "Apple Mail", "kind": "connector", "reads": "The mail of every account", "permissions": ["full-disk-access"], "container": "mailbox", "state": "idle", "last_items": 3, "items": 1204, "last_run": 1792489800000, "setting": {"on": true, "history": "from-today", "connected_at": 1792489800000, "since": 1792454400000}},
      {"id": "voice-memos", "name": "Voice Memos", "kind": "connector", "reads": "The recordings of Voice Memos", "permissions": ["full-disk-access"], "container": "folder", "state": "needs-attention", "last_error": {"kind": "permission", "message": "no access", "at": 1792489800000}, "setting": {"on": true, "history": "everything", "connected_at": 1792489800000, "since": 1792454400000}},
      {"id": "calendar", "name": "Calendar", "kind": "connector", "reads": "The events of the calendars", "permissions": ["calendar"], "container": "calendar", "state": "off"},
-     {"id": "gmail", "name": "Gmail", "kind": "connector", "reads": "The mail of your Google account", "permissions": ["sign-in", "network"], "state": "off"}]
+     {"id": "gmail", "name": "Gmail", "kind": "connector", "reads": "The mail of your Google account", "permissions": ["sign-in", "network"], "state": "off"},
+     {"id": "granola", "name": "Granola", "kind": "connector", "reads": "The meetings recorded with Granola", "permissions": ["sign-in", "network"], "container": "folder", "state": "off"}]
     """#
 
     /// What `knode connect --check --json` prints before there is a space.
@@ -111,7 +112,7 @@ struct ScreensTests {
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
             await model.createSpace(at: work)
             await sources.select(model.sidebarSpaces.first?.url)
-            #expect(sources.sources.count == 4)
+            #expect(sources.sources.count == 5)
         }
 
         func clean() {

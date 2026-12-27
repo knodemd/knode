@@ -209,6 +209,23 @@ import Testing
         #expect(flow.step == .history)
     }
 
+    @Test func granolaSignsInWithAKeyInOneStep() async throws {
+        let client = FakeSourcesClient([Self.connector("granola", "Granola", permissions: [.signIn, .network], readiness: .ready)])
+        let model = SourcesModel(client: client, pollInterval: .milliseconds(20))
+        await model.select(space)
+        let granola = try #require(model.connectors.first)
+        let flow = try #require(model.connectFlow(for: granola))
+        await flow.begin()
+        guard case .signIn(let step) = flow.step else { Issue.record("no sign-in step: \(flow.step)"); return }
+        #expect(step.id == "key")
+        #expect(step.fields.map(\.isSecret) == [true])
+        #expect(flow.preset == .granolaKey)
+        flow.values["key"] = " grn_1234 "
+        await flow.submitSignIn()
+        #expect(client.actions.contains { $0.hasPrefix("sign-in granola password") })
+        #expect(flow.step == .history)
+    }
+
     // MARK: Full Disk Access, noticed by itself
 
     /// A Knode Service and an app whose access the test turns on.

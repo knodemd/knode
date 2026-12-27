@@ -74,7 +74,10 @@ fn read(
 ) -> io::Result<HttpResponse> {
     let mut response = response.map_err(|e| match e {
         ureq::Error::Io(e) => e,
-        ureq::Error::Timeout(_) => io::Error::new(io::ErrorKind::TimedOut, "Google took too long"),
+        ureq::Error::Timeout(_) => io::Error::new(
+            io::ErrorKind::TimedOut,
+            "the service took too long to answer",
+        ),
         other => io::Error::other(other.to_string()),
     })?;
     let status = response.status().as_u16();

@@ -170,6 +170,11 @@ belongs to, newest first.
 
 #### Added
 
+- **The meetings of Granola**: connect it with an API key (Granola Business or Enterprise) and each
+  meeting comes in with its summary and transcript, like one Knode records, also those recorded on an
+  iPhone or an Apple Watch. A Granola folder named like a project files its meetings there.
+  Connect your things, which opens after the first run, gives both ways side by side: record your
+  meetings with Knode, or keep using Granola. (#460)
 - **Use Knode from claude.ai, Claude on your phone and ChatGPT**: `knode remote setup`, or
   **Settings > Remote access** in the Mac app, gives your Knode an address on the internet with
   Tailscale Funnel or a proxy of yours. It is off until you turn it on, and the connection is

@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Your meetings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus reuniones"
+          }
+        }
+      }
+    },
+    "Record with Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graba con Knode"
+          }
+        }
+      }
+    },
+    "Calls and conversations in person, written down and summarised on this Mac. You need no other app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas y conversaciones en persona, transcritas y resumidas en este Mac. No necesitas otra app."
+          }
+        }
+      }
+    },
+    "Keep using Granola" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue con Granola"
+          }
+        }
+      }
+    },
+    "Connect Granola" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar Granola"
+          }
+        }
+      }
+    },
+    "Its meetings come in with their summary and transcript. It needs Granola Business or Enterprise." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus reuniones entran con su resumen y su transcripción. Hace falta Granola Business o Enterprise."
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },
@@ -34,6 +94,26 @@
         }
       }
     },
+    "An API key from Granola" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una clave de API de Granola"
+          }
+        }
+      }
+    },
+    "API key" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clave de API"
+          }
+        }
+      }
+    },
     "Apple's speech recognition does not know %@. Download the transcription models in Settings > Recordings, then retry." : {
       "localizations" : {
         "es" : {
@@ -60,6 +140,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conecta el disco donde está y vuelve a Knode. Si ya no existe, quítalo de la lista de espacios y crea otro."
+          }
+        }
+      }
+    },
+    "Create a key with access to your personal notes and copy it. It does not need to delete anything." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una clave con acceso a tus notas personales y cópiala. No necesita permiso para borrar nada."
           }
         }
       }
@@ -144,12 +234,52 @@
         }
       }
     },
+    "Knode keeps the key in the Keychain of this Mac, reads your meetings with it and changes nothing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode guarda la clave en el Llavero de este Mac, lee tus reuniones con ella y no cambia nada."
+          }
+        }
+      }
+    },
     "On this Mac, %@. They write your recordings and tell the voices apart. To write an old one again, open it and choose Record > Transcribe Again." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "En este Mac, %@. Escriben tus grabaciones y distinguen las voces. Para volver a escribir una antigua, ábrela y elige Grabar > Volver a transcribir."
+          }
+        }
+      }
+    },
+    "Open API keys" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir las claves de API"
+          }
+        }
+      }
+    },
+    "Open Personal API keys in Granola. It needs a Business or Enterprise plan." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre las claves de API personales en Granola. Hace falta un plan Business o Enterprise."
+          }
+        }
+      }
+    },
+    "Paste it here. A Granola folder named like one of your projects files its meetings there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pégala aquí. Las reuniones de una carpeta de Granola que se llame como uno de tus proyectos van a ese proyecto."
           }
         }
       }
@@ -326,6 +456,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ya no se pueden terminar desde este Mac. Vuelve a usar el mismo servidor con tu frase de recuperación para verlos."
+          }
+        }
+      }
+    },
+    "Your API key" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu clave de API"
           }
         }
       }
