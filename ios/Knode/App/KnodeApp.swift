@@ -13,6 +13,14 @@ struct KnodeApp: App {
             await launch.start()
             await launch.model?.indexInBackground()
         } stop: { launch.model?.stopIndexing() }
+        // iOS starts the app when a recording of the watch comes, without a window.
+        launch.watch.arrived = {
+            await launch.start()
+            await launch.model?.takeFromWatch()
+        }
+        launch.watch.outOfTime = { await launch.model?.outOfTimeForWatch() }
+        launch.watch.asked = { await launch.model?.tellWatch() }
+        launch.watch.listen()
     }
 
     var body: some Scene {
@@ -60,6 +68,7 @@ struct KnodeApp: App {
     final class Launch {
         var model: AppModel?
         var error: String?
+        let watch = WatchReceiver()
         /// The link that started the app, opened once the library is.
         @ObservationIgnored private var link: URL?
     
@@ -94,6 +103,7 @@ struct KnodeApp: App {
                 #if DEBUG
                 await DebugLibrary.arrange(model)
                 #endif
+                model.watch = watch
                 self.model = model
                 if let link { self.link = nil; await model.open(link) }
                 if UIApplication.shared.applicationState == .background { model.enterBackground() } else { await model.becomeActive() }

@@ -31,6 +31,11 @@ xcodebuild -project Knode.xcodeproj -scheme Knode \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' test
 ```
 
+The app carries the Apple Watch app, so Xcode also needs its watchOS platform:
+`xcodebuild -downloadPlatform watchOS`. The `KnodeWatch` scheme runs the tests of the watch, on a
+simulator of one. To follow a recording from one to the other, pair both simulators with
+`xcrun simctl pair <watch> <iphone>`.
+
 `KnodeTests` runs the stores over the real core, in folders of its own. `KnodeUITests` follows the
 main path: write a note, find it, change it, delete it, take that back; and shares a photo
 from Photos with the app closed. `FailureTests` is about what goes wrong on a phone: suspended apps,
@@ -53,6 +58,9 @@ tests use a model of a few words, in `KnodeTests/Fixtures`, made by `write_tiny_
 | `Theme/` | How it looks: `Theme.swift` has every colour and typeface, `Theme.xcassets` the two colours iOS reads before any code runs. A rebrand is here and in the lines of `project.yml` that name the icon and the fonts |
 | `Shared/` | What the app and the share extension have in common: `SpaceStore` over the core, `SpaceLibrary` (the spaces in the app group), `Saver` (what comes from outside), the components |
 | `Knode/` | The app: `App/AppModel.swift` holds its state, `Views/` the screens, `Editor/` the Markdown editor, `Recordings/` recording and transcription, `Meaning/` search by meaning, `Sync/` sync with other devices and people |
+| `KnodeWatch/` | The Apple Watch app. It only records: `WatchRecorder` makes the sound and `WatchOutbox` keeps it until the iPhone answers that it has it |
+| `KnodeWatchWidgets/` | Knode on the watch face and in Control Center of the watch |
+| `WatchShared/` | What the iPhone and the watch say to each other. On the iPhone, `Knode/Watch/` listens |
 | `KnodeShare/` | The share extension. It writes into the space itself, with the app closed |
 | `scripts/build-xcframework.sh` | Builds the core for devices and the simulator, without its `desktop` feature |
 

@@ -25,7 +25,12 @@ final class RecordingModel: NSObject {
         var project: String?
         var title: String
         var startedAt: Date
+        /// Recorded on the Apple Watch. Missing in those written before there was one.
+        var isFromWatch: Bool?
     }
+
+    /// Where the sound of a recording is until it is in a space.
+    nonisolated static var folder: URL { .applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory) }
 
     private(set) var phase: Phase = .idle
     private(set) var kind: Kind = .voiceNote
@@ -71,6 +76,10 @@ final class RecordingModel: NSObject {
     /// How many times it was told to stop, so what was waiting its turn then stops too.
     @ObservationIgnored private var pauses = 0
     @ObservationIgnored private var recovering = false
+    /// The spaces, other than the open one, that got a recording still to be turned into text.
+    @ObservationIgnored private var landed: Set<String> = []
+    /// Another one came while it looked at the folder: it looks again.
+    @ObservationIgnored private var looksAgain = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
 
     init(settings: SharedSettings, folder: URL? = nil, speech: SpeechModelStore? = nil, transcriber: (any Transcriber)? = nil) {
@@ -82,7 +91,7 @@ final class RecordingModel: NSObject {
         )
         speech.mobileData = settings.speechMobileData
         self.speech = speech
-        self.folder = folder ?? URL.applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
+        self.folder = folder ?? Self.folder
         self.transcriber = transcriber ?? DeviceTranscriber(
             models: { await speech.state == .ready ? speech.folder : nil },
             mayUseGPU: { await UIApplication.shared.applicationState != .background }
@@ -244,7 +253,11 @@ final class RecordingModel: NSObject {
             let id = try await store(file, slip: slip)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             app?.changed()
-            Task { await processPending() }
+            Task {
+                // One of the watch may have come meanwhile.
+                await recoverInterrupted()
+                await processPending()
+            }
             return id
         } catch {
             // The sound stays in the folder, and is tried again when the app is opened.
@@ -260,6 +273,11 @@ final class RecordingModel: NSObject {
         close(recorder)
         phase = .idle
         remove(file)
+        Task {
+            // One of the watch may have come meanwhile.
+            await recoverInterrupted()
+            await processPending()
+        }
     }
 
     private func close(_ recorder: AVAudioRecorder) {
@@ -282,7 +300,7 @@ final class RecordingModel: NSObject {
     func store(_ file: URL, slip: Slip) async throws -> Node.ID {
         guard let app else { throw StoreError.noContainer }
         // Its space may have been deleted since: then it goes to the one that is open.
-        let space = app.spaces.first { $0.id == slip.space } ?? app.space
+        let space = app.spaces.first { $0.id == slip.space } ?? (slip.isFromWatch == true ? app.watchSpace : app.space)
         let isOpen = space.id == app.space.id
         let store = isOpen ? app.store : app.library.store(for: space)
         let sound = (try? await AudioFiles.compact(file, under: Saver.maxFileSize)) ?? file
@@ -305,23 +323,38 @@ final class RecordingModel: NSObject {
         let author = store.author
         let id = try await store.run { try $0.createRecording(recording: recording, by: author).id }
         remove(file)
-        if !isOpen { await store.release() }
+        if !isOpen {
+            landed.insert(space.id)
+            await store.release()
+        }
         return id
     }
 
-    /// Saves what a crash or a flat battery left behind.
+    /// Saves what a crash or a flat battery left behind, and what came from the watch.
     func recoverInterrupted() async {
-        guard phase == .idle, !recovering else { return }
+        guard !recovering else { looksAgain = true; return }
         recovering = true
         defer { recovering = false }
+        repeat {
+            looksAgain = false
+            await saveWaiting()
+        } while looksAgain
+    }
+
+    private func saveWaiting() async {
+        // What is being recorded now is in the same folder.
+        guard phase == .idle else { return }
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "aac" {
+            // The person started to record meanwhile. The rest goes when that ends.
+            guard phase == .idle else { return }
             let note = file.deletingPathExtension().appendingPathExtension("json")
             guard let data = try? Data(contentsOf: note), let slip = try? JSONDecoder().decode(Slip.self, from: data) else { continue }
             do {
                 _ = try await store(file, slip: slip)
                 app?.changed()
-                app?.toast = Toast(message: "Saved the recording that was cut short")
+                app?.toast = slip.isFromWatch == true
+                    ? Toast(message: "Saved a recording from your Apple Watch") : Toast(message: "Saved the recording that was cut short")
             } catch { keepStuck(file, slip, error) }
         }
     }
@@ -411,8 +444,17 @@ final class RecordingModel: NSObject {
         guard asked == pauses else { return }
         guard let app else { return }
         let store = app.store
+        let watchSpace = app.watchSpace
         let task = Task {
             await process(store, app: app)
+            // What the watch records may go to other spaces than the one that is open.
+            for space in app.spaces where space.id != app.space.id && (landed.contains(space.id) || (space.id == watchSpace.id && app.watch.isPaired)) {
+                guard !Task.isCancelled else { break }
+                let other = app.library.store(for: space)
+                await process(other, app: app)
+                await other.release()
+                if !Task.isCancelled { landed.remove(space.id) }
+            }
             processing = nil
         }
         processing = task

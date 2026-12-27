@@ -118,6 +118,9 @@ belongs to, newest first.
   tell everyone first, shows a red bar while it records, and goes on with the screen locked.
 - **Nothing you write on the iPhone is lost**: when a note can't be saved, Knode says so, keeps the
   text and tries again. What reaches a note while you type in it, such as a transcript, stays too.
+- **Knode on the Apple Watch**: record a voice note or a conversation from your wrist, for the project
+  you choose. It goes to your iPhone by itself, which turns it into text, and stays on the watch until
+  the iPhone has it. (#461)
 
 #### Changed
 

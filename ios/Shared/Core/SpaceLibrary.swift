@@ -163,6 +163,12 @@ struct SharedSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: "recordingConsent") }
     }
 
+    /// The space the recordings of the Apple Watch go to, once chosen.
+    var watchSpace: String? {
+        get { defaults.string(forKey: "watchSpace") }
+        nonmutating set { defaults.set(newValue, forKey: "watchSpace") }
+    }
+
     /// The spaces the person may only read, for the share sheet to leave them out.
     var readOnlySpaces: Set<String> {
         get { Set(defaults.stringArray(forKey: "readOnlySpaces") ?? []) }

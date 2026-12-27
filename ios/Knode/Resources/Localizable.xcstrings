@@ -207,6 +207,16 @@
         }
       }
     },
+    "Apple Watch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Watch"
+          }
+        }
+      }
+    },
     "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
       "localizations" : {
         "es" : {
@@ -667,6 +677,16 @@
         }
       }
     },
+    "Saved a recording from your Apple Watch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardada una grabación de tu Apple Watch"
+          }
+        }
+      }
+    },
     "Scroll to the last word to go on." : {
       "localizations" : {
         "es" : {
@@ -983,6 +1003,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esperando una red wifi"
+          }
+        }
+      }
+    },
+    "What you record on your Apple Watch goes to this space. Choose one of its projects on the watch. This iPhone turns the recordings into text: nothing is sent anywhere else." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que grabas en tu Apple Watch va a este espacio. Elige uno de sus proyectos en el reloj. Este iPhone pasa las grabaciones a texto: no se envía nada a ningún otro sitio."
           }
         }
       }
