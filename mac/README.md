@@ -116,7 +116,8 @@ or New Space sheet closes and there is a space; and from the welcome screen, the
 **Sources** button, **Knode > Connect Your Things…** and **Connect…** in Settings > Sources. The
 space things come into is chosen once at the top (the default space first). A click opens that
 source's Connect sheet (access, sign-in, history, what it reads, Start); closing it comes back to
-the tiles. The tiles come from `sources.list`, so connectors on other branches or in later versions
+the tiles. **Your meetings**, above the tiles, gives the two ways to have them: **Record with Knode**,
+which opens the recording window, or **Keep using Granola**, which connects it. The tiles come from `sources.list`, so connectors on other branches or in later versions
 show up as they are added.
 
 The tiles use `readiness`, which Knode Service reports in `sources.list` when a connector can tell

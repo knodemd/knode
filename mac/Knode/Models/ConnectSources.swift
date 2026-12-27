@@ -118,7 +118,7 @@ struct SourceConnectPreset: Equatable, Sendable {
 
     /// The guide a source always shows when it signs in.
     static func standard(for source: String) -> SourceConnectPreset? {
-        source == "granola" ? .granolaKey : nil
+        source == ConnectSources.granola ? .granolaKey : nil
     }
 }
 
@@ -179,6 +179,7 @@ enum ConnectSources {
     static let gmail = "gmail"
     static let appleMail = "apple-mail"
     static let imap = "imap"
+    static let granola = "granola"
 
     /// How Apple Mail can stand in for Gmail.
     enum AppleMailOption: Equatable {

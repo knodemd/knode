@@ -1,6 +1,66 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Your meetings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus reuniones"
+          }
+        }
+      }
+    },
+    "Record with Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Graba con Knode"
+          }
+        }
+      }
+    },
+    "Calls and conversations in person, written down and summarised on this Mac. You need no other app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas y conversaciones en persona, transcritas y resumidas en este Mac. No necesitas otra app."
+          }
+        }
+      }
+    },
+    "Keep using Granola" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue con Granola"
+          }
+        }
+      }
+    },
+    "Connect Granola" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar Granola"
+          }
+        }
+      }
+    },
+    "Its meetings come in with their summary and transcript. It needs Granola Business or Enterprise." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus reuniones entran con su resumen y su transcripción. Hace falta Granola Business o Enterprise."
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },
