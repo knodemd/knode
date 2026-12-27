@@ -83,6 +83,51 @@ impl FolderProject {
     }
 }
 
+/// The kinds of node nobody files under a project one by one: projects themselves, what the
+/// connectors and capture bring in by themselves, people, canvases, and what hangs from
+/// another node, such as the transcript of a meeting.
+const FILED_APART: [&str; 9] = [
+    kinds::PROJECT,
+    kinds::CANVAS,
+    kinds::CONVERSATION,
+    "person",
+    "email",
+    "chat",
+    "event",
+    "photo",
+    "transcript",
+];
+
+/// The notes of a space that are part of nothing, from [`Space::notes_without_project`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unfiled {
+    /// How many there are.
+    pub total: u64,
+    /// The ones changed last, most recent first, as many as were asked for.
+    pub notes: Vec<NodeSummary>,
+}
+
+/// The project, of `projects`, that a project folder holds the files of: the rule of
+/// [`Space::folder_project`], for who has the projects and not the space.
+pub fn project_of_folder<'a>(folder: &Folder, projects: &'a [Project]) -> Option<&'a Project> {
+    if folder.kind != folder_kinds::PROJECT {
+        return None;
+    }
+    match recorded_project(folder) {
+        Some(recorded) => {
+            let id = recorded?;
+            projects.iter().find(|p| p.node.id == id)
+        }
+        None => {
+            let key = project_key(&folder_project_name(&folder.path)?);
+            projects
+                .iter()
+                .filter(|p| project_key(&p.node.title) == key)
+                .min_by_key(|p| (p.node.created_at, p.node.id))
+        }
+    }
+}
+
 /// A project a folder was not added to, and the folders that hold its files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassedOverProject {
@@ -594,6 +639,35 @@ impl Space {
             .into_iter()
             .filter_map(|(id, folder)| Some((NodeId::parse(&id).ok()?, folder)))
             .collect())
+    }
+
+    /// The notes, decisions, ideas and other nodes someone writes that are part of nothing, most
+    /// recently changed first, at most `limit`, with how many there are in all. Some are right
+    /// there, such as how a person likes to work; the rest were left out of their project.
+    /// What comes in by itself (conversations, mail, chats, events, photos), people and
+    /// canvases are not counted.
+    pub fn notes_without_project(&self, limit: usize) -> Result<Unfiled> {
+        let apart = FILED_APART.map(|kind| format!("'{kind}'")).join(", ");
+        let unfiled = format!(
+            "WHERE n.kind NOT IN ({apart})
+               AND NOT EXISTS (SELECT 1 FROM links l WHERE l.source_id = n.id AND l.kind = ?1)"
+        );
+        let total: i64 = self.conn.query_row(
+            &format!("SELECT count(*) FROM nodes n {unfiled}"),
+            [link_kinds::PART_OF],
+            |row| row.get(0),
+        )?;
+        let notes = self.query_summaries(
+            &format!("{unfiled} ORDER BY n.updated_at DESC, n.seq DESC LIMIT ?2"),
+            rusqlite::params![
+                link_kinds::PART_OF,
+                i64::try_from(limit).unwrap_or(i64::MAX)
+            ],
+        )?;
+        Ok(Unfiled {
+            total: total.try_into().unwrap_or(0),
+            notes,
+        })
     }
 
     /// The nodes that are part of a project and are not projects themselves, most recently
@@ -1319,6 +1393,90 @@ mod tests {
                 ("~/Notes".to_string(), None),
             ]
         );
+    }
+
+    #[test]
+    fn notes_part_of_nothing_are_listed_and_what_comes_in_by_itself_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Test.knode"), "Test").unwrap();
+        let ada = Provenance::person("Ada");
+        let mut make = |kind: &str, title: &str| {
+            let mut node = NewNode::note(title, "");
+            node.kind = kind.into();
+            space.create_node(node, &ada).unwrap().id
+        };
+        let project = make(kinds::PROJECT, "web");
+        let filed = make(kinds::NOTE, "Status");
+        make(kinds::NOTE, "How I work");
+        make(kinds::DECISION, "Use Rust");
+        for kind in [
+            kinds::CONVERSATION,
+            kinds::CANVAS,
+            "person",
+            "email",
+            "chat",
+        ] {
+            make(kind, kind);
+        }
+        space
+            .link(&filed, &project, link_kinds::PART_OF, &ada)
+            .unwrap();
+        let unfiled = space.notes_without_project(1).unwrap();
+        assert_eq!(unfiled.total, 2);
+        assert_eq!(unfiled.notes.len(), 1);
+        assert_eq!(unfiled.notes[0].title, "Use Rust");
+    }
+
+    #[test]
+    fn a_node_made_in_a_project_is_one_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Test.knode"), "Test").unwrap();
+        let ada = Provenance::person("Ada");
+        let web = space.find_or_create_project("web", &ada).unwrap().node.id;
+        let note = NewNode::note("Plan", "See [[web]].");
+        let plan = space.create_node_in(note, &web, &ada).unwrap();
+        assert_eq!(space.project_notes(&web, 10).unwrap()[0].id, plan.id);
+        let change = space.changes(1, None).unwrap()[0].id;
+        space.undo(change, &ada, false).unwrap();
+        assert!(space.get_node(&plan.id).unwrap().is_none());
+        assert!(space.project_notes(&web, 10).unwrap().is_empty());
+        // Redone, it is back in its project.
+        let undo = space.changes(1, None).unwrap()[0].id;
+        space.undo(undo, &ada, false).unwrap();
+        assert_eq!(space.project_notes(&web, 10).unwrap()[0].id, plan.id);
+        // A project that is not there leaves nothing behind.
+        let missing = NodeId::parse("01K83N6V4W5D2XQJ0Y7RZ9T1AB").unwrap();
+        let lost = space.create_node_in(NewNode::note("Lost", ""), &missing, &ada);
+        assert!(lost.is_err());
+        assert!(space.find_by_title("Lost").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_folder_finds_its_project_among_the_projects_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut space = Space::create(dir.path().join("Test.knode"), "Test").unwrap();
+        let ada = Provenance::person("Ada");
+        let web = space
+            .add_folder(&folder(folder_kinds::PROJECT, "/w/web"), &ada)
+            .unwrap();
+        let update = crate::NodeUpdate {
+            title: Some("Site".into()),
+            ..Default::default()
+        };
+        let id = web.project.unwrap().node.id;
+        space.update_node(&id, update, &ada).unwrap();
+        let old = space
+            .set_folder(&folder(folder_kinds::PROJECT, "/w/site"), &ada)
+            .unwrap();
+        let notes = space
+            .set_folder(&folder(folder_kinds::NOTES, "/w/Site"), &ada)
+            .unwrap();
+        let projects = space.projects().unwrap();
+        let found = |folder| super::project_of_folder(folder, &projects).map(|p| p.node.id);
+        // By its record after a rename; by name without one; never for other folders.
+        assert_eq!(found(&web.folder), Some(id));
+        assert_eq!(found(&old), Some(id));
+        assert_eq!(found(&notes), None);
     }
 
     #[test]

@@ -14,6 +14,11 @@ belongs to, newest first.
 
 #### Added
 
+- **What your agents save goes in its project**: `write_node` takes the project, and without it a new
+  note goes in the project of the folder the agent works in. When a note ends in no project the agent
+  is told, with the projects there are. A git worktree counts as the project of its checkout. `knode projects unfiled`, and agents with `projects`, list
+  the notes in none, and setting Knode up now registers your project folders and checks that nothing
+  is left out.
 - **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
   another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
   add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.

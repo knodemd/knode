@@ -654,6 +654,20 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     assert!(out.text.contains("in \"Team\""), "{}", out.text);
     assert_eq!(out.structured.as_ref().unwrap()["space"], "Team");
     assert_eq!(person.find_by_title(&team, "Decision").unwrap().len(), 1);
+    // And in the project of that folder, unless it says another thing.
+    let of_folder = person.projects(&team).unwrap()[0].node.title.clone();
+    assert_eq!(out.structured.as_ref().unwrap()["project"], of_folder);
+    assert!(out.text.contains("the folder you work in"), "{}", out.text);
+    let out = call(
+        &server,
+        "write_node",
+        json!({"title": "How I work", "project": "none"}),
+    );
+    assert!(!out.is_error, "{}", out.text);
+    assert!(out.structured.as_ref().unwrap().get("project").is_none());
+    let unfiled = person.notes_without_project(&team, 10).unwrap();
+    assert!(unfiled.notes.iter().any(|n| n.title == "How I work"));
+    assert!(unfiled.notes.iter().all(|n| n.title != "Decision"));
     assert!(
         person
             .find_by_title(&personal, "Decision")

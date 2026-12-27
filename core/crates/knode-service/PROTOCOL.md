@@ -55,7 +55,7 @@ grant takes effect on the next call:
 - `grants.mine` lists the spaces it may read, with its level in each, so it can search them all
   without knowing their paths beforehand.
 - With `read`, `space.open`, `space.set_up`, `settings.get`, `folders.list`, `node.get`, `node.find_by_title`, `links.from`, `links.back`,
-  `links.unresolved`, `links.references`, `search`, `recent`, `history`, `changes`, `change`, `vault.export`,
+  `links.unresolved`, `links.references`, `search`, `recent`, `projects.unfiled`, `history`, `changes`, `change`, `vault.export`,
   `markdown.folder.get`, `doc.open` and `subscribe` are allowed; writes fail with
   `forbidden`.
 - With `write`, `node.create`, `node.update`, `node.delete`, `link.create`, `link.delete`,
@@ -154,7 +154,7 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `folders.set` | `space`, `kind`, `path`, `capture`? (default `true`), `rules`? (default `{}`), `id`?, `by` | The folder. Adds it, or changes the folder with this `id`, or with the same kind and path. `kind` is `project`, `notes` or `agent`; `path` is absolute or starts with `~/`, and may not be inside the space. People only. |
 | `folders.remove` | `space`, `id`, `by` | `true` if there was such a folder. Nothing captured or imported from it is removed. People only. |
 | `folders.overlaps` | `spaces` (paths) | The project folders of these spaces that overlap, each pair once: `{ "kind": "same" or "nested", "outer": f, "inner": f, "message": "..." }`, where `f` is `{ "space", "space_name", "folder" (id), "path", "project"?, "capture", "space_capture" }` (`project`: the title of the project the folder holds the files of, when it has one) (`capture`: the folder's own switch; `space_capture`: the space's `capture.enabled`; a folder's conversations are captured only when both are on). `same`: one folder is a project folder of two spaces, so its conversations are captured into each of them where capture is on (`outer` is the first space). `nested`: `inner` is inside `outer`, so conversations held in it go to `inner`'s space only, and nowhere when capture is off there. `message` says so in a sentence, naming the space or folder whose capture is off. People only. |
-| `node.create` | `space`, `title`, `body`?, `kind`? (default `note`), `tags`?, `by` | The node. |
+| `node.create` | `space`, `title`, `body`?, `kind`? (default `note`), `tags`?, `project`? (a node id), `by` | The node. With `project`, it is also `part-of` that node, in the same `node.create` change, so one undo takes both back. |
 | `node.get` | `space`, `id` | The node, or `null` when no node has this id. |
 | `node.find_by_title` | `space`, `title` | Node summaries with this title, oldest first. Titles are compared without regard to case or extra spaces; a `[[link]]` with this title points at the first project among them, else at the first one. |
 | `node.update` | `space`, `id`, `title`?, `body`?, `kind`?, `tags`?, `version`?, `base`?, `by` | The node as it is now. Fields left out stay as they are. With `version` (from `doc.open`), the new `body` is merged with what others wrote since; see Editing together. Without it, `base` is the body the new one was written over: the two are merged line by line, and where both changed the same lines both are kept. When the body was written through its document, the node also has `version` and `seen`. |
@@ -167,6 +167,7 @@ has `notices` beside `warnings`. A service older than this answers without them.
 | `links.references` | `space`, `id` | The references in the node's text to nodes of other spaces that the caller can follow now, each `{ "kind": "refers-to", "text", "space", "space_id", "space_name", "node", "title", "node_kind" }`. Those it cannot follow are not in it, and nothing says that there are any. See [References to other spaces](#references-to-other-spaces). |
 | `search` | `space`, `query`, `limit`? (default 20, at most 1000), `mode`? (`words`, `meaning` or `hybrid`) | With `mode`: `{ "mode", "hits", "note"? }`, where `mode` is the mode that ran. Without it: the bare list of hits, ranked as `hybrid`, as clients before `mode` expect. See Search. |
 | `recent` | `space`, `limit`? (default 20, at most 1000) | Node summaries, newest change first. |
+| `projects.unfiled` | `space`, `limit`? (default 20, at most 1000) | `{ "total", "notes" }`: how many notes are `part-of` nothing, and the ones changed last, as node summaries. Projects, canvases, people, transcripts and what comes in by itself (conversations, mail, chats, events, photos) are not counted. |
 | `history` | `space`, `id` | Every version of the node, oldest first. |
 | `changes` | `space`, `subject`?, `limit`? (default 20, at most 1000), `before`? | Changes, newest first: of the whole space, or of one `subject` (a node id, a setting key). With `before` (a change id), only older changes, to read a long history page by page; `before` and `subject` do not go together. |
 | `change` | `space`, `id` (a change id) | `{ "change", "versions", "links" }`: the change, the versions of nodes it wrote and the links it made or removed, or `null`. |
