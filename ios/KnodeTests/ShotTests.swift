@@ -35,6 +35,16 @@ struct ShotTests {
         TeamPerson(account: "joan", name: "Joan", code: "p3lk-j4hg-f5ds-a6mn", knownAs: "Grace", role: "editor", waiting: true, you: false),
     ]
 
+    @Test func transcripts() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        test.library.settings.recordingConsent = true
+        let app = try await AppModel.start(library: test.library)
+        try await shoot("40-transcripts", app, NavigationStack { TranscriptsView() })
+        try await shoot("41-record", app, RecordView())
+        try await shoot("41-record-large-text", app, styles: [.light], size: .accessibility2, RecordView())
+    }
+
     @Test func screens() async throws {
         let test = try TestLibrary()
         test.library.settings.welcomed = true

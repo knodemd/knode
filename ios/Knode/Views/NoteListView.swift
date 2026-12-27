@@ -80,7 +80,8 @@ struct NoteListView: View {
         .background(Color.kBackground)
         .scrollDismissesKeyboard(.immediately)
         .overlay { empty }
-        .refreshable { await model.becomeActive(); await load() }
+        // Beside the list: a recording takes minutes to write down.
+        .refreshable { Task { await model.becomeActive() }; await load() }
         .accessibilityIdentifier("notes")
     }
 

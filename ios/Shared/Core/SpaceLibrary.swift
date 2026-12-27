@@ -187,6 +187,18 @@ struct SharedSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: "meaningMobileData") }
     }
 
+    /// Whether the person turned on better transcripts, which need a download.
+    var speechModels: Bool {
+        get { defaults.bool(forKey: "speechModels") }
+        nonmutating set { defaults.set(newValue, forKey: "speechModels") }
+    }
+
+    /// Whether their models may be downloaded without Wi-Fi.
+    var speechMobileData: Bool {
+        get { defaults.bool(forKey: "speechMobileData") }
+        nonmutating set { defaults.set(newValue, forKey: "speechMobileData") }
+    }
+
     /// Counts the saves of the share extension: when it moved, the app reads its lists again.
     var outsideChanges: Int {
         get { defaults.integer(forKey: "outsideChanges") }

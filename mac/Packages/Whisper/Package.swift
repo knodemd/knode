@@ -6,7 +6,7 @@ import PackageDescription
 // the app downloads one only when the person asks.
 let package = Package(
     name: "Whisper",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [.library(name: "Whisper", targets: ["whisper"])],
     targets: [
         .binaryTarget(

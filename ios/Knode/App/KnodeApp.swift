@@ -12,7 +12,7 @@ struct KnodeApp: App {
         BackgroundIndexing.register {
             await launch.start()
             await launch.model?.indexInBackground()
-        } stop: { launch.model?.meaning.stopIndexing() }
+        } stop: { launch.model?.stopIndexing() }
     }
 
     var body: some Scene {

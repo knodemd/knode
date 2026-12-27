@@ -356,6 +356,8 @@ private struct RecordingTargetView: View {
     @State private var minutes = true
     @State private var minutesLoaded = false
     @State private var minutesError: String?
+    @Environment(SpeechModelStore.self) private var speechModels
+    @State private var better = true
 
     private var spaces: [SpaceItem] {
         model.writableSpaces
@@ -381,6 +383,12 @@ private struct RecordingTargetView: View {
                         .disabled(!minutesLoaded)
                     KExplanation(String(localized: "For every recording in this space. The full transcript is always kept."), size: 12)
                     if let minutesError { KErrorText(minutesError) }
+                }
+                if speechModels.state != .ready {
+                    VStack(alignment: .leading, spacing: KSpace.x1) {
+                        KToggle(String(localized: "Better transcripts"), isOn: $better).disabled(speechModels.isBusy)
+                        KExplanation(betterDetail, size: 12)
+                    }
                 }
             }
             RecordingNoticeView()
@@ -408,6 +416,12 @@ private struct RecordingTargetView: View {
         }
     }
 
+    private var betterDetail: String {
+        let size = speechModels.model.size.formatted(.byteCount(style: .file))
+        if case .downloading(let value) = speechModels.state { return String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%") }
+        return String(localized: "Starting also downloads the transcription models, once: \(size) from huggingface.co. They make far fewer mistakes and tell the voices apart. Your audio never leaves this Mac.")
+    }
+
     /// Writes `recordings.summaries` of the chosen space at once, as the capture switch does.
     private func setMinutes(_ on: Bool) {
         guard let space else { return }
@@ -428,6 +442,7 @@ private struct RecordingTargetView: View {
         guard let space, let item = spaces.first(where: { $0.url == space }) else { return }
         let chosen = projects.first { $0.id == project }
         starting = true
+        if better { speechModels.download() }
         Task {
             await controller.start(target: RecordingTarget(
                 spaceURL: space, spaceName: item.name, projectID: chosen?.id, projectTitle: chosen?.title,

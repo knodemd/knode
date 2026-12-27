@@ -83,6 +83,7 @@ final class MeetingRecorder: MeetingRecording, @unchecked Sendable {
     private let state = Mutex<Session?>(nil)
     private let clock = Mutex(Clock())
     private let paused = PauseFlag()
+    private let timeline = RecordingTimeline()
     private let root: URL
 
     init(root: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Recordings", directoryHint: .isDirectory)) {
@@ -126,8 +127,9 @@ final class MeetingRecorder: MeetingRecording, @unchecked Sendable {
     }
 
     private func makeSession(_ mode: RecordingMode, in folder: URL) throws -> Session {
+        timeline.reset()
         let role: RecordedTrack.Role = mode == .inPerson ? .mixed : .microphone
-        let microphone = MicrophoneCapture(writer: try TrackWriter(role: role, url: folder.appending(path: "microphone.m4a")), paused: paused)
+        let microphone = MicrophoneCapture(writer: try TrackWriter(role: role, url: folder.appending(path: "microphone.m4a")), paused: paused, timeline: timeline)
         var system: TrackWriter?
         var tap: SystemAudioTap?
         if case .online(let source) = mode {
@@ -140,10 +142,10 @@ final class MeetingRecorder: MeetingRecording, @unchecked Sendable {
                 systemTap.stop()
                 throw error
             }
-            let paused = self.paused
-            try systemTap.start { buffer in
+            let paused = self.paused, timeline = self.timeline
+            try systemTap.start { buffer, time in
                 guard !paused.isOn else { return }
-                writer.append(buffer)
+                writer.append(buffer, at: time.flatMap(timeline.position))
             }
             system = writer
             tap = systemTap
@@ -163,10 +165,13 @@ final class MeetingRecorder: MeetingRecording, @unchecked Sendable {
             if let since = clock.runningSince { clock.accumulated += ContinuousClock.now - since }
             clock.runningSince = nil
         }
+        timeline.pause()
     }
 
     func resume() {
-        guard paused.exchange(false) else { return }
+        guard paused.isOn else { return }
+        timeline.resume()
+        paused.set(false)
         clock.withLock { $0.runningSince = .now }
     }
 
@@ -214,14 +219,16 @@ final class MeetingRecorder: MeetingRecording, @unchecked Sendable {
 final class MicrophoneCapture: @unchecked Sendable {
     let writer: TrackWriter
     private let paused: PauseFlag
+    private let timeline: RecordingTimeline
     private let lock = NSLock()
     private var engine: AVAudioEngine?
     private var observer: (any NSObjectProtocol)?
     private var changeCount = 0
 
-    init(writer: TrackWriter, paused: PauseFlag) {
+    init(writer: TrackWriter, paused: PauseFlag, timeline: RecordingTimeline) {
         self.writer = writer
         self.paused = paused
+        self.timeline = timeline
     }
 
     var changes: Int { lock.withLock { changeCount } }
@@ -264,10 +271,10 @@ final class MicrophoneCapture: @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else { throw RecordingError.noInputDevice }
         let writer = writer
-        let paused = paused
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+        let paused = paused, timeline = timeline
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, time in
             guard !paused.isOn else { return }
-            writer.append(buffer)
+            writer.append(buffer, at: time.isHostTimeValid ? timeline.position(time.hostTime) : nil)
         }
         do {
             engine.prepare()
@@ -275,6 +282,44 @@ final class MicrophoneCapture: @unchecked Sendable {
         } catch {
             input.removeTap(onBus: 0)
             throw RecordingError.noInputDevice
+        }
+    }
+}
+
+/// The time of a recording, which every track goes by. The tracks start at slightly different moments,
+/// and one loses sound while its device changes (AirPods that connect); each buffer says when it was
+/// heard, so what is missing is left as silence and the voices stay in step.
+final class RecordingTimeline: Sendable {
+    private struct State {
+        /// When the first sound of any track came, moved forward by every pause.
+        var origin: Double?
+        var pausedAt: Double?
+    }
+
+    private let state = Mutex(State())
+
+    /// Where in the recording, in seconds, a sound heard at this host time goes.
+    func position(_ hostTime: UInt64) -> Double {
+        let heard = AVAudioTime.seconds(forHostTime: hostTime)
+        return state.withLock { state in
+            let origin = state.origin ?? heard
+            state.origin = origin
+            return max(heard - origin, 0)
+        }
+    }
+
+    /// Starts from zero again.
+    func reset() { state.withLock { $0 = State() } }
+
+    func pause(at hostTime: UInt64 = mach_absolute_time()) {
+        state.withLock { $0.pausedAt = $0.pausedAt ?? AVAudioTime.seconds(forHostTime: hostTime) }
+    }
+
+    func resume(at hostTime: UInt64 = mach_absolute_time()) {
+        state.withLock { state in
+            guard let since = state.pausedAt else { return }
+            state.pausedAt = nil
+            if let origin = state.origin { state.origin = origin + AVAudioTime.seconds(forHostTime: hostTime) - since }
         }
     }
 }
@@ -295,6 +340,10 @@ final class TrackWriter: @unchecked Sendable {
     private let failure = Mutex<String?>(nil)
     /// Only touched on `queue`.
     private var resampler: Resampler?
+    /// How much the file has. Only touched on `queue`.
+    private var written: AVAudioFramePosition = 0
+    /// Less than this is how the devices hand over their sound, not sound that is missing.
+    private static let tolerance = 0.1
 
     init(role: RecordedTrack.Role, url: URL) throws {
         self.role = role
@@ -319,13 +368,15 @@ final class TrackWriter: @unchecked Sendable {
 
     var level: Float { currentLevel.withLock { $0 } }
 
-    /// Copies the buffer at once (it may belong to the audio thread) and writes it later.
-    func append(_ buffer: AVAudioPCMBuffer) {
+    /// Copies the buffer at once (it may belong to the audio thread) and writes it later. `position` is
+    /// where in the recording it goes, in seconds; what the track lacks before it is written as silence.
+    func append(_ buffer: AVAudioPCMBuffer, at position: Double? = nil) {
         guard let monoFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: buffer.format.sampleRate, channels: 1, interleaved: false),
               let mono = AudioMixdown.mono(buffer, into: monoFormat) else { return }
         currentLevel.withLock { $0 = AudioMixdown.level(of: mono) }
         let box = BufferBox(buffer: mono)
         queue.async { [self] in
+            if let position { fill(upTo: position) }
             write(box.buffer)
         }
     }
@@ -341,6 +392,22 @@ final class TrackWriter: @unchecked Sendable {
             file = nil
         }
         if let reason = failure.withLock({ $0 }) { throw RecordingError.writeFailed(reason) }
+    }
+
+    private func fill(upTo position: Double) {
+        guard position - Double(written) / Self.sampleRate > Self.tolerance else { return }
+        drain()
+        do {
+            while true {
+                let missing = AVAudioFramePosition(position * Self.sampleRate) - written
+                guard missing > 0, let silence = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000), let samples = silence.floatChannelData?[0] else { return }
+                silence.frameLength = AVAudioFrameCount(min(missing, 48_000))
+                samples.update(repeating: 0, count: Int(silence.frameLength))
+                try writeToFile(silence)
+            }
+        } catch {
+            failure.withLock { $0 = $0 ?? error.localizedDescription }
+        }
     }
 
     private func write(_ mono: AVAudioPCMBuffer) {
@@ -375,6 +442,7 @@ final class TrackWriter: @unchecked Sendable {
         try file.withLock { file in
             try file?.write(from: buffer)
         }
+        written += AVAudioFramePosition(buffer.frameLength)
     }
 }
 
@@ -573,14 +641,14 @@ final class SystemAudioTap: @unchecked Sendable {
     }
 
     /// Starts reading; each buffer is only valid during the call.
-    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
+    func start(_ onBuffer: @escaping @Sendable (AVAudioPCMBuffer, _ hostTime: UInt64?) -> Void) throws {
         guard let aggregate, let format else { throw RecordingError.systemAudioUnavailable(String(localized: "the tap is not prepared")) }
         let selector = TapBufferSelector(format: format)
         var procID: AudioDeviceIOProcID?
-        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate.id, queue) { _, input, _, _, _ in
+        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregate.id, queue) { _, input, time, _, _ in
             guard let list = selector.tapBuffers(of: input),
                   let buffer = AVAudioPCMBuffer(pcmFormat: selector.format, bufferListNoCopy: list, deallocator: nil) else { return }
-            onBuffer(buffer)
+            onBuffer(buffer, time.pointee.mFlags.contains(.hostTimeValid) ? time.pointee.mHostTime : nil)
         }
         guard status == noErr, let procID else {
             stop()

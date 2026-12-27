@@ -43,10 +43,9 @@ struct TranscriptionSettingsView: View {
                 KExplanation(String(localized: "They stay on this Mac. The first \(Vocabulary.limit) are used."))
             }
 
-            KSettingsSection(String(localized: "More languages")) {
-                KSettingRow(String(localized: "\(models.model.name) model"), detail: modelDetail) { modelActions }
+            KSettingsSection(String(localized: "Better transcripts")) {
+                KSettingRow(String(localized: "Transcription models"), detail: modelDetail) { modelActions }
                 if case .downloading(let value) = models.state { KProgress(value: value) }
-                if models.state == .checking { KProgress() }
                 if case .failed(let message) = models.state { KErrorText(message) }
                 if let error { KErrorText(error) }
             }
@@ -65,10 +64,9 @@ struct TranscriptionSettingsView: View {
 
     private var modelDetail: String {
         switch models.state {
-        case .ready: String(localized: "On this Mac, \(size). Used for languages Apple's speech recognition does not know.")
+        case .ready: String(localized: "On this Mac, \(size). They write your recordings and tell the voices apart. To write an old one again, open it and choose Record > Transcribe Again.")
         case .downloading(let value): String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%")
-        case .checking: String(localized: "Checking the download")
-        default: String(localized: "Apple's speech recognition covers most languages. For the others, such as Basque, Galician or Bulgarian, download this model: \(size), once, from huggingface.co. Your audio never leaves this Mac.")
+        default: String(localized: "They write what is said with far fewer mistakes, tell the voices apart and know about 100 languages. \(size), once, from huggingface.co. Your audio never leaves this Mac. Without them, Apple's speech recognition is used.")
         }
     }
 
@@ -78,7 +76,7 @@ struct TranscriptionSettingsView: View {
             KButton(String(localized: "Remove"), icon: .delete, kind: .ghost, size: .small) {
                 do { try models.remove(); error = nil } catch { self.error = error.localizedDescription }
             }
-        case .downloading, .checking:
+        case .downloading:
             KButton(String(localized: "Cancel"), size: .small) { models.cancel() }
         case .missing, .failed:
             KButton(String(localized: "Download \(size)"), icon: .down, size: .small) { models.download() }

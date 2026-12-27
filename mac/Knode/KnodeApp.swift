@@ -52,18 +52,18 @@ struct KnodeApp: App {
         }
         model.sync = sync
         if !testing { sync.start() }
+        // The models that write recordings best. Until they are here, Apple's recognition does.
+        let speechModels = SpeechModelStore(folder: KnodeHome.current.speechModels)
+        _speechModels = State(initialValue: speechModels)
         // The one pipeline that transcribes and summarises recordings on this Mac: the meetings
         // recorded here and those that connectors bring in, such as voice memos.
         let recordings = RecordingsProcessor(
             store: store,
-            transcriber: DeviceTranscriber(),
+            transcriber: DeviceTranscriber(models: { await speechModels.ready() }),
             summarizer: FoundationModelsSummarizer(),
             spaceURLs: { [model] in model.recordingSpaceURLs }
         )
         _recordings = State(initialValue: recordings)
-        // The optional model for the languages Apple's recognition does not know.
-        let speechModels = SpeechModelStore()
-        _speechModels = State(initialValue: speechModels)
         // Photos are read, and audio and video added by hand transcribed, on this Mac too.
         let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs })
         _photos = State(initialValue: photos)
@@ -96,11 +96,17 @@ struct KnodeApp: App {
             photos.start()
             // Recordings that could not be saved before, such as when the app quit while saving.
             Task { await recording.saveUnsaved() }
+            Task.detached(priority: .utility) { SpeechDraft.clean() }
         }
         // Quitting while a meeting records stops it, closes its files and saves it first.
-        AppDelegate.beforeTerminating = { [recording] in
-            guard recording.shouldDelayTermination else { return false }
-            await recording.prepareForTermination(timeout: .seconds(20))
+        // A transcription under way stops where it is and goes on at the next launch: whisper.cpp
+        // ends the app with a crash when it goes while a model is loaded.
+        AppDelegate.beforeTerminating = { [recording, recordings] in
+            if recording.shouldDelayTermination { await recording.prepareForTermination(timeout: .seconds(20)) }
+            let stopping = Task { await recordings.stop() }
+            let limit = Task { try? await Task.sleep(for: .seconds(8)) }
+            Task { await stopping.value; limit.cancel() }
+            await limit.value
             return true
         }
         _service = State(initialValue: service)

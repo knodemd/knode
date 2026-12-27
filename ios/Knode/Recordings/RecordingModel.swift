@@ -53,6 +53,8 @@ final class RecordingModel: NSObject {
     static let bars = 40
 
     let settings: SharedSettings
+    /// The models that write recordings best. Until they are here, Apple's recognition does.
+    let speech: SpeechModelStore
     @ObservationIgnored weak var app: AppModel?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let transcriber: any Transcriber
@@ -66,12 +68,25 @@ final class RecordingModel: NSObject {
     private var target: String?
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var processing: Task<Void, Never>?
+    /// How many times it was told to stop, so what was waiting its turn then stops too.
+    @ObservationIgnored private var pauses = 0
     @ObservationIgnored private var recovering = false
+    @ObservationIgnored private var waiting: Task<Void, Never>?
 
-    init(settings: SharedSettings, folder: URL? = nil, transcriber: any Transcriber = SpeechAnalyzerTranscriber()) {
+    init(settings: SharedSettings, folder: URL? = nil, speech: SpeechModelStore? = nil, transcriber: (any Transcriber)? = nil) {
         self.settings = settings
+        // The system goes on with the download while the app sleeps.
+        let speech = speech ?? SpeechModelStore(
+            folder: .applicationSupportDirectory.appending(path: "Speech Models", directoryHint: .isDirectory),
+            configuration: .background(withIdentifier: "md.knode.speech")
+        )
+        speech.mobileData = settings.speechMobileData
+        self.speech = speech
         self.folder = folder ?? URL.applicationSupportDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
-        self.transcriber = transcriber
+        self.transcriber = transcriber ?? DeviceTranscriber(
+            models: { await speech.state == .ready ? speech.folder : nil },
+            mayUseGPU: { await UIApplication.shared.applicationState != .background }
+        )
         notices = folder == nil ? RecordingNotices() : nil
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
@@ -323,25 +338,90 @@ final class RecordingModel: NSObject {
 
     func delete(_ recording: Stuck) { remove(recording.file) }
 
+    // MARK: The models for transcripts
+
+    /// Downloads them, or goes on with it. What waits for a transcript is written once they are here.
+    func getSpeechModels() {
+        settings.speechModels = true
+        do {
+            try FileManager.default.createDirectory(at: speech.folder, withIntermediateDirectories: true)
+            // They can always be downloaded again.
+            var folder = speech.folder
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+        } catch { app?.show(error); return }
+        speech.download()
+        guard waiting == nil else { return }
+        waiting = Task {
+            await speech.wait()
+            guard !Task.isCancelled else { return }
+            waiting = nil
+            await processPending()
+        }
+    }
+
+    /// Goes on with a download the person asked for and iOS ended with the app.
+    func resumeSpeechModels() {
+        Task.detached(priority: .utility) { SpeechDraft.clean() }
+        if settings.speechModels, speech.state != .ready { getSpeechModels() }
+    }
+
+    func stopSpeechModels() {
+        settings.speechModels = false
+        speech.cancel()
+    }
+
+    func setSpeechMobileData(_ allowed: Bool) {
+        settings.speechMobileData = allowed
+        speech.mobileData = allowed
+        guard speech.isBusy else { return }
+        // The download starts again, over the networks it may use now, and nothing is written before.
+        waiting?.cancel()
+        waiting = nil
+        speech.cancel()
+        Task {
+            await speech.wait()
+            if settings.speechModels { getSpeechModels() }
+        }
+    }
+
+    func deleteSpeechModels() async {
+        settings.speechModels = false
+        await pauseProcessing()
+        do { try speech.remove() } catch { app?.show(error) }
+        await processPending()
+    }
+
     // MARK: Text on this device
 
-    private nonisolated static let speech = Provenance(kind: .system, actor: "recordings", session: nil, source: RecordingEngine.speech.id)
+    private nonisolated static func writer(_ engine: RecordingEngine) -> Provenance {
+        Provenance(kind: .system, actor: "recordings", session: nil, source: engine.id)
+    }
     private nonisolated static let minutes = Provenance(kind: .system, actor: "recordings", session: nil, source: RecordingEngine.minutes.id)
     private nonisolated static let vision = Provenance(kind: .system, actor: "photos", session: nil, source: "apple-vision")
 
     /// Reads the photos and transcribes the recordings the space still waits for, one at a time.
     /// Where this device cannot, they stay pending: the Mac does it when they reach it.
     func processPending() async {
-        guard processing == nil, let app else { return }
+        // One that was told to stop may still be stopping: what it leaves is for this one, unless
+        // everything was told to stop while it waited.
+        let asked = pauses
+        while let running = processing { await running.value }
+        guard asked == pauses else { return }
+        guard let app else { return }
         let store = app.store
-        let task = Task { await process(store, app: app) }
+        let task = Task {
+            await process(store, app: app)
+            processing = nil
+        }
         processing = task
         await task.value
-        processing = nil
     }
 
     /// Stops before the space is let go; it starts again when the app is back.
     func pauseProcessing() async {
+        pauses += 1
         processing?.cancel()
         await processing?.value
     }
@@ -352,7 +432,8 @@ final class RecordingModel: NSObject {
             await read(photo, store, app)
         }
         for recording in (try? await store.run({ try $0.pendingRecordings() })) ?? [] {
-            guard !Task.isCancelled else { return }
+            // A meeting is written once, and well: it waits for the models under way.
+            guard !Task.isCancelled, !speech.isBusy else { return }
             if recording.transcript == .pending {
                 await transcribe(recording, store, app)
             }
@@ -391,7 +472,7 @@ final class RecordingModel: NSObject {
                     KnodeCore.TranscriptSegment(startMs: Int64($0.startMs), endMs: Int64($0.endMs), speaker: $0.speaker ?? TranscriptSegment.unnamedSpeaker, text: $0.text)
                 }
             )
-            let done = try await store.run { try $0.setRecordingTranscript(id: recording.id, transcript: spoken, by: Self.speech) }
+            let done = try await store.run { try $0.setRecordingTranscript(id: recording.id, transcript: spoken, by: Self.writer(transcript.engine)) }
             app.changed()
             if done.summary == .pending { await summarise(done.id, transcript, store, app) }
         } catch is CancellationError {
@@ -400,7 +481,7 @@ final class RecordingModel: NSObject {
         } catch {
             let message = String(localized: "This device couldn't turn the recording into text.")
             _ = try? await store.run {
-                try $0.failRecording(id: recording.id, stage: .transcript, state: .failed, error: message, by: Self.speech)
+                try $0.failRecording(id: recording.id, stage: .transcript, state: .failed, error: message, by: Self.writer(.speech))
             }
             app.changed()
         }
