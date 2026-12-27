@@ -198,8 +198,8 @@ fn symmetric_kinds_are_one_link_between_two_nodes() {
     assert_eq!(again, first);
     assert_eq!(space.links_from(&b.id).unwrap().len(), 0);
     // A directed kind links both ways.
-    space.link(&b.id, &a.id, "part-of", &ada()).unwrap();
-    space.link(&a.id, &b.id, "part-of", &ada()).unwrap();
+    space.link(&b.id, &a.id, "derived-from", &ada()).unwrap();
+    space.link(&a.id, &b.id, "derived-from", &ada()).unwrap();
     assert_eq!(space.backlinks(&a.id).unwrap().len(), 1);
     // Unlinking a symmetric link works from either node.
     assert!(space.unlink_by(&b.id, &a.id, "related", &ada()).unwrap());

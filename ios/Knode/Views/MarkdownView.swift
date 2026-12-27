@@ -185,9 +185,9 @@ enum Inline {
                     text[run.range].font = KFont.mono(.body)
                     text[run.range].backgroundColor = Color.kBrand.opacity(0.14)
                 } else if intent.contains(.stronglyEmphasized) {
-                    text[run.range].font = intent.contains(.emphasized) ? KFont.text(.body, .bold).italic() : KFont.text(.body, .bold)
+                    text[run.range].font = intent.contains(.emphasized) ? KFont.slanted(.bold) : KFont.text(.body, .bold)
                 } else if intent.contains(.emphasized) {
-                    text[run.range].font = KFont.text(.body).italic()
+                    text[run.range].font = KFont.slanted()
                 }
             }
         }

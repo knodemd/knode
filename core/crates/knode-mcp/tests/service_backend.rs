@@ -805,6 +805,25 @@ fn an_agent_reads_wide_and_writes_to_the_space_of_its_folder() {
     let server = agent(true, Some(&repo));
     assert_eq!(server.with_reach(|r| r.why()), Home::Given);
     assert_eq!(home(&server), "Personal");
+
+    // Without its default space, it does not save in another by itself: it says where it may.
+    for level in [GrantLevel::Read, GrantLevel::None] {
+        person
+            .set_grant("claude-code", &personal, level, &me)
+            .unwrap();
+        let server = agent(false, None);
+        let said = server.instructions(Some("claude-code"));
+        assert!(said.contains("You cannot save now"), "{said}");
+        assert!(said.contains("\"Team\""), "{said}");
+        assert!(!said.contains("Secret"), "{said}");
+        let out = call(
+            &server,
+            "write_node",
+            json!({"title": "Private", "body": "x"}),
+        );
+        assert!(out.is_error, "{}", out.text);
+        assert!(person.find_by_title(&team, "Private").unwrap().is_empty());
+    }
     service.stop().unwrap();
 }
 

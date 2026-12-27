@@ -114,8 +114,13 @@ struct NoteView: View {
     private var header: some View {
         HStack(alignment: .center, spacing: KSpace.x4) {
             VStack(alignment: .leading, spacing: KSpace.x2) {
-                TextField("", text: $editor.title, prompt: Text("Untitled").foregroundStyle(theme.muted))
+                TextField("", text: $editor.title, prompt: Text("Untitled").foregroundStyle(theme.muted), axis: .vertical)
                     .textFieldStyle(.plain)
+                    .lineLimit(1...3)
+                    // A title is one line, however many it takes on screen.
+                    .onChange(of: editor.title) { _, title in
+                        if title.contains(where: \.isNewline) { editor.title = title.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                    }
                     .font(KFont.ui(24, .semibold))
                     .foregroundStyle(theme.fg)
                     .accessibilityLabel("Title")
@@ -143,9 +148,12 @@ struct NoteView: View {
 
     private var meta: some View {
         HStack(spacing: KSpace.x3) {
-            Text("Edited \(editor.updatedAt, format: .relative(presentation: .named))")
-                .kLineStyle(10.5)
-                .foregroundStyle(theme.muted)
+            // Said again each minute, so it does not stay at "5 seconds ago".
+            TimelineView(.everyMinute) { _ in
+                Text("Edited \(editor.updatedAt, format: .relative(presentation: .named))")
+                    .kLineStyle(10.5)
+                    .foregroundStyle(theme.muted)
+            }
             if model.isReadOnly { KChip(String(localized: "Read only"), icon: .show) }
             if editor.hasUnsavedChanges {
                 Text("Saving").kLineStyle(10.5).foregroundStyle(theme.muted.opacity(0.7))
@@ -415,9 +423,8 @@ struct MarkdownPreview: View {
         case .quote(let text):
             HStack(alignment: .top, spacing: KSpace.x3) {
                 Capsule().fill(theme.indigo).frame(width: 3)
-                Text(prose(text))
+                Text(prose(text, slanted: true))
                     .lineSpacing(6)
-                    .italic()
             }
             .fixedSize(horizontal: false, vertical: true)
         case .bullet(let text, let checked, let level):
@@ -530,18 +537,18 @@ struct MarkdownPreview: View {
     /// bold in the foreground, code in Geist Mono, `[[links]]` in indigo (ink with an indigo
     /// underline on paper).
     private func prose(_ text: String, size: CGFloat = bodySize, weight: KFont.Weight = .regular,
-                       color: Color? = nil, done: Bool = false) -> AttributedString {
+                       color: Color? = nil, done: Bool = false, slanted: Bool = false) -> AttributedString {
         var string = InlineMarkdown.render(text, followed: followed)
         let base = color ?? (done ? theme.muted.opacity(0.7) : theme.muted)
         for run in string.runs {
             let intent = run.inlinePresentationIntent ?? []
-            var font = KFont.ui(size, weight)
+            var font = slanted ? KFont.slanted(size, weight) : KFont.ui(size, weight)
             var foreground = base
             if intent.contains(.stronglyEmphasized) {
                 font = KFont.ui(size, weight == .regular ? .semibold : .bold)
                 foreground = color ?? theme.fg
             }
-            if intent.contains(.emphasized) { font = font.italic() }
+            if intent.contains(.emphasized) { font = KFont.slanted(size, intent.contains(.stronglyEmphasized) ? (weight == .regular ? .semibold : .bold) : weight) }
             if intent.contains(.code) {
                 font = KFont.mono(size * 0.88)
                 foreground = theme.fg

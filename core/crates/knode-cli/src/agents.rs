@@ -244,11 +244,21 @@ fn grant(paths: &Paths, agent: &str, space: &str, level: GrantLevel) -> Result<(
     }
     client.set_grant(&name, &path, level, &crate::person())?;
     println!(
-        "{name} now {} {} ({}).",
+        "{name} {} {} ({}) now.",
         describe(level),
         space_name(&path),
         path.display()
     );
+    let has_key = client
+        .agents()?
+        .iter()
+        .any(|a| a.name == name && a.has_valid_key());
+    if level != GrantLevel::None && !has_key {
+        println!(
+            "It has no key, so it cannot use this yet: `knode connect {}` connects it.",
+            Agent::find(&name).map_or(name.as_str(), |a| a.arg())
+        );
+    }
     Ok(())
 }
 

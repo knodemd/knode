@@ -45,6 +45,11 @@ enum KFont {
         variable(geistName, size: size, weight: weight)
     }
 
+    static func nsSlanted(_ size: CGFloat, _ weight: Weight = .regular) -> NSFont {
+        var lean = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        return CTFontCreateCopyWithAttributes(nsUI(size, weight), size, &lean, nil) as NSFont
+    }
+
     /// Geist Mono at a weight of its variable axis.
     static func nsMono(_ size: CGFloat, _ weight: Weight = .regular) -> NSFont {
         variable(geistMonoName, size: size, weight: weight)
@@ -62,6 +67,8 @@ enum KFont {
     // MARK: SwiftUI
 
     static func ui(_ size: CGFloat, _ weight: Weight = .regular) -> Font { Font(nsUI(size, weight) as CTFont) }
+    /// Geist leaning, for emphasis: the typeface has no italic, and SwiftUI shows it upright.
+    static func slanted(_ size: CGFloat, _ weight: Weight = .regular) -> Font { Font(nsSlanted(size, weight) as CTFont) }
     static func mono(_ size: CGFloat, _ weight: Weight = .regular) -> Font { Font(nsMono(size, weight) as CTFont) }
     static func block(_ size: CGFloat) -> Font { .knodeBlock(size) }
     static func line(_ size: CGFloat) -> Font { .knodeLine(size) }

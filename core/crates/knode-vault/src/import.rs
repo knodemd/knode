@@ -1,6 +1,6 @@
 //! Reading a folder of `.md` files into a space: [`import`].
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -100,7 +100,9 @@ pub struct ImportOptions {
 ///   [`markdown.path`](crate::property_keys::PATH).
 /// - A file a note embeds or links to by name (`![[beds.svg]]`, `[[beds.svg]]`,
 ///   `![Beds](beds.svg)`, `[plan](<beds plan.svg>)`, `beds%20plan.svg`) that is next to the note
-///   is attached to its node under that name, and so are the attachments
+///   is attached to its node under that name. A name with no path is also found in another
+///   folder, such as Obsidian's folder for attachments, when only one file has it. So are the
+///   attachments
 ///   `.knode/files.json` lists for the note (a folder written by [`export`](crate::export)),
 ///   whose file names in Markdown links become `knode:blob/<hash>` again. An attachment with that
 ///   name and other content is replaced. Attached files are listed in
@@ -298,6 +300,8 @@ pub(crate) struct Batch {
     dir: std::path::PathBuf,
     /// The files under the folder that are not notes.
     files: HashSet<String>,
+    /// The same files by name: its path, or none when several have that name.
+    named: HashMap<String, Option<String>>,
     /// The attachments `.knode/files.json` lists.
     exported: crate::mirror::AttachmentMap,
     attached: BTreeSet<String>,
@@ -309,9 +313,17 @@ pub(crate) struct Batch {
 impl Batch {
     /// A batch for the folder `dir`, whose files that are not notes are `files`.
     pub(crate) fn new(dir: &Path, files: &[String]) -> Batch {
+        let mut named: HashMap<String, Option<String>> = HashMap::new();
+        for path in files {
+            named
+                .entry(file_name(path).to_string())
+                .and_modify(|only| *only = None)
+                .or_insert_with(|| Some(path.clone()));
+        }
         Batch {
             dir: dir.to_path_buf(),
             files: files.iter().cloned().collect(),
+            named,
             exported: read_attachment_map(dir),
             attached: BTreeSet::new(),
             pending_links: Vec::new(),
@@ -376,7 +388,15 @@ impl Batch {
             let found = [normalize(&join(folder, &target)), normalize(&target)]
                 .into_iter()
                 .flatten()
-                .find(|path| folder_of(path) == folder && files.contains(path));
+                .find(|path| folder_of(path) == folder && files.contains(path))
+                // A name alone, with no path, is found wherever it is in the folder when only one
+                // file has it, as Obsidian does with its folder for attachments.
+                .or_else(|| {
+                    if target.contains('/') || !self.keep_edits {
+                        return None;
+                    }
+                    self.named.get(&target).cloned().flatten()
+                });
             if let Some(path) = found {
                 wanted.entry(file_name(&path).to_string()).or_insert(path);
             }

@@ -271,11 +271,7 @@ pub(crate) fn remember_space_in(paths: &knode_config::Paths, path: &str) -> Resu
 pub(crate) fn forget_space_in(paths: &knode_config::Paths, path: &str) -> Result<bool> {
     let path = space_path(path)?;
     let mut config = knode_config::Config::load(paths).map_err(config_error)?;
-    let known = config.known_spaces().iter().any(|p| p == path);
-    config.spaces.retain(|p| p != path);
-    if config.default_space.as_deref() == Some(path) {
-        config.default_space = None;
-    }
+    let known = config.forget_space(path);
     if known {
         config.save(paths).map_err(config_error)?;
     }

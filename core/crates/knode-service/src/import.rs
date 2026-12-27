@@ -787,6 +787,18 @@ fn detect(path: &Path) -> Result<Input, ImportError> {
             Input::MarkdownFolder(p)
         });
     }
+    if path.is_file()
+        && extension(path).as_deref() == Some("zip")
+        && matches!(
+            knode_ingest::detect_export(path),
+            Err(knode_ingest::ImportError::Io(_))
+        )
+    {
+        return Err(ImportError::Unreadable(format!(
+            "{} cannot be opened: it is damaged, or it did not finish downloading. Download it again",
+            path.display()
+        )));
+    }
     Err(ImportError::Unknown(format!(
         "{} is not something Knode imports: it takes {SOURCES}",
         path.display()

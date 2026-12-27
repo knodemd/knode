@@ -20,8 +20,10 @@
 //!     "files": [{"file_name": "photo.png"}]}]}
 //! ```
 //!
-//! Thinking and tool results are left out, as in capture; the text of attachments is left out
-//! too, and each attachment or file becomes a placeholder with its name. A conversation's
+//! Thinking and tool results are left out, as in capture. Each attachment or file becomes a
+//! placeholder with its name, and the text of an attachment follows it: claude.ai turns a long
+//! paste into one, so it is often what the conversation is about. Up to
+//! [`ATTACHED_TEXT_MAX`] characters of each are kept. A conversation's
 //! `project_uuid` (or `project.uuid`), when present, links it to its project; that field is not
 //! verified against a real export.
 //!
@@ -103,9 +105,48 @@ fn add_message(conversation: &mut Conversation, message: &Value) {
             }
         }
     }
+    let texts = message.get("attachments").and_then(Value::as_array);
+    let mut texts: Vec<(&str, &str)> = texts
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let text = str_field(file, "extracted_content").filter(|t| !t.trim().is_empty())?;
+            Some((str_field(file, "file_name").unwrap_or_default(), text))
+        })
+        .collect();
     for name in names {
         conversation.push_part(role, at, file_part(name));
+        texts.retain(|(of, text)| {
+            if *of == name {
+                conversation.push_part(role, at, attached_text(text));
+            }
+            *of != name
+        });
     }
+    // A paste has no name.
+    for (_, text) in texts {
+        conversation.push_part(role, at, attached_text(text));
+    }
+}
+
+/// The most characters kept of the text of one attachment.
+const ATTACHED_TEXT_MAX: usize = 20_000;
+
+/// The text of an attachment as a block of its own, so nothing in it is read as Markdown.
+fn attached_text(text: &str) -> Part {
+    let kept: String = text.trim_end().chars().take(ATTACHED_TEXT_MAX).collect();
+    let left = text.trim_end().chars().count() - kept.chars().count();
+    let longest = kept
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat((longest + 1).max(3));
+    let mut block = format!("{fence}\n{kept}\n{fence}");
+    if left > 0 {
+        block.push_str(&format!("\n\n_[{left} more characters not imported]_"));
+    }
+    Part::Text { text: block }
 }
 
 fn add_block(
@@ -247,8 +288,11 @@ mod tests {
         assert_eq!(conversation.title(), "Trip plan");
         assert_eq!(conversation.messages.len(), 2);
         let user = &conversation.messages[0];
-        assert_eq!(user.text(), "Plan it\n\n_[attached: notes.txt]_");
-        assert_eq!(user.parts[2], Part::Image);
+        assert_eq!(
+            user.text(),
+            "Plan it\n\n_[attached: notes.txt]_\n\n```\nsecret\n```"
+        );
+        assert_eq!(user.parts[3], Part::Image);
         let assistant = &conversation.messages[1];
         let call = assistant.tool_calls().next().unwrap();
         assert_eq!(call.summary, "trains…");
@@ -258,6 +302,22 @@ mod tests {
             conversation.ended_at.unwrap().to_rfc3339(),
             "2025-01-02T10:05:00+00:00"
         );
+    }
+
+    #[test]
+    fn a_long_paste_is_kept_up_to_a_limit() {
+        let paste = format!("# Not a heading\n```\n{}", "é".repeat(ATTACHED_TEXT_MAX));
+        let value = json!({"uuid": "c-3", "chat_messages": [
+            {"sender": "human", "content": [{"type": "text", "text": "Read this"}],
+             "attachments": [{"file_name": "", "extracted_content": paste}]}]});
+        let (conversation, _) = conversation(&value).unwrap();
+        let text = conversation.messages[0].text();
+        assert!(
+            text.starts_with("Read this\n\n````\n# Not a heading\n```\n"),
+            "{}",
+            &text[..60]
+        );
+        assert!(text.ends_with("é\n````\n\n_[20 more characters not imported]_"));
     }
 
     #[test]

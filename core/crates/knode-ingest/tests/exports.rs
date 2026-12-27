@@ -82,7 +82,7 @@ fn imports_a_claude_export_with_its_projects() {
     assert_eq!(
         node.body,
         "# Tomato spacing\n\n## User\n\nHow far apart should tomatoes be planted?\n\n\
-         _[attached: bed-layout.txt]_\n\n_[image]_\n\n## Claude\n\n- `web_search`: \
+         _[attached: bed-layout.txt]_\n\n```\nBed A: 3 m\n```\n\n_[image]_\n\n## Claude\n\n- `web_search`: \
          `tomato plant spacing`\n\n### Spacing\nPlant them **45 to 60 cm** apart.\n\n\
          ## User\n\nThanks!\n"
     );
