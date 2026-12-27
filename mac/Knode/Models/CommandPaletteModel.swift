@@ -97,6 +97,13 @@ final class CommandPaletteModel {
         return items.first { $0.id == cursor } ?? items.first
     }
 
+    /// What Return runs. While a search is under way the notes listed are those of the words before,
+    /// so it waits for the new ones, unless what is chosen is not a note.
+    func choice() async -> PaletteItem? {
+        if isSearching, selected?.section == .notes { await settle() }
+        return isSearching ? nil : selected
+    }
+
     func move(_ move: KListMove) {
         let ids = items.map(\.id)
         guard !ids.isEmpty else { return }
@@ -110,7 +117,8 @@ final class CommandPaletteModel {
 
     private func grouped(_ items: [PaletteItem], limit: Int) -> [Group] {
         PaletteItem.Section.allCases.compactMap { section in
-            let own = items.filter { $0.section == section }.prefix(limit)
+            // The notes come with their own limit for each space.
+            let own = items.filter { $0.section == section }.prefix(section == .notes ? .max : limit)
             return own.isEmpty ? nil : Group(section: section, items: Array(own))
         }
     }

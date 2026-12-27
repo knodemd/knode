@@ -9,7 +9,7 @@ struct SpaceHome: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.kTheme) private var theme
 
-    private var isEmpty: Bool { model.recentNotes.isEmpty && model.projects.isEmpty }
+    private var isEmpty: Bool { model.hasLoadedNotes && model.recentNotes.isEmpty && model.projects.isEmpty }
 
     var body: some View {
         KScrollView {
@@ -46,10 +46,12 @@ struct SpaceHome: View {
     }
 
     private var summary: String {
+        // A line as tall, so nothing moves when the notes come.
+        if !model.hasLoadedNotes { return " " }
         if isEmpty { return model.isReadOnly ? String(localized: "Nothing here yet.") : String(localized: "Ready in three steps.") }
         let count = model.recentNotes.count
         // The list holds the most recent notes only: say so when it is full.
-        let full = model.listLimit.map { model.nodes.count >= $0 } ?? false
+        let full = model.listLimit.map { count >= $0 } ?? false
         let notes = full ? String(localized: "More than \(count) notes") : String(localized: "\(count) notes")
         return model.projects.isEmpty ? notes : "\(notes) · \(String(localized: "\(model.projects.count) projects"))"
     }

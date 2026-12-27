@@ -42,11 +42,11 @@ enum SettingsSearch {
         entry(String(localized: "Your words"), .recordings, String(localized: "Your words"), String(localized: "dictionary names vocabulary"))
         entry(String(localized: "Search by meaning"), .search, SettingsTab.search.title, String(localized: "semantic model download embeddings"))
         entry(String(localized: "Connect an agent"), .agents, String(localized: "Agents and access"), "claude codex cursor gemini copilot mcp")
-        entry(String(localized: "Connect claude.ai or ChatGPT"), .remote, String(localized: "Connect claude.ai or ChatGPT"), String(localized: "phone mobile web tailscale"))
-        entry(String(localized: "Recovery phrase"), .sync, String(localized: "You"), String(localized: "24 words backup key"))
+        entry(String(localized: "Connect claude.ai or ChatGPT"), .remote, String(localized: "Remote access"), String(localized: "phone mobile web tailscale"))
+        entry(String(localized: "Recovery phrase"), .sync, String(localized: "Your devices"), String(localized: "24 words backup key"))
         entry(String(localized: "Your devices"), .sync, String(localized: "Your devices"), "icloud iphone ipad")
-        entry(String(localized: "Folders and servers"), .sync, String(localized: "Folders and servers"), "knode cloud")
-        entry(String(localized: "Links anyone can open"), .sync, String(localized: "Links anyone can open"), String(localized: "share public"))
+        entry(String(localized: "Folders and servers"), .sync, String(localized: "Your devices"), "knode cloud")
+        entry(String(localized: "Links anyone can open"), .sync, String(localized: "Your devices"), String(localized: "share public"))
         entry(String(localized: "Version"), .about, nil, String(localized: "update release"))
         entry(String(localized: "Report a problem"), .about, String(localized: "Help"), "github issue bug")
         return all
@@ -97,14 +97,15 @@ final class SettingsTarget {
     static let shared = SettingsTarget()
     private(set) var group: String?
     private(set) var row: String?
-    /// Another number each time, so the same setting can be asked for twice.
-    private(set) var asked = 0
+    /// Another number each time there is somewhere to scroll to: a setting was asked for, also the
+    /// same one again, or its group came on screen after that.
+    private(set) var moves = 0
     @ObservationIgnored private var ending: Task<Void, Never>?
 
     func show(_ entry: SettingsEntry) {
         group = entry.group
         row = entry.group == nil ? nil : entry.title
-        asked += 1
+        moves += 1
         ending?.cancel()
         ending = Task { [weak self] in
             try? await Task.sleep(for: .seconds(2.2))
@@ -112,6 +113,11 @@ final class SettingsTarget {
             self?.row = nil
             self?.group = nil
         }
+    }
+
+    /// Some groups come on screen once their space has loaded.
+    func appeared(_ group: String) {
+        if group == self.group { moves += 1 }
     }
 }
 

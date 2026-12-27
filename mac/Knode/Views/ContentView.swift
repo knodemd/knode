@@ -101,6 +101,11 @@ struct ContentView: View {
         .modifier(CommandPaletteHost())
         .kToasts(model.toasts)
         .kOverlayHost(overlays)
+        .onChange(of: overlays.isPresenting) { _, presenting in model.hasOverlay = presenting }
+        // What waits for an answer goes in place of the palette, never under it.
+        .onChange(of: model.isPresenting) { _, presenting in
+            if presenting, model.isShowingPalette { model.togglePalette() }
+        }
         .onChange(of: model.invitation?.id) { openInvitation() }
         .onAppear { openInvitation() }
         .onChange(of: model.noteToShare) { shareNote() }
@@ -872,7 +877,7 @@ private struct NoteList: View {
                             .id(hit.id)
                         }
                     } else {
-                        ForEach(NoteDateGroup.groups(of: model.recentNotes)) { group in
+                        ForEach(model.recentGroups) { group in
                             KSectionLabel(group.title)
                                 .padding(.horizontal, KSpace.x3)
                                 .padding(.top, KSpace.x3)

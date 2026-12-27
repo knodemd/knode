@@ -29,7 +29,6 @@ struct KnodeApp: App {
 
     init() {
         KFont.register()
-        KAppearance.current().apply()
         let store = RoutingSpaceStore()
         let command: @MainActor () -> KnodeCommand = { KnodeCommand(executable: CommandLineTool.forThisApp.executable()) }
         let service = ServiceMonitor(command: command)
@@ -266,6 +265,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let installer = CommandLineToolInstaller()
     let mover = ApplicationMover()
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before any window shows, and not in `KnodeApp.init`, where there is no application yet.
+        KAppearance.current().apply()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Never while tests run in the app: the sheet would wait for a click.
         guard !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("XCTest") }) else { return }
@@ -384,6 +388,7 @@ struct SpaceCommands: Commands {
     let media: MediaImporter
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = false
     @AppStorage(NoteText.sizeKey) private var textSize = NoteText.standard
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -477,7 +482,11 @@ struct SpaceCommands: Commands {
         }
 
         CommandGroup(after: .sidebar) {
-            Button("Search Everything…") { model.togglePalette() }
+            Button("Search Everything…") {
+                // From another window, or with none, the main one comes first.
+                openWindow(id: "main")
+                model.togglePalette()
+            }
                 .keyboardShortcut(.palette)
             Button(sidebarCollapsed ? String(localized: "Show Sidebar") : String(localized: "Hide Sidebar")) { sidebarCollapsed.toggle() }
                 .keyboardShortcut(.sidebar)

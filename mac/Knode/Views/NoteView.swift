@@ -175,13 +175,12 @@ struct NoteView: View {
     }
 
     private var source: some View {
-        MarkdownSourceEditor(editor: editor, isReadOnly: model.isReadOnly, attachments: attachmentDrop, openWikiLink: { [model] name in
+        MarkdownSourceEditor(editor: editor, isReadOnly: model.isReadOnly, textSize: textSize, attachments: attachmentDrop, openWikiLink: { [model] name in
             // As in the preview: the note's attachment of that name, else the note so titled.
             if model.openAttachment(named: name) { return }
             Task { await model.openLinkedNode(titled: name) }
         })
-            // Another size of text is another view: the source is styled as a whole.
-            .id("\(editor.nodeID) \(textSize)")
+            .id(editor.nodeID)
     }
 
     /// Files dropped in the text and images pasted into it are attached to the note and written

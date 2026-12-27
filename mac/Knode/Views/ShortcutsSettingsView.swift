@@ -75,7 +75,7 @@ private struct ShortcutRecorder: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: KRadius.small, style: .continuous)
-        Button { isRecording.toggle() } label: {
+        Button { isRecording = true } label: {
             Group {
                 if isRecording {
                     Text("Press the new keys").font(KFont.ui(12, .medium)).foregroundStyle(theme.mark)
@@ -102,8 +102,9 @@ private struct ShortcutRecorder: View {
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
             // A click elsewhere, or Escape, leaves the keys as they were.
             guard event.type == .keyDown else {
-                Task { @MainActor in isRecording = false }
-                return event
+                isRecording = false
+                // On the button itself the click ends here, or letting go would start again.
+                return hovering ? nil : event
             }
             if event.keyCode != 53 {
                 guard let combo = KeyCombo(key: event.charactersIgnoringModifiers, flags: event.modifierFlags) else {

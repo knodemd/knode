@@ -19,7 +19,7 @@ struct KSettingsPane<Content: View>: View {
                     .frame(maxWidth: 780, alignment: .leading)
                     .frame(maxWidth: .infinity)
             }
-            .task(id: SettingsTarget.shared.asked) {
+            .task(id: SettingsTarget.shared.moves) {
                 guard let group = SettingsTarget.shared.group else { return }
                 // The pane may have just come on screen: its groups are laid out a moment later.
                 try? await Task.sleep(for: .milliseconds(60))
@@ -58,6 +58,7 @@ struct KSettingsSection<Content: View, Accessory: View>: View {
             }
         }
         .id(SettingsGroupID(title: title))
+        .onAppear { SettingsTarget.shared.appeared(title) }
     }
 }
 
@@ -257,6 +258,12 @@ final class KOverlays {
     var syncSheet: SyncSheetRequest?
     /// The space whose Recently Deleted is shown.
     var recentlyDeleted: URL?
+
+    /// Whether any of them shows.
+    var isPresenting: Bool {
+        confirmation != nil || connecting != nil || connectingSource != nil || addingProject != nil || keepingMedia != nil
+            || syncSheet != nil || recentlyDeleted != nil
+    }
 }
 
 extension EnvironmentValues {

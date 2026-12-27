@@ -13,6 +13,8 @@ struct MarkdownSourceEditor: NSViewRepresentable {
     let editor: NoteEditorModel
     /// The text can be read, selected and copied, and not changed.
     var isReadOnly = false
+    /// The size of the text of notes: here so that changing it updates this view.
+    var textSize = NoteText.standard
     var attachments: AttachmentDrop?
     var openWikiLink: ((String) -> Void)?
 
@@ -79,6 +81,7 @@ struct MarkdownSourceEditor: NSViewRepresentable {
             textView.openWikiLink = openWikiLink
             if textView.isEditable == isReadOnly { textView.isEditable = !isReadOnly }
         }
+        context.coordinator.resize(to: textSize)
         // Read here, so the view updates when the body changes.
         context.coordinator.show(editor.body)
     }
@@ -94,6 +97,20 @@ struct MarkdownSourceEditor: NSViewRepresentable {
         private var patching = false
         /// The text in the view, as it was before the next edit.
         var shown = ""
+
+        /// The size of the text the source was styled with.
+        var textSize = NoteText.current
+
+        /// Styles the source again at another size, with the caret, the selection and what can be
+        /// undone as they were.
+        func resize(to size: Double) {
+            guard size != textSize, let textView, let storage = textView.textStorage, !textView.hasMarkedText() else { return }
+            textSize = size
+            textView.typingAttributes = Self.attributes
+            storage.beginEditing()
+            highlighter.restyle(storage, editedRange: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
 
         static var attributes: [NSAttributedString.Key: Any] {
             MarkdownStyle.base

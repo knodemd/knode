@@ -126,6 +126,7 @@ struct ShortcutTests {
 
     @Test func aShortcutNeedsCommandOrControl() {
         #expect(KeyCombo(key: "K", flags: [.command, .shift]) == KeyCombo(key: "k", shift: true))
+        #expect(KeyCombo(key: "+", flags: [.command, .shift]) == KShortcut.biggerText.standard)
         #expect(KeyCombo(key: "k", flags: [.option]) == nil)
         #expect(KeyCombo(key: "\u{F700}", flags: [.command]) == nil)
         #expect(KeyCombo(key: nil, flags: [.command]) == nil)
@@ -199,12 +200,38 @@ struct CommandPaletteTests {
         #expect(model.isHome)
     }
 
+    @Test func theHomeStaysAsItIsWhileSearching() async throws {
+        let model = AppModel(store: PreviewSpaceStore(), searchDelay: .zero, saveDelay: .seconds(60))
+        await model.openExampleSpace()
+        let recent = model.recentNotes
+        #expect(!recent.isEmpty && model.hasLoadedNotes)
+        #expect(model.recentGroups.flatMap(\.notes) == recent)
+        model.searchText = "nothing has these words"
+        while model.searchResults == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.nodes.isEmpty && model.recentNotes == recent)
+        await model.selectSpace(nil)
+        #expect(model.recentNotes.isEmpty && !model.hasLoadedNotes)
+    }
+
+    @Test func returnWaitsForTheNotesOfWhatIsTyped() async {
+        let palette = CommandPaletteModel(commands: [], recent: [], delay: .milliseconds(20)) { [self] in [item("About \($0)", .notes)] }
+        palette.query = "one"
+        await palette.settle()
+        palette.query = "two"
+        #expect(palette.selected?.title == "About one")
+        #expect(await palette.choice()?.title == "About two")
+    }
+
     @Test func neverOpensOverASheet() {
         let model = AppModel(store: PreviewSpaceStore())
         model.sheet = .newSpace
         model.togglePalette()
         #expect(!model.isShowingPalette)
         model.sheet = nil
+        model.noteToDelete = NoteDeletion(id: "a", title: "A")
+        model.togglePalette()
+        #expect(!model.isShowingPalette)
+        model.noteToDelete = nil
         model.togglePalette()
         #expect(model.isShowingPalette)
         model.togglePalette()
@@ -276,5 +303,28 @@ struct CommandPaletteKeysTests {
         #expect(log.ran == ["New space"] && log.closed == 1)
         try await press("\u{1B}", code: 53)
         #expect(log.closed == 2)
+    }
+}
+
+@MainActor
+struct SourceTextSizeTests {
+    @Test func aNewSizeStylesTheTextAndKeepsTheCaret() throws {
+        let standard = UserDefaults.standard, before = standard.object(forKey: NoteText.sizeKey)
+        defer { standard.set(before, forKey: NoteText.sizeKey) }
+        standard.set(15.0, forKey: NoteText.sizeKey)
+        let store = PreviewSpaceStore()
+        let node = Node(id: "n", title: "N", body: "# One\n\nTwo **three**", createdAt: .now, updatedAt: .now)
+        let coordinator = MarkdownSourceEditor.Coordinator(editor: NoteEditorModel(node: node, spaceID: "s", store: store))
+        let text = NSTextView()
+        text.textStorage?.delegate = coordinator.highlighter
+        text.string = node.body
+        text.setSelectedRange(NSRange(location: 9, length: 2))
+        coordinator.textView = text
+        func size(at index: Int) -> CGFloat? { (text.textStorage?.attribute(.font, at: index, effectiveRange: nil) as? NSFont)?.pointSize }
+        #expect(size(at: 9) == 13.5)
+        standard.set(20.0, forKey: NoteText.sizeKey)
+        coordinator.resize(to: 20)
+        #expect(size(at: 9) == 18 && (size(at: 2) ?? 0) > 18)
+        #expect(text.selectedRange() == NSRange(location: 9, length: 2) && text.string == node.body)
     }
 }

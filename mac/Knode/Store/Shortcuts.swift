@@ -37,7 +37,9 @@ struct KeyCombo: Codable, Hashable, Sendable {
     init?(key: String?, flags: NSEvent.ModifierFlags) {
         guard flags.contains(.command) || flags.contains(.control), let character = key?.lowercased().first,
               character.isLetter || character.isNumber || character.isPunctuation || character.isSymbol else { return nil }
-        self.init(key: String(character), command: flags.contains(.command), shift: flags.contains(.shift),
+        // A sign comes with its Shift already in it, such as the + of a US keyboard.
+        let shift = flags.contains(.shift) && (character.isLetter || character.isNumber)
+        self.init(key: String(character), command: flags.contains(.command), shift: shift,
                   option: flags.contains(.option), control: flags.contains(.control))
     }
 

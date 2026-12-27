@@ -7,6 +7,7 @@ struct CommandPalette: View {
     var close: () -> Void
     @Environment(\.kTheme) private var theme
     @FocusState private var focused: Bool
+    @State private var isOpen = true
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: KRadius.card, style: .continuous)
@@ -24,6 +25,7 @@ struct CommandPalette: View {
         .shadow(color: .black.opacity(theme.isDark ? 0.5 : 0.18), radius: 36, y: 16)
         .accessibilityAddTraits(.isModal)
         .onAppear { focused = true }
+        .onDisappear { isOpen = false }
     }
 
     private var field: some View {
@@ -34,7 +36,13 @@ struct CommandPalette: View {
                 .font(KFont.ui(17))
                 .foregroundStyle(theme.fg)
                 .focused($focused)
-                .onSubmit { run(palette.selected) }
+                .onSubmit {
+                    Task {
+                        let item = await palette.choice()
+                        // Closed meanwhile: nothing runs.
+                        if isOpen { run(item) }
+                    }
+                }
                 .onKeyPress(keys: [.upArrow, .downArrow], phases: [.down, .repeat]) { press in
                     guard let move = KListMove(key: press.key, modifiers: press.modifiers) else { return .ignored }
                     palette.move(move)
