@@ -363,7 +363,8 @@ enum Screens {
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .aqua)
+        // `KNODE_SCREENS_DARK=1` draws them in the dark.
+        window.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["KNODE_SCREENS_DARK"] == nil ? .aqua : .darkAqua)
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(500))

@@ -2,7 +2,8 @@ import KnodeBrand
 import SwiftUI
 import UIKit
 
-/// How Knode looks on iPhone and iPad, all of it: a rebrand changes this folder, and the paths of the
+/// How Knode looks on iPhone and iPad, all of it, in the colours of knode.md (`src/index.css` of
+/// knodemd/web): a rebrand changes this folder, and the paths of the
 /// icon and the font files in `project.yml`.
 ///
 /// - Colours and typefaces: here.
@@ -19,18 +20,18 @@ enum Theme {
         init(_ both: UInt32) { self.init(both, both) }
     }
 
-    static let background = Ink(0xF3F2EE, 0x0B0B14)
-    static let panel = Ink(0xFFFFFF, 0x16162A)
-    static let line = Ink(0xDAD8E2, 0x24243B)
-    static let text = Ink(0x0B0B14, 0xF3F2EE)
-    static let muted = Ink(0x5E5D73, 0xA3A2BA)
-    /// Controls: ink on paper, the brand colour on ink.
-    static let accent = Ink(0x0B0B14, 0x818CF8)
-    static let onAccent = Ink(0xF3F2EE, 0x0B0B14)
-    /// The colour of the brand, for marks and fills. Never small text on the light background.
-    static let brand = Ink(0x818CF8)
-    static let onBrand = Ink(0x0B0B14)
-    static let danger = Ink(0xB42318, 0xF87171)
+    static let background = Ink(0xDBDFFF, 0x17123A)
+    static let panel = Ink(0xEAECFF, 0x231D57)
+    static let line = Ink(0xB3BBF5, 0x393278)
+    static let text = Ink(0x17123A, 0xECEEFF)
+    static let muted = Ink(0x453F7D, 0xB7B4E4)
+    /// Controls: a deeper indigo in light, so it can be read.
+    static let accent = Ink(0x4338CA, 0x818CF8)
+    static let onAccent = Ink(0xFFFFFF, 0x0B0B14)
+    /// The colour of the brand, for marks and fills.
+    static let brand = Ink(0x4F46E5, 0x818CF8)
+    static let onBrand = Ink(0xFFFFFF, 0x0B0B14)
+    static let danger = Ink(0xA81B12, 0xFF9B9B)
     /// The bar over every screen while something records.
     static let recording = Ink(0xB42318)
     static let onRecording = Ink(0xFFFFFF)

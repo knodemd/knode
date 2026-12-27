@@ -273,7 +273,7 @@ private struct EmbeddedPDF: View {
                 }
             }
             .frame(width: 150, height: 194)
-            .background(Color(hex: KPalette.light.panel))
+            .background(Color(hex: KPalette.paper.panel))
             .clipShape(pageShape)
             .overlay(pageShape.strokeBorder(theme.line))
             .onTapGesture(count: 2) { attachments.open(attachment) }
@@ -311,7 +311,7 @@ private struct EmbeddedFile: View {
 
     var body: some View {
         HStack(spacing: KSpace.x3) {
-            KIcon(FileGlyph.of(attachment.contentType), size: .lg, color: theme.isDark ? theme.indigo : theme.fg)
+            KIcon(FileGlyph.of(attachment.contentType), size: .lg, color: theme.mark)
                 .frame(width: 36, height: 36)
                 .background(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous).fill(theme.field))
             VStack(alignment: .leading, spacing: 3) {

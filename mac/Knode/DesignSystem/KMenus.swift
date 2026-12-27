@@ -63,7 +63,7 @@ private struct KMenuRow: View {
             HStack(spacing: KSpace.x2) {
                 Group {
                     if item.isChecked {
-                        KIcon(.done, size: .xs, color: theme.isDark ? theme.indigo : theme.fg)
+                        KIcon(.done, size: .xs, color: theme.mark)
                     } else if let icon = item.icon {
                         KIcon(icon, size: .sm)
                     } else {
@@ -214,7 +214,7 @@ struct KSheetHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            if let kicker { Text(kicker).kLineStyle(11).foregroundStyle(theme.isDark ? theme.indigo : theme.muted) }
+            if let kicker { Text(kicker).kLineStyle(11).foregroundStyle(theme.mark) }
             Text(title).font(KFont.ui(17, .semibold)).foregroundStyle(theme.fg).fixedSize(horizontal: false, vertical: true)
             if let message {
                 Text(message).font(KFont.ui(13)).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)

@@ -67,7 +67,7 @@ private struct ServiceMenuPanel: View {
     private var header: some View {
         HStack(spacing: KSpace.x3) {
             KnodeMark()
-                .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
+                .foregroundStyle(theme.mark)
                 .frame(height: 16)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Knode Service").font(KFont.ui(13, .semibold))
@@ -119,7 +119,7 @@ private struct ServiceMenuPanel: View {
                         Text(item.icon ?? "").frame(width: item.icon == nil ? 0 : 16)
                         Text(item.name).font(KFont.ui(13)).lineLimit(1)
                         Spacer(minLength: KSpace.x2)
-                        if item.isDefault { KIcon(.done, size: .xs, color: theme.isDark ? theme.indigo : theme.fg) }
+                        if item.isDefault { KIcon(.done, size: .xs, color: theme.mark) }
                     }
                     .accessibilityAddTraits(item.isDefault ? .isSelected : [])
                 }

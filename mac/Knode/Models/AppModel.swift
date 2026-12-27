@@ -7,7 +7,7 @@ enum SpaceSheet: Identifiable, Hashable {
     case newSpace
     case onboarding
     case onboardingReview(URL)
-    /// Connect your agents, on its own.
+    /// Connect your AIs, on its own.
     case connectAgents
     /// Connect your things: the sources of a space, as big tiles.
     case connectSources
@@ -56,12 +56,36 @@ final class AppModel {
     private(set) var defaultSpaceURL: URL?
     /// The sheet shown over the window, if any.
     var sheet: SpaceSheet?
+    /// Whether the command palette is over the window.
+    var isShowingPalette = false
+    /// What just happened, said for a moment at the bottom of the window.
+    let toasts = KToastCenter()
 
-    /// Whether Connect your agents can open now: never over another sheet, which may be busy (Get
+    /// Whether the window shows a sheet of its own overlays, which the views keep.
+    var hasOverlay = false
+
+    /// Whether something over the window waits for an answer.
+    var isPresenting: Bool {
+        sheet != nil || hasOverlay || noteToDelete != nil || linksLeft != nil || errorMessage != nil || spaceToRemove != nil
+            || !incoming.files.isEmpty || projectToMove != nil || parentToChange != nil || isShowingDeletedNotes
+    }
+
+    /// Shows or hides the command palette. Never over something that waits for an answer.
+    func togglePalette() {
+        if isShowingPalette {
+            isShowingPalette = false
+            KFocus.giveBack()
+        } else if !isPresenting {
+            KFocus.remember()
+            isShowingPalette = true
+        }
+    }
+
+    /// Whether Connect your AIs can open now: never over another sheet, which may be busy (Get
     /// started importing, for one) and shows its own way there.
     var canShowConnectAgents: Bool { sheet == nil || sheet == .connectAgents }
 
-    /// Opens Connect your agents unless another sheet is open.
+    /// Opens Connect your AIs unless another sheet is open.
     func showConnectAgents() {
         if canShowConnectAgents { sheet = .connectAgents }
     }
@@ -75,7 +99,7 @@ final class AppModel {
     }
 
     /// Whether Connect your things opens by itself once, after a first-run sheet closes: Get
-    /// started, Connect your agents or a new space, once there is a space to connect things to.
+    /// started, Connect your AIs or a new space, once there is a space to connect things to.
     static func shouldOfferConnectSources(after closed: SpaceSheet?, now: SpaceSheet?, offered: Bool, hasSpace: Bool) -> Bool {
         guard !offered, hasSpace, now == nil, let closed else { return false }
         switch closed {
@@ -104,11 +128,27 @@ final class AppModel {
     private(set) var lastDeletedNote: NoteDeletion?
     private(set) var selectedSpaceID: Space.ID?
     /// The nodes shown in the list: every node newest first, or the search results.
-    private(set) var nodes: [NodeSummary] = []
+    private(set) var nodes: [NodeSummary] = [] {
+        didSet { if searchResults == nil { updateRecent() } }
+    }
+    /// The most recent notes, without the project nodes the projects list shows. A search leaves
+    /// them as they are.
+    private(set) var recentNotes: [NodeSummary] = []
+    /// The recent notes by when they changed, as the sidebar shows them.
+    private(set) var recentGroups: [NoteDateGroup] = []
+    /// Whether the notes of the selected space have been read, so none means none.
+    private(set) var hasLoadedNotes = false
+
+    private func updateRecent() {
+        recentNotes = projects.isEmpty ? nodes : nodes.filter { $0.kind != NodeKind.project }
+        recentGroups = NoteDateGroup.groups(of: recentNotes)
+    }
     /// The most nodes the store of the selected space lists, or nil when it lists them all.
     private(set) var listLimit: Int?
     /// The projects of the selected space, by title.
-    private(set) var projects: [ProjectSummary] = []
+    private(set) var projects: [ProjectSummary] = [] {
+        didSet { if projects != oldValue, searchResults == nil { updateRecent() } }
+    }
     /// Whether the sidebar lists the projects or the most recent notes.
     var listMode: SidebarListMode = .projects
     /// The project whose page and notes are shown, if any.
@@ -123,11 +163,6 @@ final class AppModel {
     /// Whether the sidebar shows projects: the space has some and no search is running.
     var showsProjects: Bool {
         !projects.isEmpty && listMode == .projects && searchResults == nil
-    }
-
-    /// The most recent notes, without the project nodes the projects list shows.
-    var recentNotes: [NodeSummary] {
-        projects.isEmpty ? nodes : nodes.filter { $0.kind != NodeKind.project }
     }
 
     /// Shows a project's page and notes, or the list of projects with `nil`.
@@ -431,7 +466,10 @@ final class AppModel {
         canvas = nil
         selectedProjectID = nil
         projectNotes = []
+        searchResults = nil
         projects = []
+        nodes = []
+        hasLoadedNotes = false
         if graph?.spaceID != id {
             await graph?.flush()
             graph = nil
@@ -585,6 +623,8 @@ final class AppModel {
     /// Adds the spaces made outside the app since launch (the command line, an agent, an import)
     /// that the person has not taken off the list, and notes a new default space.
     func refreshKnownSpaces() {
+        // The day may have changed since the notes were grouped.
+        if searchResults == nil { updateRecent() }
         guard let spaceLibrary else { return }
         defaultSpaceURL = try? settings.defaultSpace()
         spaceLibrary.addKnown([defaultSpaceURL].compactMap { $0 } + settings.knownSpaces())
@@ -731,8 +771,8 @@ final class AppModel {
     /// Reloads the list: every node, or the results for the current search.
     func reload() async {
         guard let space = selectedSpaceID else {
-            nodes = []
             searchResults = nil
+            nodes = []
             return
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -753,8 +793,9 @@ final class AppModel {
             }
             // A newer search or another space may have started meanwhile.
             guard space == selectedSpaceID, query == searchText.trimmingCharacters(in: .whitespacesAndNewlines), mode == searchMode else { return }
-            nodes = list
             searchResults = results
+            nodes = list
+            if query.isEmpty { hasLoadedNotes = true }
             listLimit = limit
             if query.isEmpty {
                 let found = (try? await spaceStore.projects(in: space)) ?? []
@@ -801,6 +842,46 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: Going places
+
+    /// The home of the open space: no note, project or graph.
+    func goHome() async {
+        mode = .notes
+        searchText = ""
+        await openNode(nil)
+        await selectProject(nil)
+    }
+
+    /// Whether the home of the open space is what shows.
+    var isHome: Bool { mode == .notes && editor == nil && selectedSpace != nil && (selectedProject == nil || !showsProjects) }
+
+    /// Opens a note, also from the graph or from another open space.
+    func goToNote(_ id: Node.ID, in space: Space.ID? = nil) async {
+        if let space, space != selectedSpaceID { await selectSpace(space) }
+        mode = .notes
+        await openNode(id)
+    }
+
+    /// Opens the page of a project and its notes in the sidebar.
+    func goToProject(_ id: Node.ID) async {
+        mode = .notes
+        searchText = ""
+        listMode = .projects
+        await selectProject(id)
+    }
+
+    /// The notes `words` find in every open space, those of the selected one first. The sidebar
+    /// and its own search stay as they are.
+    func findEverywhere(_ words: String, limit: Int = 8) async -> [FoundNote] {
+        var found: [FoundNote] = []
+        for space in spaces.filter({ $0.id == selectedSpaceID }) + spaces.filter({ $0.id != selectedSpaceID }) {
+            guard !Task.isCancelled else { break }
+            let hits = (try? await store(for: space.id).search(words, mode: searchMode, in: space.id))?.hits ?? []
+            found += hits.prefix(space.id == selectedSpaceID ? limit : 3).map { FoundNote(hit: $0, space: space) }
+        }
+        return found
     }
 
     /// Creates an empty note at the top of the list and opens it.
@@ -904,6 +985,10 @@ final class AppModel {
             try await deleter.deleteNode(id, in: space)
             guard space == selectedSpaceID else { return }
             lastDeletedNote = deletion
+            toasts.show(String(localized: "“\(deletion.title)” is in Recently Deleted"), icon: .delete, seconds: 7,
+                        action: KToastAction(title: String(localized: "Undo")) { [weak self] in
+                            Task { await self?.undoDelete(of: deletion, in: space) }
+                        })
             if let sync, let url = selectedSpace?.url {
                 let links = await sync.links(showing: id, in: url)
                 if !links.isEmpty { linksLeft = LinksLeft(note: deletion, links: links) }
@@ -932,16 +1017,23 @@ final class AppModel {
     /// Undoes the last delete through the history and opens the note again.
     func undoDeleteNote() async {
         guard let deleted = lastDeletedNote, let space = selectedSpaceID else { return }
+        await undoDelete(of: deleted, in: space)
+    }
+
+    /// Brings back one deleted note, also when others were deleted after it or another space is
+    /// open now.
+    private func undoDelete(of deleted: NoteDeletion, in space: Space.ID) async {
         let spaceStore = store(for: space)
         do {
             let changes = try await spaceStore.changes(of: deleted.id, in: space, limit: 1)
-            lastDeletedNote = nil
+            if lastDeletedNote == deleted { lastDeletedNote = nil }
             guard let change = changes.first, change.action == ChangeRecord.Action.delete else { return }
             try await spaceStore.undo(change: change.id, in: space, force: false)
         } catch {
             errorMessage = error.localizedDescription
             return
         }
+        guard space == selectedSpaceID else { return }
         await reload()
         graph?.reloadSoon()
         await openNode(deleted.id)

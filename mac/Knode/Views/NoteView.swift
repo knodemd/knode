@@ -36,6 +36,8 @@ struct NoteView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("editorLayout") private var layout: EditorLayout = .split
     @AppStorage("editorSplit") private var split = 0.5
+    @AppStorage(NoteWidth.key) private var width = NoteWidth.comfortable
+    @AppStorage(NoteText.sizeKey) private var textSize = NoteText.standard
     @State private var isDropTargeted = false
     @State private var player = RecordingPlayer()
     /// The references of the note to notes of other spaces that lead somewhere on this Mac.
@@ -173,7 +175,7 @@ struct NoteView: View {
     }
 
     private var source: some View {
-        MarkdownSourceEditor(editor: editor, isReadOnly: model.isReadOnly, attachments: attachmentDrop, openWikiLink: { [model] name in
+        MarkdownSourceEditor(editor: editor, isReadOnly: model.isReadOnly, textSize: textSize, attachments: attachmentDrop, openWikiLink: { [model] name in
             // As in the preview: the note's attachment of that name, else the note so titled.
             if model.openAttachment(named: name) { return }
             Task { await model.openLinkedNode(titled: name) }
@@ -206,7 +208,7 @@ struct NoteView: View {
                 }
                 .padding(.horizontal, 32)
                 .padding(.vertical, KSpace.x6)
-                .frame(maxWidth: 760, alignment: .leading)
+                .frame(maxWidth: width.points, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -381,7 +383,9 @@ struct MarkdownPreview: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.playMoment) private var playMoment
 
-    static let bodySize: CGFloat = 15
+    @AppStorage(NoteText.sizeKey) private var bodySize = NoteText.standard
+    /// How much bigger or smaller than the standard size everything else is.
+    private var scale: CGFloat { bodySize / NoteText.standard }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -390,7 +394,7 @@ struct MarkdownPreview: View {
             }
         }
         .textSelection(.enabled)
-        .tint(theme.isDark ? theme.indigo : theme.fg)
+        .tint(theme.mark)
         .environment(\.openURL, OpenURLAction { url in
             if let moment = Moment.milliseconds(of: url) {
                 playMoment?(moment)
@@ -444,9 +448,9 @@ struct MarkdownPreview: View {
         case .numbered(let number, let text, let level):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(number).")
-                    .font(KFont.ui(Self.bodySize, .medium))
+                    .font(KFont.ui(bodySize, .medium))
                     .monospacedDigit()
-                    .foregroundStyle(theme.isDark ? theme.indigo : theme.fg)
+                    .foregroundStyle(theme.mark)
                 Text(prose(text))
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
@@ -455,7 +459,7 @@ struct MarkdownPreview: View {
         case .code(_, let text):
             ScrollView(.horizontal) {
                 Text(text)
-                    .font(KFont.mono(13))
+                    .font(KFont.mono(13 * scale))
                     .foregroundStyle(theme.fg)
                     .lineSpacing(4)
                     .padding(.horizontal, 18)
@@ -474,7 +478,7 @@ struct MarkdownPreview: View {
                 Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                            Text(prose(cell, size: 13, weight: .semibold, color: theme.fg))
+                            Text(prose(cell, size: 13 * scale, weight: .semibold, color: theme.fg))
                                 .padding(.horizontal, KSpace.x3)
                                 .padding(.vertical, KSpace.x2)
                                 .frame(maxWidth: 360, alignment: .leading)
@@ -485,7 +489,7 @@ struct MarkdownPreview: View {
                         KDivider()
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                Text(prose(cell, size: 13))
+                                Text(prose(cell, size: 13 * scale))
                                     .fixedSize(horizontal: false, vertical: true)
                                     .padding(.horizontal, KSpace.x3)
                                     .padding(.vertical, KSpace.x2)
@@ -517,13 +521,13 @@ struct MarkdownPreview: View {
     private func heading(_ level: Int, _ text: String) -> some View {
         switch level {
         case 1:
-            Text(prose(text, size: 26, weight: .bold, color: theme.fg))
+            Text(prose(text, size: 26 * scale, weight: .bold, color: theme.fg))
                 .padding(.top, KSpace.x2)
         case 2:
-            Text(prose(text, size: 20, weight: .semibold, color: theme.fg))
+            Text(prose(text, size: 20 * scale, weight: .semibold, color: theme.fg))
                 .padding(.top, KSpace.x3)
         case 3:
-            Text(prose(text, size: 17, weight: .semibold, color: theme.fg))
+            Text(prose(text, size: 17 * scale, weight: .semibold, color: theme.fg))
                 .padding(.top, KSpace.x2)
         default:
             Text(text.uppercased())
@@ -533,13 +537,14 @@ struct MarkdownPreview: View {
         }
     }
 
-    /// Inline Markdown in the type of the preview: text in the muted ink like the web's prose,
-    /// bold in the foreground, code in Geist Mono, `[[links]]` in indigo (ink with an indigo
+    /// Inline Markdown in the type of the preview: text a little under the
+    /// foreground, bold in it, code in Geist Mono, `[[links]]` in indigo (ink with an indigo
     /// underline on paper).
-    private func prose(_ text: String, size: CGFloat = bodySize, weight: KFont.Weight = .regular,
+    private func prose(_ text: String, size: CGFloat? = nil, weight: KFont.Weight = .regular,
                        color: Color? = nil, done: Bool = false, slanted: Bool = false) -> AttributedString {
+        let size = size ?? bodySize
         var string = InlineMarkdown.render(text, followed: followed)
-        let base = color ?? (done ? theme.muted.opacity(0.7) : theme.muted)
+        let base = color ?? (done ? theme.muted.opacity(0.8) : theme.fg.opacity(0.9))
         for run in string.runs {
             let intent = run.inlinePresentationIntent ?? []
             var font = slanted ? KFont.slanted(size, weight) : KFont.ui(size, weight)
@@ -557,8 +562,8 @@ struct MarkdownPreview: View {
             if let link = run.link {
                 font = KFont.ui(size, weight == .regular ? .medium : weight)
                 if InlineMarkdown.linkedTitle(link) != nil || CrossReference.target(of: link) != nil {
-                    foreground = theme.isDark ? theme.indigo : theme.fg
-                    if !theme.isDark {
+                    foreground = theme.mark
+                    if theme.hoverUnderline {
                         string[run.range].underlineStyle = Text.LineStyle(pattern: .solid, color: theme.indigo)
                     }
                 } else {

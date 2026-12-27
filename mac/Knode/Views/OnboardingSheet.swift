@@ -186,7 +186,7 @@ struct OnboardingSheet: View {
     /// judgment with the person and runs the same commands this sheet runs.
     private var agentStart: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Connect your agents").font(KFont.ui(13, .semibold))
+            Text("Connect your AIs").font(KFont.ui(13, .semibold))
             ConnectAgentsPanel(run: run)
             KDivider()
             Text("Or bring your notes in from an agent session you already have open").font(KFont.ui(13, .semibold))

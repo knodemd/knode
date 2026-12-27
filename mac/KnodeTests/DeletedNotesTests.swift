@@ -116,7 +116,11 @@ import Testing
         service.setChanges([
             ["id": 8, "changed_at": 1_792_489_800_700, "changed_by": ["kind": "person", "actor": "Ada"], "action": "node.delete", "subject": plan, "detail": [String: Any]()],
         ], for: plan)
-        await model.undoDeleteNote()
+        // From the message at the bottom of the window, also once another space is open.
+        let undo = try #require(model.toasts.toasts.last?.action)
+        await model.selectSpace(nil)
+        undo.run()
+        for _ in 0..<200 where model.lastDeletedNote != nil || service.params(of: "undo") == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect((service.params(of: "undo")?["change"] as? NSNumber)?.int64Value == 8)
         #expect(model.lastDeletedNote == nil)
     }
