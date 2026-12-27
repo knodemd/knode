@@ -14,6 +14,11 @@ belongs to, newest first.
 
 #### Added
 
+- **What your agents save goes in its project**: `write_node` takes the project, and without it a new
+  note goes in the project of the folder the agent works in. When a note ends in no project the agent
+  is told, with the projects there are. A git worktree counts as the project of its checkout. `knode
+  projects unfiled`, and agents with `projects`, list the notes in none, and setting Knode up now
+  registers your project folders and checks that nothing is left out.
 - **Much better transcripts, on the Mac and the iPhone.** The first recording offers to download Knode's
   transcription models (about 600 MB, once, from huggingface.co). They run on the device, make far fewer
   mistakes than Apple's recognition, know about 100 languages and tell the voices of a meeting apart as

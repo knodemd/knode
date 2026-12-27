@@ -161,7 +161,7 @@ public struct Node: Identifiable, Hashable, Sendable {
     }
 
     public var summary: NodeSummary {
-        NodeSummary(id: id, title: title, excerpt: NodeSummary.excerpt(of: body), updatedAt: updatedAt, kind: kind)
+        NodeSummary(id: id, title: title, excerpt: NodeSummary.excerpt(of: body, title: title), updatedAt: updatedAt, kind: kind)
     }
 }
 
@@ -213,7 +213,8 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
     }
 
     /// The first line of plain text in a Markdown body, without heading or list markers.
-    static func excerpt(of body: String, limit: Int = 140) -> String {
+    static func excerpt(of body: String, title: String = "", limit: Int = 140) -> String {
+        var isFirst = true
         for raw in CrossReference.hidden(in: body).split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") { continue }
@@ -221,7 +222,18 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
                 line.removeFirst()
             }
             line = line.trimmingCharacters(in: .whitespaces)
-            if !line.isEmpty { return String(line.prefix(limit)) }
+            guard !line.isEmpty else { continue }
+            // The list shows the title right above.
+            if isFirst {
+                isFirst = false
+                let plain = line.replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+                if plain == title { continue }
+                // Of a title cut from a long first line, the rest of the line.
+                if title.hasSuffix("…"), title.count > 40, plain.hasPrefix(title.dropLast()) {
+                    return String(plain.dropFirst(title.count - 1).trimmingCharacters(in: .whitespaces).prefix(limit))
+                }
+            }
+            return String(line.prefix(limit))
         }
         return ""
     }

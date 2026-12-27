@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use knode_format::{Folder, Node, NodeId, NodeSummary};
+use knode_format::{Folder, Node, NodeId, NodeSummary, Project, project_of_folder};
 
 use crate::backend::{Backend, BackendResult, Reachable};
 
@@ -61,6 +61,8 @@ pub struct Reach<'a> {
     home: usize,
     why: Home,
     unsure: Option<String>,
+    /// The folder the agent works in.
+    folder: Option<PathBuf>,
 }
 
 impl<'a> Reach<'a> {
@@ -79,6 +81,7 @@ impl<'a> Reach<'a> {
             home: 0,
             why: Home::Default,
             unsure: None,
+            folder: None,
         }
     }
 
@@ -172,6 +175,7 @@ impl<'a> Reach<'a> {
             home: 0,
             why: if given { Home::Given } else { Home::Default },
             unsure: None,
+            folder: folder.map(Path::to_path_buf),
         };
         if !given && folder.is_some() {
             reach.unsure = reachable.iter().filter(|r| r.writable).find_map(|r| {
@@ -211,6 +215,15 @@ impl<'a> Reach<'a> {
     /// The space the agent saves to.
     pub fn home(&self) -> &Reached<'a> {
         &self.spaces[self.home]
+    }
+
+    /// The project, of `projects` (those of the space the agent saves to), that the project
+    /// folder nearest to the one it works in holds the files of. `None` when no project folder
+    /// of that space holds it, or the nearest has no project: the project of a folder around it
+    /// is not a guess to make (section 15.5).
+    pub fn working_project<'p>(&self, projects: &'p [Project]) -> Option<&'p Project> {
+        let nearest = nearest_folder(self.home().folders, self.folder.as_deref()?)?;
+        project_of_folder(nearest, projects)
     }
 
     /// Why it saves there.
@@ -369,6 +382,17 @@ fn nearest_space(
         })
         .collect();
     knode_service::spaces::working_space(&spaces, folder).map(|s| s.space.clone())
+}
+
+/// The project folder, of `folders`, nearest to `folder`, by the same rule.
+#[cfg(unix)]
+fn nearest_folder<'a>(folders: &'a [Folder], folder: &Path) -> Option<&'a Folder> {
+    knode_service::spaces::nearest_project_folder(folders, folder)
+}
+
+#[cfg(not(unix))]
+fn nearest_folder<'a>(_folders: &'a [Folder], _folder: &Path) -> Option<&'a Folder> {
+    None
 }
 
 /// Without Knode Service, an agent reads and writes one space: there is nothing to choose.

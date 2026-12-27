@@ -54,8 +54,12 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
     /// It is about the whole server or account, not about one space.
     var isOfCarrier: Bool { ["signed_out", "unknown_account", "wrong_host", "redirected", "bad_address"].contains(code) }
 
+    /// The same while something is being set up, when nothing written waits for it.
+    var whileSettingUp: SyncProblem { isOffline ? SyncProblem("unreachable") : self }
+
     var errorDescription: String? {
         switch code {
+        case "unreachable": String(localized: "The server doesn't answer. Check its address and your connection, and try again.")
         case "offline": String(localized: "There is no connection. What you write is kept here and sent later.")
         case "signed_out": String(localized: "This device was signed out of the server. Stop using the server here and set it up again with your recovery phrase.")
         case "unknown_account": String(localized: "The server doesn't know this recovery phrase. Check the address and the phrase.")

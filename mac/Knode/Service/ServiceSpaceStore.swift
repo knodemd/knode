@@ -93,7 +93,7 @@ public actor ServiceSpaceStore: CoeditingStore, SharedSpaceStore {
         var missing = summaries.filter { excerpts[$0.id]?.updatedAt != $0.updatedAt }.prefix(Self.excerptBatch)
         while let summary = missing.popFirst() {
             guard let node = try await call("node.get", ["space": .string(path), "id": .string(summary.id)], as: WireNode?.self) else { continue }
-            excerpts[node.id] = (node.updatedAt, NodeSummary.excerpt(of: node.body))
+            excerpts[node.id] = (node.updatedAt, NodeSummary.excerpt(of: node.body, title: node.title))
         }
         return summaries.map { summary in
             let excerpt = excerpts[summary.id].flatMap { $0.updatedAt == summary.updatedAt ? $0.excerpt : nil } ?? ""
@@ -440,7 +440,7 @@ public actor ServiceSpaceStore: CoeditingStore, SharedSpaceStore {
     }
 
     private func remember(_ node: WireNode) -> Node {
-        excerpts[node.id] = (node.updatedAt, NodeSummary.excerpt(of: node.body))
+        excerpts[node.id] = (node.updatedAt, NodeSummary.excerpt(of: node.body, title: node.title))
         return Node(node)
     }
 }

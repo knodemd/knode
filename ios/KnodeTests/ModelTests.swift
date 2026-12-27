@@ -73,9 +73,11 @@ struct ModelTests {
         let app = try await app(test)
         let project = try await app.store.createProject(named: "Engine")
         let first = NoteModel(route: .draft(UUID(), title: "In it", section: .project(id: project.id, title: "Engine")), app: app)
+        first.body = "Gears"
         await first.save()
         #expect(try await app.store.notes(ofProject: project.id).map(\.node.title) == ["In it"])
         let second = NoteModel(route: .draft(UUID(), title: "Tagged", section: .tag("trip")), app: app)
+        second.body = "Tickets"
         await second.save()
         #expect(second.node?.tags == ["trip"])
     }
@@ -123,6 +125,79 @@ struct ModelTests {
         #expect(app.route == .note(made.id))
         await app.follow(title: "Not yet")
         guard case .draft(_, "Not yet", _)? = app.path.last else { Issue.record("no draft was started"); return }
+    }
+
+    @Test func lookingAtANoteThatIsNotThereLeavesNone() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let looked = NoteModel(route: .draft(UUID(), title: "Not yet", section: .recent), app: app)
+        await looked.finish()
+        #expect(try await app.store.recent().isEmpty)
+        looked.body = "Now it is"
+        await looked.finish()
+        #expect(try await app.store.recent().map(\.node.title) == ["Not yet"])
+        // A file put in it is something of the person's too.
+        let filled = NoteModel(route: .draft(UUID(), title: "Bridge", section: .recent), app: app)
+        #expect(await filled.attach([try test.file("plan.txt", Data("a".utf8))]) == "![[plan.txt]]")
+    }
+
+    @Test func typingWithoutAPauseIsSavedNowAndThen() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        let start = ContinuousClock.now
+        while start.duration(to: .now) < NoteModel.longest + .seconds(1.5) {
+            note.body += "a"
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        #expect(try await app.store.node(made.id).body.isEmpty == false)
+    }
+
+    @Test func aSaveLeavesTheTitleBeingTypedAlone() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        note.isEditing = true
+        note.title = "My new "
+        await note.save()
+        await note.load()
+        #expect(note.title == "My new ")
+        #expect(!note.isDirty)
+        note.title += "plan "
+        await note.save()
+        #expect(try await app.store.node(made.id).title == "My new plan")
+        note.isEditing = false
+        await note.finish()
+        #expect(note.title == "My new plan")
+    }
+
+    @Test func onlyAFileTooLargeLeavesNoNote() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let big = try test.file("big.bin", Data())
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(Saver.maxFileSize) + 1)
+        try handle.close()
+        let note = NoteModel(route: .draft(UUID(), title: "", section: .recent), app: app)
+        #expect(await note.attach([big]).isEmpty)
+        #expect(try await app.store.recent().isEmpty)
+    }
+
+    @Test func aFileTooLargeToAttachSaysOnlyThat() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let big = try test.file("big.bin", Data())
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(Saver.maxFileSize) + 1)
+        try handle.close()
+        let report = await Saver(store: app.store).save([.file(big)])
+        #expect(report.nodes.isEmpty)
+        #expect(report.refused.count == 1)
+        #expect(try await app.store.recent().isEmpty)
     }
 
     @Test func followsAReferenceToAnotherSpace() async throws {

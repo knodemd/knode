@@ -427,7 +427,7 @@ struct MarkdownPreview: View {
                     .lineSpacing(6)
             }
             .fixedSize(horizontal: false, vertical: true)
-        case .bullet(let text, let checked):
+        case .bullet(let text, let checked, let level):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if let checked {
                     KCheckmark(isOn: checked, side: 15)
@@ -440,8 +440,8 @@ struct MarkdownPreview: View {
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.leading, 6)
-        case .numbered(let number, let text):
+            .padding(.leading, 6 + CGFloat(min(level, 6)) * 22)
+        case .numbered(let number, let text, let level):
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(number).")
                     .font(KFont.ui(Self.bodySize, .medium))
@@ -451,7 +451,7 @@ struct MarkdownPreview: View {
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.leading, 6)
+            .padding(.leading, 6 + CGFloat(min(level, 6)) * 22)
         case .code(_, let text):
             ScrollView(.horizontal) {
                 Text(text)

@@ -197,6 +197,16 @@
         }
       }
     },
+    "Anyone you invite to this space reads what you write in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las personas que invites a este espacio leen lo que escribas en él."
+          }
+        }
+      }
+    },
     "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
       "localizations" : {
         "es" : {
@@ -657,6 +667,16 @@
         }
       }
     },
+    "Scroll to the last word to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja hasta la última palabra para seguir."
+          }
+        }
+      }
+    },
     "Search by meaning" : {
       "localizations" : {
         "es" : {
@@ -763,6 +783,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor ha respondido con un error (%@). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "The server doesn't answer. Check its address and your connection, and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no responde. Comprueba su dirección y tu conexión, y vuelve a intentarlo."
           }
         }
       }
@@ -1033,6 +1063,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus grabaciones y transcripciones se quedan como están. Puedes volver a descargar los modelos."
+          }
+        }
+      }
+    },
+    "Your words could not be saved with it. They are still here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras no se han podido guardar con ello. Siguen aquí."
           }
         }
       }
@@ -4378,16 +4418,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo ven las personas del espacio."
-          }
-        }
-      }
-    },
-    "The people in this space read what you write in it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las personas de este espacio leen lo que escribes en él."
           }
         }
       }

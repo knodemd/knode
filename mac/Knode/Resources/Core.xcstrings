@@ -577,6 +577,24 @@
         }
       }
     },
+    "error.sync_phrase_kept" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device still has another recovery phrase, maybe the only copy. Keep it somewhere safe and forget it here before you use this one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo todavía tiene otra frase de recuperación, quizá la única copia. Guárdala en un sitio seguro y olvídala aquí antes de usar esta."
+          }
+        }
+      }
+    },
     "error.sync_signed_out" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",
@@ -793,6 +811,42 @@
         }
       }
     },
+    "error.team_contents_changed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What the link would show has changed. Look at it again before you make it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que mostraría el enlace ha cambiado. Míralo otra vez antes de crearlo."
+          }
+        }
+      }
+    },
+    "error.team_files_missing" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some files or changes are only on the server and could not come here. Nothing was deleted. Try again when the device that has them is on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay archivos o cambios que solo están en el servidor y no han podido venir aquí. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
+          }
+        }
+      }
+    },
     "error.team_last_owner" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",
@@ -901,6 +955,24 @@
         }
       }
     },
+    "error.team_nothing_to_share" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no note to show."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ninguna nota que mostrar."
+          }
+        }
+      }
+    },
     "error.team_owners_only" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",
@@ -933,6 +1005,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tienes espacios con otras personas. Haz propietaria a otra persona en cada uno, o elimínalo, e inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "error.team_spaces_missing" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of your spaces on the server are not on this device. Nothing was deleted. Bring them here first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos de tus espacios del servidor no están en este dispositivo. No se ha borrado nada. Tráelos aquí antes."
           }
         }
       }
@@ -2683,6 +2773,18 @@
         }
       }
     },
+    "link.answered_by" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "respondida por"
+          }
+        }
+      }
+    },
     "link.answers" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",
@@ -2719,6 +2821,18 @@
         }
       }
     },
+    "link.contradicted_by" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contradicha por"
+          }
+        }
+      }
+    },
     "link.contradicts" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",
@@ -2726,7 +2840,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "contradice a"
+            "value" : "contradice"
           }
         }
       }
@@ -2787,6 +2901,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "origen de"
+          }
+        }
+      }
+    },
+    "link.derived_from" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sale de"
+          }
+        }
+      }
+    },
+    "link.has_part" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contiene"
+          }
+        }
+      }
+    },
+    "link.mentioned_in" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mencionada en"
           }
         }
       }
@@ -2863,6 +3013,18 @@
         }
       }
     },
+    "link.part_of" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "parte de"
+          }
+        }
+      }
+    },
     "link.related" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",
@@ -2895,6 +3057,30 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "relacionada con"
+          }
+        }
+      }
+    },
+    "link.related_to" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "relacionada con"
+          }
+        }
+      }
+    },
+    "link.source_of" : {
+      "comment" : "Said by the core in English; see CoreText.swift.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "origen de"
           }
         }
       }
@@ -3759,96 +3945,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los chats de WhatsApp para Mac"
-          }
-        }
-      }
-    },
-    "error.sync_phrase_kept" : {
-      "comment" : "Said by the app in both languages: the core's words are for developers.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device still has another recovery phrase, maybe the only copy. Keep it somewhere safe and forget it here before you use this one."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este dispositivo todavía tiene otra frase de recuperación, quizá la única copia. Guárdala en un sitio seguro y olvídala aquí antes de usar esta."
-          }
-        }
-      }
-    },
-    "error.team_files_missing" : {
-      "comment" : "Said by the app in both languages: the core's words are for developers.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Some files or changes are only on the server and could not come here. Nothing was deleted. Try again when the device that has them is on."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay archivos o cambios que solo están en el servidor y no han podido venir aquí. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
-          }
-        }
-      }
-    },
-    "error.team_spaces_missing" : {
-      "comment" : "Said by the app in both languages: the core's words are for developers.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Some of your spaces on the server are not on this device. Nothing was deleted. Bring them here first."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Algunos de tus espacios del servidor no están en este dispositivo. No se ha borrado nada. Tráelos aquí antes."
-          }
-        }
-      }
-    },
-    "error.team_contents_changed" : {
-      "comment" : "Said by the app in both languages: the core's words are for developers.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What the link would show has changed. Look at it again before you make it."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que mostraría el enlace ha cambiado. Míralo otra vez antes de crearlo."
-          }
-        }
-      }
-    },
-    "error.team_nothing_to_share" : {
-      "comment" : "Said by the app in both languages: the core's words are for developers.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "There is no note to show."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay ninguna nota que mostrar."
           }
         }
       }

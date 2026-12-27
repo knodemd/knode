@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use knode_format::{
     Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, DeletedNode, GrantLevel, HistoryEntry,
     Link, LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
-    Project, Provenance, SearchMode, View,
+    Project, Provenance, SearchMode, Unfiled, View,
 };
 use knode_service::{Client, Error};
 
@@ -200,6 +200,15 @@ impl Backend for ServiceBackend {
         self.with(|c, s| c.create_node(s, new.clone(), by))
     }
 
+    fn create_node_in(
+        &self,
+        new: NewNode,
+        project: &NodeId,
+        by: &Provenance,
+    ) -> BackendResult<Node> {
+        self.with(|c, s| c.create_node_in(s, new.clone(), Some(project), by))
+    }
+
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node> {
         self.with(|c, s| c.update_node(s, id, update.clone(), by))
     }
@@ -259,6 +268,10 @@ impl Backend for ServiceBackend {
 
     fn project_notes(&self, id: &NodeId, limit: usize) -> BackendResult<Vec<NodeSummary>> {
         self.with(|c, s| c.project_notes(s, id, limit))
+    }
+
+    fn notes_without_project(&self, limit: usize) -> BackendResult<Unfiled> {
+        self.with(|c, s| c.notes_without_project(s, limit))
     }
 
     fn is_set_up(&self) -> BackendResult<bool> {

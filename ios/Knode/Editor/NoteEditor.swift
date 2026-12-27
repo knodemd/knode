@@ -16,6 +16,12 @@ struct NoteEditor: View {
     @State private var pictures: [String: UIImage] = [:]
     @ScaledMetric private var key = 44
 
+    /// The start of the line that is this far down the text.
+    static func lineStart(near place: Double, in text: String) -> Int {
+        let text = text as NSString
+        return text.lineRange(for: NSRange(location: min(Int(place * Double(text.length)), text.length), length: 0)).location
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             TextField("Title", text: $note.title, axis: .vertical)
@@ -68,7 +74,7 @@ struct NoteEditor: View {
         }
         .task {
             // A new note starts at its title; one that has it, at its text.
-            if let place = note.editFrom { note.editFrom = nil; editor.focus(at: place) } else if note.title.isEmpty { titleFocused = true } else { editor.focus() }
+            if let place = note.editFrom { note.editFrom = nil; editor.focus(at: place) } else if note.title.isEmpty { titleFocused = true } else { editor.focus(at: note.place.map { Self.lineStart(near: $0, in: note.body) }) }
         }
         .task(id: note.attachments) { await loadPictures() }
         .task(id: editor.linkQuery) {

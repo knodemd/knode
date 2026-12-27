@@ -559,7 +559,7 @@ impl KnodeSpace {
             .map(|summary| {
                 let excerpt = space
                     .get_node(&summary.id)?
-                    .map(|node| excerpt(&node.body))
+                    .map(|node| excerpt(&node.title, &node.body))
                     .unwrap_or_default();
                 Ok(RecentNode {
                     node: summary.into(),
@@ -595,7 +595,7 @@ impl KnodeSpace {
             .map(|summary| {
                 let excerpt = space
                     .get_node(&summary.id)?
-                    .map(|node| excerpt(&node.body))
+                    .map(|node| excerpt(&node.title, &node.body))
                     .unwrap_or_default();
                 Ok(RecentNode {
                     node: summary.into(),
@@ -873,9 +873,12 @@ fn parse_id(id: &str) -> Result<NodeId> {
 }
 
 /// The first line of plain text in a Markdown body, without heading, quote, list or task
-/// markers, emphasis or table pipes, at most 140 characters.
-fn excerpt(body: &str) -> String {
-    knode_md::hide_references(body, |_| true)
+/// markers, emphasis or table pipes, at most 140 characters. What repeats the title at the start
+/// is passed over, because lists show the title right above.
+fn excerpt(title: &str, body: &str) -> String {
+    let title = title.trim();
+    let body = knode_md::hide_references(body, |_| true);
+    let mut lines = body
         .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with("```"))
@@ -895,7 +898,19 @@ fn excerpt(body: &str) -> String {
                 .collect();
             cells.join("  ")
         })
-        .find(|line| !line.is_empty())
+        .filter(|line| !line.is_empty())
+        .peekable();
+    let plain = |line: &String| line.replace("[[", "").replace("]]", "");
+    lines.next_if(|line| plain(line) == title);
+    // The apps cut a title made from a long first line: then the rest of the line is shown.
+    let cut = title
+        .strip_suffix('…')
+        .filter(|cut| cut.chars().count() >= 40);
+    let rest = cut.and_then(|cut| {
+        let line = plain(lines.peek()?);
+        Some(line.strip_prefix(cut)?.trim().to_string())
+    });
+    rest.or_else(|| lines.next())
         .map(|line| line.chars().take(140).collect())
         .unwrap_or_default()
 }

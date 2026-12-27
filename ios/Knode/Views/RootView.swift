@@ -15,9 +15,45 @@ private struct ColumnsView: View {
     @Environment(AppModel.self) private var model
     @State private var visibility: NavigationSplitViewVisibility = .automatic
     @State private var hasSettled = false
+    @State private var leftLink = false
     @State private var compact: NavigationSplitViewColumn = .content
 
     var body: some View {
+        @Bindable var model = model
+        // Above the columns and not over them: their bars, with Back and Done, stay in reach.
+        VStack(spacing: 0) {
+            RecordingBar()
+            UnsavedBar()
+            columns
+        }
+        .background(Color.kBackground)
+        .overlay(alignment: .bottom) { ToastView() }
+        .onChange(of: model.sheet) { _, sheet in
+            // An invitation opened from a link takes the place of the first run, which then goes on.
+            if sheet == nil, !model.library.settings.welcomed { model.sheet = .welcome }
+        }
+        .sheet(item: $model.sheet) { sheet in
+            Group {
+                switch sheet {
+                case .welcome: WelcomeView()
+                case .settings: SettingsView()
+                case .newSpace: NewSpaceView()
+                case .record: RecordView()
+                case .sync: SyncView()
+                case .space: SpaceSheet { SpaceSyncScreen(space: model.space) }
+                case .people: SpaceSheet { PeopleScreen(space: model.space) }
+                case .invitation: OpenInvitationView()
+                }
+            }
+            .environment(model)
+            .errorAlert(model)
+            .knodeStyle()
+        }
+        .offersToEndLinks(model)
+        .errorAlert(model)
+    }
+
+    @ViewBuilder private var columns: some View {
         @Bindable var model = model
         NavigationSplitView(columnVisibility: $visibility, preferredCompactColumn: $compact) {
             SidebarView()
@@ -51,47 +87,23 @@ private struct ColumnsView: View {
             let wanted: NavigationSplitViewVisibility = isWide ? .all : .doubleColumn
             if !hasSettled, visibility != wanted { visibility = wanted }
         }
-        .background(Color.kBackground)
-        .overlay(alignment: .bottom) { ToastView() }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                RecordingBar()
-                UnsavedBar()
-            }
-        }
         .onChange(of: model.route) { _, route in
             if route != nil { compact = .detail } else if compact == .detail { compact = .content }
         }
+        .onChange(of: model.path) { before, now in
+            guard now.count < before.count, model.route != nil else { return }
+            // Back from a link: the split view then says that the whole column closed.
+            leftLink = true
+            Task { leftLink = false }
+        }
         .onChange(of: compact) { _, column in
+            if leftLink, column != .detail, model.route != nil { compact = .detail; return }
             // Going back on an iPhone closes the note, so the same row opens it again.
             if column != .detail, model.route != nil { model.route = nil }
         }
         .onChange(of: model.section) { _, section in
             if section != nil, compact == .sidebar { compact = .content }
         }
-        .onChange(of: model.sheet) { _, sheet in
-            // An invitation opened from a link takes the place of the first run, which then goes on.
-            if sheet == nil, !model.library.settings.welcomed { model.sheet = .welcome }
-        }
-        .sheet(item: $model.sheet) { sheet in
-            Group {
-                switch sheet {
-                case .welcome: WelcomeView()
-                case .settings: SettingsView()
-                case .newSpace: NewSpaceView()
-                case .record: RecordView()
-                case .sync: SyncView()
-                case .space: SpaceSheet { SpaceSyncScreen(space: model.space) }
-                case .people: SpaceSheet { PeopleScreen(space: model.space) }
-                case .invitation: OpenInvitationView()
-                }
-            }
-            .environment(model)
-            .errorAlert(model)
-            .knodeStyle()
-        }
-        .offersToEndLinks(model)
-        .errorAlert(model)
     }
 }
 

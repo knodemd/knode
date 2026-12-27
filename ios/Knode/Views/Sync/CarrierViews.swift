@@ -114,7 +114,7 @@ struct ServerSetupView: View {
                     TextField("Code (optional)", text: $code).textInputAutocapitalization(.never).autocorrectionDisabled()
                 } footer: { Group { Text("Some servers ask for one. Whoever runs the server has it.") }.kMeta() }
             }
-            if problem != nil { Section { ProblemRow(problem: problem) } }
+            if problem != nil { Section { ProblemRow(problem: problem?.whileSettingUp) } }
         }
         .navigationTitle("Knode server")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -153,6 +153,8 @@ struct PhraseForm: View {
     @Environment(AppModel.self) private var model
     @State private var isShown = false
     @State private var copied = false
+    /// Whether the last word was on screen.
+    @State private var sawAll = false
     @State private var words: [String] = []
 
     var body: some View {
@@ -169,6 +171,7 @@ struct PhraseForm: View {
                                 Text(verbatim: word).font(KFont.mono(.callout))
                             }
                             .accessibilityElement(children: .combine)
+                            .onScrollVisibilityChange(threshold: 0.9) { if $0, index == words.count - 1 { sawAll = true } }
                         }
                     }
                     .padding(16)
@@ -193,10 +196,14 @@ struct PhraseForm: View {
         .background(Color.kBackground)
         .safeAreaInset(edge: .bottom) {
             if isFirst {
+                if !sawAll { Text("Scroll to the last word to go on.").kMeta().padding(.horizontal, 28) }
                 Button("I have kept them") { model.sync.phraseKept(); done() }
                     .buttonStyle(KPrimaryButtonStyle())
                     .accessibilityIdentifier("phrase-kept")
+                    .disabled(!sawAll)
                     .padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 560)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.kBackground)
             }
         }
         .onAppear { words = model.sync.phrase?.split(separator: " ").map(String.init) ?? [] }
