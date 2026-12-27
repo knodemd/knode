@@ -96,6 +96,7 @@ struct KnodeApp: App {
             photos.start()
             // Recordings that could not be saved before, such as when the app quit while saving.
             Task { await recording.saveUnsaved() }
+            Task.detached(priority: .utility) { SpeechDraft.clean() }
         }
         // Quitting while a meeting records stops it, closes its files and saves it first.
         // A transcription under way stops where it is and goes on at the next launch: whisper.cpp

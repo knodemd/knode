@@ -64,6 +64,8 @@ struct SpeechModel: Hashable, Sendable {
         )
     })
 
+    /// Which writer it is, for what is kept of its work.
+    static var writerVersion: String { writer.sha256 }
     static func writer(in folder: URL) -> URL { folder.appending(path: writer.path) }
     static func detector(in folder: URL) -> URL { folder.appending(path: detector.path) }
 
@@ -161,6 +163,7 @@ final class SpeechModelStore {
             let url = folder.appending(path: file.path)
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
+        SpeechDraft.removeAll()
         state = .missing
     }
 
@@ -211,7 +214,7 @@ final class SpeechModelStore {
 /// hands over what came since when the app is back.
 private final class Downloader: NSObject, URLSessionDownloadDelegate, Sendable {
     private struct Waiting {
-        var file: String
+        var task: Int
         var progress: @Sendable (Int64) -> Void
         var done: CheckedContinuation<Void, any Error>
     }
@@ -259,27 +262,27 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, Sendable {
         }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                state.withLock { $0.waiting = Waiting(file: file.path, progress: progress, done: continuation) }
+                state.withLock { $0.waiting = Waiting(task: task.taskIdentifier, progress: progress, done: continuation) }
                 // One found running may have ended before anyone waited for it.
-                if task.state == .completed { finish(file.path, task.error) } else { task.resume() }
+                if task.state == .completed { finish(task, task.error) } else { task.resume() }
             }
         } onCancel: {
             task.cancel()
         }
     }
 
-    private func finish(_ file: String?, _ error: (any Error)?) {
+    /// Only for the task someone waits for: one given up before may end after it began.
+    private func finish(_ task: URLSessionTask, _ error: (any Error)?) {
         let (waiting, problem) = state.withLock { state in
-            defer { state.problem = nil }
-            guard state.waiting?.file == file else { return (nil as Waiting?, state.problem) }
-            defer { state.waiting = nil }
+            guard state.waiting?.task == task.taskIdentifier else { return (nil as Waiting?, nil as (any Error)?) }
+            defer { state.waiting = nil; state.problem = nil }
             return (state.waiting, state.problem)
         }
         if let error = error ?? problem { waiting?.done.resume(throwing: error) } else { waiting?.done.resume() }
     }
 
     func urlSession(_ session: URLSession, downloadTask task: URLSessionDownloadTask, didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite _: Int64) {
-        state.withLock { $0.waiting?.file == task.taskDescription ? $0.waiting?.progress : nil }?(totalBytesWritten)
+        state.withLock { $0.waiting?.task == task.taskIdentifier ? $0.waiting?.progress : nil }?(totalBytesWritten)
     }
 
     func urlSession(_ session: URLSession, downloadTask task: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
@@ -291,10 +294,10 @@ private final class Downloader: NSObject, URLSessionDownloadDelegate, Sendable {
             try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: place)
             try FileManager.default.moveItem(at: location, to: place)
-        } catch { state.withLock { $0.problem = error } }
+        } catch { state.withLock { if $0.waiting?.task == task.taskIdentifier { $0.problem = error } } }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
-        finish(task.taskDescription, error)
+        finish(task, error)
     }
 }

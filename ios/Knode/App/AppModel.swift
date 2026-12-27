@@ -415,8 +415,10 @@ final class AppModel {
             }
         }
         Task {
+            // First, since iOS takes the graphics chip away at once.
+            async let paused: Void = recorder.pauseProcessing()
             await saveOpenNote?()
-            await recorder.pauseProcessing()
+            await paused
             if isInBackground { await meaning.leave() }
             if isInBackground { await sync.leave() }
             await closeSpaces()

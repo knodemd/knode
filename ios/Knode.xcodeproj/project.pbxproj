@@ -23,6 +23,7 @@
 		1D80DA8D02258924EC1CB0A9 /* SyncCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B304EACD149D0EA59B0E4BD /* SyncCenter.swift */; };
 		210BF6DFDB04EB1FD8DC35FB /* SpaceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE79189A6F29DBC157BD38E /* SpaceStore.swift */; };
 		212BE6A6C684DCCA751F82C1 /* RecordingNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC33401430395C53EEDB989B /* RecordingNotices.swift */; };
+		213EC05B4C20B0C758B50F3D /* MIT-whisper.cpp.txt in Resources */ = {isa = PBXBuildFile; fileRef = 45931F6C9CDE5728A5ACB4B2 /* MIT-whisper.cpp.txt */; };
 		220F5B6A05A5E2FCE7858BF7 /* NoteListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 552B9F61F91EDCAE55989BEC /* NoteListView.swift */; };
 		23EB758A81AC3D0EEA956C60 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9DBF33A298960032FA59EBAE /* Localizable.xcstrings */; };
 		2B09495D485F35F919A5AF75 /* MarkdownTextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E25D076D48B548993941E5F /* MarkdownTextView.swift */; };
@@ -111,6 +112,7 @@
 		D1FD11D07009FF71D6109B9C /* ModelFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2B17BD41B92DDFA9E3A480C /* ModelFetcher.swift */; };
 		D4318A23CF1A10A90B5A342B /* AttachmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */; };
 		D53927004BA8DB764A3B6685 /* SyncSecrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51EDB34A099810236FED4674 /* SyncSecrets.swift */; };
+		D9F25E3D225EBA8F505E8269 /* BSD-fastcluster.txt in Resources */ = {isa = PBXBuildFile; fileRef = C45E22FEFD0A95351C1FB12A /* BSD-fastcluster.txt */; };
 		DB13BCAB33AE634D7EDC23B7 /* SyncStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98ABB41895240E97751642B0 /* SyncStatus.swift */; };
 		DCF3C95FF2E79615F0565E4C /* RealSpeechTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3EAA7F8F58A17A69A6227C7 /* RealSpeechTests.swift */; };
 		E0A9768893A504D2FFA17D3F /* Transcriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F1269CF814F7C455B497ED /* Transcriber.swift */; };
@@ -217,6 +219,7 @@
 		3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MarkdownSyntax.swift; path = ../mac/Knode/Editor/MarkdownSyntax.swift; sourceTree = "<group>"; };
 		402D5727792C1C727EC59F6F /* SpaceLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceLibrary.swift; sourceTree = "<group>"; };
 		44F2F7D1C9EDA38673FD91E1 /* Speakers */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Speakers; path = ../mac/Packages/Speakers; sourceTree = SOURCE_ROOT; };
+		45931F6C9CDE5728A5ACB4B2 /* MIT-whisper.cpp.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "MIT-whisper.cpp.txt"; path = "../mac/Knode/Recordings/MIT-whisper.cpp.txt"; sourceTree = "<group>"; };
 		45D4A149F5524CD1A0807F86 /* StoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreTests.swift; sourceTree = "<group>"; };
 		45FA6C54FE148DC46B09C54C /* Fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fixtures; path = KnodeTests/Fixtures; sourceTree = SOURCE_ROOT; };
 		461C31961459603F88068B58 /* ServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerTests.swift; sourceTree = "<group>"; };
@@ -271,6 +274,7 @@
 		C2295F62D048E3F276486348 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
 		C2D49BEBC8016FAE3CCCB6C1 /* Summarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Summarizer.swift; path = ../mac/Knode/Recordings/Summarizer.swift; sourceTree = "<group>"; };
 		C3AB78DBD1C46ED867771082 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		C45E22FEFD0A95351C1FB12A /* BSD-fastcluster.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = "BSD-fastcluster.txt"; path = "../mac/Knode/Recordings/BSD-fastcluster.txt"; sourceTree = "<group>"; };
 		C6215006A6F4F6C076BA8130 /* Core.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; name = Core.xcstrings; path = ../mac/Knode/Resources/Core.xcstrings; sourceTree = "<group>"; };
 		CBFC15E67FA69D0AB66F98EE /* MeaningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeaningTests.swift; sourceTree = "<group>"; };
 		CE2093D55756B2CB89D0263E /* KnodeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnodeApp.swift; sourceTree = "<group>"; };
@@ -392,6 +396,7 @@
 		517368205B09C19C197E1FC1 /* FromMac */ = {
 			isa = PBXGroup;
 			children = (
+				C45E22FEFD0A95351C1FB12A /* BSD-fastcluster.txt */,
 				C6215006A6F4F6C076BA8130 /* Core.xcstrings */,
 				929C33129EF1DEE8949885BD /* CoreText.swift */,
 				387E1022E8ADD4E7C454FCC3 /* DeviceTranscriber.swift */,
@@ -400,6 +405,7 @@
 				2A5AF2638775F2B4184F2EAC /* MarkdownBlock.swift */,
 				3D84DBF70A6C3DB77C69CB0C /* MarkdownSyntax.swift */,
 				A38BB6D44A357B60AFA0F4E4 /* MeetingTypes.swift */,
+				45931F6C9CDE5728A5ACB4B2 /* MIT-whisper.cpp.txt */,
 				2D75A3BD5733AE4D868EC44F /* PhotoReader.swift */,
 				02F048F51DED518A82291B64 /* SpeechDraft.swift */,
 				1A376A18A8EBF99B5D871F7B /* SpeechModel.swift */,
@@ -822,6 +828,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2BC077139587472273DCF982 /* AppIcon.icon in Resources */,
+				D9F25E3D225EBA8F505E8269 /* BSD-fastcluster.txt in Resources */,
 				2C04335C7BB0953EE4A2DA9F /* Core.xcstrings in Resources */,
 				C32BECB75321B95C67828664 /* Geist-Bold.ttf in Resources */,
 				8225FA64061F87C4DB20B31C /* Geist-Medium.ttf in Resources */,
@@ -830,6 +837,7 @@
 				15CD7FB932F0D40BF68D0063 /* GeistMono-Regular.ttf in Resources */,
 				0DB20D411383100E4F3D4A60 /* InfoPlist.xcstrings in Resources */,
 				F3E1565595E5950F649E7EF7 /* Localizable.xcstrings in Resources */,
+				213EC05B4C20B0C758B50F3D /* MIT-whisper.cpp.txt in Resources */,
 				AE2D7081A26466DB1ED518A4 /* PrivacyInfo.xcprivacy in Resources */,
 				50E54D9E4FCF745D2DE6EF5A /* Theme.xcassets in Resources */,
 			);

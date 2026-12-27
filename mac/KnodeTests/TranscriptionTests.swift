@@ -223,6 +223,23 @@ struct TranscriptionTests {
         #expect(Echo.removed(from: own, heardIn: []) == own)
     }
 
+    @Test func aReplyDuringALongSentenceIsNoEcho() {
+        let long = TranscriptSegment(startMs: 0, endMs: 27_000, speaker: "Others", text: """
+        Bueno, yo creo que lo que hay que hacer es pintar la valla antes de que llegue el invierno, pero no sé si \
+        nos va a dar tiempo, porque la madera no está seca y el tipo que lo hacía no contesta, así que o lo hacemos \
+        nosotros este sábado, que es cuando podemos, o lo dejamos para la primavera y ya está, que tampoco es un problema.
+        """)
+        let replies = ["Yo creo que no", "Pero no lo podemos hacer", "No, no es un problema", "Que sí, que lo hacemos", "Es que no hay tiempo"]
+        for (index, reply) in replies.enumerated() {
+            for start in stride(from: 1000 + index * 300, to: 26_000, by: 2500) {
+                let own = said(reply, start, "Me")
+                #expect(Echo.removed(from: [own], heardIn: [long]) == [own], "\(reply) at \(start)")
+            }
+        }
+        // The speakers of the Mac, heard at the moment they said it.
+        #expect(Echo.removed(from: [said("pintar la valla antes de que llegue el invierno", 4500, "Me")], heardIn: [long]).isEmpty)
+    }
+
     private func words(_ text: String, from start: Int, each: Int = 300) -> [HeardWord] {
         text.split(separator: " ").enumerated().map { HeardWord(text: " \($1)", startMs: start + $0 * each, endMs: start + ($0 + 1) * each) }
     }

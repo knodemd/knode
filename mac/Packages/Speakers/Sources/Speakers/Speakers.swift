@@ -1,3 +1,4 @@
+import CoreML
 import FluidAudio
 import Foundation
 
@@ -24,7 +25,10 @@ public enum VoiceSeparation {
         ModelHub.offlineMode = true
         let manager = OfflineDiarizerManager(config: .default)
         // Loaded here, not with `prepareModels`: that one deletes the models when they do not open.
-        manager.initialize(models: try await OfflineDiarizerModels.load(from: models))
+        // Never on the graphics chip, which iOS takes from an app that leaves the screen.
+        let configuration = MLModelConfiguration()
+        configuration.computeUnits = .cpuAndNeuralEngine
+        manager.initialize(models: try await OfflineDiarizerModels.load(from: models, configuration: configuration))
         let result = try await manager.process(audio)
         return result.segments
             .map { VoiceTurn(voice: $0.speakerId, startMs: Int($0.startTimeSeconds * 1000), endMs: Int($0.endTimeSeconds * 1000)) }

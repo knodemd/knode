@@ -353,13 +353,15 @@ final class RecordingModel: NSObject {
         guard waiting == nil else { return }
         waiting = Task {
             await speech.wait()
+            guard !Task.isCancelled else { return }
             waiting = nil
-            if !Task.isCancelled { await processPending() }
+            await processPending()
         }
     }
 
     /// Goes on with a download the person asked for and iOS ended with the app.
     func resumeSpeechModels() {
+        Task.detached(priority: .utility) { SpeechDraft.clean() }
         if settings.speechModels, speech.state != .ready { getSpeechModels() }
     }
 
@@ -372,7 +374,9 @@ final class RecordingModel: NSObject {
         settings.speechMobileData = allowed
         speech.mobileData = allowed
         guard speech.isBusy else { return }
-        // The download starts again, over the networks it may use now.
+        // The download starts again, over the networks it may use now, and nothing is written before.
+        waiting?.cancel()
+        waiting = nil
         speech.cancel()
         Task {
             await speech.wait()
@@ -398,12 +402,16 @@ final class RecordingModel: NSObject {
     /// Reads the photos and transcribes the recordings the space still waits for, one at a time.
     /// Where this device cannot, they stay pending: the Mac does it when they reach it.
     func processPending() async {
-        guard processing == nil, let app else { return }
+        // One that was told to stop may still be stopping: what it leaves is for this one.
+        while let running = processing { await running.value }
+        guard let app else { return }
         let store = app.store
-        let task = Task { await process(store, app: app) }
+        let task = Task {
+            await process(store, app: app)
+            processing = nil
+        }
         processing = task
         await task.value
-        processing = nil
     }
 
     /// Stops before the space is let go; it starts again when the app is back.

@@ -46,19 +46,30 @@ enum SpeechPieces {
 /// the Mac and into its microphone, and their words would be written twice, the second time as the
 /// person's own.
 enum Echo {
-    /// How far apart the two tracks may hear the same words.
+    /// How far apart, in milliseconds, the two tracks may hear the same words. A word of a long
+    /// sentence is placed by its order in it, so this leaves room for someone who slows down.
     private static let reach = 2500
 
     /// The person's segments without those that repeat what the others said at that moment.
     static func removed(from own: [TranscriptSegment], heardIn others: [TranscriptSegment]) -> [TranscriptSegment] {
         guard !others.isEmpty else { return own }
+        let heard = others.flatMap { segment in
+            let said = words(segment.text)
+            let each = Double(segment.endMs - segment.startMs) / Double(max(said.count, 1))
+            return said.enumerated().map { (word: $1, at: segment.startMs + Int((Double($0) + 0.5) * each)) }
+        }.sorted { $0.at < $1.at }
         return own.filter { segment in
             let said = words(segment.text)
             // A "yes" or an "exactly" may well be said by both.
             guard said.count >= 3 else { return true }
-            let near = others.filter { $0.endMs >= segment.startMs - reach && $0.startMs <= segment.endMs + reach }
-            let heard = near.flatMap { words($0.text) }
-            return Double(shared(said, heard)) < Double(said.count) * 0.7
+            let near = heard.filter { $0.at >= segment.startMs - reach && $0.at <= segment.endMs + reach }.map(\.word)
+            // An echo is the same words together. The same common words, scattered over a long
+            // sentence of someone else, are chance; and a few words have to be all there.
+            let needed = said.count < 6 ? said.count : Int((Double(said.count) * 0.7).rounded(.up))
+            let run = said.count + max(1, said.count / 3)
+            return !(0..<max(near.count - needed + 1, 0)).contains { start in
+                shared(said, Array(near[start..<min(start + run, near.count)])) >= needed
+            }
         }
     }
 

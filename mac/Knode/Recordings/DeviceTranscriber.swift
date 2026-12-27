@@ -16,9 +16,17 @@ struct DeviceTranscriber: Transcriber {
         let folder = await models()
         try Task.checkCancellation()
         if let folder, locale.map(WhisperTranscriber.knows) ?? true {
-            let engine = WhisperEngine(model: SpeechModel.writer(in: folder), detector: SpeechModel.detector(in: folder), useGPU: await mayUseGPU())
-            return try await WhisperTranscriber(engine: engine, voices: folder, words: words(), preferredLanguages: preferredLanguages())
-                .transcribe(tracks, locale: locale, progress: progress)
+            let onGPU = await mayUseGPU()
+            let engine = WhisperEngine(model: SpeechModel.writer(in: folder), detector: SpeechModel.detector(in: folder), useGPU: onGPU)
+            do {
+                return try await WhisperTranscriber(engine: engine, voices: folder, words: words(), preferredLanguages: preferredLanguages())
+                    .transcribe(tracks, locale: locale, progress: progress)
+            } catch {
+                // The app left the screen and iOS took the graphics chip away: nothing is wrong with
+                // the recording, and it goes on where it was.
+                if onGPU, await !mayUseGPU() { throw CancellationError() }
+                throw error
+            }
         }
         if let locale, folder == nil, WhisperTranscriber.knows(locale) {
             let known = await SpeechAnalyzerTranscriber.supportedLocales()
