@@ -25,3 +25,8 @@ public struct KnodeHome: Sendable, Equatable {
     /// The Unix socket of Knode Service: `$KNODE_HOME/service.sock`.
     public var socketURL: URL { url.appending(path: "service.sock", directoryHint: .notDirectory) }
 }
+
+extension KnodeHome {
+    /// Where the speech models are kept: `$KNODE_HOME/models`.
+    var speechModels: URL { url.appending(path: "models", directoryHint: .isDirectory) }
+}

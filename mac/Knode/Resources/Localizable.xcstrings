@@ -34,6 +34,26 @@
         }
       }
     },
+    "Apple's speech recognition does not know %@. Download the transcription models in Settings > Recordings, then retry." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz de Apple no conoce %@. Descarga los modelos de transcripción en Ajustes > Grabaciones y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "Better transcripts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mejores transcripciones"
+          }
+        }
+      }
+    },
     "Connect the disk it is on, then come back to Knode. If it is gone for good, remove it from the list of spaces and create another." : {
       "localizations" : {
         "es" : {
@@ -74,6 +94,16 @@
         }
       }
     },
+    "it could not be opened. Remove it in Settings > Recordings and download it again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se ha podido abrir. Quítalo en Ajustes > Grabaciones y vuelve a descargarlo"
+          }
+        }
+      }
+    },
     "It may not see “%@” and this does not change that: there it can read and save nothing until you allow it in Settings > Agents." : {
       "localizations" : {
         "es" : {
@@ -110,6 +140,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no puede leer %@ aquí, o es un enlace a un archivo de fuera del proyecto, así que no lo toca."
+          }
+        }
+      }
+    },
+    "On this Mac, %@. They write your recordings and tell the voices apart. To write an old one again, open it and choose Record > Transcribe Again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En este Mac, %@. Escriben tus grabaciones y distinguen las voces. Para volver a escribir una antigua, ábrela y elige Grabar > Volver a transcribir."
+          }
+        }
+      }
+    },
+    "Starting also downloads the transcription models, once: %@ from huggingface.co. They make far fewer mistakes and tell the voices apart. Your audio never leaves this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Tu audio nunca sale de este Mac."
+          }
+        }
+      }
+    },
+    "They write what is said with far fewer mistakes, tell the voices apart and know about 100 languages. %@, once, from huggingface.co. Your audio never leaves this Mac. Without them, Apple's speech recognition is used." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escriben lo que se dice con muchos menos errores, distinguen las voces y conocen unos 100 idiomas. %@, una sola vez, de huggingface.co. Tu audio nunca sale de este Mac. Sin ellos se usa el reconocimiento de voz de Apple."
+          }
+        }
+      }
+    },
+    "Transcription models" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelos de transcripción"
           }
         }
       }
@@ -658,16 +728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ conserva su texto, como lo que se leyó o se transcribió. Deshacer, en el historial, recupera el archivo mientras no liberes el espacio."
-          }
-        }
-      }
-    },
-    "%@ model" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modelo de %@"
           }
         }
       }
@@ -3420,26 +3480,6 @@
         }
       }
     },
-    "Apple's speech recognition covers most languages. For the others, such as Basque, Galician or Bulgarian, download this model: %@, once, from huggingface.co. Your audio never leaves this Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz de Apple entiende la mayoría de idiomas. Para los demás, como el euskera, el gallego o el búlgaro, descarga este modelo: %@, una sola vez, desde huggingface.co. Tu audio nunca sale de este Mac."
-          }
-        }
-      }
-    },
-    "Apple's speech recognition does not know %@. Download the Whisper model in Settings > Recordings, then retry." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz de Apple no entiende este idioma (%@). Descarga el modelo Whisper en Ajustes > Grabaciones y vuelve a intentarlo."
-          }
-        }
-      }
-    },
     "Apply" : {
       "localizations" : {
         "es" : {
@@ -4202,16 +4242,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comprobando"
-          }
-        }
-      }
-    },
-    "Checking the download" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comprobando la descarga"
           }
         }
       }
@@ -9068,16 +9098,6 @@
         }
       }
     },
-    "More languages" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más idiomas"
-          }
-        }
-      }
-    },
     "More to come" : {
       "localizations" : {
         "es" : {
@@ -10327,16 +10347,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activado en %@"
-          }
-        }
-      }
-    },
-    "On this Mac, %@. Used for languages Apple's speech recognition does not know." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En este Mac, %@. Se usa con los idiomas que no entiende el reconocimiento de voz de Apple."
           }
         }
       }
@@ -14659,16 +14669,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "no se ha podido volver a leer la vista"
-          }
-        }
-      }
-    },
-    "the Whisper model could not be opened. Remove it in Settings > Recordings and download it again" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no se ha podido abrir el modelo Whisper. Quítalo en Ajustes > Grabaciones y descárgalo otra vez"
           }
         }
       }

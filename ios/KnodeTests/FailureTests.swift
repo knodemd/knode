@@ -97,6 +97,25 @@ struct FailureTests {
         #expect(linked.contains("[[") && after.contains("ranscript"))
     }
 
+    @Test func whatWaitsItsTurnStopsWithTheRest() async throws {
+        let test = try TestLibrary(); let app = try await app(test)
+        let folder = root(test.library).appending(path: "Rec"); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let recorder = RecordingModel(settings: test.library.settings, folder: folder, transcriber: SlowTranscriber()); recorder.app = app
+        try noise(at: folder.appending(path: "one.aac"), seconds: 2)
+        let slip = RecordingModel.Slip(kind: .voiceNote, space: app.space.id, project: nil, title: "Idea", startedAt: .now)
+        try JSONEncoder().encode(slip).write(to: folder.appending(path: "one.json"))
+        await recorder.recoverInterrupted()
+        let first = Task { await recorder.processPending() }
+        try await Task.sleep(for: .milliseconds(200))
+        let second = Task { await recorder.processPending() }
+        try await Task.sleep(for: .milliseconds(200))
+        await recorder.pauseProcessing()
+        await first.value; await second.value
+        #expect(try await app.store.run { try $0.pendingRecordings() }.count == 1, "Nothing went on after leaving the app.")
+        await recorder.processPending()
+        #expect(try await app.store.run { try $0.pendingRecordings() }.isEmpty)
+    }
+
     @Test func aFailedSaveKeepsTheText() async throws {
         let test = try TestLibrary(); let app = try await app(test)
         let made = try await app.store.create(title: "Plan", body: "old")
