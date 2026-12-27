@@ -35,6 +35,11 @@ enum CoreText {
         return out + rest
     }
 
+    /// How a link reads, such as "part of". A kind the person made keeps its own words.
+    static func link(_ label: String) -> String {
+        text("link.\(label.replacing(" ", with: "_"))", fallback: label)
+    }
+
     /// An error of the core by its stable kind, or its own words as a sentence.
     static func error(kind: String?, message: String) -> String {
         let sentence = message.prefix(1).uppercased() + message.dropFirst() + "."

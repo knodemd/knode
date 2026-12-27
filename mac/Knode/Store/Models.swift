@@ -213,7 +213,8 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
     }
 
     /// The first line of plain text in a Markdown body, without heading or list markers.
-    static func excerpt(of body: String, limit: Int = 140) -> String {
+    static func excerpt(of body: String, title: String = "", limit: Int = 140) -> String {
+        var isFirst = true
         for raw in CrossReference.hidden(in: body).split(separator: "\n", omittingEmptySubsequences: true) {
             var line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") { continue }
@@ -221,7 +222,10 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
                 line.removeFirst()
             }
             line = line.trimmingCharacters(in: .whitespaces)
-            if !line.isEmpty { return String(line.prefix(limit)) }
+            guard !line.isEmpty else { continue }
+            // The list shows the title right above.
+            if isFirst, line == title { isFirst = false; continue }
+            return String(line.prefix(limit))
         }
         return ""
     }

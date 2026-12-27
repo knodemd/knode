@@ -58,7 +58,7 @@ final class AppModel {
     /// The links that went on working when their server was removed: said like an error, with its own title.
     var linksGoOn = 0
     /// The screens that can show an error, the one on top last.
-    @ObservationIgnored var screens: [UUID] = []
+    var screens: [UUID] = []
     /// Moves on every change to the space, so what lists it reads it again.
     private(set) var revision = 0
 

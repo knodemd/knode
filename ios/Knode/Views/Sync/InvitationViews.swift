@@ -27,7 +27,7 @@ struct OpenInvitationForm: View {
     var body: some View {
         KForm {
             if isAccepted { accepted } else if let invitation { found(invitation) } else { paste }
-            if problem != nil { Section { ProblemRow(problem: problem) } }
+            if problem != nil { Section { ProblemRow(problem: problem?.whileSettingUp) } }
         }
         .navigationTitle("Invitation")
         .navigationBarTitleDisplayMode(.inline)
@@ -45,6 +45,7 @@ struct OpenInvitationForm: View {
                 TextField("https://…", text: $link)
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .accessibilityLabel("Link of the invitation").accessibilityIdentifier("invitation-link").privacySensitive()
+                    .submitLabel(.go).onSubmit(look)
                 PasteButton(payloadType: String.self) { found in Task { @MainActor in link = found.first ?? ""; look() } }.labelStyle(.iconOnly).buttonBorderShape(.capsule)
             }
             Button("Open", action: look).font(KFont.text(.body, .semibold)).disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)

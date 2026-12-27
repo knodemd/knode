@@ -194,17 +194,33 @@ fn can_be_shared_between_threads() {
 
 #[test]
 fn excerpts_skip_markers_and_fences() {
-    assert_eq!(excerpt("```sh\n# Title\n> - quoted"), "Title");
-    assert_eq!(excerpt("\n\n  \n"), "");
-    assert_eq!(excerpt(&"a".repeat(200)).len(), 140);
-    assert_eq!(excerpt("- [ ] Reminders"), "Reminders");
-    assert_eq!(excerpt("- [x] Done"), "Done");
-    assert_eq!(excerpt("**Ada:** Should we?"), "Ada: Should we?");
+    assert_eq!(excerpt("", "```sh\n# Title\n> - quoted"), "Title");
+    assert_eq!(excerpt("", "\n\n  \n"), "");
+    assert_eq!(excerpt("", &"a".repeat(200)).len(), 140);
+    assert_eq!(excerpt("", "- [ ] Reminders"), "Reminders");
+    assert_eq!(excerpt("", "- [x] Done"), "Done");
+    assert_eq!(excerpt("", "**Ada:** Should we?"), "Ada: Should we?");
     assert_eq!(
-        excerpt("| Region | Last frost |\n|---|---|"),
+        excerpt("", "| Region | Last frost |\n|---|---|"),
         "Region  Last frost"
     );
-    assert_eq!(excerpt("|---|---|\nText"), "Text");
+    assert_eq!(excerpt("", "|---|---|\nText"), "Text");
+}
+
+#[test]
+fn excerpts_do_not_repeat_the_title() {
+    assert_eq!(
+        excerpt("Shopping", "# Shopping\n\nTea and bread"),
+        "Tea and bread"
+    );
+    assert_eq!(excerpt("Shopping", "Shopping"), "");
+    assert_eq!(excerpt("Shopping", "Shopping list"), "Shopping list");
+    assert_eq!(excerpt("Shopping", "Tea\nShopping"), "Tea");
+    assert_eq!(excerpt("Call Ada", "Call [[Ada]]\nat noon"), "at noon");
+    assert_eq!(
+        excerpt("A long first…", "A long first line\nThen more"),
+        "Then more"
+    );
 }
 
 #[test]

@@ -20,24 +20,23 @@ struct SidebarView: View {
             Section {
                 ForEach(tree, id: \.project.id) { item in
                     NavigationLink(value: ListSection.project(id: item.project.id, title: item.project.node.title)) {
-                        Label {
-                            Text(item.project.node.title).lineLimit(1)
-                        } icon: { Glyph(.folder, points: 17.5) }
+                        SideLabel(title: Text(item.project.node.title), glyph: .folder)
                             .badge(Int(item.project.notes))
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
                     .marked(model.section == .project(id: item.project.id, title: item.project.node.title))
                 }
                 if model.canWrite {
-                    Button { projectName = ""; namingProject = true } label: { KLabel("New Project", glyph: .add, points: 17.5) }
+                    Button { projectName = ""; namingProject = true } label: { SideLabel(title: Text("New Project"), glyph: .add) }
                         .foregroundStyle(Color.kMuted)
+                        .listRowBackground(Color.clear)
                 }
             } header: { header("Projects") }
             if !tags.isEmpty {
                 Section {
                     ForEach(tags) { tag in
                         NavigationLink(value: ListSection.tag(tag.tag)) {
-                            Label { Text(tag.tag).lineLimit(1) } icon: { Glyph(.tag, points: 17.5) }
+                            SideLabel(title: Text(tag.tag), glyph: .tag)
                                 .badge(Int(tag.nodes))
                         }
                         .marked(model.section == .tag(tag.tag))
@@ -52,7 +51,7 @@ struct SidebarView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { SpaceMenu() }
         }
-        .safeAreaInset(edge: .bottom) { SyncFootnote().padding(.bottom, 8) }
+        .safeAreaInset(edge: .bottom) { SyncFootnote().padding(.bottom, 8).frame(maxWidth: .infinity).background(Color.kBackground) }
         .task(id: model.revision) { await load() }
         .refreshable { await load() }
         .alert("New Project", isPresented: $namingProject) {
@@ -63,7 +62,7 @@ struct SidebarView: View {
     }
 
     private func row(_ title: LocalizedStringKey, _ glyph: KGlyph, _ section: ListSection) -> some View {
-        NavigationLink(value: section) { KLabel(title, glyph: glyph, points: 17.5) }
+        NavigationLink(value: section) { SideLabel(title: Text(title), glyph: glyph) }
             .marked(model.section == section)
     }
 
@@ -102,6 +101,21 @@ struct SidebarView: View {
             model.changed()
             model.section = .project(id: project.id, title: project.title)
         } catch { model.show(error) }
+    }
+}
+
+/// A row of the sidebar. With the largest text its name takes the whole width, on two lines.
+private struct SideLabel: View {
+    var title: Text
+    var glyph: KGlyph
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        if size.isAccessibilitySize {
+            title.lineLimit(2).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Label { title.lineLimit(1) } icon: { Glyph(glyph, points: 17.5) }
+        }
     }
 }
 
@@ -161,9 +175,10 @@ struct SyncFootnote: View {
         Button { model.sheet = .sync } label: {
             HStack(spacing: 8) {
                 Glyph(status.glyph, points: 14).accessibilityHidden(true)
-                Text(status.title)
+                Text(status.title).lineLimit(2).minimumScaleFactor(0.7)
             }
             .kMeta()
+            .padding(.horizontal, 16)
             .frame(minHeight: 44)
             .contentShape(.rect)
         }

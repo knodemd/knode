@@ -8,8 +8,9 @@ enum MarkdownBlock: Equatable {
     case heading(level: Int, text: String)
     case paragraph(String)
     case quote(String)
-    case bullet(String, checked: Bool?)
-    case numbered(Int, String)
+    /// `level` is how deep the item is in its list, from 0.
+    case bullet(String, checked: Bool?, level: Int = 0)
+    case numbered(Int, String, level: Int = 0)
     case code(language: String?, text: String)
     case rule
     /// `![[name]]` on a line of its own: an attachment of the note shown where it is written,
@@ -27,12 +28,23 @@ enum MarkdownBlock: Equatable {
         var quote: [String] = []
         var fence: (language: String?, lines: [String])?
         var table: [String] = []
+        /// How far in each open level of the list starts.
+        var indents: [Int] = []
+
+        /// The level of the item on this line.
+        func level(_ line: String) -> Int {
+            let indent = line.prefix { $0 == " " || $0 == "\t" }.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+            while let last = indents.last, indent < last { indents.removeLast() }
+            // One space more is a slip of the hand and not a list inside.
+            if indents.last.map({ indent >= $0 + 2 }) ?? true { indents.append(indent) }
+            return indents.count - 1
+        }
 
         /// Settles the pipe lines read so far: a table, or text that continues the paragraph above.
         func settleTable() {
             guard !table.isEmpty else { return }
             if let parsed = Self.table(table) {
-                if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: " "))) }
+                if !paragraph.isEmpty { blocks.append(.paragraph(joined(paragraph))) }
                 paragraph = []
                 blocks.append(parsed)
             } else {
@@ -43,7 +55,7 @@ enum MarkdownBlock: Equatable {
 
         func flush() {
             settleTable()
-            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: " "))) }
+            if !paragraph.isEmpty { blocks.append(.paragraph(joined(paragraph))) }
             if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "))) }
             paragraph = []
             quote = []
@@ -62,6 +74,9 @@ enum MarkdownBlock: Equatable {
                 }
                 continue
             }
+
+            // Text at the margin ends the list.
+            if let first = rawLine.first, !first.isWhitespace, bullet(line, level: 0) == nil, numbered(line, level: 0) == nil { indents = [] }
 
             if line.hasPrefix("|") {
                 // A table may interrupt a paragraph, as on GitHub; until it is one, the paragraph
@@ -96,10 +111,10 @@ enum MarkdownBlock: Equatable {
             } else if line.hasPrefix(">") {
                 if !paragraph.isEmpty { flush() }
                 quote.append(line.dropFirst().trimmingCharacters(in: .whitespaces))
-            } else if let item = bullet(line) {
+            } else if bullet(line, level: 0) != nil, let item = bullet(line, level: level(rawLine)) {
                 flush()
                 blocks.append(item)
-            } else if let item = numbered(line) {
+            } else if numbered(line, level: 0) != nil, let item = numbered(line, level: level(rawLine)) {
                 flush()
                 blocks.append(item)
             } else {
@@ -113,6 +128,27 @@ enum MarkdownBlock: Equatable {
         flush()
         return blocks
     }
+
+    /// The lines of a paragraph as one text. Markdown joins them, because text wrapped by hand has to
+    /// flow; but a line that ends well before the margin, with room for the next word, was ended on
+    /// purpose, and stays a line, as people who write one thing under another expect.
+    static func joined(_ lines: [String]) -> String {
+        guard var text = lines.first else { return "" }
+        for (line, next) in zip(lines, lines.dropFirst()) {
+            let word = next.prefix { $0 != " " }
+            if line.hasSuffix("\\") {
+                text.removeLast()
+                text += "\n"
+            } else {
+                text += line.count + 1 + word.count <= shortLine ? "\n" : " "
+            }
+            text += next
+        }
+        return text
+    }
+
+    /// The narrowest margin text is taken to be wrapped at.
+    private static let shortLine = 60
 
     private static func heading(_ line: String) -> MarkdownBlock? {
         let hashes = line.prefix(while: { $0 == "#" }).count
@@ -240,21 +276,21 @@ enum MarkdownBlock: Equatable {
         return nil
     }
 
-    private static func bullet(_ line: String) -> MarkdownBlock? {
+    private static func bullet(_ line: String, level: Int) -> MarkdownBlock? {
         guard let marker = line.first, "-*+".contains(marker), line.dropFirst().first == " " else { return nil }
         let text = line.dropFirst(2)
         for (box, checked) in [("[ ] ", false), ("[x] ", true), ("[X] ", true)] where text.hasPrefix(box) {
-            return .bullet(String(text.dropFirst(box.count)), checked: checked)
+            return .bullet(String(text.dropFirst(box.count)), checked: checked, level: level)
         }
-        return .bullet(String(text), checked: nil)
+        return .bullet(String(text), checked: nil, level: level)
     }
 
-    private static func numbered(_ line: String) -> MarkdownBlock? {
+    private static func numbered(_ line: String, level: Int) -> MarkdownBlock? {
         let digits = line.prefix(while: \.isNumber)
         guard !digits.isEmpty, let number = Int(digits) else { return nil }
         let rest = line.dropFirst(digits.count)
         guard rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
-        return .numbered(number, String(rest.dropFirst(2)))
+        return .numbered(number, String(rest.dropFirst(2)), level: level)
     }
 }
 

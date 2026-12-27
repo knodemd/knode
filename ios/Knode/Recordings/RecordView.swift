@@ -131,10 +131,7 @@ private struct RecordingSetup: View {
             defer { starting = false }
             do {
                 try await model.recorder.start(kind, title: name.isEmpty ? defaultTitle : name, in: chosen, project: project.isEmpty ? nil : project)
-            } catch {
-                model.sheet = nil
-                model.show(error)
-            }
+            } catch { model.show(error) }
         }
     }
 }

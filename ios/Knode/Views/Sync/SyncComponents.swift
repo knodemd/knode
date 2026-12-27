@@ -69,6 +69,7 @@ struct SyncHeading: View {
 /// A problem inside a form, beside what it is about.
 struct ProblemRow: View {
     var problem: SyncProblem?
+    @Environment(\.showInForm) private var show
 
     var body: some View {
         if let problem {
@@ -79,6 +80,13 @@ struct ProblemRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
+            .id(KForm<EmptyView>.problem)
+            // Where it is seen: over the keyboard and the button at the bottom.
+            .task(id: problem) {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                try? await Task.sleep(for: .milliseconds(350))
+                if !Task.isCancelled { show?(KForm<EmptyView>.problem) }
+            }
         }
     }
 }
@@ -140,11 +148,24 @@ struct AccountCode: View {
 }
 
 extension View {
-    /// The bottom button of a sheet, over its form.
-    func bottomButton(@ViewBuilder _ button: () -> some View) -> some View {
-        let button = button()
-        return safeAreaInset(edge: .bottom) {
-            button.padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 560)
-        }
+    /// The bottom button of a sheet, over its form. One that `givesWay` hides while the person
+    /// types, so that it never covers what the form itself asks for.
+    func bottomButton(givesWay: Bool = false, @ViewBuilder _ button: () -> some View) -> some View {
+        modifier(BottomButton(givesWay: givesWay, button: button()))
+    }
+}
+
+private struct BottomButton<Button: View>: ViewModifier {
+    let givesWay: Bool
+    let button: Button
+    @State private var types = false
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom) {
+                if !(givesWay && types) { button.padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 560) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in types = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in types = false }
     }
 }

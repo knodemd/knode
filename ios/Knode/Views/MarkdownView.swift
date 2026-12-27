@@ -37,7 +37,7 @@ struct MarkdownView: View {
         return blocks.enumerated().map { index, block in
             var item = Item(id: index, block: block)
             if index < places.count { item.place = places[index] }
-            if case .bullet(_, .some) = block { item.task = tasks; tasks += 1 }
+            if case .bullet(_, .some, _) = block { item.task = tasks; tasks += 1 }
             return item
         }
     }
@@ -67,13 +67,13 @@ struct MarkdownView: View {
                 .foregroundStyle(Color.kMuted)
                 .padding(.leading, 16)
                 .overlay(alignment: .leading) { Rectangle().fill(Color.kBrand).frame(width: 3) }
-        case .bullet(let text, nil):
-            row { Rectangle().fill(Color.kBrand).frame(width: 5, height: 5).offset(y: -4) } text: { paragraph(text) }
-        case .bullet(let text, let checked?):
+        case .bullet(let text, nil, let level):
+            row(level) { Rectangle().fill(Color.kBrand).frame(width: 5, height: 5).offset(y: -4) } text: { paragraph(text) }
+        case .bullet(let text, let checked?, let level):
             Button {
                 if let task = item.task { Task { await note?.toggleTask(task) } }
             } label: {
-                row {
+                row(level) {
                     Checkbox(checked: checked)
                 } text: {
                     paragraph(text).strikethrough(checked, color: .kMuted).foregroundStyle(checked ? Color.kMuted : Color.kText)
@@ -85,8 +85,8 @@ struct MarkdownView: View {
             .disabled(note == nil)
             .accessibilityAddTraits(checked ? .isSelected : [])
             .accessibilityHint(checked ? "Marks it as still to do" : "Marks it as done")
-        case .numbered(let number, let text):
-            row {
+        case .numbered(let number, let text, let level):
+            row(level) {
                 Text(verbatim: "\(number).").font(KFont.text(.body, .medium)).foregroundStyle(Color.kMuted).monospacedDigit()
             } text: { paragraph(text) }
         case .code(_, let text):
@@ -133,12 +133,14 @@ struct MarkdownView: View {
         Text(Inline.text(text, followed: followed)).font(KFont.text(.body)).lineSpacing(6)
     }
 
-    @ViewBuilder private func row(@ViewBuilder marker: () -> some View, @ViewBuilder text: () -> some View) -> some View {
+    @ViewBuilder private func row(_ level: Int, @ViewBuilder marker: () -> some View, @ViewBuilder text: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             marker().frame(minWidth: 22, alignment: .trailing).accessibilityHidden(true)
             text()
             Spacer(minLength: 0)
         }
+        // A phone is narrow: past the fourth level the text would be a column of words.
+        .padding(.leading, CGFloat(min(level, 4)) * 22)
     }
 }
 
@@ -150,7 +152,7 @@ enum BlockPlaces {
         var from = 0
         return blocks.map { block in
             let text: String = switch block {
-            case .heading(_, let text), .paragraph(let text), .quote(let text), .bullet(let text, _), .numbered(_, let text), .code(_, let text): text
+            case .heading(_, let text), .paragraph(let text), .quote(let text), .bullet(let text, _, _), .numbered(_, let text, _), .code(_, let text): text
             case .table(let header, _): header.first { !$0.isEmpty } ?? ""
             case .rule, .embed, .image: ""
             }

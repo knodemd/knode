@@ -49,7 +49,7 @@ struct NoteLinksPanel: View {
                 Text(empty).font(KFont.ui(12)).foregroundStyle(theme.muted).padding(.vertical, KSpace.x1)
             }
             ForEach(groups, id: \.label) { group in
-                LinkGroupRows(links: links, label: group.label, items: group.links)
+                LinkGroupRows(links: links, label: CoreText.link(group.label), items: group.links)
             }
         }
     }
@@ -117,7 +117,7 @@ private struct LinkGroupRows: View {
 
     private func help(_ link: NodeLinkInfo) -> String {
         let made = link.kind == LinkKindInfo.mentions ? String(localized: "From a [[link]] in the text") : String(localized: "Linked by \(link.author.name)")
-        return String(localized: "\(made). Kind: \(link.label)")
+        return String(localized: "\(made). Kind: \(CoreText.link(link.label))")
     }
 }
 

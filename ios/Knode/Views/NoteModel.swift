@@ -28,21 +28,31 @@ final class NoteModel {
     var isEditing: Bool
     /// Where the editor puts the cursor when it opens, after a tap on the text.
     @ObservationIgnored var editFrom: Int?
+    /// How far down the note the person was reading or writing, from 0 to 1, to go on there in the
+    /// other. `nil` when all of it is on screen.
+    @ObservationIgnored var place: Double?
 
     /// The title made from the first line, while the person has not given it another: it follows
     /// the text, so a pause in the middle of a word never leaves half of it.
     @ObservationIgnored private var madeTitle: String?
+    /// The title a new note was opened with, by a link to a note that does not exist. Alone it is
+    /// nothing the person wrote, so looking at it leaves no note behind.
+    @ObservationIgnored private var givenTitle: String?
     /// Text is being composed (Japanese, dictation), and nothing may be written over it.
     @ObservationIgnored var isComposing = false
     /// What was last read from or written to the space: what the next save is merged over.
     @ObservationIgnored private var savedTitle = ""
     @ObservationIgnored private var savedBody = ""
     @ObservationIgnored private var pending: Task<Void, Never>?
+    /// When the letters that are not saved yet began.
+    @ObservationIgnored private var typingSince: ContinuousClock.Instant?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let noteID: Node.ID?
 
     /// How long after the last letter a note is saved.
     static let pause = Duration.seconds(1.2)
+    /// How long someone may type without a pause before what they wrote is saved.
+    static let longest = Duration.seconds(5)
     /// How long after a save that failed it is tried again.
     static let retry = Duration.seconds(8)
 
@@ -61,6 +71,7 @@ final class NoteModel {
             key = id
             self.section = section
             self.title = title
+            givenTitle = title
             isEditing = true
         }
         body = ""
@@ -137,7 +148,10 @@ final class NoteModel {
 
     private func edited() {
         guard isDirty else { return }
-        saveLater(Self.pause)
+        // Someone who types without a pause is saved all the same, now and then.
+        let since = typingSince ?? .now
+        typingSince = since
+        saveLater(max(.zero, min(Self.pause, Self.longest - since.duration(to: .now))))
     }
 
     private func saveLater(_ delay: Duration) {
@@ -153,6 +167,7 @@ final class NoteModel {
     /// one left empty is never written.
     func save() async {
         pending?.cancel()
+        typingSince = nil
         let previous = saving
         let task = Task {
             await previous?.value
@@ -173,7 +188,7 @@ final class NoteModel {
     private var unsaved: UnsavedNote? {
         guard isDirty else { return nil }
         let id = node?.id ?? noteID
-        if id == nil, Self.isBlank(title), Self.isBlank(body) { return nil }
+        if id == nil, Self.isBlank(title) || title == givenTitle, Self.isBlank(body) { return nil }
         let made = makesTitle ? Saver.title(from: body) : ""
         return UnsavedNote(
             id: key, space: space, node: id, title: !made.isEmpty ? made : Self.isBlank(title) ? savedTitle : title, body: body,
@@ -271,11 +286,13 @@ final class NoteModel {
     /// Attaches files and returns how the text shows them, `![[name]]` each on a line.
     func attach(_ files: [URL]) async -> String {
         if node == nil, title.isEmpty, body.isEmpty, let first = files.first { title = first.deletingPathExtension().lastPathComponent }
+        givenTitle = nil
         await save()
         guard let id = node?.id else { return "" }
         var lines: [String] = []
         for file in files {
             do {
+                try Saver.checkSize(of: file)
                 let attached = try await store.attach(file, to: id)
                 lines.append("![[\(attached.name)]]")
             } catch { app.show(error) }

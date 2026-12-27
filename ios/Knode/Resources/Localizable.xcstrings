@@ -171,6 +171,16 @@
         }
       }
     },
+    "Anyone you invite to this space reads what you write in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las personas que invites a este espacio leen lo que escribas en él."
+          }
+        }
+      }
+    },
     "Checking what arrived" : {
       "localizations" : {
         "es" : {
@@ -561,6 +571,16 @@
         }
       }
     },
+    "The server doesn't answer. Check its address and your connection, and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no responde. Comprueba su dirección y tu conexión, y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "The server that keeps the search model answered with something else (%lld). Try again later." : {
       "localizations" : {
         "es" : {
@@ -697,6 +717,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas se quedan como están y la búsqueda es por palabras. Puedes volver a descargarlo."
+          }
+        }
+      }
+    },
+    "Your words could not be saved with it. They are still here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras no se han podido guardar con ello. Siguen aquí."
           }
         }
       }
@@ -4042,16 +4072,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo ven las personas del espacio."
-          }
-        }
-      }
-    },
-    "The people in this space read what you write in it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las personas de este espacio leen lo que escribes en él."
           }
         }
       }

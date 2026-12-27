@@ -559,7 +559,7 @@ impl KnodeSpace {
             .map(|summary| {
                 let excerpt = space
                     .get_node(&summary.id)?
-                    .map(|node| excerpt(&node.body))
+                    .map(|node| excerpt(&node.title, &node.body))
                     .unwrap_or_default();
                 Ok(RecentNode {
                     node: summary.into(),
@@ -595,7 +595,7 @@ impl KnodeSpace {
             .map(|summary| {
                 let excerpt = space
                     .get_node(&summary.id)?
-                    .map(|node| excerpt(&node.body))
+                    .map(|node| excerpt(&node.title, &node.body))
                     .unwrap_or_default();
                 Ok(RecentNode {
                     node: summary.into(),
@@ -873,9 +873,12 @@ fn parse_id(id: &str) -> Result<NodeId> {
 }
 
 /// The first line of plain text in a Markdown body, without heading, quote, list or task
-/// markers, emphasis or table pipes, at most 140 characters.
-fn excerpt(body: &str) -> String {
-    knode_md::hide_references(body, |_| true)
+/// markers, emphasis or table pipes, at most 140 characters. A first line that only repeats the
+/// title is passed over, because lists show the title right above.
+fn excerpt(title: &str, body: &str) -> String {
+    let title = title.trim();
+    let body = knode_md::hide_references(body, |_| true);
+    let mut lines = body
         .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with("```"))
@@ -895,7 +898,18 @@ fn excerpt(body: &str) -> String {
                 .collect();
             cells.join("  ")
         })
-        .find(|line| !line.is_empty())
+        .filter(|line| !line.is_empty())
+        .peekable();
+    lines.next_if(|line| {
+        let line = line.replace("[[", "").replace("]]", "");
+        line == title
+            // The apps cut a title made from a long first line.
+            || title
+                .strip_suffix('…')
+                .is_some_and(|cut| !cut.is_empty() && line.starts_with(cut))
+    });
+    lines
+        .next()
         .map(|line| line.chars().take(140).collect())
         .unwrap_or_default()
 }
