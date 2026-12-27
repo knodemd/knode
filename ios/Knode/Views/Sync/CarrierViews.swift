@@ -196,6 +196,7 @@ struct PhraseForm: View {
         .background(Color.kBackground)
         .safeAreaInset(edge: .bottom) {
             if isFirst {
+                if !sawAll { Text("Scroll to the last word to go on.").kMeta().padding(.horizontal, 28) }
                 Button("I have kept them") { model.sync.phraseKept(); done() }
                     .buttonStyle(KPrimaryButtonStyle())
                     .accessibilityIdentifier("phrase-kept")

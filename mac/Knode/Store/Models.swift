@@ -161,7 +161,7 @@ public struct Node: Identifiable, Hashable, Sendable {
     }
 
     public var summary: NodeSummary {
-        NodeSummary(id: id, title: title, excerpt: NodeSummary.excerpt(of: body), updatedAt: updatedAt, kind: kind)
+        NodeSummary(id: id, title: title, excerpt: NodeSummary.excerpt(of: body, title: title), updatedAt: updatedAt, kind: kind)
     }
 }
 
@@ -224,7 +224,15 @@ public struct NodeSummary: Identifiable, Hashable, Sendable {
             line = line.trimmingCharacters(in: .whitespaces)
             guard !line.isEmpty else { continue }
             // The list shows the title right above.
-            if isFirst, line == title { isFirst = false; continue }
+            if isFirst {
+                isFirst = false
+                let plain = line.replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+                if plain == title { continue }
+                // Of a title cut from a long first line, the rest of the line.
+                if title.hasSuffix("…"), title.count > 40, plain.hasPrefix(title.dropLast()) {
+                    return String(plain.dropFirst(title.count - 1).trimmingCharacters(in: .whitespaces).prefix(limit))
+                }
+            }
             return String(line.prefix(limit))
         }
         return ""

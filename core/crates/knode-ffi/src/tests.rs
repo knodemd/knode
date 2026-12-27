@@ -218,9 +218,13 @@ fn excerpts_do_not_repeat_the_title() {
     assert_eq!(excerpt("Shopping", "Tea\nShopping"), "Tea");
     assert_eq!(excerpt("Call Ada", "Call [[Ada]]\nat noon"), "at noon");
     assert_eq!(
-        excerpt("A long first…", "A long first line\nThen more"),
-        "Then more"
+        excerpt(
+            "We talked for a long time about the garden and…",
+            "We talked for a long time about the garden and its [[beds]]\nThen more"
+        ),
+        "its beds"
     );
+    assert_eq!(excerpt("Wait…", "Wait for Ada"), "Wait for Ada");
 }
 
 #[test]

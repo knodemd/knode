@@ -56,7 +56,7 @@ enum MarkdownBlock: Equatable {
         func flush() {
             settleTable()
             if !paragraph.isEmpty { blocks.append(.paragraph(joined(paragraph))) }
-            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: " "))) }
+            if !quote.isEmpty { blocks.append(.quote(joined(quote).trimmingCharacters(in: .newlines))) }
             paragraph = []
             quote = []
         }

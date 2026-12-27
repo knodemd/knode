@@ -31,6 +31,8 @@ final class NoteModel {
     /// How far down the note the person was reading or writing, from 0 to 1, to go on there in the
     /// other. `nil` when all of it is on screen.
     @ObservationIgnored var place: Double?
+    /// Where the editor was left with Done, for the reader to take once.
+    @ObservationIgnored var returning: Double?
 
     /// The title made from the first line, while the person has not given it another: it follows
     /// the text, so a pause in the middle of a word never leaves half of it.
@@ -43,6 +45,9 @@ final class NoteModel {
     /// What was last read from or written to the space: what the next save is merged over.
     @ObservationIgnored private var savedTitle = ""
     @ObservationIgnored private var savedBody = ""
+    /// A title as it was typed and as the space tidied it, without the space at its end. While the
+    /// note is being written it stays as typed, or the next word would stick to the one before.
+    @ObservationIgnored private var tidied: (typed: String, saved: String)?
     @ObservationIgnored private var pending: Task<Void, Never>?
     /// When the letters that are not saved yet began.
     @ObservationIgnored private var typingSince: ContinuousClock.Instant?
@@ -133,10 +138,12 @@ final class NoteModel {
 
     /// The note as the space has it, with nothing left to save.
     private func show(_ node: Node) {
-        savedTitle = node.title
         savedBody = node.body
-        title = node.title
         body = node.body
+        if isEditing, let tidied, title == tidied.typed, node.title == tidied.saved { return }
+        tidied = nil
+        savedTitle = node.title
+        title = node.title
     }
 
     /// Takes the text of the editor, typed over `shown`. When the text was merged with a change of
@@ -192,7 +199,7 @@ final class NoteModel {
         let made = makesTitle ? Saver.title(from: body) : ""
         return UnsavedNote(
             id: key, space: space, node: id, title: !made.isEmpty ? made : Self.isBlank(title) ? savedTitle : title, body: body,
-            baseTitle: savedTitle, baseBody: savedBody, section: section
+            baseTitle: tidied.flatMap { $0.typed == savedTitle ? $0.saved : nil } ?? savedTitle, baseBody: savedBody, section: section
         )
     }
 
@@ -213,7 +220,11 @@ final class NoteModel {
             madeTitle = makesTitle ? saved.title : nil
             if !makesTitle, Self.isBlank(title) {
                 savedTitle = title
+            } else if !makesTitle, isEditing {
+                tidied = (title, saved.title)
+                savedTitle = title
             } else {
+                tidied = nil
                 savedTitle = saved.title
                 // The core trims the title: what is on screen follows only if nothing was typed since.
                 if self.title == title { self.title = saved.title }
@@ -244,7 +255,9 @@ final class NoteModel {
     func finish() async {
         await save()
         // A note whose title was emptied keeps the one it had.
-        if let node, Self.isBlank(title), !isDirty { title = node.title; savedTitle = node.title }
+        // One the space tidied is shown as the space has it.
+        if let node, Self.isBlank(title) || tidied?.typed == title, !isDirty { savedTitle = node.title; title = node.title }
+        tidied = nil
     }
 
     // MARK: Changes other than typing
@@ -285,6 +298,10 @@ final class NoteModel {
 
     /// Attaches files and returns how the text shows them, `![[name]]` each on a line.
     func attach(_ files: [URL]) async -> String {
+        let files = files.filter { file in
+            do { try Saver.checkSize(of: file); return true } catch { app.show(error); return false }
+        }
+        guard !files.isEmpty else { return "" }
         if node == nil, title.isEmpty, body.isEmpty, let first = files.first { title = first.deletingPathExtension().lastPathComponent }
         givenTitle = nil
         await save()
@@ -292,7 +309,6 @@ final class NoteModel {
         var lines: [String] = []
         for file in files {
             do {
-                try Saver.checkSize(of: file)
                 let attached = try await store.attach(file, to: id)
                 lines.append("![[\(attached.name)]]")
             } catch { app.show(error) }

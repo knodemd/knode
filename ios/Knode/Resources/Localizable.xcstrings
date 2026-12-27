@@ -541,6 +541,16 @@
         }
       }
     },
+    "Scroll to the last word to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja hasta la última palabra para seguir."
+          }
+        }
+      }
+    },
     "Search by meaning" : {
       "localizations" : {
         "es" : {

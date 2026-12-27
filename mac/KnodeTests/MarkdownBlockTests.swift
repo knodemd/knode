@@ -102,6 +102,7 @@ import Testing
 
     @Test func shortLinesStayLinesAndWrappedTextFlows() {
         #expect(MarkdownBlock.parse("Bread\nMilk\nTea") == [.paragraph("Bread\nMilk\nTea")])
+        #expect(MarkdownBlock.parse("> Roses are red\n> Violets are blue") == [.quote("Roses are red\nViolets are blue")])
         let wrapped = "This text was wrapped by hand near the usual margin of about\nseventy or eighty letters, so it flows again."
         #expect(MarkdownBlock.parse(wrapped) == [.paragraph(wrapped.replacing("\n", with: " "))])
         // A long word that did not fit on the line does not make it one of its own.

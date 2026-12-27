@@ -155,6 +155,38 @@ struct ModelTests {
         #expect(try await app.store.node(made.id).body.isEmpty == false)
     }
 
+    @Test func aSaveLeavesTheTitleBeingTypedAlone() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plan", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        note.isEditing = true
+        note.title = "My new "
+        await note.save()
+        await note.load()
+        #expect(note.title == "My new ")
+        #expect(!note.isDirty)
+        note.title += "plan "
+        await note.save()
+        #expect(try await app.store.node(made.id).title == "My new plan")
+        note.isEditing = false
+        await note.finish()
+        #expect(note.title == "My new plan")
+    }
+
+    @Test func onlyAFileTooLargeLeavesNoNote() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let big = try test.file("big.bin", Data())
+        let handle = try FileHandle(forWritingTo: big)
+        try handle.truncate(atOffset: UInt64(Saver.maxFileSize) + 1)
+        try handle.close()
+        let note = NoteModel(route: .draft(UUID(), title: "", section: .recent), app: app)
+        #expect(await note.attach([big]).isEmpty)
+        #expect(try await app.store.recent().isEmpty)
+    }
+
     @Test func aFileTooLargeToAttachSaysOnlyThat() async throws {
         let test = try TestLibrary()
         let app = try await app(test)

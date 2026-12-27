@@ -873,8 +873,8 @@ fn parse_id(id: &str) -> Result<NodeId> {
 }
 
 /// The first line of plain text in a Markdown body, without heading, quote, list or task
-/// markers, emphasis or table pipes, at most 140 characters. A first line that only repeats the
-/// title is passed over, because lists show the title right above.
+/// markers, emphasis or table pipes, at most 140 characters. What repeats the title at the start
+/// is passed over, because lists show the title right above.
 fn excerpt(title: &str, body: &str) -> String {
     let title = title.trim();
     let body = knode_md::hide_references(body, |_| true);
@@ -900,16 +900,17 @@ fn excerpt(title: &str, body: &str) -> String {
         })
         .filter(|line| !line.is_empty())
         .peekable();
-    lines.next_if(|line| {
-        let line = line.replace("[[", "").replace("]]", "");
-        line == title
-            // The apps cut a title made from a long first line.
-            || title
-                .strip_suffix('…')
-                .is_some_and(|cut| !cut.is_empty() && line.starts_with(cut))
+    let plain = |line: &String| line.replace("[[", "").replace("]]", "");
+    lines.next_if(|line| plain(line) == title);
+    // The apps cut a title made from a long first line: then the rest of the line is shown.
+    let cut = title
+        .strip_suffix('…')
+        .filter(|cut| cut.chars().count() >= 40);
+    let rest = cut.and_then(|cut| {
+        let line = plain(lines.peek()?);
+        Some(line.strip_prefix(cut)?.trim().to_string())
     });
-    lines
-        .next()
+    rest.or_else(|| lines.next())
         .map(|line| line.chars().take(140).collect())
         .unwrap_or_default()
 }

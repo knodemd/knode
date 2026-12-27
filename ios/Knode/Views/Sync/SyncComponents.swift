@@ -69,6 +69,8 @@ struct SyncHeading: View {
 /// A problem inside a form, beside what it is about.
 struct ProblemRow: View {
     var problem: SyncProblem?
+    /// Off for one that lasts, which is there when the screen opens.
+    var comesIntoView = true
     @Environment(\.showInForm) private var show
 
     var body: some View {
@@ -80,9 +82,10 @@ struct ProblemRow: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            .id(KForm<EmptyView>.problem)
+            .id(comesIntoView ? KForm<EmptyView>.problem : problem.localizedDescription)
             // Where it is seen: over the keyboard and the button at the bottom.
             .task(id: problem) {
+                guard comesIntoView else { return }
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 try? await Task.sleep(for: .milliseconds(350))
                 if !Task.isCancelled { show?(KForm<EmptyView>.problem) }

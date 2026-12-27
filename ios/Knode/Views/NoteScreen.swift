@@ -100,6 +100,7 @@ struct NoteScreen: View {
     private func toggle(_ note: NoteModel) {
         if note.isEditing {
             note.place = editor.place
+            note.returning = editor.place
             editor.endEditing()
             note.isEditing = false
             Task { await note.finish() }
@@ -167,7 +168,11 @@ struct NoteReader: View {
             }
             note.place = length > 1 ? min(max((now.contentOffset.y + now.contentInsets.top) / now.contentSize.height, 0), 1) : nil
         }
-        .onAppear { returning = note.place }
+        .onAppear {
+            // Only after Done: coming Back from a link, the reader is where it was.
+            returning = note.returning
+            note.returning = nil
+        }
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 48 } action: { _, away in titleIsAway = away }
         .accessibilityIdentifier("reader")
     }

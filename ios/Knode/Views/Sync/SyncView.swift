@@ -50,13 +50,13 @@ struct SyncScreen: View {
             if sync.keepsPhrase { keptPhrase }
             ForEach(sync.carriers.filter { sync.problems[$0.id].map { !$0.isOffline } ?? false }) { carrier in
                 Section {
-                    ProblemRow(problem: sync.problems[carrier.id])
+                    ProblemRow(problem: sync.problems[carrier.id], comesIntoView: false)
                     NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
                 } header: { Text(carrier.name) }
             }
             if sync.iCloudAsks, let carrier = sync.iCloud {
                 Section {
-                    ProblemRow(problem: sync.mirrorProblem)
+                    ProblemRow(problem: sync.mirrorProblem, comesIntoView: false)
                     NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
                 } header: { Text("iCloud") }
             }
