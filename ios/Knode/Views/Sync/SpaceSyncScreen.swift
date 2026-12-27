@@ -135,7 +135,8 @@ struct SpaceSyncScreen: View {
     /// What it takes on the server, and what is left there.
     private func room(_ storage: CloudStorage) -> some View {
         Section {
-            LabeledContent("On the server", value: Self.size(storage.space))
+            // The server counts a moment later what it was just sent.
+            if storage.space > 0 { LabeledContent("On the server", value: Self.size(storage.space)) }
         } footer: {
             Group {
                 if let limit = storage.limit {
@@ -169,7 +170,7 @@ struct SpaceSyncScreen: View {
             .tint(Color.kBrand)
         } footer: {
                 Group {
-            if sync.isShared(space.id) { Text("The people in this space read what you write in it.") }
+            if sync.isShared(space.id), sync.canWrite(in: space.id) { Text("Anyone you invite to this space reads what you write in it.") }
                 }.kMeta()
             }
     }

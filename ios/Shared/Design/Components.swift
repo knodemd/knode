@@ -110,10 +110,23 @@ struct KForm<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        Form { content.listRowBackground(Color.kPanel) }
-            .scrollContentBackground(.hidden)
-            .background(Color.kBackground)
+        ScrollViewReader { reader in
+            Form { content.listRowBackground(Color.kPanel) }
+                .scrollContentBackground(.hidden)
+                .background(Color.kBackground)
+                .environment(\.showInForm) { id in withAnimation { reader.scrollTo(id, anchor: .center) } }
+        }
     }
+}
+
+extension KForm<EmptyView> {
+    /// The row that says what went wrong.
+    static var problem: String { "problem" }
+}
+
+extension EnvironmentValues {
+    /// Brings the row with this id of the form into view.
+    @Entry var showInForm: (@MainActor (String) -> Void)?
 }
 
 /// A label with a Knode icon.

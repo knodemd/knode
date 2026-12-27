@@ -11,7 +11,7 @@ use std::sync::{Mutex, MutexGuard};
 use knode_format::{
     Attachment, CanvasBoard, Change, ChangeDetail, ChangeId, DeletedNode, HistoryEntry, HybridHit,
     Link, LinkKind, LinkKindSpec, NewNode, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
-    Project, Provenance, SearchMode, Space, View, rrf_score, view_kinds,
+    Project, Provenance, SearchMode, Space, Unfiled, View, rrf_score, view_kinds,
 };
 use knode_sync::{BodyEdit, Docs, Splice, Version};
 use serde::Serialize;
@@ -188,6 +188,13 @@ pub trait Backend: Send + Sync + 'static {
     fn find_by_title(&self, title: &str) -> BackendResult<Vec<NodeSummary>>;
     /// `node.create`.
     fn create_node(&self, new: NewNode, by: &Provenance) -> BackendResult<Node>;
+    /// `node.create` with a project: the node and its `part-of` link as one change.
+    fn create_node_in(
+        &self,
+        new: NewNode,
+        project: &NodeId,
+        by: &Provenance,
+    ) -> BackendResult<Node>;
     /// `node.update`.
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node>;
     /// `node.delete`: deletes a node with its links; the delete is a change that can be undone.
@@ -219,6 +226,9 @@ pub trait Backend: Send + Sync + 'static {
     fn projects(&self) -> BackendResult<Vec<Project>>;
     /// `project.notes`: the nodes part of a project, most recently changed first.
     fn project_notes(&self, id: &NodeId, limit: usize) -> BackendResult<Vec<NodeSummary>>;
+    /// `projects.unfiled`: the notes that are part of nothing, most recently changed first, and
+    /// how many there are.
+    fn notes_without_project(&self, limit: usize) -> BackendResult<Unfiled>;
     /// `history`: every version of a node, oldest first.
     fn history(&self, id: &NodeId) -> BackendResult<Vec<HistoryEntry>>;
     /// `changes`: the changes of the space, newest first, older than `before` when set.
@@ -506,6 +516,15 @@ impl Backend for DirectBackend {
         self.with(|s| s.create_node(new, by))
     }
 
+    fn create_node_in(
+        &self,
+        new: NewNode,
+        project: &NodeId,
+        by: &Provenance,
+    ) -> BackendResult<Node> {
+        self.with(|s| s.create_node_in(new, project, by))
+    }
+
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node> {
         self.with(|s| s.update_node(id, update, by))
     }
@@ -550,6 +569,10 @@ impl Backend for DirectBackend {
 
     fn project_notes(&self, id: &NodeId, limit: usize) -> BackendResult<Vec<NodeSummary>> {
         self.with(|s| s.project_notes(id, limit))
+    }
+
+    fn notes_without_project(&self, limit: usize) -> BackendResult<Unfiled> {
+        self.with(|s| s.notes_without_project(limit))
     }
 
     fn history(&self, id: &NodeId) -> BackendResult<Vec<HistoryEntry>> {
@@ -769,6 +792,15 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
         (**self).create_node(new, by)
     }
 
+    fn create_node_in(
+        &self,
+        new: NewNode,
+        project: &NodeId,
+        by: &Provenance,
+    ) -> BackendResult<Node> {
+        (**self).create_node_in(new, project, by)
+    }
+
     fn update_node(&self, id: &NodeId, update: NodeUpdate, by: &Provenance) -> BackendResult<Node> {
         (**self).update_node(id, update, by)
     }
@@ -817,6 +849,10 @@ impl<B: Backend + ?Sized> Backend for Box<B> {
 
     fn project_notes(&self, id: &NodeId, limit: usize) -> BackendResult<Vec<NodeSummary>> {
         (**self).project_notes(id, limit)
+    }
+
+    fn notes_without_project(&self, limit: usize) -> BackendResult<Unfiled> {
+        (**self).notes_without_project(limit)
     }
 
     fn history(&self, id: &NodeId) -> BackendResult<Vec<HistoryEntry>> {

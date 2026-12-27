@@ -93,7 +93,10 @@ pub use manifest::{FORMAT_VERSION, Manifest};
 pub use moving::{CrossingLink, MovePreview, MovedProject, SpaceRef, Staying, UndoneMove};
 pub use notice::Notice;
 pub use others::FolderCapture;
-pub use projects::{AddedFolder, FolderProject, PassedOverProject, Project, folder_project_name};
+pub use projects::{
+    AddedFolder, FolderProject, PassedOverProject, Project, Unfiled, folder_project_name,
+    project_of_folder,
+};
 pub use schema::SCHEMA_VERSION;
 pub use space::Space;
 pub use storage::{DiskUsage, StoredBlob, StoredFile};

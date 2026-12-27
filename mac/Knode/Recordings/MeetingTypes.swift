@@ -79,6 +79,8 @@ struct TranscriptSegment: Hashable, Sendable, Codable {
     static let others = "Others"
     /// The speaker stored for words heard by one microphone in a room, where no one is told apart.
     static let unnamedSpeaker = "Speaker"
+    /// One of several voices told apart in the same track, from 1.
+    static func speaker(_ number: Int) -> String { "Speaker \(number)" }
 
     var startMs: Int
     var endMs: Int

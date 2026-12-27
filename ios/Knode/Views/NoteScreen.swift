@@ -99,6 +99,8 @@ struct NoteScreen: View {
 
     private func toggle(_ note: NoteModel) {
         if note.isEditing {
+            note.place = editor.place
+            note.returning = editor.place
             editor.endEditing()
             note.isEditing = false
             Task { await note.finish() }
@@ -122,6 +124,9 @@ struct NoteScreen: View {
 struct NoteReader: View {
     var note: NoteModel
     @Binding var titleIsAway: Bool
+    @State private var position = ScrollPosition()
+    /// Where the editor was left, until the text is there to scroll.
+    @State private var returning: Double?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -153,6 +158,20 @@ struct NoteReader: View {
             .padding(.top, 8)
             .padding(.bottom, 60)
             .frame(maxWidth: .infinity)
+        }
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, now in
+            let length = now.contentSize.height - now.containerSize.height + now.contentInsets.top + now.contentInsets.bottom
+            if let place = returning, length > 1 {
+                returning = nil
+                position.scrollTo(y: place * now.contentSize.height - now.containerSize.height / 3)
+            }
+            note.place = length > 1 ? min(max((now.contentOffset.y + now.contentInsets.top) / now.contentSize.height, 0), 1) : nil
+        }
+        .onAppear {
+            // Only after Done: coming Back from a link, the reader is where it was.
+            returning = note.returning
+            note.returning = nil
         }
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 48 } action: { _, away in titleIsAway = away }
         .accessibilityIdentifier("reader")
@@ -226,7 +245,7 @@ private struct LinkRow: View {
                 Glyph(.connect, points: 17.5).foregroundStyle(Color.kBrand).accessibilityHidden(true)
                 Text(link.title).font(KFont.text(.callout, .medium)).multilineTextAlignment(.leading)
                 Spacer(minLength: 8)
-                if link.kind != "mentions" { Text(link.label).kMeta() }
+                if link.kind != "mentions" { Text(CoreText.link(link.label)).kMeta() }
                 Glyph(.forward, points: 12).foregroundStyle(Color.kMuted).accessibilityHidden(true)
             }
             .frame(minHeight: 48)

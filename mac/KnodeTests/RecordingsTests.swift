@@ -388,11 +388,13 @@ struct TranscriptMergeTests {
         ]
         let transcript = try await transcriber.transcribe(tracks, locale: nil) { _ in }
         #expect(transcript.locale == "es-ES")
-        #expect(transcriber.sampled.withLock { $0 } == ["microphone.m4a"])
+        // Both sides are heard: the microphone may be silent, or hear only the speakers.
+        let sampled = transcriber.sampled.withLock { $0 }
+        #expect(Set(sampled) == ["system.m4a", "microphone.m4a"])
         // A recording that already has a language keeps it, without listening for one.
         let again = try await transcriber.transcribe(tracks, locale: Locale(identifier: "en-US")) { _ in }
         #expect(again.locale == "en-US")
-        #expect(transcriber.sampled.withLock { $0 }.count == 1)
+        #expect(transcriber.sampled.withLock { $0 } == sampled)
     }
 
     @Test func encodesSegmentsAndMinutesInSnakeCase() throws {

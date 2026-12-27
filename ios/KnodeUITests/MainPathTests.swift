@@ -69,6 +69,19 @@ final class MainPathTests: XCTestCase {
         XCTAssertTrue((body.value as? String)?.contains("## The table of steps\n") == true)
     }
 
+    /// Back goes one note at a time, also when the first one was opened from the list.
+    @MainActor func testBackFromALinkGoesToTheNoteItWasIn() {
+        let app = launch("-knode-welcomed", "-knode-demo")
+        app.staticTexts["Note G"].firstMatch.tap()
+        let link = app.links["Bernoulli"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        link.tap()
+        XCTAssertTrue(app.navigationBars.buttons["Back"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(link.waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+    }
+
     @MainActor func testTheFirstLaunchWelcomes() {
         let app = launch()
         XCTAssertTrue(app.buttons["continue"].waitForExistence(timeout: 10))

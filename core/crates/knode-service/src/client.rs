@@ -335,12 +335,24 @@ impl Client {
         node: NewNode,
         by: &Provenance,
     ) -> Result<Node> {
+        self.create_node_in(space, node, None, by)
+    }
+
+    /// Creates a node that is part of `project`, when given, as one change.
+    pub fn create_node_in(
+        &self,
+        space: impl AsRef<Path>,
+        node: NewNode,
+        project: Option<&NodeId>,
+        by: &Provenance,
+    ) -> Result<Node> {
         let params = NodeCreateParams {
             space: space_path(space.as_ref())?,
             kind: node.kind,
             title: node.title,
             body: node.body,
             tags: node.tags,
+            project: project.copied(),
             by: by.clone(),
         };
         self.request(methods::NODE_CREATE, params)
@@ -634,6 +646,20 @@ impl Client {
             by: by.clone(),
         };
         self.request(methods::ONBOARDING_APPLY_INTO, params)
+    }
+
+    /// The notes that are part of nothing, most recently changed first, and how many there are.
+    /// See [`knode_format::Space::notes_without_project`].
+    pub fn notes_without_project(
+        &self,
+        space: impl AsRef<Path>,
+        limit: usize,
+    ) -> Result<knode_format::Unfiled> {
+        let params = RecentParams {
+            space: space_path(space.as_ref())?,
+            limit,
+        };
+        self.request(methods::PROJECTS_UNFILED, params)
     }
 
     /// The nodes that are part of a project, most recently changed first.

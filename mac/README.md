@@ -245,7 +245,7 @@ that failed, **Retry** (`recordings.retry`). The failures come from the spaces
 `[[Title#HH:MM:SS]]` opens the note at a moment; the player copies that link.
 
 **Pause.** The menu bar pauses transcribing between and during recordings. A recording stopped half
-way starts again from its beginning. **Transcribe Again In** does one again in another language, which is
+way goes on where it was, with the models below. **Transcribe Again In** does one again in another language, which is
 kept in memory only: after quitting midway, the language is listened for.
 
 **Words.** Settings > Recordings keeps the names and terms of the person, up to 100, on this Mac.
@@ -253,14 +253,30 @@ Apple's `SpeechTranscriber` ignores contextual strings (measured on macOS 27.0),
 `DictationTranscriber` honours them but is worse otherwise. So `DeviceTranscriber` runs both when
 there are words, and takes from the second only the words of the list (`Vocabulary`).
 
-**Whisper.** Languages no Apple transcriber knows need a model the person downloads in Settings >
-Recordings: `large-v3-turbo-q5_0`, 574 MB, from a pinned revision, refused unless its SHA-256
-matches, kept in `$KNODE_HOME/models/whisper`. It runs with whisper.cpp (MIT), the official
-XCFramework pinned by checksum in `Packages/Whisper`, about 15 MB in the app (two architectures).
-The first build downloads it.
+**Whisper.** Once its models are here, `WhisperTranscriber` writes every recording; Apple's recogniser
+is what there is before the download. The first recording offers it, and Settings > Recordings shows
+it (`SpeechModel`): `large-v3-turbo-q5_0` (574 MB), Silero VAD, and the models that tell voices apart
+(21 MB), each file from a pinned revision and refused unless its SHA-256 matches, kept in
+`$KNODE_HOME/models`. It runs with whisper.cpp (MIT), the official XCFramework pinned by checksum in
+`Packages/Whisper`, about 15 MB in the app (two architectures). The first build downloads it.
 
-**Who speaks.** Only the track says it: `Me` and `Others`. Several people on the other side are not
-told apart: macOS has no API for it, and nothing here has been measured well enough to ship.
+What made real meetings readable, in order of how much it mattered:
+
+- The language is voted by several parts of every track. A quiet microphone used to decide it alone.
+- Whisper only hears speech. Silero VAD finds it, `SpeechPieces` joins it into pieces of up to 28
+  seconds, and each piece is written on its own, without the text before it. Given silence, or its own
+  last words, Whisper invents sentences and skips others.
+- What the microphone heard of the speakers is left out: `Echo` drops a sentence of the microphone that
+  the other track says at the same time.
+- The tracks share one clock (`RecordingTimeline`). A microphone that goes away while headphones connect
+  leaves silence in its track, not a track that is some seconds short.
+
+The words of each piece are kept in `SpeechDraft` until the transcript is done, so quitting halfway
+loses nothing.
+
+**Who speaks.** The microphone is `Me`. The voices of any other track are told apart by the offline
+diarizer of FluidAudio (Apache 2.0, `Packages/Speakers`) as `Speaker 1`, `Speaker 2`, in the order they
+talk (`Voices`); with one voice the track keeps its name. Short or similar voices may be joined.
 
 The pieces are in `Knode/Recordings`, behind protocols (`MeetingRecording`, `Transcriber`,
 `Summarizer`, `RecordingSink`), and the store calls in `RecordingStore`: through Knode Service when
@@ -275,7 +291,7 @@ TEST_RUNNER_KNODE_MANUAL_AUDIO=/tmp/x.aiff xcodebuild -scheme Knode -destination
 ```
 
 `TEST_RUNNER_KNODE_MANUAL_WORDS` (a file that says names from the test), and
-`TEST_RUNNER_KNODE_MANUAL_WHISPER` (the model) with `TEST_RUNNER_KNODE_MANUAL_BULGARIAN` (a file)
+`TEST_RUNNER_KNODE_MANUAL_WHISPER` (the folder of the models) with `TEST_RUNNER_KNODE_MANUAL_BULGARIAN` (a file)
 try the words and Whisper. `TEST_RUNNER_KNODE_SCREENS=<folder>` keeps the images the tests render.
 
 ## Calendar

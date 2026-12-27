@@ -131,6 +131,22 @@
         }
       }
     },
+    "%lld%% of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld%% of %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld %% de %2$@"
+          }
+        }
+      }
+    },
     "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe." : {
       "localizations" : {
         "es" : {
@@ -147,6 +163,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un enlace hecho en otro dispositivo"
+          }
+        }
+      }
+    },
+    "A long meeting takes a while to write down. Keep Knode open, or leave this device charging: it goes on where it was." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una reunión larga tarda un rato en transcribirse. Deja Knode abierto, o este dispositivo cargando: sigue por donde iba."
           }
         }
       }
@@ -171,6 +197,56 @@
         }
       }
     },
+    "Anyone you invite to this space reads what you write in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las personas que invites a este espacio leen lo que escribas en él."
+          }
+        }
+      }
+    },
+    "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de Apple en el dispositivo todavía no escribe en este idioma (%@). La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de Apple en el dispositivo aún se está descargando o preparando. Inténtalo más tarde. La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Apple's speech recognition does not know %@. Download the transcription models in Settings > Recordings, then retry." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz de Apple no conoce %@. Descarga los modelos de transcripción en Ajustes > Grabaciones y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "Better transcripts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mejores transcripciones"
+          }
+        }
+      }
+    },
     "Checking what arrived" : {
       "localizations" : {
         "es" : {
@@ -181,12 +257,32 @@
         }
       }
     },
+    "Core Media error %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error %@ de Core Media"
+          }
+        }
+      }
+    },
     "Delete the search model?" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Eliminar el modelo de búsqueda?"
+          }
+        }
+      }
+    },
+    "Delete the transcription models?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar los modelos de transcripción?"
           }
         }
       }
@@ -291,6 +387,16 @@
         }
       }
     },
+    "it could not be opened. Remove it in Settings > Recordings and download it again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se ha podido abrir. Quítalo en Ajustes > Grabaciones y vuelve a descargarlo"
+          }
+        }
+      }
+    },
     "It is almost full there: %@ of %@. When it is, what is new stays on this device." : {
       "localizations" : {
         "es" : {
@@ -317,6 +423,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Necesita un modelo de búsqueda de %@, que se descarga una vez de huggingface.co. Aquí ocupa más o menos la mitad y no va en tus copias de seguridad. Hasta que lo actives, la búsqueda es por palabras."
+          }
+        }
+      }
+    },
+    "It needs models of %@, downloaded once from huggingface.co. They are not in your backups. Until you turn it on, Apple's speech recognition writes your recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita unos modelos de %@, que se descargan una sola vez de huggingface.co. No entran en tus copias de seguridad. Hasta que lo actives, el reconocimiento de voz de Apple escribe tus grabaciones."
           }
         }
       }
@@ -461,6 +577,16 @@
         }
       }
     },
+    "Minutes cannot be written on this Mac: %@. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede escribir el acta en este Mac: %@. La transcripción se conserva."
+          }
+        }
+      }
+    },
     "Needs you" : {
       "localizations" : {
         "es" : {
@@ -531,6 +657,26 @@
         }
       }
     },
+    "Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones se escriben con muchos menos errores, en unos 100 idiomas, y se distingue cada voz de una reunión. Funciona en este dispositivo: lo que se dice nunca sale de él."
+          }
+        }
+      }
+    },
+    "Scroll to the last word to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja hasta la última palabra para seguir."
+          }
+        }
+      }
+    },
     "Search by meaning" : {
       "localizations" : {
         "es" : {
@@ -551,6 +697,26 @@
         }
       }
     },
+    "Speech recognition on the device is not available on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz en el dispositivo no está disponible en este Mac."
+          }
+        }
+      }
+    },
+    "Starting also downloads the transcription models, once: %@ from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Lo que se dice nunca sale de este dispositivo."
+          }
+        }
+      }
+    },
     "Stopped" : {
       "localizations" : {
         "es" : {
@@ -561,12 +727,112 @@
         }
       }
     },
+    "the audio cannot be converted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede convertir el audio"
+          }
+        }
+      }
+    },
+    "the audio cannot be decoded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede leer el audio"
+          }
+        }
+      }
+    },
+    "The audio could not be read: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer el audio: %@."
+          }
+        }
+      }
+    },
+    "the file has no audio" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el archivo no tiene audio"
+          }
+        }
+      }
+    },
+    "The file that came is not the expected one, so it was deleted. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo que ha llegado no es el esperado, así que se ha borrado. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "The server answered with an error (%@). Try again later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor ha respondido con un error (%@). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "The server doesn't answer. Check its address and your connection, and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no responde. Comprueba su dirección y tu conexión, y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "The server that keeps the search model answered with something else (%lld). Try again later." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "El servidor que guarda el modelo de búsqueda ha respondido otra cosa (%lld). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "The speech model for this language could not be installed: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido instalar el modelo de voz de este idioma: %@."
+          }
+        }
+      }
+    },
+    "The transcript is empty, so there is nothing to write minutes from." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción está vacía, así que no hay nada con que escribir el acta."
+          }
+        }
+      }
+    },
+    "The transcription models are downloading, %lld%%. What you record is written down when they are ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los modelos de transcripción se están descargando, %lld %%. Lo que grabes se transcribe cuando estén listos."
           }
         }
       }
@@ -611,6 +877,46 @@
         }
       }
     },
+    "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no puede usar el modelo de Apple en el dispositivo, así que no se escribe el acta. La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Transcription on the device does not support %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción en el dispositivo no admite este idioma (%@)."
+          }
+        }
+      }
+    },
+    "Turn Off" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar"
+          }
+        }
+      }
+    },
+    "Turn Off and Delete the Models…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar y eliminar los modelos…"
+          }
+        }
+      }
+    },
     "Turn Off and Delete the Model…" : {
       "localizations" : {
         "es" : {
@@ -627,6 +933,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activar y descargar"
+          }
+        }
+      }
+    },
+    "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Apple Intelligence en Ajustes del Sistema para escribir el acta en este Mac. La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Until then, Apple's speech recognition writes your recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta entonces, el reconocimiento de voz de Apple escribe tus grabaciones."
           }
         }
       }
@@ -661,6 +987,16 @@
         }
       }
     },
+    "Whisper error %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error %@ de Whisper"
+          }
+        }
+      }
+    },
     "Whoever has the link reads a copy of the notes as they are now, in a browser and without Knode. What you change later doesn't reach them." : {
       "localizations" : {
         "es" : {
@@ -671,12 +1007,32 @@
         }
       }
     },
+    "Write down every word" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada palabra, por escrito"
+          }
+        }
+      }
+    },
     "You can leave Knode meanwhile. Search is by words until it is ready." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Puedes salir de Knode mientras tanto. La búsqueda es por palabras hasta que esté listo."
+          }
+        }
+      }
+    },
+    "You can leave Knode meanwhile. What you record is written down when it is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes salir de Knode mientras tanto. Lo que grabes se transcribe cuando esté listo."
           }
         }
       }
@@ -697,6 +1053,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas se quedan como están y la búsqueda es por palabras. Puedes volver a descargarlo."
+          }
+        }
+      }
+    },
+    "Your recordings and transcripts stay as they are. You can download the models again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus grabaciones y transcripciones se quedan como están. Puedes volver a descargar los modelos."
+          }
+        }
+      }
+    },
+    "Your words could not be saved with it. They are still here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus palabras no se han podido guardar con ello. Siguen aquí."
           }
         }
       }
@@ -4042,16 +4418,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo ven las personas del espacio."
-          }
-        }
-      }
-    },
-    "The people in this space read what you write in it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las personas de este espacio leen lo que escribes en él."
           }
         }
       }

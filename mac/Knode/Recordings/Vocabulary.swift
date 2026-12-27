@@ -1,7 +1,7 @@
 import Foundation
 
 /// A word a recogniser heard, with the space or punctuation around it, and when.
-struct HeardWord: Hashable, Sendable {
+struct HeardWord: Codable, Hashable, Sendable {
     var text: String
     var startMs: Int
     var endMs: Int
@@ -9,13 +9,19 @@ struct HeardWord: Hashable, Sendable {
     /// The words cut into sentences: at a full stop, at a pause, or where one grows long, since
     /// some recognisers write no full stops.
     static func sentences(_ words: [HeardWord]) -> [TranscriptSegment] {
-        var segments: [TranscriptSegment] = []
+        grouped(words).compactMap { sentence in
+            let text = sentence.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, let start = sentence.map(\.startMs).min(), let end = sentence.map(\.endMs).max() else { return nil }
+            return TranscriptSegment(startMs: start, endMs: end, speaker: nil, text: text)
+        }
+    }
+
+    /// The words of each sentence.
+    static func grouped(_ words: [HeardWord]) -> [[HeardWord]] {
+        var sentences: [[HeardWord]] = []
         var current: [HeardWord] = []
         func flush() {
-            let text = current.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty, let start = current.map(\.startMs).min(), let end = current.map(\.endMs).max() {
-                segments.append(TranscriptSegment(startMs: start, endMs: end, speaker: nil, text: text))
-            }
+            if !current.isEmpty { sentences.append(current) }
             current = []
         }
         var length = 0
@@ -27,7 +33,7 @@ struct HeardWord: Hashable, Sendable {
             if let last = word.text.trimmingCharacters(in: .whitespacesAndNewlines).last, ".?!…。？！".contains(last) { flush() }
         }
         flush()
-        return segments
+        return sentences
     }
 }
 

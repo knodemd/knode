@@ -20,6 +20,12 @@ final class EditorController {
         view.scrollRangeToVisible(view.selectedRange)
     }
 
+    /// How far down the text the cursor is, from 0 to 1.
+    var place: Double? {
+        guard let view, let length = view.text.map({ ($0 as NSString).length }), length > 0 else { return nil }
+        return Double(view.selectedRange.location) / Double(length)
+    }
+
     /// Puts `mark` on both sides of the selection, or takes it off.
     func wrap(_ mark: String) {
         guard let view else { return }

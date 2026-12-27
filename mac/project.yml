@@ -38,9 +38,12 @@ packages:
   # The folder of sync in the iCloud of the person.
   KnodeCloudMirror:
     path: ../apple/KnodeCloudMirror
-  # whisper.cpp, for the languages Apple's speech recognition does not know.
+  # whisper.cpp, which writes what is said in a recording.
   Whisper:
     path: Packages/Whisper
+  # FluidAudio, which tells the voices of a recording apart.
+  Speakers:
+    path: Packages/Speakers
 targets:
   Knode:
     type: application
@@ -61,6 +64,7 @@ targets:
     dependencies:
       - package: KnodeBrand
       - package: Whisper
+      - package: Speakers
       - package: KnodeCloudMirror
       - target: KnodeCore
       - target: KnodeCLI

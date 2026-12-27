@@ -72,6 +72,8 @@ pub mod methods {
     pub const ONBOARDING_APPLY_INTO: &str = "onboarding.apply_into";
     /// The nodes that are part of a project, most recently changed first.
     pub const PROJECT_NOTES: &str = "project.notes";
+    /// The notes that are part of nothing.
+    pub const PROJECTS_UNFILED: &str = "projects.unfiled";
     /// Every version of a node.
     pub const HISTORY: &str = "history";
     /// The changes of a space, or of one subject such as a node, newest first.
@@ -872,6 +874,8 @@ pub(crate) struct NodeCreateParams {
     pub body: String,
     #[serde(default)]
     pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<NodeId>,
     pub by: Provenance,
 }
 

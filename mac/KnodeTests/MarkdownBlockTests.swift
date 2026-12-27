@@ -23,7 +23,7 @@ import Testing
         """
         #expect(MarkdownBlock.parse(markdown) == [
             .heading(level: 1, text: "Title"),
-            .paragraph("First line continues here."),
+            .paragraph("First line\ncontinues here."),
             .quote("A quote"),
             .bullet("item", checked: nil),
             .bullet("todo", checked: false),
@@ -88,14 +88,35 @@ import Testing
     }
 
     @Test func linesThatOnlyLookLikeATableStayText() {
-        #expect(MarkdownBlock.parse("| not a table\nstill text") == [.paragraph("| not a table still text")])
+        #expect(MarkdownBlock.parse("| not a table\nstill text") == [.paragraph("| not a table\nstill text")])
+    }
+
+    @Test func listsInsideListsKeepTheirLevel() {
+        #expect(MarkdownBlock.parse("- one\n  - two\n    - three\n  - two again\n- one again\n\n1. a\n   1. b\n\t- [x] c\n\nText\n\n  - its own") == [
+            .bullet("one", checked: nil), .bullet("two", checked: nil, level: 1), .bullet("three", checked: nil, level: 2),
+            .bullet("two again", checked: nil, level: 1), .bullet("one again", checked: nil),
+            .numbered(1, "a"), .numbered(1, "b", level: 1), .bullet("c", checked: true, level: 1),
+            .paragraph("Text"), .bullet("its own", checked: nil),
+        ])
+    }
+
+    @Test func shortLinesStayLinesAndWrappedTextFlows() {
+        #expect(MarkdownBlock.parse("Bread\nMilk\nTea") == [.paragraph("Bread\nMilk\nTea")])
+        #expect(MarkdownBlock.parse("> Roses are red\n> Violets are blue") == [.quote("Roses are red\nViolets are blue")])
+        let wrapped = "This text was wrapped by hand near the usual margin of about\nseventy or eighty letters, so it flows again."
+        #expect(MarkdownBlock.parse(wrapped) == [.paragraph(wrapped.replacing("\n", with: " "))])
+        // A long word that did not fit on the line does not make it one of its own.
+        #expect(MarkdownBlock.parse("A line that ends a little early for\nelectroencephalographically long words.") == [
+            .paragraph("A line that ends a little early for electroencephalographically long words."),
+        ])
+        #expect(MarkdownBlock.joined(["A line broken on purpose with the mark that Markdown has for this\\", "goes on below"]) == "A line broken on purpose with the mark that Markdown has for this\ngoes on below")
     }
 
     @Test func pipeLinesThatAreNotATableContinueTheParagraphAbove() {
         #expect(MarkdownBlock.parse("Choose one\n| or the other\nof them") == [
-            .paragraph("Choose one | or the other of them"),
+            .paragraph("Choose one\n| or the other\nof them"),
         ])
-        #expect(MarkdownBlock.parse("Choose one\n| a | b |") == [.paragraph("Choose one | a | b |")])
+        #expect(MarkdownBlock.parse("Choose one\n| a | b |") == [.paragraph("Choose one\n| a | b |")])
     }
 
     @Test func autolinksOnTheirOwnLineAreKept() {

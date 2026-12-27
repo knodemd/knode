@@ -89,4 +89,16 @@ struct ThemeTests {
         colour.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         return [red, green, blue, alpha]
     }
+
+    @Test func writingGoesOnAtTheLineThatWasBeingRead() {
+        let text = "one\ntwo\nthree\nfour"
+        #expect(NoteEditor.lineStart(near: 0, in: text) == 0)
+        #expect(NoteEditor.lineStart(near: 0.5, in: text) == 8)
+        #expect(NoteEditor.lineStart(near: 1, in: text) == 14)
+        #expect(NoteEditor.lineStart(near: 0.5, in: "") == 0)
+    }
+
+    @Test func linksOfYourOwnKindKeepTheirWords() {
+        #expect(CoreText.link("goes well with") == "goes well with")
+    }
 }

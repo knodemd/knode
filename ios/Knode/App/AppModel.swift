@@ -58,7 +58,7 @@ final class AppModel {
     /// The links that went on working when their server was removed: said like an error, with its own title.
     var linksGoOn = 0
     /// The screens that can show an error, the one on top last.
-    @ObservationIgnored var screens: [UUID] = []
+    var screens: [UUID] = []
     /// Moves on every change to the space, so what lists it reads it again.
     private(set) var revision = 0
 
@@ -72,6 +72,7 @@ final class AppModel {
     @ObservationIgnored private var isInBackground = false
     /// How many things iOS lets the app do now without opening it.
     @ObservationIgnored private var backgroundWork = 0
+    @ObservationIgnored private var isOutOfTime = false
     @ObservationIgnored private var retrying: Task<Void, Never>?
 
     init(library: SpaceLibrary, space: SpaceRef, sync: SyncCenter? = nil, fetcher: (any ModelFetching)? = nil) {
@@ -414,13 +415,15 @@ final class AppModel {
             }
         }
         Task {
+            // First, since iOS takes the graphics chip away at once.
+            async let paused: Void = recorder.pauseProcessing()
             await saveOpenNote?()
-            await recorder.pauseProcessing()
+            await paused
             if isInBackground { await meaning.leave() }
             if isInBackground { await sync.leave() }
             await closeSpaces()
             if sync.isOn { BackgroundSync.schedule() }
-            if meaning.isReady { BackgroundIndexing.schedule() }
+            if meaning.isReady || recorder.speech.state == .ready { BackgroundIndexing.schedule() }
             await sync.finishLeaving()
             end()
         }
@@ -434,11 +437,22 @@ final class AppModel {
         await sync.finishLeaving()
     }
 
-    /// The same while the device charges, to index what waits.
+    /// The same while the device charges, to write down and index what waits.
     func indexInBackground() async {
-        guard isInBackground, meaning.isReady else { return }
-        await workInBackground { await meaning.indexInBackground() }
+        guard isInBackground, meaning.isReady || recorder.speech.state == .ready else { return }
+        isOutOfTime = false
+        await workInBackground {
+            await recorder.processPending()
+            if meaning.isReady, !isOutOfTime { await meaning.indexInBackground() }
+        }
         BackgroundIndexing.schedule()
+    }
+
+    /// The time iOS gave is over. What is half written is kept for the next time.
+    func stopIndexing() {
+        isOutOfTime = true
+        meaning.stopIndexing()
+        if isInBackground { Task { await recorder.pauseProcessing() } }
     }
 
     /// Opens the spaces for a while, and closes them when nothing else needs them.
@@ -471,6 +485,7 @@ final class AppModel {
         meaning.becomeActive()
         // Beside the rest: a slow server keeps nobody waiting.
         Task { await sync.becomeActive() }
+        recorder.resumeSpeechModels()
         await recorder.recoverInterrupted()
         await recorder.processPending()
     }

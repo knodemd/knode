@@ -68,9 +68,11 @@ struct Saver: Sendable {
         if !texts.isEmpty || !links.isEmpty || !files.isEmpty || (media.isEmpty && !comment.isEmpty) {
             do {
                 let id = try await saveNote(title: title, comment: comment, texts: texts, links: links, files: files, project: project, refused: &report.refused)
-                report.nodes.append(id.node)
                 report.failed += id.failed.map(IncomingItem.file)
-                comment = ""
+                if let node = id.node {
+                    report.nodes.append(node)
+                    comment = ""
+                }
             } catch {
                 report.refused.append(error.localizedDescription)
                 report.failed += texts.map(IncomingItem.text) + links.map { IncomingItem.link($0.url, title: $0.title) } + files.map(IncomingItem.file)
@@ -93,26 +95,38 @@ struct Saver: Sendable {
             }
         }
         report.savedComment = comment.isEmpty
+        if !comment.isEmpty, !report.nodes.isEmpty { report.refused.append(String(localized: "Your words could not be saved with it. They are still here.")) }
         return report
     }
 
     private func saveNote(
         title: String, comment: String, texts: [String], links: [(url: URL, title: String?)], files: [URL],
         project: Node.ID?, refused: inout [String]
-    ) async throws -> (node: Node.ID, failed: [URL]) {
+    ) async throws -> (node: Node.ID?, failed: [URL]) {
         var failed: [URL] = []
+        var reasons: [String] = []
+        // Before the note is made: a file that is too large leaves no empty note behind.
+        let files = files.filter { file in
+            do { try Self.checkSize(of: file); return true } catch {
+                // It names the file.
+                reasons.append(error.localizedDescription)
+                failed.append(file)
+                return false
+            }
+        }
+        refused += reasons
         var parts = comment.isEmpty ? [] : [comment]
         parts += texts
         parts += links.map { link in
             let name = SpaceStore.linkable(link.title ?? "")
             return name.isEmpty ? "<\(link.url.absoluteString)>" : "[\(name)](\(link.url.absoluteString))"
         }
+        guard !parts.isEmpty || !files.isEmpty else { return (nil, failed) }
         let made = [title, links.first?.title ?? "", links.first?.url.host() ?? "", files.first?.deletingPathExtension().lastPathComponent ?? "", Self.title(from: texts.first ?? comment)]
             .first { !$0.isEmpty } ?? Self.untitled
         let node = try await store.create(title: made, body: parts.joined(separator: "\n\n"), source: links.first?.url.absoluteString)
         for file in files {
             do {
-                try Self.checkSize(of: file)
                 let attached = try await store.attach(file, to: node.id)
                 parts.append("![[\(attached.name)]]")
             } catch {
@@ -180,7 +194,7 @@ struct Saver: Sendable {
         try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
     }
 
-    private static func checkSize(of url: URL) throws {
+    static func checkSize(of url: URL) throws {
         if try size(of: url) > maxFileSize { throw StoreError.tooLarge(url.lastPathComponent) }
     }
 

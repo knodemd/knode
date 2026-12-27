@@ -65,6 +65,7 @@ private struct RecordingSetup: View {
     @State private var project = ""
     @State private var projects: [Project] = []
     @State private var starting = false
+    @State private var better = true
 
     var body: some View {
         KForm {
@@ -91,6 +92,18 @@ private struct RecordingSetup: View {
                         ForEach(projects) { Text($0.node.title).tag($0.id) }
                     }
                 }
+            }
+            switch model.recorder.speech.state {
+            case .missing, .failed:
+                Section {
+                    Toggle("Better transcripts", isOn: $better)
+                    if better { SpeechMobileData() }
+                } footer: {
+                    Text("Starting also downloads the transcription models, once: \(model.recorder.speech.size) from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device.")
+                }
+            case .downloading(let done):
+                Section {} footer: { Text("The transcription models are downloading, \(Int(done * 100))%. What you record is written down when they are ready.") }
+            case .ready: EmptyView()
             }
         }
         .navigationTitle("Record")
@@ -131,10 +144,8 @@ private struct RecordingSetup: View {
             defer { starting = false }
             do {
                 try await model.recorder.start(kind, title: name.isEmpty ? defaultTitle : name, in: chosen, project: project.isEmpty ? nil : project)
-            } catch {
-                model.sheet = nil
-                model.show(error)
-            }
+                if better, model.recorder.speech.state != .ready { model.recorder.getSpeechModels() }
+            } catch { model.show(error) }
         }
     }
 }

@@ -228,6 +228,16 @@ knode onboard apply --plan /tmp/knode-plan.json --destination "$HOME/Knode/<Name
 knode onboard inspect --target "$HOME/Knode/<Name>.knode"
 ```
 
+Then register the folder of every project the person works in, so what their agents save there goes
+in that project by itself. Without this it goes in none:
+
+```sh
+knode --space "<space>" folders add <project folder> --kind project
+```
+
+It joins the project of the same name that the import made. When the name it prints is another one
+(the group was renamed), say so to the person. Leave out folders nobody works in, such as archives.
+
 Leave out `--sessions` if the person said no. Existing spaces are never overwritten. Both leave
 capture off: if the person chose it in step 3, `knode spaces capture "<space>" on`, which keeps
 conversations from now on, not earlier ones. If a new space is to be their main memory:
@@ -241,6 +251,11 @@ again in step 6 the agents already connected to it.
   out on purpose are expected; mention any others that look important.
 - Search for two or three things the person cares about and confirm the right notes come first:
   `knode --space "$HOME/Knode/<Name>.knode" search "<words>"`.
+- No note of a project may be left outside it. `knode --space "<space>" projects unfiled` lists the
+  notes in no project. Put each one in its own: with Knode's MCP tools, `write_node` with its id and
+  `project`; from the command line, `knode --space "<space>" link <note id> "<project>" --kind
+  part-of`. When several are about something that has no project yet, make the project first. Leave
+  out only what is about the person or about everything, such as how they like to work.
 
 ## 6. Connect the agents
 

@@ -71,7 +71,7 @@ impl KnodeSpace {
             .map(|summary| {
                 let excerpt = space
                     .get_node(&summary.id)?
-                    .map(|node| excerpt(&node.body))
+                    .map(|node| excerpt(&node.title, &node.body))
                     .unwrap_or_default();
                 Ok(RecentNode {
                     node: summary.into(),

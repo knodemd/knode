@@ -62,8 +62,9 @@ agents and their Knode app. Every node is Markdown with a title. Search it befor
 questions about earlier work, decisions, preferences or project context; when the work is about \
 a project, projects lists its notes directly. Save what is worth \
 remembering beyond this conversation (decisions and their reasons, findings, plans, summaries) \
-with write_node, one topic per node, and link related nodes with [[Title]] in the text or with \
-link_nodes, with a kind from link_kinds that says how they relate (unlink_nodes removes a link \
+with write_node, one topic per node, in its project: pass project, since naming it in the text \
+does not put the node there, and use none only for what is about the user or every project. Link \
+related nodes with [[Title]] in the text or with link_nodes, with a kind from link_kinds that says how they relate (unlink_nodes removes a link \
 made by hand). Search first and update an \
 existing node instead of creating a duplicate. history shows who changed what; undo takes back a \
 change of your own; delete_node deletes a node, only when the user asks or for a mistake of your \

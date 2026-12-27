@@ -228,6 +228,7 @@ fn access(method: &str) -> Access {
         | methods::PROJECTS
         | methods::SPACE_SET_UP
         | methods::PROJECT_NOTES
+        | methods::PROJECTS_UNFILED
         | methods::HISTORY
         | methods::CHANGES
         | methods::CHANGE
