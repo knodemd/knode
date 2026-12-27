@@ -346,7 +346,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                     "version": { "type": "string", "description": "The version read_node gave for the text you rewrote. Changes made since are kept. Left out, the version you last read is used." },
                     "kind": { "type": "string", "description": "What the node is: note (the default), decision, idea, source, or another lower-case word." },
                     "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags, replacing the current ones." }
-                }
+                },
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -401,7 +402,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                         "description": "A kind from link_kinds: related (the default), part-of, derived-from, answers, contradicts, or one this space defines. Not mentions, which comes only from [[links]] in a body."
                     }
                 },
-                "required": ["from", "to"]
+                "required": ["from", "to"],
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -436,7 +438,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                         "description": "The kind of the link: related (the default), part-of, derived-from, answers, contradicts, or one this space defines. Not mentions."
                     }
                 },
-                "required": ["from", "to"]
+                "required": ["from", "to"],
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -544,7 +547,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                     "change": { "type": "integer", "description": "The id of the change to undo, from history." },
                     "space": { "type": "string", "description": "The space the change is in, as history or the tool that made the change names it. Required when you read several spaces: each numbers its own changes." }
                 },
-                "required": ["change"]
+                "required": ["change"],
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -573,7 +577,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 "properties": {
                     "node": { "type": "string", "description": node_ref }
                 },
-                "required": ["node"]
+                "required": ["node"],
+                "additionalProperties": false
             }),
             output_schema: json!({
                 "type": "object",
@@ -963,6 +968,7 @@ fn read_node(reach: &Reach<'_>, args: ReadArgs) -> Outcome {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WriteArgs {
     id: Option<String>,
     title: Option<String>,
@@ -1168,6 +1174,7 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct LinkArgs {
     from: String,
     to: String,
@@ -1817,6 +1824,7 @@ fn history(reach: &Reach<'_>, space: &Reached<'_>, args: HistoryArgs) -> Outcome
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UndoArgs {
     change: ChangeId,
     space: Option<String>,
@@ -1862,11 +1870,10 @@ fn undo(reach: &Reach<'_>, args: UndoArgs, by: &Provenance) -> Outcome {
         && (backend.knows_the_agent() || original.changed_by.actor == by.actor);
     if !mine {
         return Err(ToolOutput::error(format!(
-            "Change {} was made by {}, not by you ({}). You can only undo your own changes; \
+            "Change {} was made by {}, not by you. You can only undo your own changes; \
              ask the user, who can run `knode undo {}` if they want it undone.",
             original.id,
             who(&original.changed_by),
-            by.actor,
             original.id
         )));
     }
@@ -1896,6 +1903,7 @@ fn undo(reach: &Reach<'_>, args: UndoArgs, by: &Provenance) -> Outcome {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DeleteArgs {
     node: String,
 }
@@ -2608,6 +2616,19 @@ mod tests {
         );
         assert!(backend.get_node(&other.id).unwrap().is_some());
         assert!(run(&backend, "undo", json!({ "change": 999 })).is_error);
+
+        // A field that does not exist is an error, not an empty note.
+        let out = run(
+            &backend,
+            "write_node",
+            json!({ "title": "Prices", "text": "We charge 12 EUR" }),
+        );
+        assert!(
+            out.is_error && out.text.contains("unknown field `text`"),
+            "{}",
+            out.text
+        );
+        assert!(backend.find_by_title("Prices").unwrap().is_empty());
 
         // Its own change: undone.
         let out = run(&backend, "undo", json!({ "change": update }));

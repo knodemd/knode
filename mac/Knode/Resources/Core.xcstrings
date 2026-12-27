@@ -152,7 +152,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se quitó el acceso a las claves de %1$@. knode connect %2$@ le da una nueva."
+            "value" : "Se anularon las claves de %1$@. knode connect %2$@ le da una nueva."
           }
         }
       }

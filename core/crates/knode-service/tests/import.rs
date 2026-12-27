@@ -211,6 +211,10 @@ fn every_source_is_told_from_its_path_and_content() {
     let error = prepare(Some(&unknown), None, None).unwrap_err();
     assert!(matches!(error, ImportError::Unknown(_)));
     assert!(error.to_string().contains("is not something Knode imports"));
+    let broken = dir.join("export.zip");
+    std::fs::write(&broken, b"PK\x03\x04 cut short").unwrap();
+    let error = prepare(Some(&broken), None, None).unwrap_err();
+    assert!(error.to_string().contains("damaged"), "{error}");
     let error = prepare(Some(&dir.join("missing")), None, None).unwrap_err();
     assert!(matches!(error, ImportError::NotFound(_)));
     assert!(prepare(Some(Path::new("relative.md")), None, None).is_err());

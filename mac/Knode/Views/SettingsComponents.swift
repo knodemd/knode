@@ -213,7 +213,7 @@ struct KSheetScroll<Content: View>: View {
     @State private var height: CGFloat = 0
 
     var body: some View {
-        KScrollView {
+        KScrollView(outset: KSpace.x3) {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

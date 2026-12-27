@@ -132,7 +132,8 @@ fn act(space: &mut Space, by: &Provenance, dice: &mut Dice) {
             if dice.roll(3) == 0 {
                 space.unlink_by(&from, &to, kind, by).unwrap();
             } else {
-                space.link(&from, &to, kind, by).unwrap();
+                // Refused when it would put each inside the other.
+                let _ = space.link(&from, &to, kind, by);
             }
         }
         (16, Some(id), _) => space.delete_node(&id, by).unwrap(),

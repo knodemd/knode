@@ -266,12 +266,7 @@ pub fn claims(client: &Client, agents: &[AgentInfo]) -> HashMap<String, String> 
 }
 
 fn day(ms: i64) -> String {
-    knode_format::Timestamp(ms)
-        .to_string()
-        .chars()
-        .take(16)
-        .collect::<String>()
-        .replace('T', " ")
+    crate::local_time(knode_format::Timestamp(ms))
 }
 
 fn list(client: &Client) -> Result<()> {
@@ -281,7 +276,7 @@ fn list(client: &Client) -> Result<()> {
         println!("Waiting for you:");
         for request in &waiting {
             println!(
-                "  {}  since {} UTC, id {}",
+                "  {}  since {}, id {}",
                 who(&request.name, request.site.as_deref(), &request.returns_to),
                 day(request.created_at),
                 request.id
@@ -299,7 +294,7 @@ fn list(client: &Client) -> Result<()> {
     println!("Connected from elsewhere:");
     for c in &connected {
         let used = match c.last_used_at {
-            Some(at) => format!("last used {} UTC", day(at)),
+            Some(at) => format!("last used {}", day(at)),
             None if !c.finished => "has not finished signing in".into(),
             None => "never used".into(),
         };

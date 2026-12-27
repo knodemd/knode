@@ -110,7 +110,7 @@ fn the_report_maps_every_file_and_names_what_did_not_come_through() {
             r.counts.failed,
             r.counts.skipped
         ),
-        (4, 1, 1, 6)
+        (4, 2, 1, 5)
     );
 
     // Links and attachments that did not come through.
@@ -133,13 +133,8 @@ fn the_report_maps_every_file_and_names_what_did_not_come_through() {
         .iter()
         .map(|m| (m.target.as_str(), m.found.clone()))
         .collect();
-    assert_eq!(
-        missing,
-        [
-            ("gone.pdf", vec![]),
-            ("shared.png", vec!["assets/shared.png".to_string()])
-        ]
-    );
+    assert_eq!(missing, [("gone.pdf", vec![])]);
+    assert_eq!(status("assets/shared.png").0, FileStatus::Attached);
     assert!(
         r.failed_links
             .iter()
@@ -491,7 +486,7 @@ fn an_export_compared_with_the_vault_shows_only_what_changed() {
     }
     let file = |path: &str| c.files.iter().find(|f| f.path == path).unwrap().difference;
     assert_eq!(file("picture.png"), Difference::Identical);
-    assert_eq!(file("assets/shared.png"), Difference::Missing);
+    assert_eq!(file("assets/shared.png"), Difference::Moved);
     assert_eq!(file("Board.canvas"), Difference::Missing);
     assert!(c.excluded.iter().any(|e| e.path == ".obsidian"));
     assert!(c.added.is_empty(), "{:?}", c.added);

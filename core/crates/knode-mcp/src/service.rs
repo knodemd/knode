@@ -150,6 +150,14 @@ impl ServiceBackend {
                     rpc.message.trim_end_matches('.')
                 )),
                 Some("forbidden") => BackendError::Invalid(rpc.message),
+                // The service says the same of a space the agent may not see as of one that is no
+                // space, and neither its name nor where it is is for the agent.
+                Some("not_a_space") if self.space.exists() => BackendError::Unavailable(
+                    "cannot open the Knode space this session is for: it cannot be read, or this \
+                     agent has no access to it. Ask the user to run `knode agents` in a terminal, \
+                     or to look in Settings > Agents and access in the Knode app."
+                        .to_string(),
+                ),
                 Some("not_a_space" | "unsupported") => BackendError::Unavailable(format!(
                     "cannot open the Knode space at {}: {}",
                     self.space.display(),

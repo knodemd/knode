@@ -460,7 +460,7 @@ fn connect_gives_an_agent_its_own_key_and_the_default_space_only() {
     assert!(!list.contains("personal"), "{list}");
 
     let out = sb.ok(&["agents", "grant", "gemini", "personal", "read"]);
-    assert!(out.contains("gemini-cli now can read personal"), "{out}");
+    assert!(out.contains("gemini-cli can read personal"), "{out}");
     let list = sb.ok(&["agents", "list"]);
     assert!(list.contains("read"), "{list}");
     let err = sb.fails(&["agents", "grant", "nobody", "work", "read"]);

@@ -182,14 +182,18 @@ struct KSpinner: View {
 /// A scroll view with a thin indicator of our own that shows while scrolling or under the pointer.
 struct KScrollView<Content: View>: View {
     var axes: Axis.Set = .vertical
+    /// How far outside its edge the bar is drawn, where content that fills the width would be
+    /// under it.
+    var outset: CGFloat = 0
     @ViewBuilder var content: Content
     @Environment(\.kTheme) private var theme
     @State private var geometry = ScrollMetrics()
     @State private var hovering = false
     @State private var scrolling = false
 
-    init(_ axes: Axis.Set = .vertical, @ViewBuilder content: () -> Content) {
+    init(_ axes: Axis.Set = .vertical, outset: CGFloat = 0, @ViewBuilder content: () -> Content) {
         self.axes = axes
+        self.outset = outset
         self.content = content()
     }
 
@@ -226,7 +230,7 @@ struct KScrollView<Content: View>: View {
             Capsule()
                 .fill(theme.muted.opacity(0.5))
                 .frame(width: axes.contains(.vertical) ? 3 : length, height: axes.contains(.vertical) ? length : 3)
-                .offset(x: axes.contains(.vertical) ? -3 : position, y: axes.contains(.vertical) ? position : -3)
+                .offset(x: axes.contains(.vertical) ? outset - 3 : position, y: axes.contains(.vertical) ? position : outset - 3)
                 .opacity(scrolling || hovering ? 1 : 0)
                 .allowsHitTesting(false)
         }

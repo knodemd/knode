@@ -87,10 +87,8 @@ fn imports_notes_folders_tags_and_links() {
     let report = import(&mut space, &dir, &me()).unwrap();
     assert_eq!(report.created.len(), NOTES.len(), "{report:?}");
     assert!(report.skipped.is_empty(), "{report:?}");
-    assert_eq!(
-        report.attachments,
-        ["Board.canvas", "attachments/Diagram.png"]
-    );
+    assert_eq!(report.attachments, ["Board.canvas"]);
+    assert_eq!(report.attached, ["attachments/Diagram.png"]);
     assert_eq!(space.node_count().unwrap(), NOTES.len() as u64);
 
     let ids = ids(&space);
@@ -108,10 +106,7 @@ fn imports_notes_folders_tags_and_links() {
         .collect();
     targets.sort();
     assert_eq!(targets, ["Old idea", "Plan"]);
-    assert_eq!(
-        space.unresolved_links(&welcome.id).unwrap(),
-        ["Diagram.png"]
-    );
+    assert!(space.unresolved_links(&welcome.id).unwrap().is_empty());
 
     let plan = node("Projects/Plan.md");
     assert_eq!(plan.tags, ["project", "work"]);
@@ -165,6 +160,8 @@ fn import_then_export_gives_the_vault_back_with_ids() {
             (path.to_string(), with_id(text, &id).into_bytes())
         })
         .collect();
+    // The image of the attachments folder is written next to the note that embeds it.
+    assert!(exported.remove("Diagram.png").is_some());
     assert_same(&expected, &exported);
 }
 

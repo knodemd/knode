@@ -466,7 +466,8 @@ impl Space {
     }
 
     /// Links two nodes with a link of the given kind, such as `related` or `part-of`, and returns
-    /// the link. Linking twice returns the existing link and records nothing.
+    /// the link. Linking twice returns the existing link and records nothing. A `part-of` link
+    /// that would close a loop is refused: nothing is inside itself.
     ///
     /// The kind must be built in (see [`link_kinds`]) or defined by the space with
     /// [`set_link_kind`](Self::set_link_kind); an empty kind means `related`. `mentions` links
@@ -498,6 +499,15 @@ impl Space {
         let now = Timestamp::now();
         let tx = self.conn.transaction()?;
         if !link_exists(&tx, from, &kind, to)? {
+            if kind == link_kinds::PART_OF && is_part_of(&tx, to, from)? {
+                return Err(Error::Invalid(if from == to {
+                    "a node cannot be part of itself".into()
+                } else {
+                    "that would make each of them part of the other: the second one is already \
+                     part of the first"
+                        .into()
+                }));
+            }
             let prov = provenance_id(&tx, by)?;
             let change = add_change(
                 &tx,
@@ -1984,6 +1994,20 @@ pub(crate) fn deleted_properties(conn: &Connection, id: &NodeId) -> Result<Prope
         .and_then(|kept| kept.get(id.to_string()))
         .and_then(|props| serde_json::from_value(props.clone()).ok())
         .unwrap_or_default())
+}
+
+/// Whether `id` is `whole`, or inside it through `part-of` links.
+fn is_part_of(conn: &Connection, id: &NodeId, whole: &NodeId) -> Result<bool> {
+    Ok(conn.query_row(
+        "WITH RECURSIVE up(id) AS (
+             VALUES (?1)
+             UNION
+             SELECT l.target_id FROM links l JOIN up ON l.source_id = up.id WHERE l.kind = ?3
+         )
+         SELECT EXISTS (SELECT 1 FROM up WHERE id = ?2)",
+        params![id.to_string(), whole.to_string(), link_kinds::PART_OF],
+        |row| row.get(0),
+    )?)
 }
 
 /// Whether a link exists.

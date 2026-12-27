@@ -384,13 +384,65 @@ enum MarkdownAction {
 }
 
 fn main() -> ExitCode {
+    quiet_broken_pipe();
     let cli = Cli::parse();
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("error: {error:#}");
+            eprintln!("error: {}", message(&error));
             ExitCode::FAILURE
         }
+    }
+}
+
+/// `knode history | head` closes the pipe before all of it is written: that is the end, not a
+/// fault to show a backtrace for.
+fn quiet_broken_pipe() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info.payload().downcast_ref::<String>();
+        if message.is_some_and(|m| {
+            m.starts_with("failed printing to stdout") && m.contains("Broken pipe")
+        }) {
+            std::process::exit(0);
+        }
+        usual(info);
+    }));
+}
+
+/// An error and its causes, without those an error before them already says.
+fn message(error: &anyhow::Error) -> String {
+    let mut said = String::new();
+    for cause in error.chain() {
+        let cause = cause.to_string();
+        if said.is_empty() {
+            said = cause;
+        } else if !said.contains(&cause) {
+            said = format!("{said}: {cause}");
+        }
+    }
+    said
+}
+
+/// A time as `2026-12-27 00:01`, where the person is.
+pub(crate) fn local_time(at: knode_format::Timestamp) -> String {
+    match chrono::DateTime::from_timestamp_millis(at.0) {
+        Some(at) => at
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string(),
+        None => at.to_string(),
+    }
+}
+
+/// A path as a shell takes it: in quotes when it has a space or another mark.
+pub(crate) fn shell_path(path: &Path) -> String {
+    let path = path.display().to_string();
+    let plain = |c: char| c.is_alphanumeric() || "/._-~+:@%,\\".contains(c);
+    if path.chars().all(plain) {
+        path
+    } else {
+        format!("\"{path}\"")
     }
 }
 
@@ -710,7 +762,7 @@ fn init(paths: &Paths, name: &str, dir: Option<PathBuf>, make_default: bool) -> 
         println!(
             "Your default space is still {}. Use this one with --space {} or `knode init --default`.",
             current.display(),
-            path.display()
+            shell_path(&path)
         );
     }
     println!("Next:");

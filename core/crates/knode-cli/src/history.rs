@@ -33,6 +33,10 @@ fn subject(backend: &dyn Backend, change: &Change) -> Result<String> {
     if change.subject.is_empty() {
         return Ok(String::new());
     }
+    // An agent has an id of its own too, which says nothing to a person.
+    if change.action.starts_with("grant.") || change.action.starts_with("agent.") {
+        return Ok(String::new());
+    }
     // A view has an id of its own, which looks like a node's.
     if change.action.starts_with("view.") {
         let view = backend
@@ -109,11 +113,10 @@ pub fn history(
             // A move brings every version, each with who made it and when.
             print_change(change, "", None, &names);
             for version in mine.iter().rev() {
-                let date = version.changed_at.to_string();
                 println!(
                     "      version {:<6} {}  {:<6} by {}",
                     version.seq,
-                    date[..16].replace('T', " "),
+                    crate::local_time(version.changed_at),
                     format!("{:?}", version.op).to_lowercase(),
                     who(&version.changed_by)
                 );
@@ -133,11 +136,10 @@ pub fn history(
 }
 
 fn print_change(change: &Change, subject: &str, version: Option<&HistoryEntry>, names: &Names) {
-    let date = change.changed_at.to_string();
     let mut line = format!(
         "  change {:<6} {}  {:<12}",
         change.id,
-        date[..16].replace('T', " "),
+        crate::local_time(change.changed_at),
         change.action
     );
     if !subject.is_empty() {

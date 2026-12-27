@@ -264,8 +264,15 @@ impl Config {
     /// Every space Knode knows: the default space first, then [`Config::spaces`], each once.
     pub fn known_spaces(&self) -> Vec<PathBuf> {
         let mut all: Vec<PathBuf> = Vec::new();
+        // One space reached by two paths, through a linked folder, is one space.
+        let mut real: Vec<PathBuf> = Vec::new();
         for path in self.default_space.iter().chain(&self.spaces) {
-            if !path.as_os_str().is_empty() && !all.contains(path) {
+            if path.as_os_str().is_empty() {
+                continue;
+            }
+            let at = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if !real.contains(&at) {
+                real.push(at);
                 all.push(path.clone());
             }
         }

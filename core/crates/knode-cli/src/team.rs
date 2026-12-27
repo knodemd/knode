@@ -292,7 +292,7 @@ fn show(team: &Team) {
 }
 
 fn date(seconds: i64) -> String {
-    Timestamp(seconds.saturating_mul(1000)).to_string()[..16].replace('T', " ")
+    crate::local_time(Timestamp(seconds.saturating_mul(1000)))
 }
 
 pub fn run(paths: &Paths, action: Action) -> Result<()> {

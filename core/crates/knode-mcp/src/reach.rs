@@ -49,7 +49,8 @@ pub enum Home {
     Given,
     /// A project folder of the space holds the folder the agent works in.
     Folder,
-    /// No project folder of a space it may write to holds that folder: the default space.
+    /// No project folder of a space it may write to holds that folder: the default space,
+    /// or the only one it may write to when it may not see the default.
     Default,
 }
 
@@ -184,6 +185,12 @@ impl<'a> Reach<'a> {
         if !given && let Some(at) = folder.and_then(|folder| reach.working_space(folder)) {
             reach.home = at;
             reach.why = Home::Folder;
+        } else if !given && own_at.is_none() {
+            // It may not see the default space. With one space it may write to, there is no doubt.
+            let mut writable = (1..reach.spaces.len()).filter(|&i| reach.spaces[i].writable);
+            if let (Some(only), None) = (writable.next(), writable.next()) {
+                reach.home = only;
+            }
         }
         reach
     }

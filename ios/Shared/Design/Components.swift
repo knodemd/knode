@@ -31,6 +31,13 @@ enum KFont {
         return UIFontMetrics(forTextStyle: style).scaledFont(for: base)
     }
 
+    /// Body text leaning, for emphasis: the typeface has no italic, and SwiftUI shows it upright.
+    static func slanted(_ weight: Weight = .regular) -> Font {
+        let base = ui(Theme.Typeface.text(weight), 17, .body)
+        var lean = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
+        return Font(CTFontCreateCopyWithAttributes(base as CTFont, base.pointSize, &lean, nil))
+    }
+
     private static func size(_ style: Font.TextStyle) -> CGFloat {
         switch style {
         case .largeTitle: 32

@@ -52,7 +52,8 @@ struct SpaceLibrary {
             // archive. Archives are kept for recovery, not listed: drop it from the sidebar.
             if Self.isArchive(url) && !Self.isArchive(URL(filePath: path)) { return nil }
             let exists = FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
-            let name = item["name"] as? String ?? url.deletingPathExtension().lastPathComponent
+            // It may have been renamed while the app was closed.
+            let name = SpaceManifest.name(at: url) ?? item["name"] as? String ?? url.deletingPathExtension().lastPathComponent
             return Entry(url: url, name: name, icon: item["icon"] as? String, isMissing: !exists)
         }
     }

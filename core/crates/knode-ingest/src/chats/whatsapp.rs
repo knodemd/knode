@@ -68,11 +68,27 @@ static FILE_ATTACHED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(.+?\.[A-Za-z0-9]{2,6})\s\(([^()\n]{3,40})\)$").expect("a valid regex")
 });
 
-/// `image omitted` on iOS.
+/// `image omitted` on iOS, and in Spanish: `imagen omitida`, `audio omitido`.
 static IOS_OMITTED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(image|video|audio|sticker|gif|document|contact card) omitted$")
-        .expect("a valid regex")
+    Regex::new(concat!(
+        r"(?i)\b(?:(image|video|audio|sticker|gif|document|contact card) omitted",
+        r"|(imagen|v[ií]deo|audio|sticker|gif|documento|tarjeta de contacto) omitid[oa])$"
+    ))
+    .expect("a valid regex")
 });
+
+/// What the export left out, in English whatever the language of the chat.
+fn omitted(c: &regex::Captures<'_>) -> String {
+    let what = c.get(1).or(c.get(2)).expect("one of the two").as_str();
+    match what.to_lowercase().as_str() {
+        "imagen" => "image",
+        "vídeo" => "video",
+        "documento" => "document",
+        "tarjeta de contacto" => "contact card",
+        other => return other.to_string(),
+    }
+    .to_string()
+}
 
 /// Words that "omitted" is in the languages of `<Media omitted>`.
 const OMITTED_WORDS: &[&str] = &[
@@ -539,9 +555,7 @@ fn take_media(text: &mut String, find: impl Fn(&str) -> Option<String>) -> Vec<M
         });
         text.clear();
     } else if let Some(c) = IOS_OMITTED.captures(whole) {
-        media.push(Media::Omitted {
-            what: c[1].to_lowercase(),
-        });
+        media.push(Media::Omitted { what: omitted(&c) });
         text.clear();
     }
     media
@@ -827,6 +841,8 @@ mod tests {
             "<Media omitted>",
             "<Medien ausgeschlossen>",
             "image omitted",
+            "imagen omitida",
+            "audio omitido",
         ] {
             let mut text = omitted.to_string();
             let media = take_media(&mut text, find);
