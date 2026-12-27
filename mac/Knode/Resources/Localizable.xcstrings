@@ -422,6 +422,16 @@
         }
       }
     },
+    "%@ can read everything in this space, also the mail and chats you bring in." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pueden leer todo lo de este espacio, también el correo y los chats que traigas: %@."
+          }
+        }
+      }
+    },
     "%@ changed how it keeps its data. Knode brings in nothing from it until Knode is updated; what came in before stays." : {
       "localizations" : {
         "es" : {
@@ -9511,6 +9521,16 @@
         }
       }
     },
+    "No agent reads this space. You can let one in later, in Settings > Agents and access." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún agente lee este espacio. Puedes dar acceso a alguno más tarde, en Ajustes > Agentes y acceso."
+          }
+        }
+      }
+    },
     "No agents found on this Mac. Install Claude Code or Codex, then check again." : {
       "localizations" : {
         "es" : {
@@ -11226,6 +11246,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La copia anterior está archivada en %@. Puedes recuperar sus notas y sus cambios con Abrir espacio."
+          }
+        }
+      }
+    },
+    "Private" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privado"
           }
         }
       }
@@ -15733,6 +15763,16 @@
         }
       }
     },
+    "Use a private space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar un espacio privado"
+          }
+        }
+      }
+    },
     "Use a project with an agent" : {
       "localizations" : {
         "es" : {
@@ -16305,6 +16345,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Quién trae tus notas?"
+          }
+        }
+      }
+    },
+    "Who will read it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién lo leerá"
           }
         }
       }

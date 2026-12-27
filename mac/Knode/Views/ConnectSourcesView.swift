@@ -7,6 +7,7 @@ import SwiftUI
 struct ConnectSourcesSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(SourcesModel.self) private var sources
+    @Environment(AgentsModel.self) private var agents
     @Environment(\.kOverlays) private var overlays
     @Environment(\.openSettings) private var openSettingsAction
     @State private var space: URL?
@@ -27,6 +28,7 @@ struct ConnectSourcesSheet: View {
                 GmailWaysView(ways: ways, connect: { connect($0, preset: $1) }, back: { showsGmailWays = false })
             } else {
                 spaceRow
+                if let space, agents.state == .loaded { SourceReadersRow(readers: ConnectSources.readers(of: space, among: agents.agents), usesPrivateSpace: usePrivateSpace) }
                 if let space { FoundMemoryRow(space: space) }
                 content
             }
@@ -50,6 +52,19 @@ struct ConnectSourcesSheet: View {
             await sources.select(space)
             await sources.watch()
         }
+        .task { await agents.load() }
+    }
+
+    /// Goes to a space no agent reads, made now when there is none.
+    private func usePrivateSpace() async {
+        if let ready = ConnectSources.privateSpace(spaces, agents: agents.agents) {
+            space = ready.url
+            return
+        }
+        let before = Set(spaces.map(\.url))
+        let folder = model.settings.spacesFolder
+        await model.createSpace(named: ConnectSources.freeName(String(localized: "Private"), in: folder), in: folder)
+        if let made = spaces.first(where: { !before.contains($0.url) }) { space = made.url }
     }
 
     private var spaceRow: some View {
@@ -106,6 +121,31 @@ struct ConnectSourcesSheet: View {
         overlays?.afterConnectingSource = { [model] in model.showConnectSources() }
         model.sheet = nil
         overlays?.connectingSource = flow
+    }
+}
+
+/// Which agents will read what a source brings into the chosen space, and a private space instead.
+struct SourceReadersRow: View {
+    let readers: [String]
+    let usesPrivateSpace: () async -> Void
+    @State private var isBusy = false
+
+    var body: some View {
+        if readers.isEmpty {
+            KExplanation(String(localized: "No agent reads this space. You can let one in later, in Settings > Agents and access."))
+        } else {
+            KSettingRow(String(localized: "Who will read it"),
+                        detail: String(localized: "\(readers.formatted(.list(type: .and))) can read everything in this space, also the mail and chats you bring in.")) {
+                KButton(String(localized: "Use a private space"), size: .small) {
+                    isBusy = true
+                    Task {
+                        await usesPrivateSpace()
+                        isBusy = false
+                    }
+                }
+                .disabled(isBusy)
+            }
+        }
     }
 }
 

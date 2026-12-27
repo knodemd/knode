@@ -14,6 +14,8 @@ belongs to, newest first.
 
 #### Added
 
+- **Mail and chats can go to a private space**: Connect your things says which agents read the space
+  you chose, and takes you to one that no agent reads, made with one click when you have none.
 - **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
   another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
   add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.

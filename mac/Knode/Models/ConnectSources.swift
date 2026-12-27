@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 
 /// How the Connect sheet notices that Full Disk Access was turned on, without the person clicking
 /// anything: it asks Knode Service, which is what reads the source, and looks at whether this app
@@ -185,6 +186,25 @@ enum ConnectSources {
         }
         let imap = sources.contains { $0.id == imap && $0.unsupportedReason == nil && $0.state != .unavailable }
         return GmailWays(appleMail: appleMail, appPassword: imap)
+    }
+
+    /// Who reads what comes into a space. Access is given per space, so whoever reads it reads the
+    /// mail and the chats a source brings in too.
+    static func readers(of space: URL, among agents: [AgentInfo]) -> [String] {
+        agents.filter { $0.validKey != nil && $0.level(for: space) != .none }
+            .map { ConnectableAgent(agent: $0.name)?.title ?? $0.name }
+    }
+
+    /// A space no agent reads, to bring private things into: the first of the person's own that is
+    /// not their default one, which agents connected later get.
+    static func privateSpace(_ spaces: [SpaceItem], agents: [AgentInfo]) -> SpaceItem? {
+        spaces.first { !$0.isDefault && readers(of: $0.url, among: agents).isEmpty }
+    }
+
+    /// `name`, or `name 2` and so on when `folder` has a space of that name.
+    static func freeName(_ name: String, in folder: URL) -> String {
+        let names = [name] + (2 ... 99).map { "\(name) \($0)" }
+        return names.first { !FileManager.default.fileExists(atPath: folder.appending(path: KnodeCore.packageName(name: $0)).path(percentEncoded: false)) } ?? name
     }
 
     /// The space Connect your things starts on: the default space, else the open one, else the

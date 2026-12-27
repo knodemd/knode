@@ -48,6 +48,36 @@ import Testing
         #expect(list[4].readiness == nil)
     }
 
+    // MARK: Who reads what comes in
+
+    @Test func theAgentsThatReadTheSpaceAreNamedAndAPrivateOneIsFound() {
+        func agent(_ name: String, reads: [URL], revoked: Bool = false) -> AgentInfo {
+            AgentInfo(
+                id: name, name: name, kind: name, createdAt: 1,
+                keys: [AgentInfo.Key(fingerprint: "x", createdAt: 1, revokedAt: revoked ? 2 : nil)],
+                spaces: reads.map { AgentInfo.Grant(space: $0.path(percentEncoded: false), level: .read) }
+            )
+        }
+        func item(_ url: URL, isDefault: Bool = false) -> SpaceItem {
+            SpaceItem(url: url, name: "x", icon: nil, isDefault: isDefault, isMissing: false, isExample: false)
+        }
+        let mine = URL(filePath: "/tmp/Private.knode", directoryHint: .isDirectory)
+        let agents = [agent("claude-code", reads: [space]), agent("remote-chatgpt", reads: [space]), agent("codex", reads: [mine], revoked: true)]
+        #expect(ConnectSources.readers(of: space, among: agents) == ["Claude Code", "remote-chatgpt"])
+        #expect(ConnectSources.readers(of: mine, among: agents).isEmpty)
+        #expect(ConnectSources.privateSpace([item(space), item(mine)], agents: agents)?.url == mine)
+        // The default space is what agents connected later get, so it is never the private one.
+        #expect(ConnectSources.privateSpace([item(mine, isDefault: true)], agents: agents) == nil)
+    }
+
+    @Test func aSecondPrivateSpaceTakesAnotherName() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder.appending(path: "Private.knode"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(ConnectSources.freeName("Private", in: folder) == "Private 2")
+        #expect(ConnectSources.freeName("Mail", in: folder) == "Mail")
+    }
+
     // MARK: Tiles
 
     @Test func tilesShowEveryConnectorOfThisMacWithItsState() {
