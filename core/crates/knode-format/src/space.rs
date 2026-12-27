@@ -465,6 +465,16 @@ impl Space {
         Ok(())
     }
 
+    /// Puts a node inside another with a `part-of` link, for what files many at once: returns
+    /// `false`, and leaves both as they are, when that would close a loop.
+    pub fn file_under(&mut self, id: &NodeId, whole: &NodeId, by: &Provenance) -> Result<bool> {
+        if is_part_of(&self.conn, whole, id)? {
+            return Ok(false);
+        }
+        self.link(id, whole, link_kinds::PART_OF, by)?;
+        Ok(true)
+    }
+
     /// Links two nodes with a link of the given kind, such as `related` or `part-of`, and returns
     /// the link. Linking twice returns the existing link and records nothing. A `part-of` link
     /// that would close a loop is refused: nothing is inside itself.

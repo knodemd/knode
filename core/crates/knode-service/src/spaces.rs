@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, SecondsFormat, Utc};
 use knode_format::{
     ActorKind, Folder, FolderProject, FolderSpec, NodeId, Notice, Provenance, Space, folder_kinds,
-    link_kinds, property_keys, setting_keys,
+    property_keys, setting_keys,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -850,8 +850,9 @@ pub(crate) fn link_conversations(
             continue;
         };
         let session = space.property(&id, property_keys::CONVERSATION_SESSION)?;
-        if !session.is_some_and(|session| taken_out.contains(&session)) {
-            space.link(&id, project, link_kinds::PART_OF, by)?;
+        if !session.is_some_and(|session| taken_out.contains(&session))
+            && space.file_under(&id, project, by)?
+        {
             linked.push(id);
         }
     }

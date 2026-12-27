@@ -404,7 +404,8 @@ fn quiet_broken_pipe() {
         if message.is_some_and(|m| {
             m.starts_with("failed printing to stdout") && m.contains("Broken pipe")
         }) {
-            std::process::exit(0);
+            // As a shell says of a program ended by a closed pipe.
+            std::process::exit(141);
         }
         usual(info);
     }));

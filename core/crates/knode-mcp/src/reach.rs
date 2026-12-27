@@ -185,12 +185,6 @@ impl<'a> Reach<'a> {
         if !given && let Some(at) = folder.and_then(|folder| reach.working_space(folder)) {
             reach.home = at;
             reach.why = Home::Folder;
-        } else if !given && own_at.is_none() {
-            // It may not see the default space. With one space it may write to, there is no doubt.
-            let mut writable = (1..reach.spaces.len()).filter(|&i| reach.spaces[i].writable);
-            if let (Some(only), None) = (writable.next(), writable.next()) {
-                reach.home = only;
-            }
         }
         reach
     }
@@ -293,9 +287,37 @@ impl<'a> Reach<'a> {
         found.unwrap_or_else(|| self.home())
     }
 
+    /// What to tell an agent that may not write to the space it saves to, but may to another. It
+    /// does not save there by itself: the service says the same of a space it was not given and of
+    /// one on a disk that is not there now, and a private note may not end up in a shared space.
+    fn cannot_save(&self) -> Option<String> {
+        let home = self.home();
+        if home.readable && home.writable {
+            return None;
+        }
+        let writable: Vec<String> = self
+            .spaces
+            .iter()
+            .filter(|s| s.readable && s.writable)
+            .filter_map(|s| Some(format!("\"{}\" ({})", s.name?, s.path?.display())))
+            .collect();
+        if writable.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "You cannot save now: the space you save to is not there, or you may not write to it. \
+             You may write to {}. To save there, the user can run `knode connect` for this agent \
+             again with --space and that path.",
+            writable.join(", ")
+        ))
+    }
+
     /// A sentence for the agent's instructions: which spaces it reads and where it saves, when
     /// it reads more than one.
     pub fn describe(&self) -> Option<String> {
+        if let Some(cannot) = self.cannot_save() {
+            return Some(cannot);
+        }
         if !self.is_several() {
             return None;
         }

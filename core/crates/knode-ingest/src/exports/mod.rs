@@ -22,9 +22,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use knode_format::{
-    ChangeOp, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space, link_kinds,
-};
+use knode_format::{ChangeOp, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space};
 use serde_json::Value;
 
 use crate::capture::{Upserted, find_conversation, node_title, upsert_conversation};
@@ -276,12 +274,7 @@ pub fn import_export(
                             let node = writer.write_conversation(&conversation)?;
                             let project = project.and_then(|uuid| nodes.get(&uuid));
                             if let (Some(node), Some(project)) = (node, project) {
-                                writer.space.link(
-                                    &node,
-                                    project,
-                                    link_kinds::PART_OF,
-                                    writer.by,
-                                )?;
+                                writer.space.file_under(&node, project, writer.by)?;
                             }
                         }
                         None => writer.skip(&value, "a conversation with no uuid"),

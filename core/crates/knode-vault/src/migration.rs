@@ -434,11 +434,8 @@ fn missing(
         found.sort();
         let reason = if found.is_empty() {
             "no such file in the folder".to_string()
-        } else if found
-            .iter()
-            .any(|f| folder_of(f) == folder_of(path) && failed.contains(f.as_str()))
-        {
-            "next to the note but could not be attached: see the failed files".to_string()
+        } else if found.iter().any(|f| failed.contains(f.as_str())) {
+            "it could not be attached: see the failed files".to_string()
         } else if found.iter().any(|f| folder_of(f) == folder_of(path)) {
             OTHER_PATH.to_string()
         } else {

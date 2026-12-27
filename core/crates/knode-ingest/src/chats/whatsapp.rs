@@ -71,7 +71,7 @@ static FILE_ATTACHED: LazyLock<Regex> = LazyLock::new(|| {
 /// `image omitted` on iOS, and in Spanish: `imagen omitida`, `audio omitido`.
 static IOS_OMITTED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"(?i)\b(?:(image|video|audio|sticker|gif|document|contact card) omitted",
+        r"(?i)^[^\w\n]*(?:(image|video|audio|sticker|gif|document|contact card) omitted",
         r"|(imagen|v[ií]deo|audio|sticker|gif|documento|tarjeta de contacto) omitid[oa])$"
     ))
     .expect("a valid regex")
@@ -849,6 +849,9 @@ mod tests {
             assert!(matches!(&media[..], [Media::Omitted { .. }]), "{omitted}");
             assert_eq!(text, "");
         }
+        let mut text = "Te reenvío el audio omitido".to_string();
+        assert!(take_media(&mut text, |_| None).is_empty());
+        assert_eq!(text, "Te reenvío el audio omitido");
         let mut text = "I love it <3 (really)".to_string();
         assert!(take_media(&mut text, |_| None).is_empty());
         let mut text = "<sigh>".to_string();

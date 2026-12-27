@@ -215,6 +215,11 @@ pub struct Config {
     pub extra: toml::Table,
 }
 
+/// Where a path leads, or the path as it is when nothing is there now.
+fn real(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
 impl Config {
     /// Whether conversations are captured: `capture` in `config.toml`, on by default.
     pub fn capture_enabled(&self) -> bool {
@@ -265,14 +270,14 @@ impl Config {
     pub fn known_spaces(&self) -> Vec<PathBuf> {
         let mut all: Vec<PathBuf> = Vec::new();
         // One space reached by two paths, through a linked folder, is one space.
-        let mut real: Vec<PathBuf> = Vec::new();
+        let mut seen: Vec<PathBuf> = Vec::new();
         for path in self.default_space.iter().chain(&self.spaces) {
             if path.as_os_str().is_empty() {
                 continue;
             }
-            let at = path.canonicalize().unwrap_or_else(|_| path.clone());
-            if !real.contains(&at) {
-                real.push(at);
+            let at = real(path);
+            if !seen.contains(&at) {
+                seen.push(at);
                 all.push(path.clone());
             }
         }
@@ -282,11 +287,35 @@ impl Config {
     /// Adds a space to [`Config::spaces`] unless Knode already knows it. Returns whether it
     /// was added.
     pub fn remember_space(&mut self, path: &Path) -> bool {
-        if self.known_spaces().iter().any(|known| known == path) {
+        if self.knows(path) {
             return false;
         }
         self.spaces.push(path.to_path_buf());
         true
+    }
+
+    /// Whether Knode knows the space at `path`, by this path or another that leads to it.
+    fn knows(&self, path: &Path) -> bool {
+        let at = real(path);
+        self.default_space
+            .iter()
+            .chain(&self.spaces)
+            .any(|known| known == path || real(known) == at)
+    }
+
+    /// Takes a space out, by every path that leads to it. Returns whether Knode knew it.
+    pub fn forget_space(&mut self, path: &Path) -> bool {
+        let known = self.knows(path);
+        let at = real(path);
+        self.spaces.retain(|p| p != path && real(p) != at);
+        if self
+            .default_space
+            .as_ref()
+            .is_some_and(|p| p == path || real(p) == at)
+        {
+            self.default_space = None;
+        }
+        known
     }
 
     /// Makes a space the default one, keeping the previous default in [`Config::spaces`] so it
@@ -656,6 +685,25 @@ mod tests {
         );
         let text = toml::to_string(&Config::default()).unwrap();
         assert!(!text.contains("spaces"), "{text}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_space_reached_by_two_paths_is_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let space = dir.path().join("A.knode");
+        fs::create_dir(&space).unwrap();
+        let link = dir.path().join("Link.knode");
+        std::os::unix::fs::symlink(&space, &link).unwrap();
+        let mut config = Config::default();
+        assert!(config.remember_space(&space));
+        assert!(!config.remember_space(&link));
+        assert_eq!(config.spaces.len(), 1);
+        config.spaces.push(link.clone());
+        assert_eq!(config.known_spaces(), [space]);
+        assert!(config.forget_space(&link));
+        assert!(config.known_spaces().is_empty());
+        assert!(!config.forget_space(&link));
     }
 
     #[test]
