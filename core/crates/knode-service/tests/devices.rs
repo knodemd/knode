@@ -33,6 +33,7 @@ fn fake_tailscale(dir: &Path) -> PathBuf {
     let script = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" >> "$here/calls.log"
+if [ -f "$here/slow" ]; then sleep "$(cat "$here/slow")"; fi
 if [ -f "$here/down" ]; then echo "Tailscale is not running" >&2; exit 1; fi
 case "$*" in
   "status --json --peers=false")
@@ -136,6 +137,17 @@ impl Computer {
         let note = NewNode::note(format!("{name} plan"), "Ship it.");
         self.client.create_node(&path, note, &ada).unwrap();
         fs::canonicalize(path).unwrap()
+    }
+
+    /// Gives the server here a port that no other test looks for, as it is stopped for a while.
+    fn with_own_port(self) -> Computer {
+        let port = free_port();
+        let file = serde_json::json!({
+            "version": 1, "on": false, "url": format!("http://127.0.0.1:{port}"), "port": port,
+            "https_port": 8443, "data": data_of(&self), "external": false,
+        });
+        fs::write(self.home.join("devices-host.json"), file.to_string()).unwrap();
+        self
     }
 
     /// Starts the server here, for Ada. Other tests look for a free port at the same moment.
@@ -770,4 +782,152 @@ fn only_the_tailnet_and_only_the_address_the_devices_know() {
     assert!(open.contains("whole internet"), "{open}");
     let calls = fs::read_to_string(dir.join("calls.log")).unwrap();
     assert_eq!(calls.matches("--bg").count(), 1);
+}
+
+/// Tailscale may take longer than the service waits for anything else. What it runs itself is never
+/// taken for the server of someone else, which nothing would start again.
+#[test]
+fn a_slow_tailscale_never_makes_its_own_server_someone_elses() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mut mac = Computer::new(&dir, "mac", Some(program)).with_own_port();
+    let url = mac.start_host().host.url;
+    let is_ours = |mac: &Computer| {
+        let file = fs::read_to_string(mac.home.join("devices-host.json")).unwrap();
+        assert!(file.contains(r#""external": false"#), "{file}");
+        assert!(mac.client.devices_host().unwrap().ours);
+    };
+    mac.stop();
+    fs::write(dir.join("slow"), "9.7").unwrap();
+    mac.restart();
+    // Tailscale is asked from here on.
+    until(|| mac.client.devices_host().unwrap(), |host| host.running);
+    // Other requests go on meanwhile.
+    let other = Client::connect(mac.service.as_ref().unwrap().socket_path()).unwrap();
+    let started = std::thread::scope(|scope| {
+        let start = scope.spawn(|| mac.client.devices_host_start(None).unwrap().host);
+        while !start.is_finished() {
+            let asked = Instant::now();
+            other.devices_host().unwrap();
+            other.sync_status().unwrap();
+            assert!(asked.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        start.join().unwrap()
+    });
+    assert!(started.ready && started.running, "{started:?}");
+    // And it stays so once whatever was on its way is over.
+    std::thread::sleep(Duration::from_secs(8));
+    assert!(mac.client.devices_host().unwrap().running);
+    is_ours(&mac);
+
+    // Stopping waits for what Tailscale does, and then starting again does work.
+    fs::write(dir.join("slow"), "3").unwrap();
+    let stopped = mac.client.devices_host_stop().unwrap();
+    assert!(!stopped.running, "{stopped:?}");
+    let host = mac.client.devices_host_start(None).unwrap().host;
+    assert!(host.ready && host.url == url, "{host:?}");
+    is_ours(&mac);
+    fs::remove_file(dir.join("slow")).unwrap();
+}
+
+/// Connects `there` with the QR of `mac`, and says where the space came.
+fn come_in(mac: &Computer, there: &Computer, space: &Path) -> PathBuf {
+    let offer = mac.client.devices_connect(&[space], None).unwrap();
+    let link = offer.link.clone().unwrap();
+    let asked = there.client.devices_join(&link, None, None).unwrap();
+    mac.until(&offer.id, ConnectingState::Asking);
+    mac.client.devices_approve(&offer.id, None).unwrap();
+    let is_new = there.client.sync_status().unwrap().carriers.is_empty();
+    if is_new {
+        there.until(&asked.id, ConnectingState::Confirming);
+        there.client.devices_accept(&asked.id).unwrap();
+    }
+    let done = there.joined(&asked.id);
+    assert_eq!(done.spaces[0].error, None, "{done:?}");
+    done.spaces[0].space.clone().unwrap()
+}
+
+fn has(of: &Computer, space: &Path, title: &str) {
+    until(
+        || of.client.recent(space, 10).unwrap(),
+        |notes| notes.iter().any(|n| n.title == title),
+    );
+}
+
+#[test]
+fn after_stopping_everything_the_phrase_goes_on_with_the_same_account() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", Some(program)).with_own_port();
+    let work = mac.space("Work");
+    let phrase = mac.start_host().phrase.unwrap();
+    let phone = Computer::new(&dir, "phone", None);
+    let there = come_in(&mac, &phone, &work);
+    has(&phone, &there, "Work plan");
+    let account = phone.client.sync_status().unwrap().account.unwrap();
+
+    let in_use = mac.client.devices_host_clear();
+    assert_eq!(kind(in_use), "devices_host_in_use");
+    mac.client.sync_stop().unwrap();
+    mac.client.devices_host_stop().unwrap();
+    let needed = mac.client.devices_host_start(Some("Ada"));
+    assert_eq!(kind(needed), "devices_phrase_needed");
+    let host = mac.client.devices_host().unwrap();
+    assert!(
+        !host.running && host.ours,
+        "nothing starts for it: {host:?}"
+    );
+    assert!(!mac.client.sync_status().unwrap().phrase_kept);
+
+    let other = knode_sync::keys::Person::generate().phrase().to_string();
+    let wrong = mac.client.devices_host_start_with(&other);
+    assert_eq!(kind(wrong), "sync_unknown_account");
+    assert!(!mac.client.sync_status().unwrap().phrase_kept);
+    let started = mac.client.devices_host_start_with(&phrase).unwrap();
+    assert!(started.host.ready && started.phrase.is_none());
+    let status = mac.client.sync_status().unwrap();
+    assert_eq!(status.account.as_ref(), Some(&account));
+
+    assert_eq!(come_in(&mac, &phone, &work), there);
+    let now = phone.client.sync_status().unwrap().account;
+    assert_eq!(now, Some(account));
+    let ada = Provenance::person("Ada");
+    let note = NewNode::note("After", "It goes on.");
+    mac.client.create_node(&work, note, &ada).unwrap();
+    has(&phone, &there, "After");
+}
+
+#[test]
+fn whoever_lost_the_phrase_starts_again_and_keeps_the_notes() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", Some(program.clone())).with_own_port();
+    let work = mac.space("Work");
+    let first = mac.start_host();
+    mac.client.devices_connect(&[&work], None).unwrap();
+    mac.client.sync_stop().unwrap();
+
+    // Also while it runs.
+    let host = mac.client.devices_host_clear().unwrap();
+    assert!(!host.running && !data_of(&mac).exists(), "{host:?}");
+    has(&mac, &work, "Work plan");
+    let again = mac.client.devices_host_start(Some("Ada")).unwrap();
+    assert!(again.phrase.is_some() && again.phrase != first.phrase);
+    assert_eq!(again.host.url, first.host.url);
+    let phone = Computer::new(&dir, "phone", None);
+    let there = come_in(&mac, &phone, &work);
+    has(&phone, &there, "Work plan");
+    mac.client.sync_stop().unwrap();
+    mac.client.devices_host_stop().unwrap();
+
+    // What something else runs is not ours to empty.
+    let url = first.host.url.unwrap();
+    let port: u16 = url.rsplit(':').next().unwrap().parse().unwrap();
+    let _server = run_apart(&program, &data_of(&mac), port, Some(&url));
+    let needed = mac.client.devices_host_start(None);
+    assert_eq!(kind(needed), "devices_phrase_needed");
+    let clear = mac.client.devices_host_clear();
+    assert_eq!(kind(clear), "devices_host_external");
+    assert!(data_of(&mac).join("knode-cloud.db").exists());
 }

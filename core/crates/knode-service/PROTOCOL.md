@@ -1018,8 +1018,9 @@ the rest.
 | Method | Params | Result |
 | --- | --- | --- |
 | `devices.host` | none | A **host**. Changes nothing. It asks Tailscale, so it may take a second or two |
-| `devices.host_start` | `name`? (what others see the person with, the first time) | `{ "phrase"?, "host" }`. `phrase` is the recovery phrase when this set sync up for the first time, to show once as that of `sync.set_up`. Runs Knode Cloud here if there is no server, and does nothing when `ready`. **It may take up to two minutes the first time**, while Tailscale gets its certificate, and other requests on the same connection wait: use one of its own |
+| `devices.host_start` | `name`? (what others see the person with, the first time), `phrase`? (after `devices_phrase_needed`) | `{ "phrase"?, "host" }`. `phrase` is the recovery phrase when this set sync up for the first time, to show once as that of `sync.set_up`. Runs Knode Cloud here if there is no server, and does nothing when `ready`. **It may take up to two minutes the first time**, while Tailscale gets its certificate, and other requests on the same connection wait: use one of its own. When the server here has accounts and this device has no recovery phrase, as after `sync.stop`, nothing starts and it fails with `devices_phrase_needed`: ask for the 24 words and call it again with `phrase`, which joins as `sync.join` does, or offer `devices.host_clear` |
 | `devices.host_stop` | none | The **host**. Takes the address away and stops the one of this computer, also for the next start of the service. What it holds stays, and `devices.host_start` brings it back at the same address |
+| `devices.host_clear` | none | The **host**. For who lost the phrase: stops the server of this computer and **deletes all it holds**, for everyone who uses it. The notes of this device stay, and so does the address. Say before that the other devices have to stop sync and be connected again. Only one that Knode runs (`ours`), else `devices_host_external`, and not while this device syncs through it: `devices_host_in_use` |
 | `devices.connect` | `spaces` (`[path]`, may be empty), `carrier`? | A **connecting** with `link`, the text of the QR. Adds the spaces to sync first if they are not. Closes the QR that was open before. Without a server, `devices_no_host` |
 | `devices.connecting` | `id` | A **connecting**. For either side: ask about once a second, it costs nothing |
 | `devices.approve` | `id`, `number`? | A **connecting**. Lets the device in: it gets the person's secret. Only after a person said that both numbers are the same. Give the `number` they saw: with another, `devices_wrong_number` and nothing happens |
@@ -1034,7 +1035,7 @@ A **host** is where the devices meet, or would:
 
 ```json
 { "kind": "here", "ready": false, "readiness": "tailscale_off", "advice": "Open Tailscale, sign in and …",
-  "url": "https://mac.example.ts.net:8443", "carrier": "01K…", "running": false, "error": "…" }
+  "url": "https://mac.example.ts.net:8443", "carrier": "01K…", "running": false, "ours": true, "error": "…" }
 ```
 
 - `kind`: `server` is one that sync uses already, and `here` is Knode Cloud on this computer.
@@ -1046,7 +1047,7 @@ A **host** is where the devices meet, or would:
   updated; what it does already goes on). `advice`? is one or two sentences for a person. `devices.host_start` fails with
   `devices_` and the same word.
 - `url`?, `carrier`?: the address, and the id of the carrier once there is one. `running`: Knode Cloud runs on
-  this computer, by Knode or by something else. `error`?: what is wrong with it now; it is tried again by itself.
+  this computer, by Knode or by something else. `ours`: Knode set it up and runs it, on or not. `error`?: what is wrong with it now; it is tried again by itself.
 
 A **connecting** is one device on its way in, from either side:
 
@@ -1087,7 +1088,9 @@ same on several. `silent` are the servers that did not answer, whose devices are
 | `devices_not_confirming` | There is nothing to accept |
 | `devices_not_connecting`, `devices_not_asking` | No such `id`, or no device waits for an answer there |
 | `devices_no_device` | No device has that id |
-| `devices_host_failed`, `devices_host_external` | The server of this computer did not start, or something else runs it |
+| `devices_host_failed`, `devices_host_external` | The server of this computer did not start or stop, or something else runs it |
+| `devices_phrase_needed` | The server of this computer has the account of the person, and this device forgot its phrase |
+| `devices_host_in_use` | This device still syncs through the server that would be emptied |
 
 **The server of this computer.** The service runs the `knode-cloud` program: `KNODE_CLOUD_BIN`, the one next to
 `knode`, the one in `Contents/Helpers` of the app, or on `PATH`. It listens on 127.0.0.1, at the first free port from
@@ -1098,7 +1101,8 @@ that port away and ends the program, and both come back when it starts. `devices
 home keeps the ports and the address. Devices sign that address, so it never changes by itself: when it cannot
 be had back, `error` says why. If another program, such as launchd, runs a Knode Cloud on that folder, that one
 is used with its `public_url`, and the service neither starts nor stops it, nor touches what Tailscale serves, also
-when it was Knode who ran it before. About once a minute the service looks whether Tailscale still leads to its
+when it was Knode who ran it before. `knode-cloud.pid` in the Knode home says which server was the last that Knode started, so that
+its own is never taken for one of another program, however long Tailscale or an earlier service takes to end. About once a minute the service looks whether Tailscale still leads to its
 own server: it puts that back if it is gone, and takes it away if someone opened it to the internet, which
 `error` says.
 

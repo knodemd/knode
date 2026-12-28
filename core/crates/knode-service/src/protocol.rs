@@ -366,6 +366,8 @@ pub mod methods {
     pub const DEVICES_HOST_START: &str = "devices.host_start";
     /// Stops the server of this computer.
     pub const DEVICES_HOST_STOP: &str = "devices.host_stop";
+    /// Stops the server of this computer and deletes all it holds.
+    pub const DEVICES_HOST_CLEAR: &str = "devices.host_clear";
     /// Makes a QR to connect a device ([`Connecting`](crate::Connecting)).
     pub const DEVICES_CONNECT: &str = "devices.connect";
     /// How connecting a device goes.

@@ -13,9 +13,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use knode_format::Space;
-use knode_sync::HttpTransport;
-use knode_sync::keys::account_code;
+use knode_sync::keys::{Person, account_code};
 use knode_sync::pairing::{Approved, Asking, Join, Offer, PairingError, PairingLink, Standing};
+use knode_sync::{HttpTransport, SyncError};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::{RpcError, codes};
@@ -150,6 +150,10 @@ pub struct DevicesHost {
     /// Whether Knode Cloud runs on this computer and is where they meet.
     #[serde(default)]
     pub running: bool,
+    /// Whether the one on this computer is run by Knode and not by something else, so that
+    /// `devices.host_clear` can empty it.
+    #[serde(default)]
+    pub ours: bool,
     /// What is wrong with the one on this computer now. It is tried again by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -523,7 +527,7 @@ impl DevicesRuntime {
             let _ = done.send(());
         });
         let _ = wait.recv_timeout(PAUSE);
-        self.host.end();
+        self.host.close();
     }
 
     /// The server the devices meet at: `wanted`, the one of this computer, or the first.
@@ -558,6 +562,7 @@ impl DevicesRuntime {
             url: server.as_ref().map(|(url, _)| url.clone()),
             carrier: server.as_ref().map(|(_, id)| id.clone()),
             running: false,
+            ours: self.host.is_ours(),
             error: None,
         };
         let old = |answer: &mut DevicesHost, advice: &str| {
@@ -646,7 +651,12 @@ impl DevicesRuntime {
         knows == Some(false)
     }
 
-    pub(crate) fn host_start(&self, name: Option<&str>) -> Result<DevicesHostStarted, RpcError> {
+    /// `phrase` is for a server that has the account of the person when this device forgot it.
+    pub(crate) fn host_start(
+        &self,
+        name: Option<&str>,
+        phrase: Option<&str>,
+    ) -> Result<DevicesHostStarted, RpcError> {
         let _starting = lock_ignoring_poison(&self.starting);
         let now = self.host()?;
         if now.ready {
@@ -664,10 +674,28 @@ impl DevicesRuntime {
             let kind = format!("devices_{}", now.readiness.as_str());
             return Err(failure(advice).with_kind(&kind));
         }
+        // Before anything starts: another account would never see what is there.
+        match phrase {
+            _ if now.carrier.is_some() => {}
+            Some(phrase) => {
+                Person::from_phrase(phrase).map_err(SyncError::from)?;
+            }
+            None if self.sync.account()?.is_none() && self.host.has_accounts()? == Some(true) => {
+                return Err(failure(
+                    "Knode Cloud on this computer has your account already, and this device \
+                     forgot its recovery phrase: give the 24 words to go on with it.",
+                )
+                .with_kind("devices_phrase_needed"));
+            }
+            None => {}
+        }
         let file = self.host.start()?;
-        let phrase = match now.carrier {
-            Some(_) => None,
-            None => self.open_account(&file, name.unwrap_or("Knode"))?,
+        let phrase = match (now.carrier, phrase) {
+            (Some(_), _) => None,
+            (None, Some(phrase)) => self.enter(&file, |carrier| {
+                self.sync.join(carrier, Some(phrase)).map(|_| None)
+            })?,
+            (None, None) => self.open_account(&file, name.unwrap_or("Knode"))?,
         };
         Ok(DevicesHostStarted {
             phrase,
@@ -678,21 +706,48 @@ impl DevicesRuntime {
     /// Opens the account of the person on the server of this computer.
     fn open_account(&self, file: &HostFile, name: &str) -> Result<Option<String>, RpcError> {
         let invite = self.host.invite(file)?;
-        let carrier = Carrier::Cloud {
-            url: file.url.clone(),
-        };
+        self.enter(file, |carrier| {
+            let done = self.sync.set_up(carrier, name, Some(&invite))?;
+            Ok(done.phrase)
+        })
+    }
+
+    /// Adds the server of this computer to sync, once it can be reached.
+    fn enter(
+        &self,
+        file: &HostFile,
+        add: impl Fn(Carrier) -> Result<Option<String>, RpcError>,
+    ) -> Result<Option<String>, RpcError> {
         let end = Instant::now() + FIRST;
         loop {
-            match self.sync.set_up(carrier.clone(), name, Some(&invite)) {
-                Ok(done) => return Ok(done.phrase),
+            let carrier = Carrier::Cloud {
+                url: file.url.clone(),
+            };
+            match add(carrier) {
                 Err(e) if e.kind() == Some("sync_carrier_exists") => return Ok(None),
                 // A new address may take a while to answer.
                 Err(e) if e.kind() == Some("sync_unreachable") && Instant::now() < end => {
                     thread::sleep(PAUSE);
                 }
-                Err(e) => return Err(e),
+                done => return done,
             }
         }
+    }
+
+    /// Empties the server that Knode runs on this computer, for a person who lost the recovery
+    /// phrase of what it holds. The notes of this device stay.
+    pub(crate) fn host_clear(&self) -> Result<DevicesHost, RpcError> {
+        let _starting = lock_ignoring_poison(&self.starting);
+        let file = self.host.file()?;
+        let mut servers = self.sync.servers().into_iter();
+        if servers.any(|(url, _)| file.as_ref().is_some_and(|file| file.url == url)) {
+            return Err(failure(
+                "this device syncs through the Knode Cloud of this computer: stop sync first",
+            )
+            .with_kind("devices_host_in_use"));
+        }
+        self.host.clear()?;
+        self.host()
     }
 
     pub(crate) fn host_stop(&self) -> Result<DevicesHost, RpcError> {

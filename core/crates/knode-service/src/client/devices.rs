@@ -22,6 +22,19 @@ impl Client {
         self.request(methods::DEVICES_HOST_START, json!({ "name": name }))
     }
 
+    /// [`Self::devices_host_start`] for a person whose account is on the server of this computer
+    /// already, which this device forgot: it says so with `devices_phrase_needed`.
+    pub fn devices_host_start_with(&self, phrase: &str) -> Result<DevicesHostStarted> {
+        self.request(methods::DEVICES_HOST_START, json!({ "phrase": phrase }))
+    }
+
+    /// Stops the Knode Cloud that Knode runs on this computer and deletes all it holds, for a
+    /// person who lost its recovery phrase. Not while this device syncs through it. The notes of
+    /// this device stay.
+    pub fn devices_host_clear(&self) -> Result<DevicesHost> {
+        self.request(methods::DEVICES_HOST_CLEAR, json!({}))
+    }
+
     /// Stops the Knode Cloud of this computer and takes its address away. What it holds stays.
     pub fn devices_host_stop(&self) -> Result<DevicesHost> {
         self.request(methods::DEVICES_HOST_STOP, json!({}))

@@ -12,7 +12,7 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,8 +29,15 @@ use crate::tailscale::{self, PrivatePlace, Readiness};
 pub const DEVICES_HOST_FILE: &str = "devices-host.json";
 /// What `knode-cloud` says, in the Knode home. It never has ids, names, keys or codes.
 const LOG: &str = "knode-cloud.log";
+/// The pid of the last server this home started, in the Knode home. Next to what a server says of
+/// itself, it tells our own from one that something else runs, also when another service started it.
+const PID: &str = "knode-cloud.pid";
 /// The program.
 const PROGRAM: &str = "knode-cloud";
+/// Where the server keeps everything, in its folder.
+const DATABASE: &str = "knode-cloud.db";
+/// The settings of a server that someone set up by hand, in its folder.
+const SETTINGS: &str = "knode-cloud.toml";
 /// The usual port of Knode Cloud, and how many are tried from there.
 const PORTS: std::ops::Range<u16> = 4747..4797;
 
@@ -75,10 +82,23 @@ pub(super) struct Host {
     home: PathBuf,
     options: DevicesOptions,
     health: Arc<Mutex<Health>>,
-    /// Ends the thread that keeps the server up. It answers when it is done.
-    stop: Mutex<Option<Sender<Sender<()>>>>,
+    keeping: Mutex<Keeping>,
     /// Held while it starts or stops.
     changing: Mutex<()>,
+}
+
+/// The thread that keeps the server up. There is one at most: another only starts once it is over.
+#[derive(Default)]
+struct Keeping {
+    thread: Option<KeeperThread>,
+    /// The service stops, so nothing starts any more.
+    closed: bool,
+}
+
+struct KeeperThread {
+    stop: Sender<()>,
+    /// Closed when the thread is over, however it ended.
+    over: Receiver<()>,
 }
 
 /// A server of this computer that this service does not run, at an address sync uses.
@@ -115,7 +135,7 @@ impl Host {
             home: home.to_path_buf(),
             options,
             health: Arc::default(),
-            stop: Mutex::default(),
+            keeping: Mutex::default(),
             changing: Mutex::default(),
         }
     }
@@ -123,8 +143,14 @@ impl Host {
     /// Runs it again, if it ran when the service stopped.
     pub fn resume(&self) {
         let _changing = lock_ignoring_poison(&self.changing);
-        match self.file() {
-            Ok(Some(file)) if file.on && !file.external => self.keep_up(file),
+        match self.known() {
+            Ok(Some(file)) if file.on && !file.external => {
+                // It may have said that something else runs it.
+                if let Err(e) = self.save(&file) {
+                    eprintln!("Knode Service: {}", e.message);
+                }
+                self.keep_up(file);
+            }
             Ok(_) => {}
             Err(e) => lock_ignoring_poison(&self.health).error = Some(e.message),
         }
@@ -139,7 +165,7 @@ impl Host {
     }
 
     pub fn health(&self) -> Health {
-        let external = self.file().ok().flatten().filter(|f| f.on && f.external);
+        let external = self.known().ok().flatten().filter(|f| f.on && f.external);
         match external {
             Some(file) => {
                 let running = is_held(&file.data) && answers(file.port);
@@ -181,14 +207,90 @@ impl Host {
         }
     }
 
+    /// What the file says. A server that is not there is not external when the last one on its
+    /// folder was ours, whatever the file says: nothing else would ever start it.
+    fn known(&self) -> Result<Option<HostFile>, RpcError> {
+        Ok(self.file()?.map(|file| {
+            let ours = file.external
+                && !is_held(&file.data)
+                && !file.data.join(SETTINGS).exists()
+                && was_own(&self.home, &file.data);
+            HostFile {
+                external: file.external && !ours,
+                ..file
+            }
+        }))
+    }
+
+    /// Whether Knode runs the server of this computer, or did, and not something else.
+    pub fn is_ours(&self) -> bool {
+        self.known().is_ok_and(|f| f.is_some_and(|f| !f.external))
+    }
+
+    /// Whether someone has an account on the server of this computer, also when it does not run.
+    /// `None` when that cannot be known.
+    pub fn has_accounts(&self) -> Result<Option<bool>, RpcError> {
+        let data = self.file()?.map_or_else(|| self.data(), |file| file.data);
+        if !data.join(DATABASE).exists() {
+            return Ok(Some(false));
+        }
+        let Some(program) = self.program() else {
+            return Ok(None);
+        };
+        let said = Command::new(program)
+            .arg("--data")
+            .arg(&data)
+            .arg("status")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| failure(format!("knode-cloud: {e}")))?;
+        let said = String::from_utf8_lossy(&said.stdout).into_owned();
+        let accounts = said
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("accounts"));
+        let accounts = accounts.and_then(|count| count.trim().parse::<u64>().ok());
+        Ok(accounts.map(|count| count > 0))
+    }
+
+    /// Stops the server and deletes all it holds. The address stays for the next one. Only for one
+    /// that Knode runs.
+    pub fn clear(&self) -> Result<(), RpcError> {
+        let _changing = lock_ignoring_poison(&self.changing);
+        let Some(file) = self.known()?.filter(|file| !file.external) else {
+            return Err(not_ours());
+        };
+        if file.on {
+            self.shut(&file)?;
+        } else if is_held(&file.data) {
+            return Err(not_ours());
+        }
+        if !file.data.join(DATABASE).exists() {
+            return Ok(());
+        }
+        // In one step, so that no half of it is ever taken for a whole.
+        let mut gone = file.data.clone().into_os_string();
+        gone.push(".deleting");
+        let gone = PathBuf::from(gone);
+        let deleted = match std::fs::remove_dir_all(&gone) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => std::fs::rename(&file.data, &gone).and_then(|()| std::fs::remove_dir_all(&gone)),
+        };
+        deleted.map_err(|e| {
+            failure(format!(
+                "what Knode Cloud holds could not be deleted from {}: {e}",
+                file.data.display()
+            ))
+        })
+    }
+
     /// What would be done. Changes nothing.
     pub fn plan(&self) -> Result<Plan, RpcError> {
         let cannot = |readiness, advice: &str| Ok(Plan::Cannot(readiness, advice.to_owned()));
-        let known = self.file()?;
+        let known = self.known()?;
         let data = known
             .as_ref()
             .map_or_else(|| self.data(), |f| f.data.clone());
-        let ours = lock_ignoring_poison(&self.health).child;
+        let ours = lock_ignoring_poison(&self.health).child || is_own(&self.home, &data);
         if !ours && is_held(&data) {
             let Some(found) = running(&data) else {
                 return cannot(
@@ -222,7 +324,7 @@ impl Host {
             }));
         }
         // What something else ran is for it to start: a copy of ours would take its folder.
-        let set_up = || data.join("knode-cloud.toml").exists();
+        let set_up = || data.join(SETTINGS).exists();
         if known.as_ref().map_or_else(set_up, |f| f.external) {
             return cannot(HostReadiness::Stopped, STOPPED);
         }
@@ -289,9 +391,9 @@ impl Host {
     pub fn start(&self) -> Result<HostFile, RpcError> {
         let _changing = lock_ignoring_poison(&self.changing);
         // One that the service before this one left ends by itself in a moment.
-        let known = self.file()?;
+        let known = self.known()?;
         if let Some(file) = known.as_ref().filter(|f| !f.external)
-            && lock_ignoring_poison(&self.stop).is_none()
+            && !self.is_kept()
         {
             wait_for_the_last(&file.data);
         }
@@ -308,12 +410,14 @@ impl Host {
         // Before anything is reachable, so that it can always be taken away.
         self.save(&file)?;
         let health = lock_ignoring_poison(&self.health).clone();
-        if !(health.running && health.published) {
+        // One that is on its way gets there: Tailscale may take its time.
+        let goes_well = self.is_kept() && health.error.is_none();
+        if !(goes_well || health.running && health.published) {
             // Again from the start, rather than after the wait of the last try.
             self.end();
             self.keep_up(file.clone());
         }
-        let end = Instant::now() + START + tailscale::PATIENT;
+        let end = Instant::now() + START + tailscale::PATIENT * 2;
         loop {
             let health = self.health();
             if health.running && health.published {
@@ -338,31 +442,61 @@ impl Host {
     /// stays, and starting it again gives it the same address.
     pub fn stop(&self) -> Result<(), RpcError> {
         let _changing = lock_ignoring_poison(&self.changing);
-        let Some(file) = self.file()?.filter(|f| f.on) else {
+        let Some(file) = self.known()?.filter(|f| f.on) else {
             return Ok(());
         };
-        if !file.external {
-            self.end();
-            wait_for_the_last(&file.data);
-        }
-        if file.external || is_held(&file.data) {
+        self.shut(&file)
+    }
+
+    fn shut(&self, file: &HostFile) -> Result<(), RpcError> {
+        if file.external {
             return Err(not_ours());
         }
+        self.end();
+        wait_for_the_last(&file.data);
+        if is_held(&file.data) {
+            return Err(match is_own(&self.home, &file.data) {
+                true => failure("Knode Cloud takes too long to stop: try again in a moment")
+                    .with_kind("devices_host_failed"),
+                false => not_ours(),
+            });
+        }
         // Only said once Tailscale says it too.
-        take_away_port(&self.options, &file).map_err(failure)?;
-        self.save(&HostFile { on: false, ..file })?;
+        take_away_port(&self.options, file).map_err(failure)?;
+        self.save(&HostFile {
+            on: false,
+            ..file.clone()
+        })?;
         *lock_ignoring_poison(&self.health) = Health::default();
         Ok(())
     }
 
-    /// Ends the thread with the server and its address, until the service starts again.
-    pub fn end(&self) {
-        let Some(stop) = lock_ignoring_poison(&self.stop).take() else {
-            return;
+    fn is_kept(&self) -> bool {
+        let keeping = lock_ignoring_poison(&self.keeping);
+        let thread = keeping.thread.as_ref();
+        thread.is_some_and(|t| t.over.try_recv() == Err(TryRecvError::Empty))
+    }
+
+    /// Ends the thread with the server and its address, and waits until it is over, which takes as
+    /// long as what Tailscale is doing. With `changing` held, and nothing else.
+    fn end(&self) {
+        let thread = lock_ignoring_poison(&self.keeping).thread.take();
+        if let Some(KeeperThread { stop, over }) = thread {
+            let _ = stop.send(());
+            let _ = over.recv();
+        }
+    }
+
+    /// The service stops. It waits a moment at most: the server ends with the service anyway.
+    pub fn close(&self) {
+        let thread = {
+            let mut keeping = lock_ignoring_poison(&self.keeping);
+            keeping.closed = true;
+            keeping.thread.take()
         };
-        let (done, wait) = channel();
-        if stop.send(done).is_ok() {
-            let _ = wait.recv_timeout(END + tailscale::BRIEF * 3);
+        if let Some(KeeperThread { stop, over }) = thread {
+            let _ = stop.send(());
+            let _ = over.recv_timeout(END + tailscale::BRIEF * 3);
         }
     }
 
@@ -389,9 +523,16 @@ impl Host {
         find_program(self.options.cloud.as_deref())
     }
 
+    /// Once the thread before is over.
     fn keep_up(&self, file: HostFile) {
+        let mut keeping = lock_ignoring_poison(&self.keeping);
+        if keeping.closed {
+            lock_ignoring_poison(&self.health).error = Some("Knode Service is stopping".into());
+            return;
+        }
         *lock_ignoring_poison(&self.health) = Health::default();
         let (stop, asked) = channel();
+        let (running, over) = channel();
         let keeper = Keeper {
             home: self.home.clone(),
             file,
@@ -402,9 +543,12 @@ impl Host {
         };
         let started = thread::Builder::new()
             .name("knode-cloud".into())
-            .spawn(move || keeper.run(&asked));
+            .spawn(move || {
+                let _running: Sender<()> = running;
+                keeper.run(&asked);
+            });
         match started {
-            Ok(_) => *lock_ignoring_poison(&self.stop) = Some(stop),
+            Ok(_) => keeping.thread = Some(KeeperThread { stop, over }),
             Err(e) => lock_ignoring_poison(&self.health).error = Some(e.to_string()),
         }
     }
@@ -539,10 +683,28 @@ struct Running {
     pid: Option<u32>,
 }
 
+/// What the last server of the folder wrote down.
+fn last_said(data: &Path) -> Option<Running> {
+    let bytes = std::fs::read(data.join("running.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Whether the last server of the folder was one that this home started.
+fn was_own(home: &Path, data: &Path) -> bool {
+    let ours = std::fs::read_to_string(home.join(PID)).ok();
+    let ours = ours.and_then(|pid| pid.trim().parse::<u32>().ok());
+    ours.is_some() && last_said(data).is_some_and(|said| said.pid == ours)
+}
+
+/// Whether the server that holds the folder is one that this home started, also when the service
+/// that did is gone and the server is still ending.
+fn is_own(home: &Path, data: &Path) -> bool {
+    is_held(data) && said(data).is_some() && was_own(home, data)
+}
+
 /// What the server that holds the folder wrote down, unless it is what a dead one left.
 fn said(data: &Path) -> Option<Running> {
-    let bytes = std::fs::read(data.join("running.json")).ok()?;
-    let said: Running = serde_json::from_slice(&bytes).ok()?;
+    let said = last_said(data)?;
     let is_alive = |pid: u32| {
         // SAFETY: signal 0 only asks whether the process is there.
         let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
@@ -557,7 +719,7 @@ fn plain(url: &str) -> String {
 
 /// What the settings of a server say, for one that writes nothing down.
 fn settings(data: &Path) -> Option<Found> {
-    let settings = std::fs::read_to_string(data.join("knode-cloud.toml")).ok()?;
+    let settings = std::fs::read_to_string(data.join(SETTINGS)).ok()?;
     // Only before the first table, where these two are.
     let value = |key: &str| {
         let mut lines = settings.lines().take_while(|l| !l.trim().starts_with('['));
@@ -608,7 +770,7 @@ struct Keeper {
 
 /// Why the thread of a server ends.
 enum Over {
-    Asked(Option<Sender<()>>),
+    Asked,
     /// Something else keeps it up from now on.
     Adopted,
 }
@@ -618,12 +780,11 @@ impl Keeper {
         change(&mut lock_ignoring_poison(&self.health));
     }
 
-    fn run(&self, asked: &Receiver<Sender<()>>) {
+    fn run(&self, asked: &Receiver<()>) {
         let mut failures = 0u32;
-        let done = loop {
+        loop {
             match self.once(asked) {
-                Ok(Over::Asked(done)) => break done,
-                Ok(Over::Adopted) => break None,
+                Ok(Over::Asked | Over::Adopted) => break,
                 Err(why) => self.say(|h| {
                     *h = Health {
                         error: Some(why),
@@ -633,21 +794,19 @@ impl Keeper {
             }
             failures += 1;
             let wait = Duration::from_secs(1 << failures.min(6));
-            match asked.recv_timeout(wait) {
-                Ok(done) => break Some(done),
-                Err(RecvTimeoutError::Disconnected) => break None,
-                Err(RecvTimeoutError::Timeout) => {}
+            if asked.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                break;
             }
-        };
-        self.say(|h| *h = Health::default());
-        if let Some(done) = done {
-            let _ = done.send(());
         }
+        self.say(|h| *h = Health::default());
     }
 
     /// The folder belongs to a server that something else started, such as launchd: from now on it
     /// is used and left alone, with its address.
     fn adopt(&self) -> Result<Over, String> {
+        if is_own(&self.home, &self.file.data) {
+            return Err("the Knode Cloud that Knode ran before is still ending".into());
+        }
         let found = running(&self.file.data)
             .filter(|found| found.public_url.as_deref() == Some(self.file.url.as_str()));
         let found = found.ok_or(
@@ -672,7 +831,7 @@ impl Keeper {
 
     /// Runs the server until someone asks to stop it, or it ends by itself, which is an error.
     /// Nothing is published, nor taken away, before the child is the one that answers.
-    fn once(&self, asked: &Receiver<Sender<()>>) -> Result<Over, String> {
+    fn once(&self, asked: &Receiver<()>) -> Result<Over, String> {
         wait_for_the_last(&self.file.data);
         if is_held(&self.file.data) {
             return self.adopt();
@@ -681,15 +840,13 @@ impl Keeper {
         self.say(|h| h.child = true);
         let started = Instant::now();
         let (mut running, mut next) = (false, Instant::now());
-        let done = loop {
+        loop {
             let wait = match running {
                 true => Duration::from_millis(500),
                 false => Duration::from_millis(50),
             };
-            match asked.recv_timeout(wait) {
-                Ok(done) => break Some(done),
-                Err(RecvTimeoutError::Disconnected) => break None,
-                Err(RecvTimeoutError::Timeout) => {}
+            if asked.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
+                break;
             }
             if server.0.try_wait().is_ok_and(|ended| ended.is_some()) {
                 self.say(|h| h.child = false);
@@ -722,14 +879,14 @@ impl Keeper {
                         false => AGAIN.min(self.options.check_every),
                     };
             }
-        };
+        }
         // First the address, so that it never leads to whatever comes to the port next.
         if running {
             self.unpublish();
         }
         server.end();
         self.say(|h| h.child = false);
-        Ok(Over::Asked(done))
+        Ok(Over::Asked)
     }
 
     fn publish(&self) -> Result<(), String> {
@@ -773,7 +930,7 @@ impl Keeper {
         // What is set for another server in the environment is not for this one.
         let vars = std::env::vars_os()
             .filter(|(name, _)| !name.to_string_lossy().starts_with("KNODE_CLOUD_"));
-        Command::new(program)
+        let server = Command::new(program)
             .env_clear()
             .envs(vars)
             // Only people of the person's own come in, and Tailscale says who asks.
@@ -789,7 +946,11 @@ impl Keeper {
             .stderr(copy)
             .spawn()
             .map(Server)
-            .map_err(|e| format!("cannot run {}: {e}", program.display()))
+            .map_err(|e| format!("cannot run {}: {e}", program.display()))?;
+        // Before it says that it runs. Without it nobody could tell later that it is ours.
+        std::fs::write(self.home.join(PID), server.0.id().to_string())
+            .map_err(|e| format!("{PID}: {e}"))?;
+        Ok(server)
     }
 
     /// Why the server ended, as it said.
@@ -851,6 +1012,63 @@ mod tests {
         let found = running(dir.path()).unwrap();
         assert_eq!(found.listen.port(), port);
         assert_eq!(found.public_url.unwrap(), "https://mac.example.ts.net");
+    }
+
+    /// A home whose file says that something else runs the server, and what that one wrote down.
+    fn external_home(pid: u32) -> (tempfile::TempDir, Host, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("Knode Cloud");
+        std::fs::create_dir(&data).unwrap();
+        let said = format!(r#"{{"listen":"127.0.0.1:9","public_url":null,"pid":{pid}}}"#);
+        std::fs::write(data.join("running.json"), said).unwrap();
+        let file = HostFile {
+            version: 1,
+            on: true,
+            url: "http://127.0.0.1:9".into(),
+            port: 9,
+            https_port: 0,
+            data: data.clone(),
+            external: true,
+        };
+        save_file(dir.path(), &file).unwrap();
+        let host = Host::new(dir.path(), DevicesOptions::default());
+        (dir, host, data)
+    }
+
+    #[test]
+    fn a_server_of_ours_that_was_taken_for_another_is_ours_again() {
+        let ours = std::process::id();
+        let (dir, host, data) = external_home(ours);
+        assert!(!host.is_ours(), "nothing says that it was");
+        std::fs::write(dir.path().join(PID), (ours + 1).to_string()).unwrap();
+        assert!(!host.is_ours(), "the last one there was not ours");
+        std::fs::write(dir.path().join(PID), ours.to_string()).unwrap();
+        assert!(host.is_ours());
+        std::fs::write(data.join(SETTINGS), "").unwrap();
+        assert!(!host.is_ours(), "someone set it up by hand");
+    }
+
+    #[test]
+    fn a_server_of_ours_that_is_still_ending_is_not_adopted() {
+        use std::os::fd::AsRawFd;
+        let (dir, host, data) = external_home(std::process::id());
+        std::fs::write(dir.path().join(PID), std::process::id().to_string()).unwrap();
+        let lock = std::fs::File::create(data.join("server.lock")).unwrap();
+        // SAFETY: flock only reads the descriptor, which stays open for the call.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let keeper = Keeper {
+            home: dir.path().to_path_buf(),
+            file: host.file().unwrap().unwrap(),
+            program: None,
+            log: dir.path().join(LOG),
+            options: DevicesOptions::default(),
+            health: Arc::default(),
+        };
+        assert!(
+            keeper
+                .adopt()
+                .is_err_and(|why| why.contains("still ending"))
+        );
     }
 
     #[test]

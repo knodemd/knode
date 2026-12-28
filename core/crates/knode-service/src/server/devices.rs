@@ -13,6 +13,8 @@ use crate::protocol::{RpcError, codes, methods};
 struct StartParams {
     #[serde(default)]
     name: Option<String>,
+    #[serde(default)]
+    phrase: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -58,8 +60,9 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         methods::DEVICES_HOST => to_value(devices.host()?),
         methods::DEVICES_HOST_START => {
             let p: StartParams = params(method, raw)?;
-            to_value(devices.host_start(p.name.as_deref())?)
+            to_value(devices.host_start(p.name.as_deref(), p.phrase.as_deref())?)
         }
+        methods::DEVICES_HOST_CLEAR => to_value(devices.host_clear()?),
         methods::DEVICES_HOST_STOP => to_value(devices.host_stop()?),
         methods::DEVICES_CONNECT => {
             let p: ConnectParams = params(method, raw)?;

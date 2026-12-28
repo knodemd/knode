@@ -353,6 +353,7 @@ fn agents_cannot_touch_sync() {
         "devices.host",
         "devices.host_start",
         "devices.host_stop",
+        "devices.host_clear",
         "devices.connect",
         "devices.connecting",
         "devices.approve",

@@ -8,8 +8,8 @@ use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use knode_config::{Config, Paths};
 use knode_service::{
-    Client, Connecting, ConnectingState, DevicesHost, HostReadiness, PersonDevice, PersonDevices,
-    plain_text,
+    Client, Connecting, ConnectingState, DevicesHost, DevicesHostStarted, Error, HostReadiness,
+    PersonDevice, PersonDevices, plain_text,
 };
 
 use crate::{service, sign_in, spaces, sync};
@@ -196,10 +196,49 @@ fn start(client: &Client, host: &DevicesHost, name: Option<&str>) -> Result<bool
         return Ok(false);
     }
     println!("It may take a minute the first time.");
-    if let Some(phrase) = client.devices_host_start(name)?.phrase {
+    let started = match client.devices_host_start(name) {
+        Err(Error::Rpc(e)) if e.kind() == Some("devices_phrase_needed") => {
+            match enter_again(client, name)? {
+                Some(started) => started,
+                None => return Ok(false),
+            }
+        }
+        started => started?,
+    };
+    if let Some(phrase) = started.phrase {
         sync::show_new_phrase(&phrase);
     }
     Ok(true)
+}
+
+/// The server here has the account of the person, and this computer forgot its phrase: with the 24
+/// words it goes on, and without them it starts again if the person says so.
+fn enter_again(client: &Client, name: Option<&str>) -> Result<Option<DevicesHostStarted>> {
+    println!(
+        "Your devices met on this computer before, and it forgot your recovery phrase when sync was \
+         stopped. Type its 24 words to go on with the same devices and spaces. If you lost them, \
+         just press Return."
+    );
+    let phrase = sign_in::ask_hidden_optional("Recovery phrase (24 words)")?;
+    if !phrase.is_empty() {
+        return Ok(Some(client.devices_host_start_with(&phrase)?));
+    }
+    if !client.devices_host()?.ours {
+        bail!(
+            "something else runs the Knode Cloud of this computer, so Knode does not empty it: \
+             without the phrase, start it there with an empty folder"
+        );
+    }
+    println!(
+        "Without the phrase you can start again. This deletes the locked copy that Knode Cloud \
+         keeps on this computer. No notes on this computer are lost. You will have to stop sync \
+         on your other devices and connect them again, and share again what you share with people."
+    );
+    if !confirm("Start again?")? {
+        return Ok(None);
+    }
+    client.devices_host_clear()?;
+    Ok(Some(client.devices_host_start(name)?))
 }
 
 /// The spaces that go to the new device.
