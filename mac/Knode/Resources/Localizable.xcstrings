@@ -1077,6 +1077,16 @@
         }
       }
     },
+    "Your devices met on this Mac before, and it forgot your phrase when you stopped syncing. With its 24 words they go on where they were." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos ya se encontraban en este Mac, que olvidó tu frase cuando dejaste de sincronizar. Con sus 24 palabras siguen donde estaban."
+          }
+        }
+      }
+    },
     "Your devices need a private way to reach this Mac." : {
       "localizations" : {
         "es" : {
@@ -8173,6 +8183,16 @@
         }
       }
     },
+    "If you lost it, delete what Knode Cloud keeps where you set it up, because you run it yourself." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si la has perdido, borra lo que guarda Knode Cloud donde lo configuraste, porque lo llevas tú."
+          }
+        }
+      }
+    },
     "If your Gmail account is in Mail, Knode reads it from there. Recommended." : {
       "localizations" : {
         "es" : {
@@ -9225,6 +9245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no ha podido comprobar que tenía tu enlace. Deja entrar solo a quien conozcas."
+          }
+        }
+      }
+    },
+    "Knode could not check whether your agents read it, so it stays here unless you turn it on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no ha podido comprobar si tus agentes lo leen, así que se queda aquí salvo que lo actives."
           }
         }
       }
@@ -10830,6 +10860,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este proyecto aún no tiene notas."
+          }
+        }
+      }
+    },
+    "No notes on this Mac are lost. The locked copy that your devices use to follow each other is deleted, and you get a new phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pierde ninguna nota de este Mac. Se borra la copia cifrada que usan tus dispositivos para seguirse entre sí, y recibes una frase nueva."
           }
         }
       }
@@ -14522,6 +14562,16 @@
         }
       }
     },
+    "Start again without the phrase?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Empezar de nuevo sin la frase?"
+          }
+        }
+      }
+    },
     "Start at login" : {
       "localizations" : {
         "es" : {
@@ -16558,6 +16608,16 @@
         }
       }
     },
+    "Type your recovery phrase" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe tu frase de recuperación"
+          }
+        }
+      }
+    },
     "Typed link" : {
       "localizations" : {
         "es" : {
@@ -17664,6 +17724,16 @@
         }
       }
     },
+    "You will have to connect your other devices again. Before that, stop syncing on each one. If you share a space with other people, invite them again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tendrás que volver a conectar tus otros dispositivos. Antes, deja de sincronizar en cada uno. Si compartes un espacio con otras personas, vuelve a invitarlas."
+          }
+        }
+      }
+    },
     "Your account" : {
       "localizations" : {
         "es" : {
@@ -17814,12 +17884,12 @@
         }
       }
     },
-    "Your notes stay on this Mac and on your other devices, and stop following each other. This Mac also forgets your recovery phrase: without it you cannot sync these spaces here again." : {
+    "Your notes stay on this Mac and on your other devices, and stop following each other. This Mac also forgets your recovery phrase: to connect your devices here again you will have to type it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus notas se quedan en este Mac y en tus otros dispositivos, y dejan de seguirse entre sí. Este Mac también olvida tu frase de recuperación: sin ella no puedes volver a sincronizar estos espacios aquí."
+            "value" : "Tus notas se quedan en este Mac y en tus otros dispositivos, y dejan de seguirse entre sí. Este Mac también olvida tu frase de recuperación: para volver a conectar tus dispositivos aquí tendrás que escribirla."
           }
         }
       }

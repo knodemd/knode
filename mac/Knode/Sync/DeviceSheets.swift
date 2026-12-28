@@ -25,6 +25,8 @@ struct ConnectDeviceSheet: View {
             DeviceWait(title: String(localized: "Getting ready"),
                        message: connect.asksName ? String(localized: "The first time it can take a couple of minutes. You can close this: it goes on by itself.")
                            : String(localized: "One moment."), close: close)
+        case .phraseNeeded: PhraseAgain(connect: connect, close: close)
+        case .startingAgain: startingAgain
         case .code(let link, let until): code(link, until: until)
         case .asking(let name, let number): asking(name, number)
         case .entering(let name): DeviceWait(title: String(localized: "Letting \(name) in"), message: String(localized: "One moment."), close: close)
@@ -34,7 +36,7 @@ struct ConnectDeviceSheet: View {
                 connect.keptPhrase()
                 close()
             }
-        case .ended(let how): DeviceEnd(how: how, again: String(localized: "New code"), start: { Task { await connect.makeCode() } }, close: close)
+        case .ended(let how): DeviceEnd(how: how, again: String(localized: "New code"), start: { Task { await connect.newCode() } }, close: close)
         }
     }
 
@@ -87,7 +89,23 @@ struct ConnectDeviceSheet: View {
         case .isPrivate: String(localized: "No agent reads it, so it stays here unless you turn it on.")
         case .shared: String(localized: "Someone shares it with you.")
         case .elsewhere(let place): String(localized: "It already goes to your devices through \(place).")
+        case .unknown: String(localized: "Knode could not check whether your agents read it, so it stays here unless you turn it on.")
         case nil: nil
+        }
+    }
+
+    private var startingAgain: some View {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KSheetHeader(title: String(localized: "Start again without the phrase?"),
+                         message: String(localized: "No notes on this Mac are lost. The locked copy that your devices use to follow each other is deleted, and you get a new phrase."))
+            KWarningText(String(localized: "You will have to connect your other devices again. Before that, stop syncing on each one. If you share a space with other people, invite them again."))
+            if let error = connect.errorMessage { KErrorText(error) }
+            SyncSheetActions(isBusy: connect.isBusy) {
+                KButton(String(localized: "Back"), action: connect.findsPhrase).disabled(connect.isBusy)
+            } trailing: {
+                KButton(String(localized: "Cancel"), action: close)
+                KButton(String(localized: "Start again"), kind: .destructive) { Task { await connect.startAgain() } }.disabled(connect.isBusy)
+            }
         }
     }
 
@@ -143,6 +161,33 @@ struct ConnectDeviceSheet: View {
             SyncSheetActions {
                 KButton(sync.newPhrase == nil ? String(localized: "Done") : String(localized: "Continue"), kind: .primary) { if !connect.goOn() { close() } }
                     .keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+}
+
+/// The place on this Mac has the person's account, and this Mac forgot its phrase.
+private struct PhraseAgain: View {
+    let connect: ConnectDeviceModel
+    let close: () -> Void
+    @State private var typed = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KSheetHeader(title: String(localized: "Type your recovery phrase"),
+                         message: String(localized: "Your devices met on this Mac before, and it forgot your phrase when you stopped syncing. With its 24 words they go on where they were."))
+            PhraseEditor(text: $typed)
+            if !connect.canStartAgain {
+                KExplanation(String(localized: "If you lost it, delete what Knode Cloud keeps where you set it up, because you run it yourself."))
+            }
+            if let error = connect.errorMessage { KErrorText(error) }
+            SyncSheetActions {
+                if connect.canStartAgain { KButton(String(localized: "I do not have it"), kind: .ghost, action: connect.lostPhrase) }
+            } trailing: {
+                KButton(String(localized: "Cancel"), action: close)
+                KButton(String(localized: "Continue"), kind: .primary) { Task { await connect.enter(phrase: typed) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(SyncModel.trimmed(typed) == nil)
             }
         }
     }

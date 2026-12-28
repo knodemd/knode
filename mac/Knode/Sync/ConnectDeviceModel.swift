@@ -6,6 +6,7 @@ struct DeviceSpace: Identifiable, Hashable, Sendable {
     var url: URL
     var name: String
     var icon: String?
+    var isDefault = false
     var id: URL { url }
     var title: String { icon.map { "\($0) \(name)" } ?? name }
 }
@@ -22,6 +23,10 @@ final class ConnectDeviceModel: Identifiable {
         /// Which spaces go, and the first time who the person is.
         case choosing
         case preparing
+        /// This Mac forgot the phrase of what the place on it holds.
+        case phraseNeeded
+        /// Whether to empty that place, for who lost the phrase.
+        case startingAgain
         case code(link: String, until: Date)
         case asking(name: String, number: String)
         /// Approved, and the device has not taken the answer yet.
@@ -42,6 +47,8 @@ final class ConnectDeviceModel: Identifiable {
     /// Why a space cannot be chosen, or starts off.
     enum Note: Equatable {
         case isPrivate, shared, elsewhere(String)
+        /// Nobody could say whether agents read it.
+        case unknown
     }
 
     private(set) var step = Step.checking
@@ -52,13 +59,15 @@ final class ConnectDeviceModel: Identifiable {
     private(set) var notes: [URL: Note] = [:]
     let spaces: [DeviceSpace]
     @ObservationIgnored let devices: DevicesModel
-    /// Which spaces no agent may read. They start off.
-    @ObservationIgnored private let findPrivate: @MainActor () async -> Set<URL>
+    /// Which spaces no agent may read, or nil when that is not known. They start off.
+    @ObservationIgnored private let findPrivate: @MainActor () async -> Set<URL>?
     @ObservationIgnored private var pairing: String?
     @ObservationIgnored private var isClosed = false
     @ObservationIgnored private var hasStarted = false
+    /// Whether the person saw which spaces go. None goes before.
+    @ObservationIgnored private var hasOffered = false
 
-    init(devices: DevicesModel, spaces: [DeviceSpace], findPrivate: @escaping @MainActor () async -> Set<URL> = { [] }) {
+    init(devices: DevicesModel, spaces: [DeviceSpace], findPrivate: @escaping @MainActor () async -> Set<URL>? = { [] }) {
         self.devices = devices
         self.spaces = spaces
         self.findPrivate = findPrivate
@@ -86,15 +95,23 @@ final class ConnectDeviceModel: Identifiable {
     func start() async {
         guard !hasStarted else { return }
         hasStarted = true
-        let hidden = await findPrivate()
-        await sync.refresh()
         // Asking again may take seconds, and what fails is said when the code is made.
-        if devices.host?.ready == true { step = .choosing } else { await check() }
-        for space in spaces {
-            let note = note(on: space, hidden: hidden)
-            notes[space.url] = note
-            if note == nil { chosen.insert(space.url) }
+        if devices.host?.ready == true { await offer() } else { await check() }
+    }
+
+    /// Shows which spaces go. The first time, those that nothing keeps here are on.
+    private func offer() async {
+        if !hasOffered {
+            let hidden = await findPrivate()
+            await sync.refresh()
+            for space in spaces {
+                let note = note(on: space, hidden: hidden)
+                notes[space.url] = note
+                if note == nil { chosen.insert(space.url) }
+            }
+            hasOffered = true
         }
+        step = .choosing
     }
 
     /// Looks again at what the devices need to meet.
@@ -103,32 +120,75 @@ final class ConnectDeviceModel: Identifiable {
         errorMessage = nil
         devices.errorMessage = nil
         await devices.checkHost()
-        isBusy = false
+        defer { isBusy = false }
         if let host = devices.host {
-            step = host.isBlocked ? .blocked(host) : .choosing
+            if host.isBlocked { step = .blocked(host) } else { await offer() }
         } else {
             step = .ended(.failed(devices.errorMessage ?? DevicesText.error(ServiceError.unavailable(""))))
         }
     }
 
-    private func note(on space: DeviceSpace, hidden: Set<URL>) -> Note? {
+    private func note(on space: DeviceSpace, hidden: Set<URL>?) -> Note? {
         if let entry = sync.entry(for: space.url) {
             if entry.carrier != devices.host?.carrier {
                 return .elsewhere(sync.carrier(entry.carrier).map(sync.placeName(of:)) ?? "")
             }
             if let role = entry.person, role != .owner { return .shared }
         }
+        guard let hidden else { return space.isDefault ? nil : .unknown }
         return hidden.contains(space.url) ? .isPrivate : nil
     }
 
+    /// Another QR with the same spaces, or the choice of them when it never got that far.
+    func newCode() async {
+        if hasOffered { return await makeCode() }
+        step = .checking
+        await check()
+    }
+
+    /// Goes on with the account that the place on this Mac has.
+    func enter(phrase: String) async {
+        do { await makeCode(phrase: try RecoveryPhrase.read(phrase)) } catch { errorMessage = DevicesText.error(error) }
+    }
+
+    /// Whether what the place on this Mac holds is Knode's to delete.
+    var canStartAgain: Bool { devices.host?.ours == true }
+
+    func lostPhrase() {
+        guard step == .phraseNeeded, canStartAgain else { return }
+        errorMessage = nil
+        step = .startingAgain
+    }
+
+    func findsPhrase() {
+        errorMessage = nil
+        step = .phraseNeeded
+    }
+
+    /// Empties the place on this Mac and sets it up as the first time.
+    func startAgain() async {
+        guard step == .startingAgain, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        do {
+            try await devices.clearHost()
+            isBusy = false
+            guard !isClosed else { return }
+            await makeCode()
+        } catch {
+            isBusy = false
+            errorMessage = DevicesText.error(error)
+        }
+    }
+
     /// Gets everything ready and shows a QR: the first one, or a new one.
-    func makeCode() async {
+    func makeCode(phrase: String? = nil) async {
         guard step != .preparing else { return }
         step = .preparing
         errorMessage = nil
         do {
             var host = devices.host
-            if host?.ready != true { host = try await devices.prepare(name: SyncModel.trimmed(name)) }
+            if host?.ready != true { host = try await devices.prepare(name: SyncModel.trimmed(name), phrase: phrase) }
             guard !isClosed else { return }
             let made = try await client.connect(chosenSpaces.map(\.url), carrier: host?.carrier)
             guard !isClosed else {
@@ -144,8 +204,11 @@ final class ConnectDeviceModel: Identifiable {
             await devices.checkHost()
             if let host = devices.host, host.isBlocked {
                 step = .blocked(host)
+            } else if (error as? ServiceError)?.kind == "devices_phrase_needed" {
+                step = .phraseNeeded
             } else {
-                step = .choosing
+                // A phrase that did not open it can be typed again.
+                step = phrase != nil && devices.host?.carrier == nil ? .phraseNeeded : .choosing
                 errorMessage = DevicesText.error(error)
             }
         }

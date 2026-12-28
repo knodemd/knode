@@ -4201,6 +4201,24 @@
         }
       }
     },
+    "error.devices_phrase_needed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Knode Cloud on this Mac has your account, and this Mac forgot its recovery phrase. Connect a device and type the phrase."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Knode Cloud de este Mac tiene tu cuenta, y este Mac olvidó su frase de recuperación. Conecta un dispositivo y escribe la frase."
+          }
+        }
+      }
+    },
     "error.devices_expired" : {
       "comment" : "Said by the app in both languages: the core's words are for developers.",
       "extractionState" : "manual",
@@ -4431,6 +4449,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no ha podido preparar este Mac para tus dispositivos. Prueba otra vez en un momento."
+          }
+        }
+      }
+    },
+    "error.devices_host_in_use" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac syncs through its own Knode Cloud. Stop syncing first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac se sincroniza a través de su propio Knode Cloud. Deja antes de sincronizar."
           }
         }
       }

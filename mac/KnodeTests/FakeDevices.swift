@@ -40,17 +40,30 @@ final class FakeDevices: DevicesClient {
         return place
     }
 
-    func startHost(name: String?) async throws -> DevicesHostStarted {
-        try note("host_start", name ?? "")
+    /// The place has an account already, whose phrase only the person has.
+    var opensWith: String?
+
+    func startHost(name: String?, phrase: String?) async throws -> DevicesHostStarted {
+        try note("host_start", (name ?? "") + (phrase == nil ? "" : " with a phrase"))
         while holdsStart { try await Task.sleep(for: .milliseconds(5)) }
+        if let opensWith, phrase != opensWith {
+            throw FakeSync.failure(phrase == nil ? "devices_phrase_needed" : "sync_unknown_account")
+        }
+        let made = opensWith == nil ? self.phrase : nil
         place.ready = true
         place.running = true
         place.carrier = "c1"
         if let sync, sync.current.carriers.isEmpty {
             sync.current.carriers = [SyncCarrier(id: "c1", kind: "cloud", url: place.url, account: "ada", device: "d1")]
-            sync.kept = phrase
+            sync.kept = opensWith ?? self.phrase
         }
-        return DevicesHostStarted(phrase: phrase, host: place)
+        return DevicesHostStarted(phrase: made, host: place)
+    }
+
+    func clearHost() throws -> DevicesHost {
+        try note("host_clear")
+        opensWith = nil
+        return place
     }
 
     func stopHost() throws -> DevicesHost {

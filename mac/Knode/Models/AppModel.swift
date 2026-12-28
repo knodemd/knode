@@ -317,9 +317,8 @@ final class AppModel {
     func connectDevice(agents: AgentsModel) -> ConnectDeviceModel? {
         guard let devices else { return nil }
         let items = sidebarSpaces.filter { !$0.isExample && !$0.isMissing }
-        return ConnectDeviceModel(devices: devices, spaces: items.map { DeviceSpace(url: $0.url, name: $0.name, icon: $0.icon) }) {
-            await agents.load()
-            return ConnectSources.privateSpaces(items, agents: agents.agents)
+        return ConnectDeviceModel(devices: devices, spaces: items.map { DeviceSpace(url: $0.url, name: $0.name, icon: $0.icon, isDefault: $0.isDefault) }) {
+            await ConnectSources.keptFromAgents(items, agents: agents)
         }
     }
 

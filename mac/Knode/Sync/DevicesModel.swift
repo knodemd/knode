@@ -71,11 +71,11 @@ final class DevicesModel {
     // MARK: Where they meet
 
     /// Gets the place where the devices meet ready, or waits for it when that goes on already.
-    func prepare(name: String?) async throws -> DevicesHost {
+    func prepare(name: String?, phrase: String? = nil) async throws -> DevicesHost {
         if let starting { return try await starting.value }
         let task = Task { [client] in
             defer { starting = nil }
-            let started = try await client.startHost(name: name)
+            let started = try await client.startHost(name: name, phrase: phrase)
             host = started.host
             if let phrase = started.phrase { sync.newPhrase = .init(phrase: phrase) }
             await sync.refresh()
@@ -89,6 +89,9 @@ final class DevicesModel {
     func startAgain() async {
         await perform { _ = try await self.prepare(name: nil) }
     }
+
+    /// Empties the place on this Mac, so that it can start again without the phrase.
+    func clearHost() async throws { host = try await client.clearHost() }
 
     /// Stops being where the devices meet. False when the person runs it themselves, so it goes on.
     func stopHost() async throws -> Bool {

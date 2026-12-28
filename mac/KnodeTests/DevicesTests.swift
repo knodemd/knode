@@ -220,7 +220,101 @@ struct DevicesModelTests {
         await bench.bench.clean()
     }
 
+    // MARK: After stopping everything
+
+    @Test func thePhraseThatThisMacForgotGoesOnWithTheSameDevices() async {
+        let bench = DevicesBench()
+        bench.client.opensWith = FakeSync.words
+        bench.client.place.ours = true
+        let model = await bench.showing()
+        #expect(model.step == .phraseNeeded && model.errorMessage == nil && model.canStartAgain)
+        await model.enter(phrase: "only three words")
+        #expect(model.step == .phraseNeeded && model.errorMessage == SyncFailure.notAPhrase.errorDescription)
+        await model.enter(phrase: Array(repeating: "wrong", count: 24).joined(separator: " "))
+        #expect(model.step == .phraseNeeded && model.errorMessage != nil)
+        await model.enter(phrase: "  \(FakeSync.words.uppercased())\n")
+        guard case .code = model.step else { Issue.record("\(model.step)"); return }
+        #expect(model.errorMessage == nil && !bench.sync.phraseToKeep)
+        #expect(bench.client.calls == ["host_start Ada", "host_start Ada with a phrase", "host_start Ada with a phrase", "connect Home.knode Work.knode c1"])
+        await bench.bench.clean()
+    }
+
+    @Test func whoLostThePhraseStartsAgain() async {
+        let bench = DevicesBench()
+        bench.client.opensWith = "lost"
+        bench.client.place.ours = true
+        let model = await bench.showing()
+        // Nothing is deleted before the person says so.
+        await model.startAgain()
+        #expect(model.step == .phraseNeeded && !bench.client.calls.contains("host_clear"))
+        model.lostPhrase()
+        #expect(model.step == .startingAgain)
+        model.findsPhrase()
+        model.lostPhrase()
+        bench.client.failures["host_clear"] = FakeSync.failure("devices_host_failed")
+        await model.startAgain()
+        #expect(model.step == .startingAgain && model.errorMessage != nil && !model.isBusy)
+        await model.startAgain()
+        guard case .code = model.step else { Issue.record("\(model.step)"); return }
+        #expect(bench.client.calls.suffix(3) == ["host_clear", "host_start Ada", "connect Home.knode Work.knode c1"])
+        #expect(bench.sync.newPhrase?.phrase == FakeSync.words)
+        await bench.bench.clean()
+    }
+
+    @Test func aPlaceThatSomethingElseRunsIsNotEmptied() async {
+        let bench = DevicesBench()
+        bench.client.opensWith = "lost"
+        bench.client.place.ours = false
+        let model = await bench.showing()
+        model.lostPhrase()
+        #expect(model.step == .phraseNeeded && !model.canStartAgain)
+        await bench.bench.clean()
+    }
+
     // MARK: What is missing
+
+    @Test func onlyTheDefaultSpaceGoesWhenNobodyKnowsWhatAgentsRead() async {
+        let bench = DevicesBench()
+        let spaces = ["Home", "Diary"].map { DeviceSpace(url: bench.bench.space($0), name: $0, isDefault: $0 == "Home") }
+        let model = ConnectDeviceModel(devices: bench.devices, spaces: spaces) { nil }
+        await model.start()
+        #expect(model.chosenSpaces.map(\.name) == ["Home"] && model.notes == [spaces[1].url: .unknown])
+        await bench.bench.clean()
+    }
+
+    @Test func anAppThatCannotReadTheAgentsKeepsTheOtherSpacesHere() async throws {
+        struct Broken: AgentDirectory {
+            var failure: ServiceError
+            func agents() throws -> [AgentInfo] { throw failure }
+            func setLevel(_ level: GrantLevel, for agent: String, in space: URL) {}
+            func revoke(_ agent: String) {}
+        }
+        for failure in [ServiceError.unavailable(""), FakeSync.failure("damaged")] {
+            let bench = DevicesBench()
+            let agents = AgentsModel(directory: Broken(failure: failure), command: { KnodeCommand(executable: URL(filePath: "/usr/bin/false")) }, startService: {}, remote: { [] })
+            #expect(await ConnectSources.keptFromAgents([], agents: agents) == nil)
+            await bench.bench.clean()
+        }
+    }
+
+    @Test func aNewCodeAfterAFailureShowsWhatGoesFirst() async {
+        let bench = DevicesBench()
+        bench.client.failures["host"] = FakeSync.failure("devices_host_failed")
+        let model = bench.connect(["Home", "Diary"], hidden: ["Diary"])
+        await model.start()
+        guard case .ended(.failed) = model.step else { Issue.record("\(model.step)"); return }
+        bench.client.failures = [:]
+        await model.newCode()
+        #expect(model.step == .choosing && model.chosenSpaces.map(\.name) == ["Home"] && bench.client.calls.isEmpty)
+        // Once they were seen, a new code goes with the same ones.
+        model.choose(model.spaces[1], true)
+        await model.makeCode()
+        bench.client.next = bench.client.device(.expired)
+        await model.look()
+        await model.newCode()
+        #expect(bench.client.calls.last == "connect Home.knode Diary.knode c1")
+        await bench.bench.clean()
+    }
 
     @Test func withoutTailscaleItSaysWhatToDoAndLooksAgain() async {
         let bench = DevicesBench()
@@ -435,6 +529,16 @@ struct DevicesScreensTests {
         let model = bench.connect(["Home", "Work", "Diary"], hidden: ["Diary"])
         await model.start()
         try sheet("1-choose", height: 520, ConnectDeviceSheet(connect: model, close: {}))
+        for ours in [true, false] {
+            let again = DevicesBench()
+            again.client.opensWith = "lost"
+            again.client.place.ours = ours
+            let forgot = await again.showing()
+            try sheet("phrase-needed\(ours ? "" : "-external")", height: 400, ConnectDeviceSheet(connect: forgot, close: {}))
+            forgot.lostPhrase()
+            if ours { try sheet("start-again", height: 340, ConnectDeviceSheet(connect: forgot, close: {})) }
+            await again.bench.clean()
+        }
         bench.client.holdsStart = true
         let making = Task { await model.makeCode() }
         while model.step != .preparing { try await Task.sleep(for: .milliseconds(5)) }

@@ -6,7 +6,11 @@ protocol DevicesClient: Sendable {
     /// Where the devices meet, or would. Changes nothing.
     func host() async throws -> DevicesHost
     /// Gets that place ready. The first time it may take two minutes.
-    func startHost(name: String?) async throws -> DevicesHostStarted
+    /// `phrase` is for a place that has the person's account when this Mac forgot it: without it,
+    /// that is `devices_phrase_needed`.
+    func startHost(name: String?, phrase: String?) async throws -> DevicesHostStarted
+    /// Empties the place on this Mac, for a person who lost the phrase. Only one that Knode runs.
+    func clearHost() async throws -> DevicesHost
     func stopHost() async throws -> DevicesHost
     /// Opens a pairing with the link of its QR, and adds `spaces` to sync.
     func connect(_ spaces: [URL], carrier: String?) async throws -> ConnectingDevice
@@ -33,6 +37,8 @@ struct DevicesHost: Hashable, Sendable, Decodable {
     var url: String?
     var carrier: String?
     var running = false
+    /// Knode runs the one on this Mac, and not something else, so Knode may empty it.
+    var ours: Bool?
     /// What is wrong with it now. The service tries again by itself.
     var error: String?
 
@@ -102,7 +108,13 @@ struct ServiceDevices: DevicesClient {
     var socketURL: URL = KnodeHome.current.socketURL
 
     func host() async throws -> DevicesHost { try await call("host") }
-    func startHost(name: String?) async throws -> DevicesHostStarted { try await call("host_start", name.map { ["name": .string($0)] } ?? [:]) }
+    func startHost(name: String?, phrase: String?) async throws -> DevicesHostStarted {
+        var params: [String: JSONValue] = [:]
+        if let name { params["name"] = .string(name) }
+        if let phrase { params["phrase"] = .string(phrase) }
+        return try await call("host_start", params)
+    }
+    func clearHost() async throws -> DevicesHost { try await call("host_clear") }
     func stopHost() async throws -> DevicesHost { try await call("host_stop") }
 
     func connect(_ spaces: [URL], carrier: String?) async throws -> ConnectingDevice {

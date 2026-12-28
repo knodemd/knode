@@ -349,7 +349,7 @@ struct StopAllSheet: View {
     private var ask: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(title: sync.isSetUp ? String(localized: "Stop syncing on this Mac?") : String(localized: "Forget your recovery phrase?"),
-                         message: sync.isSetUp ? String(localized: "Your notes stay on this Mac and on your other devices, and stop following each other. This Mac also forgets your recovery phrase: without it you cannot sync these spaces here again.")
+                         message: sync.isSetUp ? String(localized: "Your notes stay on this Mac and on your other devices, and stop following each other. This Mac also forgets your recovery phrase: to connect your devices here again you will have to type it.")
                             : String(localized: "Without it, nobody can open what you left on a server or in a folder. Your notes stay on this Mac."))
             if let phrase { PhraseGrid(phrase: phrase) }
             KCheckbox(String(localized: "I have kept them in a safe place"), isOn: $kept)
