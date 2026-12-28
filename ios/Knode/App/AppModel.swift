@@ -30,7 +30,7 @@ struct Toast: Identifiable {
 @Observable
 final class AppModel {
     enum Sheet: String, Identifiable {
-        case welcome, settings, newSpace, record, sync, space, people, invitation
+        case welcome, settings, newSpace, record, devices, sharing, connect, space, people, invitation
         var id: String { rawValue }
     }
 
@@ -41,6 +41,10 @@ final class AppModel {
     let unsaved: UnsavedNotes
     /// The Apple Watch. The one that listens since the launch takes the place of this one.
     var watch = WatchReceiver()
+
+    /// The code of a link that opened the app, until the screen that asks about it takes it. Whoever
+    /// has it can ask to come in: it is written down nowhere.
+    var pairing: String?
 
     private(set) var spaces: [SpaceRef] = []
     private(set) var space: SpaceRef
@@ -146,6 +150,13 @@ final class AppModel {
         guard name.trimmingCharacters(in: .whitespacesAndNewlines) != (library.settings.hasPerson ? library.settings.person : "") else { return }
         library.settings.person = name.trimmingCharacters(in: .whitespacesAndNewlines)
         store.setPerson(library.settings.person)
+    }
+
+    /// From the screen that connected this device: to the first of the spaces that came.
+    func openConnected(_ ids: [SpaceRef.ID]) async {
+        reloadSpaces()
+        if let space = ids.lazy.compactMap({ id in self.spaces.first { $0.id == id } }).first { await open(space) }
+        sheet = nil
     }
 
     // MARK: Spaces
@@ -541,9 +552,17 @@ final class AppModel {
         await recorder.processPending()
     }
 
-    /// `knode://node/<title>`, `knode://new` and `knode://record`.
+    /// `knode://node/<title>`, `knode://new`, `knode://record`, and `knode://pair#…`, the code of
+    /// another device as the Camera reads it.
     func open(_ url: URL) async {
-        guard url.scheme == "knode", sheet == nil else { return }
+        guard url.scheme == "knode" else { return }
+        // It only opens the screen that says which computer it is and asks. The first run has it too.
+        if url.host() == "pair" {
+            pairing = url.absoluteString
+            if sheet != .welcome { sheet = .connect }
+            return
+        }
+        guard sheet == nil else { return }
         switch url.host() {
         case "node": if let title = InlineMarkdown.linkedTitle(url) { await follow(title: title) }
         case "new": newNote()

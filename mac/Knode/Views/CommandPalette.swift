@@ -162,6 +162,7 @@ private struct PaletteRow: View {
 struct CommandPaletteHost: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(RecordingController.self) private var recording
+    @Environment(AgentsModel.self) private var agents
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = false
@@ -229,6 +230,9 @@ struct CommandPaletteHost: ViewModifier {
         add(String(localized: "Record in person"), .chat, .recordInPerson, words: String(localized: "voice memo audio transcribe"), when: recording.commandState.canStart) { record(.inPerson) }
         add(String(localized: "Connect your things"), .connect, words: String(localized: "sources mail messages calendar photos import"), suggested: true, when: ownURL != nil) { model.showConnectSources() }
         add(String(localized: "Connect your AIs"), .private, words: "claude codex cursor gemini chatgpt mcp", suggested: true) { model.showConnectAgents() }
+        add(String(localized: "Connect a device"), .phone, words: String(localized: "iphone ipad phone tablet computer android qr code scan pair sync"), suggested: true, when: model.devices != nil) {
+            model.connectingDevice = model.connectDevice(agents: agents)
+        }
         add(String(localized: "Go to the space's home"), .home, .home, when: open) { Task { await model.goHome() } }
         add(model.mode == .graph ? String(localized: "Show notes") : String(localized: "Show the graph"), .map, .graph, words: String(localized: "map links"), when: open && model.hasMap) { model.toggleGraph() }
         add(String(localized: "Links of this note"), .link, .links, words: String(localized: "backlinks related"), when: note && model.links != nil) { model.toggleLinks() }

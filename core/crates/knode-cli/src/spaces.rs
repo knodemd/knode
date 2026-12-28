@@ -463,6 +463,15 @@ fn settings_of(client: Option<&Client>, path: &Path) -> Result<BTreeMap<String, 
     })
 }
 
+/// Whether agent conversations may go to the space, as far as its settings say.
+pub fn captures(client: Option<&Client>, path: &Path) -> bool {
+    settings_of(client, path).map_or(true, |settings| {
+        settings
+            .get(setting_keys::CAPTURE_ENABLED)
+            .is_none_or(|v| v == "on")
+    })
+}
+
 fn list(paths: &Paths, json: bool) -> Result<()> {
     let config = Config::load(paths)?;
     let all = known(paths, &config)?;

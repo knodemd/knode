@@ -250,6 +250,13 @@ fn who(name: &str, site: Option<&str>, returns_to: &str) -> String {
     }
 }
 
+/// Whether it is on, and how many agents from elsewhere can use it.
+pub fn state(client: &Client) -> Result<(Status, usize)> {
+    let status = ask(client, api::STATUS, json!({}))?;
+    let connected: Vec<Connected> = ask(client, api::CONNECTIONS, json!({}))?;
+    Ok((status, connected.len()))
+}
+
 /// What each remote agent calls itself, by the name of its agent.
 pub fn claims(client: &Client, agents: &[AgentInfo]) -> HashMap<String, String> {
     if !agents.iter().any(|a| a.kind == REMOTE_AGENT_KIND) {

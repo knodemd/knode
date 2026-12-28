@@ -24,7 +24,6 @@ mod limits;
 mod mcp;
 mod page;
 mod secret;
-pub mod tailscale;
 pub mod url;
 
 use std::collections::HashMap;
@@ -45,6 +44,7 @@ use api::{Approve, Connected, Denied, Deny, Find, PlanFor, Revoke, Status, TurnO
 use clients::{App, Fetcher, WebFetcher};
 use config::{Funnel, Settings, public_origin};
 use door::{Connection, Door, Pending};
+pub use knode_service::tailscale;
 use limits::Limiter;
 use tailscale::{Plan, Readiness};
 

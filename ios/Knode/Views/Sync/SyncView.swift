@@ -1,18 +1,7 @@
 import KnodeCore
 import SwiftUI
 
-/// Sync and people, as a sheet of its own.
-struct SyncView: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            SyncScreen().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-    }
-}
-
-/// A screen about the open space, as a sheet of its own.
+/// A screen of the settings, or about the open space, as a sheet of its own.
 struct SpaceSheet<Content: View>: View {
     @ViewBuilder var content: Content
     @Environment(\.dismiss) private var dismiss
@@ -24,65 +13,28 @@ struct SpaceSheet<Content: View>: View {
     }
 }
 
-/// Every space and how it stands, what there is on the person's other devices, and the ways notes
-/// travel.
-struct SyncScreen: View {
+/// The ways notes travel and what opens them: for who sets things up by hand.
+struct AdvancedSyncScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var problem: SyncProblem?
     @State private var addsServer = false
     @State private var showsPhrase = false
-    @State private var isLooking = false
     @State private var forgets = false
 
     private var sync: SyncCenter { model.sync }
 
     var body: some View {
         KForm {
-            if !sync.isOn {
-                Section {
-                    SyncHeading(
-                        glyph: .cloud, title: Text("Your notes on all your devices"),
-                        message: Text("A space stays on this device until you choose it below. What leaves is encrypted here first: only you, and the people you invite, can read it.")
-                    )
-                }
-            }
-            if sync.phraseUnseen { unseenPhrase }
-            if sync.keepsPhrase { keptPhrase }
-            ForEach(sync.carriers.filter { sync.problems[$0.id].map { !$0.isOffline } ?? false }) { carrier in
-                Section {
-                    ProblemRow(problem: sync.problems[carrier.id], comesIntoView: false)
-                    NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
-                } header: { Text(carrier.name) }
-            }
-            if sync.iCloudAsks, let carrier = sync.iCloud {
-                Section {
-                    ProblemRow(problem: sync.mirrorProblem, comesIntoView: false)
-                    NavigationLink("What to do") { CarrierScreen(carrier: carrier) }
-                } header: { Text("iCloud") }
-            }
-            OffersSection(isLooking: isLooking, problem: $problem)
-            Section {
-                ForEach(model.spaces) { space in
-                    NavigationLink { SpaceSyncScreen(space: space) } label: { SpaceSyncRow(space: space) }
-                }
-            } header: { Text("Spaces on this device") }
-            Section {
-                NavigationLink { OpenInvitationForm() } label: { KLabel("Open an invitation", glyph: .people) }
-            } footer: { Group { Text("Someone sent you a link to a space of theirs.") }.kMeta() }
             ways
+            if sync.keepsPhrase { keptPhrase } else if sync.isOn {
+                Section {
+                    Button { showsPhrase = true } label: { KLabel(sync.phraseUnseen ? "Keep your recovery phrase" : "See your recovery phrase", glyph: .key) }
+                } footer: { Group { Text("24 words that open your notes on a new device if you lose the others.") }.kMeta() }
+            }
         }
-        .navigationTitle("Sync and people")
+        .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await sync.becomeActive() }
         .sheet(isPresented: $addsServer) { ServerSetupView().environment(model).knodeStyle() }
         .sheet(isPresented: $showsPhrase) { PhraseView().environment(model).knodeStyle() }
-        .task {
-            guard sync.canJoinICloud else { return }
-            // Their other device left the phrase: nothing to type, and nothing of this one is sent.
-            isLooking = true
-            do { try await sync.setUpICloud() } catch { problem = SyncProblem(error) }
-            isLooking = false
-        }
     }
 
     /// Nothing syncs any more, and the words that opened everything are still here.
@@ -94,12 +46,6 @@ struct SyncScreen: View {
         .confirmationDialog("Forget your recovery phrase?", isPresented: $forgets, titleVisibility: .visible) {
             Button("Forget it", role: .destructive) { sync.forgetKeptPhrase() }
         } message: { Text("Without it, nobody can open what you left on a server. Keep the 24 words somewhere else first.") }
-    }
-
-    private var unseenPhrase: some View {
-        Section {
-            Button { showsPhrase = true } label: { KLabel("Keep your recovery phrase", glyph: .key) }
-        } footer: { Group { Text("You have not kept it yet. Without it, nobody can open your notes if you lose your devices.") }.kMeta() }
     }
 
     private var ways: some View {
@@ -115,35 +61,35 @@ struct SyncScreen: View {
                 }
             }
             Button { addsServer = true } label: { KLabel("Use a Knode server…", glyph: .add) }
-            if sync.isOn, !sync.phraseUnseen {
-                Button { showsPhrase = true } label: { KLabel("See your recovery phrase", glyph: .key) }
-            }
         } header: { Text("How notes travel") } footer: {
-                Group {
-            Text("iCloud is for your own devices. A Knode server is a computer that you or someone you trust runs, and it is the way to share a space with other people.")
-                }.kMeta()
-            }
+            Group {
+                Text("iCloud is for your own devices. A Knode server is a computer that you or someone you trust runs, and it is the way to share a space with other people.")
+            }.kMeta()
+        }
     }
 }
 
 /// The spaces of the person's other devices and of other people, to bring here.
 struct OffersSection: View {
     @Environment(AppModel.self) private var model
-    var isLooking: Bool
+    var isLooking = false
+    /// Only those of other people.
+    var isOfOthers = false
     @Binding var problem: SyncProblem?
 
     var body: some View {
         let sync = model.sync
-        if isLooking || !sync.offers.isEmpty || problem != nil {
+        let offers = sync.offers.filter { !isOfOthers || $0.space.waiting || $0.space.refused || Role(rawValue: $0.space.role) != .owner }
+        if isLooking || !offers.isEmpty || problem != nil {
             Section {
                 if isLooking {
                     HStack(spacing: 12) { ProgressView(); Text("Looking for the spaces of your other devices…").foregroundStyle(Color.kMuted) }
                 }
-                ForEach(sync.offers) { offer in OfferRow(offer: offer, problem: $problem) }
+                ForEach(offers) { offer in OfferRow(offer: offer, problem: $problem) }
                 ProblemRow(problem: problem)
-            } header: { Text("On your other devices") } footer: {
+            } header: { isOfOthers ? Text("Shared with you") : Text("On your other devices") } footer: {
                 Group {
-                if sync.offers.contains(where: \.space.waiting), let code = sync.myCode {
+                if offers.contains(where: \.space.waiting), let code = sync.myCode {
                     Text("You come in when a device of an owner or an admin is on. If they ask for your code, it is \(code).")
                 }
                 }.kMeta()
@@ -152,7 +98,8 @@ struct OffersSection: View {
     }
 }
 
-private struct SpaceSyncRow: View {
+/// A space and how it stands.
+struct SpaceSyncRow: View {
     @Environment(AppModel.self) private var model
     var space: SpaceRef
 

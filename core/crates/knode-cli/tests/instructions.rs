@@ -68,7 +68,7 @@ fn user_rules_survive_install_reinstall_update_and_removal() {
         "{installed}"
     );
     assert!(installed.ends_with(&format!("{END}\n")), "{installed}");
-    assert!(installed.contains("Knode memory workflow (v2)"));
+    assert!(installed.contains("Knode memory workflow (v3)"));
     assert_eq!(
         fs::read_to_string(dir.join("CLAUDE.md.knode-backup.0")).unwrap(),
         RULES
@@ -89,7 +89,7 @@ fn user_rules_survive_install_reinstall_update_and_removal() {
     // The person adds rules after the block and an older version of the block is there: the
     // block is replaced where it is, and everything around it stays.
     let older = installed
-        .replace("Knode memory workflow (v2)", "Knode memory workflow (v0)")
+        .replace("Knode memory workflow (v3)", "Knode memory workflow (v0)")
         .replace(
             &format!("{END}\n"),
             &format!("{END}\n\n## Local\nAsk before deleting files.\n"),
@@ -98,7 +98,7 @@ fn user_rules_survive_install_reinstall_update_and_removal() {
     run(&["--apply"]);
     let updated = fs::read_to_string(&file).unwrap();
     assert!(updated.starts_with(&format!("{RULES}\n{START}\n")));
-    assert!(updated.contains("Knode memory workflow (v2)"));
+    assert!(updated.contains("Knode memory workflow (v3)"));
     assert!(!updated.contains("(v0)"));
     assert!(updated.ends_with(&format!("{END}\n\n## Local\nAsk before deleting files.\n")));
     assert_eq!(updated.matches(START).count(), 1);

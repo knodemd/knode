@@ -300,6 +300,8 @@ final class AppModel {
     /// True when the selected space is the example space, kept in memory.
     /// Sync on this Mac, when the app has it.
     @ObservationIgnored var sync: SyncModel?
+    /// The devices of the person, beside `sync`.
+    @ObservationIgnored var devices: DevicesModel?
 
     /// An invitation to open, such as one the system handed over.
     var invitation: OpenInviteModel?
@@ -307,6 +309,18 @@ final class AppModel {
     var noteToShare: NoteDeletion?
     /// Whether a server of the person makes links to notes.
     var canShareNotes: Bool { !isShowingExample && sync?.sharesNotes.isEmpty == false }
+
+    /// A device to connect, asked for away from the settings.
+    var connectingDevice: ConnectDeviceModel?
+
+    /// The start of connecting a device. Spaces no agent may read stay here unless the person says otherwise.
+    func connectDevice(agents: AgentsModel) -> ConnectDeviceModel? {
+        guard let devices else { return nil }
+        let items = sidebarSpaces.filter { !$0.isExample && !$0.isMissing }
+        return ConnectDeviceModel(devices: devices, spaces: items.map { DeviceSpace(url: $0.url, name: $0.name, icon: $0.icon, isDefault: $0.isDefault) }) {
+            await ConnectSources.keptFromAgents(items, agents: agents)
+        }
+    }
 
     /// Opens the link of an invitation. The link is a secret: it is not written anywhere.
     func openInvitation(_ link: String) {

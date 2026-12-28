@@ -64,7 +64,7 @@ struct ShotTests {
         let none = try TestLibrary()
         none.library.settings.welcomed = true
         let empty = try await AppModel.start(library: none.library, services: bare)
-        try await shoot("01-sync-off", empty, SyncView())
+        try await shoot("01-sync-off", empty, SpaceSheet { DevicesScreen() })
         try await shoot("02-space-off", empty, NavigationStack { SpaceSyncScreen(space: empty.space) })
         try await shoot("03-invite-needs-server", empty, NavigationStack { InviteView(space: empty.space) })
         try await shoot("04-server-setup", empty, ServerSetupView())
@@ -98,8 +98,8 @@ struct ShotTests {
         }
         await app.sync.refresh(server.id)
         await app.sync.sync(garden.id)
-        try await shoot("06-sync-on", app, SyncView())
-        try await shoot("06-sync-on-large-text", app, styles: [.light], size: .accessibility2, SyncView())
+        try await shoot("06-sync-on", app, SpaceSheet { DevicesScreen() })
+        try await shoot("06-sync-on-large-text", app, styles: [.light], size: .accessibility2, SpaceSheet { DevicesScreen() })
         try await shoot("07-space-on-server", app, NavigationStack { SpaceSyncScreen(space: garden) })
         try await shoot("08-space-on-icloud", app, NavigationStack { SpaceSyncScreen(space: recipes) })
         try await shoot("09-invite-from-icloud", app, NavigationStack { InviteView(space: recipes) })
@@ -147,7 +147,7 @@ struct ShotTests {
         try await shoot("33-people-offline", app, NavigationStack { PeopleScreen(space: garden) })
         fake.set { $0.fails = ["sync": .Sync(code: "signed_out", message: ""), "listen": .Sync(code: "signed_out", message: ""), "spaces": .Sync(code: "signed_out", message: ""), "devices": .Sync(code: "signed_out", message: "")] }
         await app.sync.sync(garden.id)
-        try await shoot("34-signed-out", app, SyncView())
+        try await shoot("34-signed-out", app, SpaceSheet { DevicesScreen() })
         try await shoot("35-server-signed-out", app, NavigationStack { CarrierScreen(carrier: server) })
         fake.set { $0.fails = [:] }
         await app.sync.tryAgain(garden.id)
@@ -158,6 +158,60 @@ struct ShotTests {
         await store.signIn("Grace", MemoryCloud())
         await eventually { app.sync.iCloudAsks }
         try await shoot("38-other-icloud", app, NavigationStack { CarrierScreen(carrier: app.sync.iCloud!) })
+    }
+
+    /// Connecting with the code of the Mac: `-only-testing:KnodeTests/ShotTests/connecting`.
+    @Test func connecting() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let (fake, connection) = (FakeSync(), FakeConnection())
+        fake.set {
+            $0.hasAccount = true
+            $0.spaces = [("G", "Garden"), ("W", "Work")].map { CarriedSpace(id: $0.0, name: $0.1, role: "owner", waiting: false, refused: false) }
+        }
+        var services = SyncServices.fake(fake)
+        services.readCode = { _ in DeviceCode(server: "https://ada-mac.tail1234.ts.net", host: "ada-mac.tail1234.ts.net", account: "k7m2p9qxw4rtb6zdhn") }
+        services.connect = { _, _, _ in connection }
+        let app = try await AppModel.start(library: test.library, services: services)
+        ConnectFlow.pause = .milliseconds(20)
+        let flow = ConnectFlow(app: app)
+        func screen(_ name: String, size: DynamicTypeSize = .large) async throws {
+            // A new one each time: a screen that goes away takes its question with it.
+            try await shoot(name, app, styles: size == .large ? [.light, .dark] : [.light], size: size, NavigationStack { ConnectScreen(flow: flow, keeps: true) })
+        }
+        try await shoot("60-devices-off", app, SpaceSheet { DevicesScreen() })
+        try await screen("61-scan")
+        flow.read("code", asks: true)
+        try await screen("62-which-computer")
+        flow.goOn()
+        await eventually { flow.step == .compare(number: "042917") }
+        try await screen("63-compare")
+        try await screen("63-compare-large-text", size: .accessibility2)
+        connection.says(.success(ConnectedPerson(phrase: newRecoveryPhrase(), name: "Ada", server: "https://ada-mac.tail1234.ts.net", spaces: ["G", "W", "gone"])))
+        await eventually { flow.step == .who(name: "Ada", code: "k7m2-p9qx-w4rt-b6zd") }
+        try await screen("64-who")
+        flow.itIsMe()
+        await eventually { flow.isDone && flow.step == .joined }
+        try await screen("65-joined")
+        try await screen("65-joined-large-text", size: .accessibility2)
+        let now = Int64(Date.now.timeIntervalSince1970)
+        fake.set { $0.devices = [
+            SyncDevice(id: "p", name: "Ada's iPhone", createdAt: now, lastSeenAt: now, current: true),
+            SyncDevice(id: "m", name: "Ada's MacBook", createdAt: now, lastSeenAt: now - 300, current: false),
+            SyncDevice(id: "o", name: "Old iPad", createdAt: now, lastSeenAt: now - 86_400 * 40, current: false),
+        ] }
+        try await shoot("66-devices", app, SpaceSheet { DevicesScreen() })
+        try await shoot("67-advanced", app, NavigationStack { AdvancedSyncScreen() })
+        try await shoot("68-sharing", app, SpaceSheet { SharingScreen() })
+        fake.set { $0.fails["spaces"] = .SyncOffline(message: "") }
+        await app.sync.refresh(app.sync.servers[0].id)
+        try await shoot("69-mac-asleep", app, SpaceSheet { DevicesScreen() })
+        services.connect = { _, _, _ in throw KnodeError.SyncOffline(message: "") }
+        let two = try TestLibrary()
+        let other = ConnectFlow(app: try await AppModel.start(library: two.library, services: services))
+        other.read("code", asks: false)
+        await eventually { if case .failed = other.step { true } else { false } }
+        try await shoot("70-mac-away", app, NavigationStack { ConnectScreen(flow: other, keeps: true) })
     }
 
     /// The first run and Recently Deleted: `-only-testing:KnodeTests/ShotTests/firstRun`.

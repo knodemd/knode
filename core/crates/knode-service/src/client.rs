@@ -32,6 +32,7 @@ use crate::search::{IndexRunParams, IndexStatus, SearchResults};
 use crate::spaces::{FolderInfo, FolderInput, FolderOverlap, SpaceEvent};
 use crate::{Error, Result, paths};
 
+mod devices;
 mod import;
 mod maps;
 mod photos;

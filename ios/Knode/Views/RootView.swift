@@ -39,7 +39,9 @@ private struct ColumnsView: View {
                 case .settings: SettingsView()
                 case .newSpace: NewSpaceView()
                 case .record: RecordView()
-                case .sync: SyncView()
+                case .devices: SpaceSheet { DevicesScreen() }
+                case .sharing: SpaceSheet { SharingScreen() }
+                case .connect: ConnectView()
                 case .space: SpaceSheet { SpaceSyncScreen(space: model.space) }
                 case .people: SpaceSheet { PeopleScreen(space: model.space) }
                 case .invitation: OpenInvitationView()

@@ -89,7 +89,7 @@ struct SpaceSyncForm: View {
         } else {
             KSettingRow(String(localized: "Only on this Mac"), detail: sync.cloud.isOffered
                 ? String(localized: "Turn on iCloud to have it on your other devices.")
-                : String(localized: "This build of Knode does not have iCloud. It can go through a folder or a server, in Settings, under Sync.")) {
+                : String(localized: "This build of Knode does not have iCloud. It can go through a folder or a server, in Settings, under Devices.")) {
                 AddToPlaceMenu(sync: sync, space: space)
                 if sync.cloud.isOffered {
                     KButton(String(localized: "Turn on iCloud"), icon: .cloud, kind: .primary, size: .small) {

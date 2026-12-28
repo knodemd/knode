@@ -20,6 +20,11 @@ pub(crate) fn one_line(text: &str, max: usize) -> String {
     out
 }
 
+/// A title as the format takes it: `[`, `]` and `|`, which `[[links]]` use, become others.
+pub(crate) fn as_title(text: &str) -> String {
+    text.replace('[', "(").replace(']', ")").replace('|', "/")
+}
+
 /// Whether text starts with a tag like `<environment_context>`, which agents use for
 /// context they inject into the conversation rather than for what a person typed.
 pub(crate) fn starts_with_tag(text: &str) -> bool {

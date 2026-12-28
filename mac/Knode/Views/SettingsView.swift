@@ -7,7 +7,9 @@ enum SettingsTab: String, CaseIterable, Hashable {
     case general, appearance, shortcuts
     case spaces, sources, recordings, search
     case agents, remote
-    case sync
+    /// What was called Sync: the stored name of the section stays.
+    case devices = "sync"
+    case sharing
     case about
 
     /// The sections in the groups of the sidebar.
@@ -30,7 +32,7 @@ enum SettingsTab: String, CaseIterable, Hashable {
             case .app: [.general, .appearance, .shortcuts]
             case .memory: [.spaces, .sources, .recordings, .search]
             case .agents: [.agents, .remote]
-            case .devices: [.sync]
+            case .devices: [.devices, .sharing]
             case .about: [.about]
             }
         }
@@ -64,7 +66,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: String(localized: "Remote access")
         case .sources: String(localized: "Sources")
         case .spaces: String(localized: "Spaces")
-        case .sync: String(localized: "settings.sync", defaultValue: "Sync", comment: "Title of the settings of sync, a noun")
+        case .devices: String(localized: "Devices")
+        case .sharing: String(localized: "Sharing")
         case .recordings: String(localized: "Recordings")
         case .search: String(localized: "settings.search", defaultValue: "Search", comment: "Title of the settings of search, a noun")
         case .general: String(localized: "General")
@@ -81,7 +84,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: String(localized: "Claude on your phone, claude.ai and ChatGPT, with your permission.")
         case .sources: String(localized: "Mail, chats, calendars and other apps that bring things into a space.")
         case .spaces: String(localized: "Where your spaces are, and what each one keeps.")
-        case .sync: String(localized: "Your notes on your other devices, and with other people.")
+        case .devices: String(localized: "Your notes on your iPhone and your other computers.")
+        case .sharing: String(localized: "The people in your spaces, and the links you made.")
         case .recordings: String(localized: "Transcripts, made on this Mac.")
         case .search: String(localized: "Search by meaning, on this Mac.")
         case .general: String(localized: "Knode Service, the space for agents, and the knode command.")
@@ -97,7 +101,8 @@ enum SettingsTab: String, CaseIterable, Hashable {
         case .remote: .web
         case .sources: .import
         case .spaces: .folder
-        case .sync: .cloud
+        case .devices: .phone
+        case .sharing: .people
         case .recordings: .chat
         case .search: .search
         case .general: .settings
@@ -154,7 +159,8 @@ private struct SettingsWindow: View {
                     case .remote: RemoteAccessSettingsView()
                     case .sources: SourcesSettingsView()
                     case .spaces: SpacesSettingsView()
-                    case .sync: SyncSettingsView()
+                    case .devices: DevicesSettingsView()
+                    case .sharing: SharingSettingsView()
                     case .recordings: TranscriptionSettingsView(processor: recordings, models: speechModels)
                     case .search: SearchSettingsView()
                     case .general: GeneralSettingsView()
@@ -265,7 +271,7 @@ private struct SettingsSidebar: View {
         if found.isEmpty {
             VStack(alignment: .leading, spacing: KSpace.x1) {
                 Text("No setting is called that").font(KFont.ui(13, .semibold)).foregroundStyle(theme.fg)
-                KExplanation(String(localized: "Try another word, such as “sync” or “dark”."))
+                KExplanation(String(localized: "Try another word, such as “iPhone” or “dark”."))
             }
             .padding(.horizontal, KSpace.x5)
         } else {

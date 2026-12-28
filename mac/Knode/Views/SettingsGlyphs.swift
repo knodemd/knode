@@ -10,6 +10,11 @@ extension KGlyph {
     static let key = KGlyph(rows: [".###...", "##.##..", ".###...", "..#....", "..##...", "..#....", "..##..."], title: String(localized: "Key"))
     /// Refresh: an arrow going round.
     static let refresh = KGlyph(rows: ["..###.#", ".#...##", "#...###", "#......", "#.....#", ".#...#.", "..###.."], title: String(localized: "Refresh"))
+    /// The devices of a person.
+    static let phone = KGlyph(rows: [".#####.", ".#...#.", ".#...#.", ".#...#.", ".#...#.", ".#.#.#.", ".#####."], title: String(localized: "Phone"))
+    static let tablet = KGlyph(rows: ["#######", "#.....#", "#.....#", "#.....#", "#.....#", "#..#..#", "#######"], title: String(localized: "Tablet"))
+    static let laptop = KGlyph(rows: [".......", ".#####.", ".#...#.", ".#...#.", ".#####.", ".......", "#######"], title: String(localized: "Laptop"))
+    static let desktop = KGlyph(rows: ["#######", "#.....#", "#.....#", "#######", "...#...", "..###..", "......."], title: String(localized: "Computer"))
     /// Power, for starting at login and quitting.
     static let power = KGlyph(rows: ["...#...", ".#.#.#.", "#..#..#", "#.....#", "#.....#", ".#...#.", "..###.."], title: String(localized: "Power"))
 }

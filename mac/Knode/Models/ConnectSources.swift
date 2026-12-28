@@ -222,6 +222,21 @@ enum ConnectSources {
         spaces.first { !$0.isDefault && readers(of: $0.url, among: agents).isEmpty }
     }
 
+    /// The spaces kept from agents, which take a word of the person to leave this Mac. While no agent
+    /// reads any space nobody was kept out of one.
+    static func privateSpaces(_ spaces: [SpaceItem], agents: [AgentInfo]) -> Set<URL> {
+        guard spaces.contains(where: { !readers(of: $0.url, among: agents).isEmpty }) else { return [] }
+        return Set(spaces.filter { !$0.isDefault && readers(of: $0.url, among: agents).isEmpty }.map(\.url))
+    }
+
+    /// `privateSpaces` with the agents there are now, or nil when they could not be read.
+    @MainActor
+    static func keptFromAgents(_ spaces: [SpaceItem], agents: AgentsModel) async -> Set<URL>? {
+        await agents.load()
+        guard agents.state == .loaded, agents.errorMessage == nil else { return nil }
+        return privateSpaces(spaces, agents: agents.agents)
+    }
+
     /// `name`, or `name 2` and so on when `folder` has a space of that name.
     static func freeName(_ name: String, in folder: URL) -> String {
         let names = [name] + (2 ... 99).map { "\(name) \($0)" }

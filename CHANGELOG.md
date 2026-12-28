@@ -14,6 +14,19 @@ belongs to, newest first.
 
 #### Added
 
+- **Connect a device with a QR**, in the core and the terminal: `knode devices connect` shows it, both devices
+  show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
+  type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
+  lists them all, and `join`, `rename`, `remove` and `stop` do the rest. After you stop sync, connecting
+  again asks for your 24 words, or starts again if you lost them.
+- **`knode setup`** says everything there is to set up, what is done, what is missing, how to go on and what
+  only you can do. Your agent reads it too, and `knode setup guide` (or the `setup_guide` tool) now has a guide for
+  each part: your notes, your mail, chats and meetings, your devices, Claude and ChatGPT elsewhere, and how to
+  keep the memory in order.
+- **Connect a device from the Mac app**: Settings > Devices shows the QR, asks you to compare the number and
+  lists your devices, to rename or remove. You choose which spaces go; those your agents cannot read start
+  off, and so do all but your default one when Knode cannot tell. Your recovery phrase comes once the device is in. **Sharing** has its own section for people,
+  invitations and links, and what was in Sync before is under Advanced.
 - **Screens that show instead of telling**: Get started, sources, agents, spaces, recordings, search and
   remote access explain themselves with drawings, steps and cards to choose from, in a third of the words.
   The details are one click away. Folders can be dropped where they are asked for.
@@ -147,6 +160,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- An event of your calendar, a recording or a photo with `[`, `]` or `|` in its name no longer stops the rest from
+  coming in: the name keeps them as `(`, `)` and `/`.
 - **Several programs can write to a space at once**: a write no longer fails at times with "database
   is locked" when another program writes at the same moment, and a space made by an older version can
   be opened by several programs at once. When two of them write over the same note, what each wrote

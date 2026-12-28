@@ -599,7 +599,7 @@ pub struct SyncDevice {
     pub current: bool,
 }
 
-fn sync_error(e: SyncError) -> KnodeError {
+pub(crate) fn sync_error(e: SyncError) -> KnodeError {
     match e {
         SyncError::Format(e) => e.into(),
         e if e.is_temporary() => KnodeError::SyncOffline {
@@ -630,7 +630,7 @@ fn code_of(e: &SyncError) -> String {
     code.to_owned()
 }
 
-fn wrong(code: &str, message: &str) -> KnodeError {
+pub(crate) fn wrong(code: &str, message: &str) -> KnodeError {
     KnodeError::Sync {
         code: code.into(),
         message: message.into(),
@@ -846,6 +846,13 @@ impl KnodeSync {
                 current: d.current,
             })
             .collect())
+    }
+
+    /// Gives a device another name, that every device of the person sees. An old server answers
+    /// `old_server`.
+    pub fn rename_device(&self, device: String, name: String) -> Result<(), KnodeError> {
+        let done = self.server()?.rename_device(&device, &name);
+        done.map_err(|e| sync_error(e.into()))
     }
 
     /// Signs a device out of the server, for good. For this one, only when sync stops here.

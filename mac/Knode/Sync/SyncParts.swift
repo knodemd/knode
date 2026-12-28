@@ -151,6 +151,8 @@ enum SyncSheet: Identifiable {
     case deleteSpace(URL, name: String)
     case share(Node.ID, title: String, space: URL)
     case shareSpace(URL, name: String, projects: [ProjectSummary])
+    case connectDevice(ConnectDeviceModel)
+    case joinDevice(JoinDeviceModel)
 
     /// Why the code of a person is compared.
     enum Purpose: Hashable {
@@ -170,6 +172,8 @@ enum SyncSheet: Identifiable {
         case .deleteSpace: "delete"
         case .share(let node, _, _): "share \(node)"
         case .shareSpace: "share space"
+        case .connectDevice: "connect device"
+        case .joinDevice: "join device"
         }
     }
 }

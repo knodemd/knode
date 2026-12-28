@@ -19,6 +19,7 @@ mod calendar;
 #[allow(dead_code)]
 #[path = "../../knode-sync/tests/common/cloud.rs"]
 mod cloud;
+mod devices;
 mod library;
 mod maps;
 #[cfg(any(feature = "meaning", test))]
@@ -32,6 +33,7 @@ mod storage;
 mod sync;
 
 pub use attachments::*;
+pub use devices::*;
 pub use library::*;
 pub use maps::*;
 #[cfg(any(feature = "meaning", test))]

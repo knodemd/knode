@@ -42,11 +42,20 @@ final class SyncModel {
     /// The links that went on working when their server was removed, until the person has read it.
     var linksLeft = 0
     private(set) var isBusy = false
+    /// After stopping everything: the server of this Mac is one the person runs, and goes on.
+    private(set) var serverGoesOn = false
     var errorMessage: String?
     /// Whether deleting was refused because something is only there. The person may go on anyway.
     private(set) var wouldLose = false
     /// A phrase made now, that the person has not said they kept.
-    var newPhrase: NewPhrase?
+    var newPhrase: NewPhrase? {
+        didSet {
+            phraseToKeep = newPhrase != nil
+            preferences?.set(phraseToKeep, forKey: Self.phraseToKeepKey)
+        }
+    }
+    /// Whether the person has a phrase they have not said they kept, also one of an earlier launch.
+    private(set) var phraseToKeep = false
 
     let cloud: CloudSync
     @ObservationIgnored let client: any SyncClient
@@ -59,11 +68,15 @@ final class SyncModel {
     /// Where it is remembered that the person stopped iCloud on this Mac.
     @ObservationIgnored private let preferences: UserDefaults?
     private static let stoppedKey = "KnodeCloudStoppedHere"
+    private static let phraseToKeepKey = "KnodePhraseToKeep"
+    /// Where the devices meet when that is this Mac, which stops with everything else.
+    @ObservationIgnored weak var hosting: DevicesModel?
 
     init(client: any SyncClient = ServiceSync(), cloud: CloudSync, preferences: UserDefaults? = nil) {
         self.client = client
         self.cloud = cloud
         self.preferences = preferences
+        phraseToKeep = preferences?.bool(forKey: Self.phraseToKeepKey) == true
     }
 
     // MARK: What there is
@@ -86,6 +99,11 @@ final class SyncModel {
     /// The server a space goes through: only there can it have people.
     func server(for url: URL?) -> SyncCarrier? {
         entry(for: url).flatMap { carrier($0.carrier) }.flatMap { $0.isServer ? $0 : nil }
+    }
+
+    /// Where a space goes when it is turned on: the way the others go already.
+    var usualPlace: SyncCarrier? {
+        cloudCarrier ?? servers.first { $0.id == hosting?.host?.carrier } ?? servers.first ?? folders.first
     }
 
     func goesThroughCloud(_ space: SyncedSpace) -> Bool { cloudCarrier != nil && space.carrier == cloudCarrier?.id }
@@ -347,7 +365,9 @@ final class SyncModel {
 
     @discardableResult
     func stopEverything(endingLinks: Bool = false) async -> Bool {
-        await perform {
+        serverGoesOn = false
+        if hosting?.host == nil { await hosting?.checkHost() }
+        return await perform {
             if endingLinks { try await self.endLinks(on: self.status.carriers.filter { $0.links ?? 0 > 0 }.map(\.id)) }
             let left = try await self.client.stop()
             self.take(left)
@@ -357,6 +377,9 @@ final class SyncModel {
             self.devices = [:]
             self.names = [:]
             self.sharedNotes = []
+            self.newPhrase = nil
+            // Last, so this Mac could still tell it that it goes.
+            if let hosting = self.hosting, hosting.isHost { self.serverGoesOn = try await !hosting.stopHost() }
         }
     }
 

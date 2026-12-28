@@ -11,7 +11,7 @@ import KnodeCore
 /// - `-knode-open <title>`: opens that note.
 /// - `-knode-edit`: and starts writing in it.
 /// - `-knode-place <text>`: with the cursor before that text.
-/// - `-knode-sheet <settings|record|newSpace>`: opens that sheet.
+/// - `-knode-sheet <settings|devices|sharing|record|newSpace>`: opens that sheet.
 enum DebugLibrary {
     static func value(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -25,9 +25,16 @@ enum DebugLibrary {
         try? FileManager.default.removeItem(at: folder)
         let suite = "knode-test-\(name)"
         UserDefaults().removePersistentDomain(forName: suite)
-        let library = try SpaceLibrary(folder: folder, settings: SharedSettings(suite: suite))
+        let library = try SpaceLibrary(folder: folder.appending(path: "Spaces"), settings: SharedSettings(suite: suite))
         library.settings.welcomed = ProcessInfo.processInfo.arguments.contains("-knode-welcomed")
         return library
+    }
+
+    /// With secrets of its own too: those in the Keychain outlive the app.
+    static func services() -> SyncServices {
+        var services = SyncServices.live()
+        if let name = value("-knode-test-library") { services.secrets = DeviceKeychain(service: "md.knode.test.\(name)") }
+        return services
     }
 
     @MainActor static func arrange(_ model: AppModel) async {

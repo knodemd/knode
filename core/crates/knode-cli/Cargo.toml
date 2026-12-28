@@ -32,6 +32,8 @@ knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
 knode-remote = { path = "../knode-remote", version = "=0.0.0" }
 knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
 knode-vault = { path = "../knode-vault", version = "=0.0.0" }
+# The QR that connects a device, drawn with text.
+qrcode = { version = "=0.14.1", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 tempfile = "=3.27.0"

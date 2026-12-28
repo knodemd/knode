@@ -104,6 +104,25 @@ pub struct SignedDevice {
     pub others: Vec<String>,
 }
 
+/// How a pairing is, as the server tells the person who opened it.
+pub(crate) enum PairingPhase {
+    Waiting,
+    Asking {
+        box_key: [u8; 32],
+        name_ct: Vec<u8>,
+        proof: Vec<u8>,
+    },
+    Answered,
+    Taken,
+    Contested,
+}
+
+/// How long a pairing has left, in seconds and never more than an hour.
+fn lasts(answer: &Value) -> TransportResult<i64> {
+    let lasts = number(&answer["expires_in"], "how long it lasts")?;
+    Ok(lasts.min(3600) as i64)
+}
+
 enum Sent<'a> {
     Nothing,
     Json(Value),
@@ -217,7 +236,7 @@ fn failure(status: StatusCode, retry_after: Option<u64>, said: &Value) -> Transp
 }
 
 /// The address of a server as its scheme, host and port, and the host as it is signed.
-fn address(url: &str) -> TransportResult<(String, String)> {
+pub(crate) fn server_address(url: &str) -> TransportResult<(String, String)> {
     let bad = |why: &str| TransportError::refused("bad_address", format!("{url}: {why}"));
     let uri: ureq::http::Uri = url
         .trim()
@@ -267,7 +286,7 @@ impl HttpTransport {
         device: &str,
         device_name: &str,
     ) -> TransportResult<HttpTransport> {
-        let (url, host) = address(url)?;
+        let (url, host) = server_address(url)?;
         Ok(HttpTransport {
             url,
             host,
@@ -377,6 +396,25 @@ impl HttpTransport {
         Ok(devices)
     }
 
+    /// Gives a device another name. The names of the ids its spaces sync under say the id of the
+    /// device, so they stay.
+    pub fn rename_device(&self, device: &str, name: &str) -> TransportResult<()> {
+        // It goes in an address.
+        NodeId::parse(device).map_err(|_| TransportError::NotFound)?;
+        let body = json!({ "name": name });
+        self.ask(Method::PATCH, &format!("/v1/devices/{device}"), body)
+            .map_err(|e| match e {
+                TransportError::Refused { code, .. } if code == "method_not_allowed" => {
+                    TransportError::refused(
+                        "old_server",
+                        "the server is too old to change the name of a device",
+                    )
+                }
+                other => other,
+            })?;
+        Ok(())
+    }
+
     /// Signs a device out, at once and for good, with the ids its spaces sync under. It does not
     /// keep out someone who has the recovery phrase: they come in as another device.
     pub fn sign_out(&self, device: &str) -> TransportResult<()> {
@@ -401,6 +439,112 @@ impl HttpTransport {
         }
         let short: String = self.device_name.chars().take(60).collect();
         format!("{short} #{}", self.device)
+    }
+
+    pub(crate) fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub(crate) fn person(&self) -> &Person {
+        &self.person
+    }
+
+    /// Opens a pairing and says how many seconds it lasts. See [`crate::pairing`].
+    pub(crate) fn open_pairing(&self, id: &str) -> TransportResult<i64> {
+        let body = json!({ "pairing_id": id });
+        lasts(&self.ask(Method::POST, "/v1/pairings", body)?)
+    }
+
+    /// How a pairing of this person is, once it changes or after `wait`.
+    pub(crate) fn pairing(&self, id: &str, wait: Duration) -> TransportResult<PairingPhase> {
+        let answer = self.get(&format!("/v1/pairings/{id}?wait={}", wait.as_secs()))?;
+        Ok(
+            match text(&answer["state"], "how the pairing is")?.as_str() {
+                "waiting" => PairingPhase::Waiting,
+                "asking" => {
+                    let request = &answer["request"];
+                    PairingPhase::Asking {
+                        box_key: hash(&request["box_key"], "a key")?,
+                        name_ct: bytes(&request["name_ct"], "a name")?,
+                        proof: bytes(&request["proof"], "a proof")?,
+                    }
+                }
+                "answered" => PairingPhase::Answered,
+                "taken" => PairingPhase::Taken,
+                "contested" => PairingPhase::Contested,
+                _ => return Err(odd("how the pairing is")),
+            },
+        )
+    }
+
+    pub(crate) fn answer_pairing(&self, id: &str, ct: &[u8]) -> TransportResult<()> {
+        let body = json!({ "ct": BASE64.encode(ct) });
+        self.ask(Method::POST, &format!("/v1/pairings/{id}/answer"), body)?;
+        Ok(())
+    }
+
+    pub(crate) fn close_pairing(&self, id: &str) -> TransportResult<()> {
+        self.ask(Method::DELETE, &format!("/v1/pairings/{id}"), Value::Null)?;
+        Ok(())
+    }
+
+    /// Asks to come in, without an account, and says how many seconds there are left.
+    pub(crate) fn ask_pairing(
+        &self,
+        id: &str,
+        box_key: &[u8; 32],
+        name_ct: &[u8],
+        proof: &[u8],
+    ) -> TransportResult<i64> {
+        let body = json!({
+            "box_key": BASE64.encode(box_key),
+            "name_ct": BASE64.encode(name_ct),
+            "proof": BASE64.encode(proof),
+        });
+        let path = format!("/v1/pairings/{id}/request");
+        lasts(&self.json(Method::POST, &path, &Sent::Json(body), None)?)
+    }
+
+    /// The answer for the device that asked with this key, without an account, once.
+    pub(crate) fn take_pairing(
+        &self,
+        id: &str,
+        box_key: &[u8; 32],
+        wait: Duration,
+    ) -> TransportResult<Option<Vec<u8>>> {
+        let body = json!({ "box_key": BASE64.encode(box_key), "wait": wait.as_secs() });
+        let path = format!("/v1/pairings/{id}/take");
+        let answer = self.json(Method::POST, &path, &Sent::Json(body), None)?;
+        match answer.get("ct") {
+            Some(ct) => bytes(ct, "an answer").map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The new device has the answer.
+    pub(crate) fn end_pairing(&self, id: &str, box_key: &[u8; 32]) -> TransportResult<()> {
+        let body = json!({ "box_key": BASE64.encode(box_key) });
+        let path = format!("/v1/pairings/{id}/done");
+        self.json(Method::POST, &path, &Sent::Json(body), None)?;
+        Ok(())
+    }
+
+    /// Whether the server can connect devices with a QR, asked without an account and with
+    /// little patience.
+    pub fn knows_pairings(&self) -> TransportResult<bool> {
+        let agent: Agent = Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(4)))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        let answer = self.request(&agent, Method::GET, "/v1/pairings", &Sent::Nothing, None)?;
+        match Self::good(answer) {
+            // Something answered, and not that it has no such address.
+            Ok(_) | Err(TransportError::Refused { .. }) => Ok(true),
+            Err(TransportError::NotFound) => Ok(false),
+            Err(e) => Err(e),
+        }
     }
 
     fn request(
@@ -1261,14 +1405,14 @@ mod tests {
         let vectors: Value =
             serde_json::from_str(include_str!("../tests/knode-cloud-v1.json")).unwrap();
         for case in vectors["hosts"].as_array().unwrap() {
-            let (_, host) = address(case["url"].as_str().unwrap()).unwrap();
+            let (_, host) = server_address(case["url"].as_str().unwrap()).unwrap();
             assert_eq!(host, case["host"].as_str().unwrap());
         }
     }
 
     #[test]
     fn an_address_is_a_server_over_tls() {
-        let signed = |url| address(url).map(|a| a.1);
+        let signed = |url| server_address(url).map(|a| a.1);
         assert_eq!(
             signed("https://Cloud.Example.com/").unwrap(),
             "cloud.example.com"

@@ -116,6 +116,15 @@ fn ask(prompt: &str) -> Result<String> {
 
 /// Asks without showing what is typed, on a terminal.
 pub fn ask_hidden(prompt: &str) -> Result<String> {
+    hidden(|| ask(prompt))
+}
+
+/// [`ask_hidden`] for what may be left empty.
+pub fn ask_hidden_optional(prompt: &str) -> Result<String> {
+    hidden(|| ask_optional(prompt))
+}
+
+fn hidden(ask: impl FnOnce() -> Result<String>) -> Result<String> {
     let terminal = std::io::stdin().is_terminal();
     let echo = |on: bool| {
         if terminal {
@@ -126,7 +135,7 @@ pub fn ask_hidden(prompt: &str) -> Result<String> {
         }
     };
     echo(false);
-    let answer = ask(prompt);
+    let answer = ask();
     echo(true);
     if terminal {
         eprintln!();

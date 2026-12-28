@@ -167,6 +167,28 @@ fn stopping_after_a_crash_takes_the_public_port_away() {
     assert!(!sb.path("bin/serve.json").exists());
 }
 
+/// What is public goes away also when something else could not be.
+#[test]
+fn one_thing_that_fails_does_not_leave_the_other_public() {
+    let sb = Sandbox::new();
+    fake_tailscale(&sb);
+    let port = free_port();
+    sb.ok(&["remote", "setup", "--yes", "--port", &port]);
+    let settings = sb.knode_home().join("remote.json");
+    let public = [
+        std::fs::read(&settings).unwrap(),
+        std::fs::read(sb.path("bin/serve.json")).unwrap(),
+    ];
+    sb.ok(&["service", "stop"]);
+    // As a service that was killed leaves it.
+    std::fs::write(&settings, &public[0]).unwrap();
+    std::fs::write(sb.path("bin/serve.json"), &public[1]).unwrap();
+    std::fs::write(sb.knode_home().join("devices-host.json"), "damaged").unwrap();
+    let error = sb.fails(&["service", "stop"]);
+    assert!(error.contains("Knode Cloud"), "{error}");
+    assert!(!sb.path("bin/serve.json").exists(), "it is still public");
+}
+
 #[test]
 fn a_person_sets_it_up_lets_an_agent_in_and_removes_it() {
     let sb = Sandbox::new();

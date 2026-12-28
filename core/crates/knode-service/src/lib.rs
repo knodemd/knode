@@ -44,6 +44,7 @@ mod auth;
 mod capture;
 mod client;
 mod coedit;
+pub mod devices;
 mod error;
 pub mod import;
 #[cfg(semantic)]
@@ -65,6 +66,7 @@ mod server;
 pub mod sources;
 pub mod spaces;
 pub mod sync;
+pub mod tailscale;
 pub mod team;
 
 pub use agents::{AgentInfo, Identity, KeyInfo, MySpace, RefusedSpace, SpaceGrant};
@@ -73,6 +75,11 @@ pub use capture::{CAPTURE_DIR, CAPTURE_STATE_FILE, CaptureOptions};
 pub use client::{
     Client, Credential, SPAWN_TIMEOUT, Subscription, connect_or_spawn, connect_or_spawn_as,
     connect_or_spawn_with, stop_service,
+};
+pub use devices::{
+    ComingSpace, Connecting, ConnectingState, DEVICES_HOST_FILE, DeviceOnServer, DevicesHost,
+    DevicesHostKind, DevicesHostStarted, DevicesOptions, HostReadiness, PersonDevice,
+    PersonDevices, SilentServer,
 };
 pub use error::{Error, Result};
 pub use import::{ImportOutcome, ImportResult, ImportSource, ImportedNode};

@@ -8,7 +8,8 @@ iOS 26 or later, Swift 6. English and Spanish.
 
 Status: works on its own, and syncs each space you choose through your iCloud or through a Knode
 server, which also shares it with other people. iCloud needs a build with a container: see
-[`apple/README.md`](../apple/README.md). An invitation is pasted; links do not open the app yet.
+[`apple/README.md`](../apple/README.md). An invitation is pasted. A `knode://pair` link,
+which the Camera reads from the code of the Mac, opens the app and asks before it connects.
 
 ## Build
 
@@ -42,6 +43,9 @@ from Photos with the app closed. `FailureTests` is about what goes wrong on a ph
 saves that fail, calls, spaces deleted meanwhile. One of them records, so allow the microphone first:
 `xcrun simctl privacy <device> grant microphone md.knode.Knode`. Debug builds take launch
 arguments for a library of their own and example notes: see `Knode/App/DebugLibrary.swift`.
+
+`scripts/test-devices.py` connects the app to a real `knode` and `knode-cloud` with the code, from
+the first run to a note of each side on the other, with both in a folder of their own.
 
 Four suites run only when asked. `ServerTests` takes two people and a second device through a real
 Knode server, with `TEST_RUNNER_KNODE_SERVER=http://127.0.0.1:4747` before `xcodebuild`. `ShotTests`
@@ -91,6 +95,10 @@ tests use a model of a few words, in `KnodeTests/Fixtures`, made by `write_tiny_
   each server), all with the same recovery phrase. It opens a space for one round and closes it, so
   nothing is open when the app is suspended. What it needs from outside is in `SyncServices`, which the
   tests replace. iCloud itself is `apple/KnodeCloudMirror`, for this app and the Mac's.
+- **Connecting to the Mac** is `ConnectFlow` (`Knode/Sync/`): read the code, compare the number, say
+  whose notes they are, bring the spaces. Nothing is kept before the person says that they are theirs,
+  and a link never goes further than the screen that says which computer it is. The code is not
+  written down or logged. A space that was here before syncs again and is merged, not made twice.
 - **The recovery phrase** is in the iCloud Keychain when iCloud is used, and in the keychain of this
   device when it is not. It is never in a log, and neither is an invitation link.
 - **Recordings** start only when the person says so, after an explanation about consent, with a red

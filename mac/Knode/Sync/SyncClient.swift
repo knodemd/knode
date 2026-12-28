@@ -165,6 +165,8 @@ struct CarriedSpace: Hashable, Sendable, Decodable, Identifiable {
 
     /// Whether it can be brought to this Mac now.
     var canBring: Bool { space == nil && waiting != true && refused != true && error == nil }
+    /// Someone else shares it with the person, or it waits for their yes.
+    var isOfOthers: Bool { waiting == true || refused == true || role.map { $0 != SyncRole.owner.rawValue } == true }
 }
 
 struct SyncDevice: Hashable, Sendable, Decodable, Identifiable {

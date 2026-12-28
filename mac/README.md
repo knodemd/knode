@@ -88,7 +88,7 @@ clients see it.
 
 Settings (Command-Comma, or the sliders at the bottom of the sidebar) has a sidebar of sections in
 groups: **General**, **Appearance** and **Shortcuts**; your memory (**Spaces**, **Sources**, **Recordings**,
-**Search**); your AIs (**Agents and access**, **Remote access**); devices and people (**Sync**); and
+**Search**); your AIs (**Agents and access**, **Remote access**); devices and people (**Devices**, **Sharing**); and
 **About Knode**. Up and Down move between them. Command-F searches every setting, also by words that are
 not on screen (`SettingsSearch.entries`), and choosing one scrolls to its group and lights up its row. A
 new setting goes in that list. Each source and agent shows with its logo drawn
@@ -120,12 +120,24 @@ that something else has.
 
 With no note open, `SpaceHome` shows the home of the space (Shift-Command-H).
 
-## Sync and people
+## Devices, sync and people
 
-Settings > Sync turns on each space for the person's other devices. It goes through iCloud, which only
-moves while the app is open, or through a folder or a Knode server, which Knode Service carries by
-itself. A build has iCloud only when it is given a container: see
-[`apple/README.md`](../apple/README.md#a-build-with-icloud).
+Settings > Devices connects another device with a QR: **Connect a device** asks which spaces go, gets the
+place where the devices meet ready (Knode Cloud on this Mac, inside the person's Tailscale network, or the
+server sync uses already), shows the QR and, when a device asks, the number to compare. Spaces of the person
+start on, except those their agents are kept out of; when the agents cannot be read, only the default one does.
+After **Stop syncing on this Mac** the place still has the person's account, so connecting asks for the 24 words, or starts
+again for who lost them, which empties the place if Knode runs it. `DevicesModel` holds the place and the list for the
+whole app, and `ConnectDeviceModel` one sheet: closing it ends its QR. The first recovery phrase comes after
+the device is in, and stays as a notice until it is kept. **This Mac joins another** takes the code of
+another computer, and asks whose notes they are before anything changes here. **Connect a device** is also in Command-K.
+
+**Your spaces** turns each space on through what is in use already: iCloud, which only moves while the app
+is open, else a server or a folder, which Knode Service carries by itself. **Advanced** has the recovery phrase, iCloud, folders and
+servers, and stopping everything, which also stops the place on this Mac. A build has iCloud only when it
+is given a container: see [`apple/README.md`](../apple/README.md#a-build-with-icloud).
+
+Settings > Sharing has the people of the spaces, the invitations and the links anyone can open.
 
 A space on a server can be shared: **Sync and People…** in the menu of a space invites, lets in and
 takes out people. An invitation opens from File > Open Invitation… or a `knode:` address, which is the
@@ -563,6 +575,15 @@ local builds. Like the core, it is
 rebuilt only when a file in `scripts/knode-cli-inputs.xcfilelist` changes, and the script fails if a
 source file of `knode-cli` or of a crate it uses is missing from that list.
 
+## How knode-cloud is built
+
+`knode-cloud`, where the devices meet when that is this Mac, is in another repository that is not public yet.
+The `KnodeCloudProgram` target runs `scripts/build-knode-cloud.sh`, which builds it universal from `KNODE_CLOUD_DIR`,
+or from `cloud` next to this repository, into `build/KnodeCloud`. The `Knode` target copies it to
+`Contents/Helpers/knode-cloud` and signs it as it signs `knode` (`scripts/embed-knode-cloud.sh`). Without that source, as in CI, the
+build warns and goes on, and Settings > Devices says that this version cannot do it. `KNODE_CLOUD_DIR=none` leaves it out
+on purpose, and `KNODE_CLOUD_REQUIRED=1` makes its absence an error.
+
 ## Service clients in local builds
 
 The Gmail, Telegram and Slack connectors sign in with Knode's own client ids, which cargo embeds
@@ -587,7 +608,7 @@ the values from GitHub Actions secrets; see the handbook, chapter 7.
 | `Knode/Recordings` | Meeting recording (microphone and process tap), on-device transcription and minutes, the recording controller, its menus, window, Dock badge and the commands they share |
 | `Knode/Media` | Adding photos, audio and video to a space (`MediaImporter`, audio extraction), reading photos with Vision (`PhotosProcessor`, `VisionPhotoReader`), the `photos.*` store calls (`PhotoStore`) and the menu items and drop target |
 | `Knode/Remote` | Settings > Remote access: `RemoteAccessModel` over `remote.*` of Knode Service (a fake in tests), the code, the spaces and the connections |
-| `Knode/Sync` | Sync and people: `SyncClient` over `sync.*`, `team.*` and `share.*` of Knode Service (a fake in tests), `CloudSync` (iCloud, through `KnodeCloudMirror`), their models, Settings > Sync and the sheets |
+| `Knode/Sync` | Devices, sync and people: `DevicesClient` over `devices.*` and `SyncClient` over `sync.*`, `team.*` and `share.*` of Knode Service (a fake in tests), `CloudSync` (iCloud, through `KnodeCloudMirror`), their models, Settings > Devices, Settings > Sharing and the sheets |
 | `Knode/PhotosLibrary` | The Photos library source: `PhotoLibrary` over PhotoKit (a fake in tests), `PhotosLibrarySyncer`, its access step and its Knode Service client |
 | `Knode/Storage` | The storage of a space: `SpaceStorage` (service, core and routing), `SpaceStorageModel` and its section in Settings > Spaces |
 | `Knode/Views` | The window, the note editor, the graph, the canvas, the links panel, the history, the agents settings, the space sheets, the menu bar menu and the open panels |

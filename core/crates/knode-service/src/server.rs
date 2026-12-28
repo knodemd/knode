@@ -34,11 +34,13 @@ use crate::remote::{Host, RemoteAccess};
 use crate::search::{Index, IndexOptions};
 pub(crate) use sources::known_spaces;
 
+use crate::devices::{DevicesOptions, DevicesRuntime};
 use crate::sources::{Registry, SourcesOptions, SourcesTask};
 use crate::spaces::{self, SpaceEvent, SpaceEventKind};
 use crate::sync::{SyncOptions, SyncRuntime};
 
 mod calendar;
+mod devices;
 mod import;
 mod maps;
 mod moving;
@@ -82,6 +84,8 @@ pub struct Config {
     /// Sync of the spaces the person chose, or `None` for none. Nothing syncs until they set it
     /// up.
     pub sync: Option<SyncOptions>,
+    /// How it runs a server for the person's devices, when they ask for one. Only with sync.
+    pub devices: DevicesOptions,
 }
 
 impl Config {
@@ -93,6 +97,7 @@ impl Config {
             index: None,
             sources: None,
             sync: None,
+            devices: DevicesOptions::default(),
         }
     }
 
@@ -110,6 +115,12 @@ impl Config {
     /// The same service, syncing the spaces the person chose with these options.
     pub fn with_sync(mut self, options: SyncOptions) -> Self {
         self.sync = Some(options);
+        self
+    }
+
+    /// The same service, with these options for the server of the person's devices.
+    pub fn with_devices(mut self, options: DevicesOptions) -> Self {
+        self.devices = options;
         self
     }
 
@@ -263,6 +274,7 @@ struct Bound {
     index: Option<IndexOptions>,
     sources: Option<SourcesOptions>,
     sync: Option<SyncOptions>,
+    devices: DevicesOptions,
     auth: Auth,
     remote: Option<Arc<dyn RemoteAccess>>,
 }
@@ -297,6 +309,7 @@ impl Bound {
             index: config.index.clone(),
             sources: config.sources.clone(),
             sync: config.sync.clone(),
+            devices: config.devices.clone(),
             auth,
             remote: None,
         })
@@ -315,6 +328,7 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         index,
         sources,
         sync,
+        devices,
         auth,
         remote,
     } = bound;
@@ -342,6 +356,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
         Some(options) => Some(SyncRuntime::start(&state, home.clone(), options)?),
         None => None,
     };
+    if let Some(sync) = &sync {
+        let devices = DevicesRuntime::start(&home, sync.clone(), devices);
+        state.set_devices(Some(Arc::new(devices)));
+    }
     let capture = match capture {
         Some(options) => Some(CaptureTask::start(state.clone(), home, options)?),
         None => None,
@@ -406,6 +424,10 @@ async fn serve(bound: Bound, shutdown: impl Future<Output = ()>) -> io::Result<(
     if let Some(sources) = sources {
         tokio::task::spawn_blocking(move || sources.stop()).await?;
     }
+    if let Some(devices) = state.devices() {
+        tokio::task::spawn_blocking(move || devices.shut_down()).await?;
+    }
+    state.set_devices(None);
     if let Some(sync) = sync {
         tokio::task::spawn_blocking(move || sync.shut_down()).await?;
     }
@@ -497,6 +519,8 @@ pub(crate) struct State {
     sources_wake: Mutex<Option<std::sync::mpsc::Sender<crate::sources::runtime::Wake>>>,
     /// Sync, while it runs.
     sync: Mutex<Option<Arc<SyncRuntime>>>,
+    /// The devices of the person, while sync runs.
+    devices: Mutex<Option<Arc<DevicesRuntime>>>,
 }
 
 impl State {
@@ -506,6 +530,7 @@ impl State {
             remote: std::sync::OnceLock::new(),
             sources_wake: Mutex::new(None),
             sync: Mutex::new(None),
+            devices: Mutex::new(None),
             auth,
             spaces: Mutex::new(HashMap::new()),
             folder_ids: Mutex::new(HashMap::new()),
@@ -858,6 +883,14 @@ impl State {
     /// Sync, while it runs.
     pub(crate) fn sync(&self) -> Option<Arc<SyncRuntime>> {
         lock_ignoring_poison(&self.sync).clone()
+    }
+
+    pub(crate) fn devices(&self) -> Option<Arc<DevicesRuntime>> {
+        lock_ignoring_poison(&self.devices).clone()
+    }
+
+    pub(crate) fn set_devices(&self, devices: Option<Arc<DevicesRuntime>>) {
+        *lock_ignoring_poison(&self.devices) = devices;
     }
 
     pub(crate) fn set_sync(&self, sync: Option<Arc<SyncRuntime>>) {
@@ -1399,6 +1432,7 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
         {
             sync::call(state, m, raw)
         }
+        m if m.starts_with(methods::DEVICES_PREFIX) => devices::call(state, m, raw),
         m if m.starts_with(methods::STORAGE_PREFIX) => storage::call(state, m, raw),
         m if m.starts_with(methods::REMOTE_PREFIX) && state.remote.get().is_some() => state
             .remote
