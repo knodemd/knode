@@ -20,6 +20,7 @@ final class ConnectTests: XCTestCase {
     @MainActor func testPastingACodeOfAMacThatDoesNotAnswer() {
         UIPasteboard.general.string = Self.nobody
         let app = launch("-knode-welcomed", "-knode-sheet", "devices")
+        XCTAssertTrue(app.buttons["connect"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["connect"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Connect to your Mac"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["There is no camera to use here"].exists)

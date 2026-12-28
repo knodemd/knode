@@ -25,7 +25,7 @@ enum DebugLibrary {
         try? FileManager.default.removeItem(at: folder)
         let suite = "knode-test-\(name)"
         UserDefaults().removePersistentDomain(forName: suite)
-        let library = try SpaceLibrary(folder: folder, settings: SharedSettings(suite: suite))
+        let library = try SpaceLibrary(folder: folder.appending(path: "Spaces"), settings: SharedSettings(suite: suite))
         library.settings.welcomed = ProcessInfo.processInfo.arguments.contains("-knode-welcomed")
         return library
     }
