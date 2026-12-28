@@ -551,6 +551,11 @@ pub fn publish_private(
         ));
     }
     if is_public(&before, &public) {
+        // Someone opened the one of Knode to the internet: better nowhere than there.
+        if used_for(&before, https_port, port) == Use::Knode {
+            unpublish_private(program, port, BRIEF)
+                .map_err(|e| format!("{}. It is still there: {e}", open_to_all()))?;
+        }
         return Err(open_to_all());
     }
     match used_for(&before, https_port, port) {

@@ -4,6 +4,7 @@
 //! Sync does the work ([`crate::sync`]); this is what a person sees of it. The QR and the secret
 //! of the person never go to the log, to a file or to an error.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use knode_format::Space;
 use knode_sync::HttpTransport;
-use knode_sync::pairing::{Approved, Asking, Join, Offer, PairingError, PairingLink};
+use knode_sync::keys::account_code;
+use knode_sync::pairing::{Approved, Asking, Join, Offer, PairingError, PairingLink, Standing};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::{RpcError, codes};
@@ -22,8 +24,8 @@ use crate::sync::{Carrier, SyncRuntime};
 
 mod host;
 
+use host::{Apart, Host, HostFile, Plan};
 pub use host::{DEVICES_HOST_FILE, take_away};
-use host::{Host, HostFile, Plan};
 
 /// How long one request waits for the other device.
 const WAIT: Duration = Duration::from_secs(20);
@@ -33,6 +35,10 @@ const LOOK: Duration = Duration::from_secs(3);
 const PAUSE: Duration = Duration::from_secs(2);
 /// How long the first request to a new address may take: Tailscale asks for its certificate then.
 const FIRST: Duration = Duration::from_secs(120);
+/// How long a server that did not say of which version it is, is not asked again.
+const SILENT: Duration = Duration::from_secs(30);
+/// How long the device that joins waits for its person to say yes, in seconds.
+const CONFIRM: i64 = 10 * 60;
 /// How many are told about after they ended.
 const KEPT: usize = 8;
 
@@ -46,6 +52,8 @@ pub struct DevicesOptions {
     /// For tests: the address is one of this computer, with `http`, and Tailscale is only asked
     /// when `tailscale` says which. `KNODE_CLOUD_LOCAL=1`.
     pub local: bool,
+    /// How often it is looked whether Tailscale still leads to the server, and nobody else does.
+    pub check_every: Duration,
 }
 
 impl Default for DevicesOptions {
@@ -55,6 +63,7 @@ impl Default for DevicesOptions {
             cloud: file("KNODE_CLOUD_BIN").map(PathBuf::from),
             tailscale: file(crate::tailscale::TAILSCALE_VAR).map(PathBuf::from),
             local: file("KNODE_CLOUD_LOCAL").is_some_and(|v| v == "1"),
+            check_every: Duration::from_secs(60),
         }
     }
 }
@@ -98,6 +107,8 @@ pub enum HostReadiness {
     Stopped,
     /// Knode Cloud runs here, with an address only this computer reaches or another than before.
     LocalOnly,
+    /// The server that is used, here or elsewhere, is of a version that cannot connect devices.
+    ServerOld,
 }
 
 impl HostReadiness {
@@ -112,6 +123,7 @@ impl HostReadiness {
             HostReadiness::NoFreePort => "no_free_port",
             HostReadiness::Stopped => "stopped",
             HostReadiness::LocalOnly => "local_only",
+            HostReadiness::ServerOld => "server_old",
         }
     }
 }
@@ -170,6 +182,9 @@ pub enum ConnectingState {
     Waiting,
     /// Both devices show `number`: the person compares them, and approves on the one with the QR.
     Asking,
+    /// Joining: the other device said yes, and nothing changed here yet. The person says whether
+    /// these are their notes, by `person` and `person_code`: `devices.accept` or `devices.refuse`.
+    Confirming,
     /// The person said yes. `connected` says when the other device has what it needs.
     Approved,
     /// The person said no, or closed it.
@@ -214,6 +229,12 @@ pub struct Connecting {
     /// Six digits, the same on both devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number: Option<String>,
+    /// Joining: the name of whose notes come here, as they call themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// Joining: the code of their account, the same that `sync.status` says on their devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person_code: Option<String>,
     /// Whether everything is done: the other device has the answer or, joining, this one is set up
     /// and each space came or says why not.
     #[serde(default)]
@@ -322,6 +343,8 @@ impl Session {
                 link: None,
                 name: None,
                 number: None,
+                person: None,
+                person_code: None,
                 connected: false,
                 error: None,
                 error_kind: None,
@@ -365,6 +388,16 @@ impl Session {
             // Waits for an answer that is being sent.
             let mut asking = lock_ignoring_poison(&self.asking);
             if self.is_over() || self.look().state == ConnectingState::Approved {
+                return;
+            }
+            // A yes whose reply was lost: what the other device took cannot be taken back.
+            if let (Some(offer), Some(who)) = (&self.offer, asking.as_ref())
+                && offer.was_answered()
+                && offer.still_asking(who) == Ok(Standing::Approved)
+                && offer.taken(Duration::ZERO) == Ok(true)
+            {
+                *asking = None;
+                self.change(|now| now.state = ConnectingState::Approved);
                 return;
             }
             *asking = None;
@@ -414,10 +447,14 @@ impl Session {
                 ConnectingState::Asking => {
                     thread::sleep(LOOK);
                     // Held, so that no answer is sent while it is looked at.
-                    let asking = lock_ignoring_poison(&self.asking);
-                    asking
-                        .as_ref()
-                        .map_or(Ok(()), |who| offer.still_asking(who))
+                    let mut asking = lock_ignoring_poison(&self.asking);
+                    let standing = asking.as_ref().map(|who| offer.still_asking(who));
+                    standing.transpose().map(|standing| {
+                        if standing == Some(Standing::Approved) {
+                            *asking = None;
+                            self.change(|now| now.state = ConnectingState::Approved);
+                        }
+                    })
                 }
                 ConnectingState::Approved => offer.taken(WAIT).map(|taken| {
                     if taken {
@@ -433,7 +470,10 @@ impl Session {
                 Err(e) => self.fail(e),
             }
         }
-        let _ = offer.close();
+        // What was given stays until the other device says that it came, or the time is over.
+        if !self.look().connected {
+            let _ = offer.close();
+        }
     }
 }
 
@@ -451,6 +491,9 @@ pub(crate) struct DevicesRuntime {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// Held while a server is started and an account is opened on it.
     starting: Mutex<()>,
+    /// Which servers of other computers can connect devices, by address, or when they were asked
+    /// and did not say.
+    known: Mutex<HashMap<String, Option<Instant>>>,
 }
 
 impl DevicesRuntime {
@@ -464,6 +507,7 @@ impl DevicesRuntime {
             host,
             sessions: Mutex::default(),
             starting: Mutex::default(),
+            known: Mutex::default(),
         }
     }
 
@@ -516,7 +560,37 @@ impl DevicesRuntime {
             running: false,
             error: None,
         };
-        if server.is_some() && !file.as_ref().is_some_and(here) {
+        let old = |answer: &mut DevicesHost, advice: &str| {
+            answer.ready = false;
+            answer.readiness = HostReadiness::ServerOld;
+            answer.advice = Some(advice.to_owned());
+        };
+        const UPDATE: &str = "The Knode Cloud that runs on this computer is too old to connect \
+                              devices: update it and start it again.";
+        if let Some((url, carrier)) = &server
+            && !file.as_ref().is_some_and(here)
+        {
+            match self.host.apart(url) {
+                Some(Apart::Runs(port)) => {
+                    answer.kind = DevicesHostKind::Here;
+                    answer.running = true;
+                    if host::is_old(port) {
+                        old(&mut answer, UPDATE);
+                    }
+                }
+                Some(Apart::Stopped) => {
+                    answer.kind = DevicesHostKind::Here;
+                    answer.ready = false;
+                    answer.readiness = HostReadiness::Stopped;
+                    answer.advice = Some(host::STOPPED.to_owned());
+                }
+                None if self.is_old(url, carrier) => old(
+                    &mut answer,
+                    "Your server is too old to connect devices: whoever runs it has to update \
+                     Knode Cloud there.",
+                ),
+                None => {}
+            }
             return Ok(answer);
         }
         answer.kind = DevicesHostKind::Here;
@@ -525,8 +599,13 @@ impl DevicesRuntime {
             answer.running = health.running;
             answer.ready = health.running && health.published && server.is_some();
             answer.error = health.error;
-            if health.running {
-                answer.url = file.map(|file| file.url);
+            if health.running
+                && let Some(file) = file
+            {
+                if host::is_old(file.port()) {
+                    old(&mut answer, UPDATE);
+                }
+                answer.url = Some(file.url);
                 return Ok(answer);
             }
         }
@@ -534,6 +613,10 @@ impl DevicesRuntime {
         match self.host.plan()? {
             Plan::Running(file) => {
                 answer.running = true;
+                answer.ready = server.is_some();
+                if host::is_old(file.port()) {
+                    old(&mut answer, UPDATE);
+                }
                 answer.url = Some(file.url);
             }
             Plan::Can(file) => answer.url = Some(file.url),
@@ -545,6 +628,24 @@ impl DevicesRuntime {
         Ok(answer)
     }
 
+    /// Whether the server of another computer cannot connect devices. One that does not answer may.
+    fn is_old(&self, url: &str, carrier: &str) -> bool {
+        match lock_ignoring_poison(&self.known).get(url) {
+            Some(None) => return false,
+            Some(Some(asked)) if asked.elapsed() < SILENT => return false,
+            _ => {}
+        }
+        let knows = self
+            .transport(carrier)
+            .map(|server| server.knows_pairings());
+        let knows = knows.ok().and_then(|knows| knows.ok());
+        if knows != Some(false) {
+            let known = knows.is_none().then(Instant::now);
+            lock_ignoring_poison(&self.known).insert(url.to_owned(), known);
+        }
+        knows == Some(false)
+    }
+
     pub(crate) fn host_start(&self, name: Option<&str>) -> Result<DevicesHostStarted, RpcError> {
         let _starting = lock_ignoring_poison(&self.starting);
         let now = self.host()?;
@@ -553,6 +654,15 @@ impl DevicesRuntime {
                 phrase: None,
                 host: now,
             });
+        }
+        // Another program runs it, so there is nothing to start.
+        if matches!(
+            now.readiness,
+            HostReadiness::ServerOld | HostReadiness::Stopped
+        ) {
+            let advice = now.advice.unwrap_or_default();
+            let kind = format!("devices_{}", now.readiness.as_str());
+            return Err(failure(advice).with_kind(&kind));
         }
         let file = self.host.start()?;
         let phrase = match now.carrier {
@@ -586,6 +696,10 @@ impl DevicesRuntime {
     }
 
     pub(crate) fn host_stop(&self) -> Result<DevicesHost, RpcError> {
+        let now = self.host()?;
+        if now.running && self.host.file()?.is_none() {
+            return Err(host::not_ours());
+        }
         self.host.stop()?;
         self.host()
     }
@@ -707,6 +821,18 @@ impl DevicesRuntime {
         Ok(session.look())
     }
 
+    /// The person of this device says that these are their notes, so it is set up.
+    pub(crate) fn accept(&self, id: &str) -> Result<Connecting, RpcError> {
+        let session = self.session(id)?;
+        let mut now = lock_ignoring_poison(&session.now);
+        if session.is_over() || now.state != ConnectingState::Confirming {
+            return Err(failure("nothing waits for a yes on this device")
+                .with_kind("devices_not_confirming"));
+        }
+        now.state = ConnectingState::Approved;
+        Ok(now.clone())
+    }
+
     /// Asks to come in with the QR of another device, and brings what the person chose there.
     pub(crate) fn join(
         self: &Arc<Self>,
@@ -731,8 +857,9 @@ impl DevicesRuntime {
         self.keep(&session);
         let (this, there) = (self.clone(), session.clone());
         let renamed = device_name.map(str::to_owned);
+        let is_new = current.is_none();
         run("knode-join", move || {
-            this.wait_to_join(&there, &join, renamed.as_deref(), folder);
+            this.wait_to_join(&there, &join, is_new, renamed.as_deref(), folder);
         })?;
         Ok(session.look())
     }
@@ -741,6 +868,7 @@ impl DevicesRuntime {
         &self,
         session: &Session,
         join: &Join,
+        is_new: bool,
         device_name: Option<&str>,
         folder: Option<PathBuf>,
     ) {
@@ -759,8 +887,18 @@ impl DevicesRuntime {
         if session.is_over() {
             return;
         }
+        // A device that syncs already only gets here with the QR of its own person.
+        let next = match is_new {
+            true => ConnectingState::Confirming,
+            false => ConnectingState::Approved,
+        };
         session.change(|now| {
-            now.state = ConnectingState::Approved;
+            now.state = next;
+            now.person = Some(approved.name.clone());
+            now.person_code = Some(account_code(join.account()));
+            if is_new {
+                now.expires_at = now_seconds() + CONFIRM;
+            }
             let coming = approved.spaces.iter().map(|id| ComingSpace {
                 id: id.clone(),
                 space: None,
@@ -768,6 +906,16 @@ impl DevicesRuntime {
             });
             now.spaces = coming.collect();
         });
+        // Anyone can show a QR of their own: nothing changes here before a yes.
+        while session.look().state == ConnectingState::Confirming {
+            if now_seconds() >= session.look().expires_at {
+                return session.fail(PairingError::Expired);
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        if session.is_over() {
+            return;
+        }
         match self.settle(session, &approved, device_name, folder) {
             Ok(()) => {
                 session.change(|now| now.connected = true);
@@ -805,9 +953,16 @@ impl DevicesRuntime {
         let there = self.sync.carried(Some(id))?;
         let here = self.sync.status().spaces;
         let paths = self.paths(folder);
+        let packages = self.packages(&paths);
         for space in &approved.spaces {
             let brought = match here.iter().find(|s| s.id == *space) {
                 Some(synced) => Ok(synced.space.clone()),
+                // It was here before: both are merged, with what was written meanwhile.
+                None if packages.contains_key(space) => {
+                    let path = &packages[space];
+                    let added = self.sync.add(path, Some(id));
+                    added.map(|_| path.clone())
+                }
                 None => {
                     let name = there.iter().find(|s| s.id == *space);
                     let name = name.map_or("Space", |s| s.name.as_str());
@@ -824,6 +979,23 @@ impl DevicesRuntime {
             });
         }
         Ok(())
+    }
+
+    /// The spaces of this device, by id: those in the settings, and in the folders of spaces.
+    fn packages(&self, paths: &knode_config::Paths) -> HashMap<String, PathBuf> {
+        let config = knode_config::Config::load(paths).unwrap_or_default();
+        let mut found: Vec<PathBuf> = config.default_space.into_iter().collect();
+        found.extend(config.spaces);
+        for paths in [&self.paths(None), paths] {
+            found.extend(paths.spaces_in_dir().unwrap_or_default());
+        }
+        let mut packages = HashMap::new();
+        for path in found {
+            if let Some(id) = crate::sync::manifest_id(&path) {
+                packages.entry(id).or_insert(path);
+            }
+        }
+        packages
     }
 
     fn paths(&self, folder: Option<PathBuf>) -> knode_config::Paths {

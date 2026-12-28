@@ -32,6 +32,7 @@ use crate::team::{
 };
 
 use lane::links::KeptLink;
+pub(crate) use lane::manifest_id;
 use lane::{Account, Lane};
 
 mod lane;

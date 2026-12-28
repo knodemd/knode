@@ -77,6 +77,10 @@ pub(super) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let p: IdParams = params(method, raw)?;
             to_value(devices.refuse(&p.id)?)
         }
+        methods::DEVICES_ACCEPT => {
+            let p: IdParams = params(method, raw)?;
+            to_value(devices.accept(&p.id)?)
+        }
         methods::DEVICES_JOIN => {
             let p: JoinParams = params(method, raw)?;
             to_value(devices.join(&p.link, p.device_name.as_deref(), p.folder)?)

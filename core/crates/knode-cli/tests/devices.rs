@@ -20,7 +20,8 @@ fn join(sb: &Sandbox, code: &str) -> std::thread::JoinHandle<Output> {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(child.stdin.take().unwrap(), "{code}").unwrap();
+    // The code, and yes: these are my notes.
+    writeln!(child.stdin.take().unwrap(), "{code}\ny").unwrap();
     std::thread::spawn(move || child.wait_with_output().unwrap())
 }
 
@@ -96,6 +97,7 @@ fn another_computer_comes_in_with_the_code() {
         "{said}"
     );
     assert!(!said.contains(&phrase) && !said.contains(&link));
+    assert!(said.contains(r#"the notes of "Ada", account "#), "{said}");
 
     let list = two.ok(&["devices"]);
     assert!(
