@@ -44,17 +44,21 @@ fn a_phone_gets_the_person_after_the_numbers_are_compared() {
     assert_eq!(offer.wait(NOW).unwrap(), None);
     let spaces = vec![Ulid::generate().to_string()];
 
+    // The Mac says yes only once the phone has seen that nobody did.
+    let (saw, seen) = std::sync::mpsc::channel();
     let phone = std::thread::spawn({
         let link = link(&offer);
         move || {
             let join = Join::ask(link, "Ada's phone", None).unwrap();
             assert!(join.wait(NOW).unwrap().is_none());
+            saw.send(()).unwrap();
             (join.number(), join.wait(LONG).unwrap().unwrap())
         }
     });
     let asking = offer.wait(LONG).unwrap().unwrap();
     assert_eq!(asking.name, "Ada's phone");
     assert_eq!(offer.still_asking(&asking), Ok(Standing::Asking));
+    seen.recv().unwrap();
     offer.approve(&asking, "Ada", &spaces).unwrap();
     let (number, got) = phone.join().unwrap();
     assert_eq!(number, asking.number);
