@@ -3906,7 +3906,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otras formas de traerlas"
+            "value" : "Otras formas de traerlo"
           }
         }
       }
@@ -4347,7 +4347,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escanea un código en tu Mac y vienen solas."
+            "value" : "Escanea un código en tu Mac y viene solo."
           }
         }
       }
