@@ -54,7 +54,7 @@ const PUSH_BYTES: usize = 4 * 1024 * 1024;
 const PUSH_COUNT: usize = 200;
 const PULL_COUNT: usize = 200;
 /// How much of what a new device reads before its first round it keeps for it, in bytes.
-const READ_BEFORE: usize = 64 * 1024 * 1024;
+const READ_BEFORE: usize = 32 * 1024 * 1024;
 /// The server the space syncs through, or nothing for another carrier: it has only one.
 const THROUGH: &str = "through";
 /// A device makes a snapshot after this many updates it has not covered with one.
@@ -413,7 +413,6 @@ pub struct Engine {
     head: u64,
     /// Whether the server says that it was put back too soon after the last time to believe it.
     early: bool,
-    /// The notes made since the last round of what purges had not seen.
     /// What was read of the server before the round, by the cursor it was asked from: see
     /// [`Engine::learn_purges`].
     read_before: HashMap<String, Page>,

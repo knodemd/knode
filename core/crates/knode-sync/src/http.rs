@@ -126,6 +126,8 @@ fn lasts(answer: &Value) -> TransportResult<i64> {
 
 enum Sent<'a> {
     Nothing,
+    /// Nothing, and the answer may come compressed: bytes are text in JSON, a third longer.
+    Packs,
     Json(Value),
     Bytes(&'a [u8], Vec<(&'static str, String)>),
 }
@@ -150,6 +152,11 @@ fn bytes(value: &Value, what: &str) -> TransportResult<Vec<u8>> {
         .as_str()
         .and_then(|text| BASE64.decode(text).ok())
         .ok_or_else(|| odd(what))
+}
+
+fn is_packed(answer: &Response<Body>) -> bool {
+    let how = answer.headers().get("content-encoding");
+    how.is_some_and(|how| how.as_bytes().eq_ignore_ascii_case(b"gzip"))
 }
 
 /// An answer that came compressed, which may not be bigger than one that did not.
@@ -570,19 +577,20 @@ impl HttpTransport {
         token: Option<&str>,
     ) -> TransportResult<Response<Body>> {
         self.check_pause()?;
-        let reads = method == Method::GET;
         let mut request = Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.url));
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
-        if reads {
-            // Bytes are text in JSON, a third longer than they are: this takes that off.
-            request = request.header("Accept-Encoding", "gzip");
-        }
         let answer = match body {
             Sent::Nothing => agent.run(request.body(()).map_err(unreachable)?),
+            Sent::Packs => agent.run(
+                request
+                    .header("Accept-Encoding", "gzip")
+                    .body(())
+                    .map_err(unreachable)?,
+            ),
             Sent::Json(value) => agent.run(
                 request
                     .header("Content-Type", "application/json")
@@ -616,12 +624,20 @@ impl HttpTransport {
         }
         let wait = answer.headers().get("retry-after");
         let wait = wait.and_then(|v| v.to_str().ok()?.trim().parse().ok());
+        let is_packed = is_packed(&answer);
         let said: Value = answer
             .body_mut()
             .with_config()
             .limit(64 * 1024)
             .read_to_vec()
             .ok()
+            .and_then(|b| {
+                if is_packed {
+                    unpacked(&b).ok()
+                } else {
+                    Some(b)
+                }
+            })
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Err(failure(status, wait, &said))
@@ -648,10 +664,7 @@ impl HttpTransport {
         if answer.status() == StatusCode::NO_CONTENT {
             return Ok(Value::Null);
         }
-        let is_packed = answer
-            .headers()
-            .get("content-encoding")
-            .is_some_and(|how| how.as_bytes().eq_ignore_ascii_case(b"gzip"));
+        let is_packed = is_packed(&answer);
         let read = answer.body_mut().with_config().limit(MAX_ANSWER);
         let mut said = read.read_to_vec().map_err(unreachable)?;
         if is_packed {
@@ -1098,11 +1111,14 @@ impl Transport for HttpTransport {
     }
 
     fn pull(&self, space: &str, cursor: &str, limit: usize) -> TransportResult<Page> {
-        let answer = self.get(&format!(
+        let path = format!(
             "/v1/spaces/{space}/updates?after={}&limit={}",
             query(cursor),
             limit.clamp(1, 1000)
-        ))?;
+        );
+        let answer = self.signed_in(&self.device, |token| {
+            self.json(Method::GET, &path, &Sent::Packs, Some(token))
+        })?;
         let mut updates = Vec::new();
         for update in list(&answer["updates"], "updates")? {
             updates.push(SealedUpdate {

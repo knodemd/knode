@@ -11,12 +11,14 @@ use crate::{ActorKind, Error, NodeId, Provenance, Result};
 /// The first byte of an update: the version of what follows.
 const VERSION: u8 = 1;
 /// The same, compressed with DEFLATE after the version.
-const COMPRESSED: u8 = 2;
+pub(super) const COMPRESSED: u8 = 2;
 /// Anything smaller travels as it is.
 const COMPRESS_FROM: usize = 1024;
 /// How many times bigger than what came an update may turn out. Nothing that shrinks more is
 /// written compressed, so whoever sends a small update that fills the memory is refused.
 const MOST_SHRUNK: usize = 16;
+/// The biggest one that travels compressed, in bytes as it is. A phone has to hold it.
+const MOST_COMPRESSED: usize = 64 * 1024 * 1024;
 
 /// The highest clock the time of a device gives, in the year 2200. Only counting on from a clock
 /// someone else wrote goes past it.
@@ -266,7 +268,7 @@ impl Update {
             Error::Invalid(format!("the update could not be written: {e}"))
         };
         let plain = postcard::to_extend(self, vec![VERSION]).map_err(|e| failed(&e))?;
-        if plain.len() < COMPRESS_FROM {
+        if !(COMPRESS_FROM..=MOST_COMPRESSED).contains(&plain.len()) {
             return Ok(plain);
         }
         let mut small = DeflateEncoder::new(vec![COMPRESSED], Compression::default());
@@ -285,6 +287,7 @@ impl Update {
             Some((&VERSION, rest)) => postcard::from_bytes(rest).map_err(|e| failed(&e)),
             Some((&COMPRESSED, rest)) => {
                 let most = bytes.len().saturating_mul(MOST_SHRUNK);
+                let most = most.min(MOST_COMPRESSED);
                 let mut plain = Vec::new();
                 DeflateDecoder::new(rest)
                     .take(most as u64 + 1)

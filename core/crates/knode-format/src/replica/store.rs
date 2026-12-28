@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::state::{PURGE, is_purged};
+use super::wire::COMPRESSED;
 use super::{Bodies, Entity, Group, Op, Replica, Update, Who, keys};
 use crate::{Error, Result, Space, Timestamp};
 
@@ -134,9 +135,11 @@ fn without_erased(
 pub(super) fn forget_waiting(conn: &Connection, id: &str) -> Result<()> {
     let rows: Vec<(i64, Vec<u8>)> = {
         let mut stmt = conn.prepare_cached(
-            "SELECT rowid, payload FROM sync_inbox WHERE instr(payload, CAST(?1 AS BLOB)) > 0",
+            // The bytes of one that is compressed do not say what it names.
+            "SELECT rowid, payload FROM sync_inbox
+             WHERE instr(payload, CAST(?1 AS BLOB)) > 0 OR substr(payload, 1, 1) = ?2",
         )?;
-        let rows = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = stmt.query_map(params![id, [COMPRESSED]], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     for (row, payload) in rows {
