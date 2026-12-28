@@ -91,7 +91,7 @@ struct OpenInvitationForm: View {
 
     private var accepted: some View {
         Section {
-            SyncHeading(glyph: .done, title: Text("Accepted. Now they let you in"), message: Text("It happens by itself when a device of an owner or an admin is on. The space then shows in Sync and people, to bring it here."))
+            SyncHeading(glyph: .done, title: Text("Accepted. Now they let you in"), message: Text("It happens by itself when a device of an owner or an admin is on. The space then shows in Settings > Sharing, to bring it here."))
             if let code = sync.myCode {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("If they ask for your code, it is this one:").font(KFont.text(.subheadline))

@@ -47,12 +47,24 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
 
     /// Trying again later is enough.
     var isOffline: Bool { code == "offline" }
+    /// Nothing is wrong here: what is on the other side does not answer.
+    var isAway: Bool { isOffline || code == "devices_unreachable" }
     /// The space does not sync any more, and never will by trying.
     var isOver: Bool { code == "gone" || code == "space_deleted" }
     /// Deleting was refused because something would be lost, and the person may go on anyway.
     var losesSomething: Bool { code == "files_missing" || code == "spaces_missing" }
     /// It is about the whole server or account, not about one space.
     var isOfCarrier: Bool { ["signed_out", "unknown_account", "wrong_host", "redirected", "bad_address"].contains(code) }
+
+    /// A computer of the person that does not answer: what to look at, when its address says that
+    /// it is one, and not a server somewhere.
+    static func macAway(_ carrier: SyncCarrierInfo) -> SyncProblem? {
+        guard let host = carrier.address.flatMap(URL.init(string:))?.host()?.lowercased() else { return nil }
+        let isNear = host.hasSuffix(".ts.net") || host.hasSuffix(".local") || host == "localhost" || host.wholeMatch(of: /[0-9.]+|\[?[0-9a-f:]+\]?/) != nil
+        return isNear ? macAway(host) : nil
+    }
+
+    static func macAway(_ host: String) -> SyncProblem { SyncProblem("devices_unreachable", host) }
 
     /// The same while something is being set up, when nothing written waits for it.
     var whileSettingUp: SyncProblem { isOffline ? SyncProblem("unreachable") : self }
@@ -61,7 +73,7 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         switch code {
         case "unreachable": String(localized: "The server doesn't answer. Check its address and your connection, and try again.")
         case "offline": String(localized: "There is no connection. What you write is kept here and sent later.")
-        case "signed_out": String(localized: "This device was signed out of the server. Stop using the server here and set it up again with your recovery phrase.")
+        case "signed_out": String(localized: "This device was taken off your devices. Connect it again with a code from your Mac, or stop using the server here and set it up again with your recovery phrase.")
         case "unknown_account": String(localized: "The server doesn't know this recovery phrase. Check the address and the phrase.")
         case "invite_required": String(localized: "This server asks for a code. Whoever runs it can give you one.")
         case "no_invitation": String(localized: "The code or the invitation was used, was cancelled or has ended. Ask for another.")
@@ -72,7 +84,7 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "other_carrier": String(localized: "This space already syncs in another way, and a space has only one.")
         case "owns_shared": String(localized: "You own spaces with other people. Pass each one on, or delete it from the server, and try again.") + (message.isEmpty ? "" : "\n\n" + sentence)
         case "files_missing": String(localized: "Some attached files are not on this device and could not be brought. Nothing was deleted. Try again when the device that has them is on.")
-        case "spaces_missing": String(localized: "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Sync and people.")
+        case "spaces_missing": String(localized: "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Settings > Devices.")
         case "wrong_name": String(localized: "That is not the name of the space. Nothing was deleted.")
         case "not_let_in": String(localized: "Nobody has let you in yet. It happens by itself when a device of an owner or an admin is on.")
         case "log": String(localized: "The server shows another history of this space. Sync has stopped to keep your notes safe. Ask whoever runs the server.")
@@ -95,6 +107,17 @@ struct SyncProblem: Error, LocalizedError, Hashable, Sendable {
         case "link_server_gone": String(localized: "This link is on a server that this device does not use any more, so it can't be ended from here. Add the server again with your recovery phrase.")
         case "contents_changed": String(localized: "What the link would show has changed. Look at it again before you make it.")
         case "nothing_to_share": String(localized: "There is no note to show.")
+        case "devices_not_a_link": String(localized: "This is not a code to connect a device. On your Mac, open Settings > Devices > Connect a device.")
+        case "devices_newer": String(localized: "This code is from a newer Knode. Update Knode on this device and try again.")
+        case "devices_other_account": String(localized: "This device already uses Knode as someone else, so nothing changed. To connect it to this Mac, first stop its sync and forget its recovery phrase, in Settings > Devices > Advanced.")
+        case "devices_expired": String(localized: "The code has ended. Make a new one on your Mac.")
+        case "devices_refused": String(localized: "Your Mac didn't let this device in. To try again, make a new code there.")
+        case "devices_contested": String(localized: "Another device used the same code, so neither came in. Make a new code and let nobody else see it.")
+        case "devices_old_server": String(localized: "Knode on your Mac needs an update to connect devices with a code.")
+        case "devices_no_space": String(localized: "Your Mac has not sent it yet. Open Knode there and try again.")
+        case "devices_unreachable":
+            String(localized: "Your Mac is asleep or this device is not in its network.") + (message.hasSuffix(".ts.net") ? " " + String(localized: "Check that Tailscale is on.") : "")
+        case let code where code.hasPrefix("devices_"): String(localized: "It couldn't connect. Make a new code on your Mac and try again.")
         case "read_only": String(localized: "You can only read this space.")
         case "no_icloud": String(localized: "This version of Knode has no iCloud.")
         case "no_account": String(localized: "Nobody is signed in to iCloud on this device. Sign in in the Settings app.")

@@ -4,7 +4,7 @@ import SwiftUI
 /// The first run, in three short screens: what Knode does, where the notes start, and the space.
 struct WelcomeView: View {
     /// The screens after the first: where the notes start, and each way.
-    enum Step: Hashable { case choice, new, mine, invited }
+    enum Step: Hashable { case choice, new, mine, otherWays, invited }
 
     @Environment(AppModel.self) private var model
     @State private var name = ""
@@ -17,17 +17,25 @@ struct WelcomeView: View {
                     switch step {
                     case .choice: WelcomeChoice()
                     case .new: FirstSpaceForm { await model.welcome(person: name, space: $0) }
-                    case .mine: BringSpaceForm { await model.welcome(person: name) }
+                    case .mine:
+                        ConnectScreen(app: model, otherWays: { path.append(.otherWays) }) { _ in await finish() }
+                            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Later") { Task { await finish() } } } }
+                    case .otherWays: BringSpaceForm { await finish() }
                     case .invited:
                         OpenInvitationForm().bottomButton(givesWay: true) {
-                            Button("Go to my notes") { Task { await model.welcome(person: name) } }.buttonStyle(KPrimaryButtonStyle())
+                            Button("Go to my notes") { Task { await finish() } }.buttonStyle(KPrimaryButtonStyle())
                         }
                     }
                 }
         }
         .interactiveDismissDisabled()
         .onAppear { if name.isEmpty, model.library.settings.hasPerson { name = model.library.settings.person } }
+        // The code of the Mac, read with the Camera before anything else.
+        .onChange(of: model.pairing, initial: true) { if model.pairing != nil, path.last != .mine { path = [.choice, .mine] } }
     }
+
+    /// Without a name here, the one they have on the other device stays.
+    private func finish() async { await model.welcome(person: name.isEmpty && model.library.settings.hasPerson ? model.library.settings.person : name) }
 }
 
 private struct WelcomeIntro: View {
@@ -80,7 +88,7 @@ struct WelcomeChoice: View {
             Section {
                 choice(.new, .add, "Start a new space", "If you are new to Knode. It is on this device, and you can take it to others later.")
                     .accessibilityIdentifier("new-space")
-                choice(.mine, .cloud, "Bring mine from my Mac", "If you already use Knode on another device.")
+                choice(.mine, .connect, "Bring mine from my Mac", "Scan a code on your Mac, and they come by themselves.")
                     .accessibilityIdentifier("bring-space")
                 choice(.invited, .people, "Someone invited me", "If they sent you a link to a space of theirs.")
                     .accessibilityIdentifier("invited")
@@ -161,7 +169,7 @@ struct BringSpaceForm: View {
 
     private var explanation: Text {
         sync.hasICloud
-            ? Text("On the Mac, choose Sync and People in the Space menu and turn on iCloud for the space. This device needs the same Apple Account. The space then shows here.")
+            ? Text("On the Mac, turn on iCloud for the space, in Settings > Devices > Advanced. This device needs the same Apple Account. The space then shows here.")
             : Text("iCloud is not in this version of Knode. A Knode server does the same.")
     }
 

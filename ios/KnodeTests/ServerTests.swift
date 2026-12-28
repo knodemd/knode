@@ -22,6 +22,32 @@ struct ServerTests {
 
     private func isUpToDate(_ app: AppModel, _ id: String) -> Bool { if case .upToDate = app.sync.status(of: id) { true } else { false } }
 
+    /// What the Mac answers, for real, to a phone that had the space, was disconnected and wrote on.
+    @Test func whatWasWrittenWhileDisconnectedIsMergedWhenItConnectsAgain() async throws {
+        let one = try TestLibrary(), two = try TestLibrary()
+        let mac = try await person("Ada", one), phone = try await person("Ada", two)
+        let id = mac.space.id
+        try await mac.sync.setUpServer(server, name: "Ada")
+        try await mac.sync.turnOn(id, through: mac.sync.servers[0])
+        let answer = ConnectedPerson(phrase: try #require(mac.sync.phrase), name: "Ada", server: server, spaces: [id])
+        try await phone.sync.bringChosen(id, from: try await phone.sync.join(answer))
+        phone.reloadSpaces()
+        await phone.open(try #require(phone.spaces.first { $0.id == id }))
+        let count = phone.spaces.count
+        try await phone.sync.remove(phone.sync.servers[0])
+
+        _ = try await phone.store.create(title: "On the phone", body: "alone")
+        _ = try await mac.store.create(title: "On the Mac", body: "alone")
+        await mac.sync.sync(id)
+        try await phone.sync.bringChosen(id, from: try await phone.sync.join(answer))
+        await mac.sync.sync(id)
+        phone.reloadSpaces()
+        #expect(phone.spaces.count == count)
+        for app in [mac, phone] {
+            try await eventually("both notes") { try await Set(app.store.recent().map(\.node.title)).isSuperset(of: ["On the phone", "On the Mac"]) }
+        }
+    }
+
     @Test func twoPeopleShareASpaceFromTheInvitationToTheEnd() async throws {
         let one = try TestLibrary(), two = try TestLibrary(), three = try TestLibrary()
         let ada = try await person("Ada", one), grace = try await person("Grace", two)

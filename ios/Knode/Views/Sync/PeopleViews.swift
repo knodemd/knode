@@ -183,7 +183,7 @@ struct PersonScreen: View {
             Section { AccountCode(code: person.code).listRowInsets(EdgeInsets()) } header: { Text(person.you ? "Your code" : "Their code") } footer: {
                 Group {
                 person.you ? Text("Someone who lets you in a space may ask for it, to be sure that you are you. It is no secret.")
-                    : Text("They see the same one in their Knode, in Sync and people. If it is another, someone is taking their place.")
+                    : Text("They see the same one in their Knode, in Settings > Sharing. If it is another, someone is taking their place.")
                 }.kMeta()
             }
             if person.waiting, mine.runsPeople { waiting } else if !person.you, let theirs, mine.manages(theirs) { manage(theirs) }
@@ -292,7 +292,7 @@ struct CompareView: View {
                 Text("Is it really \(person.name.isEmpty ? String(localized: "them") : person.name)?").font(KFont.text(.title2, .semibold)).accessibilityAddTraits(.isHeader)
                 if let before = person.knownAs { Text("Was called \(before) before.").font(KFont.text(.subheadline, .medium)) }
                 AccountCode(code: person.code)
-                Text("Ask them for the code they see in Knode, in Sync and people, by phone or face to face. Is it the same?").foregroundStyle(Color.kMuted)
+                Text("Ask them for the code they see in Knode, in Settings > Sharing, by phone or face to face. Is it the same?").foregroundStyle(Color.kMuted)
                 ProblemRow(problem: problem)
             }
             .padding(28)

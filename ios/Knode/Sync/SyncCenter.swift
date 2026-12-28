@@ -499,6 +499,90 @@ final class SyncCenter {
         return book.phraseUnseen
     }
 
+    // MARK: Connecting with the code of another device
+
+    /// What a code says, asking nobody.
+    func readCode(_ code: String) throws -> DeviceCode {
+        do { return try services.readCode(code) } catch let error as KnodeError { throw SyncProblem(StoreError(error)) }
+    }
+
+    /// Asks to come in. The code of another person is refused before anything is asked.
+    func askToConnect(_ code: String) async throws -> any DeviceConnectionProtocol {
+        let (connect, name, phrase) = (services.connect, UIDevice.current.name, phrase)
+        return try await Self.call { try connect(code, name, phrase) }
+    }
+
+    /// Waits until the person says yes on the other device, or no, or `cancel()`.
+    func answer(to connection: any DeviceConnectionProtocol) async throws -> ConnectedPerson {
+        try await Self.call { try connection.wait() }
+    }
+
+    /// Whether this device is of that person already.
+    func isMe(_ person: ConnectedPerson) -> Bool { phrase == Self.tidy(person.phrase) }
+
+    /// Uses the server of the person who let this device in, as them. Their account is there
+    /// already, and they have the phrase on the other device, so nobody is asked to keep it.
+    func join(_ person: ConnectedPerson) async throws -> SyncCarrierInfo {
+        if phrase != nil, !isMe(person) { throw SyncProblem("devices_other_account") }
+        if let carrier = server(at: person.server) {
+            try await comeBack(to: carrier, as: person)
+        } else {
+            try await setUpServer(person.server, name: person.name, typed: person.phrase)
+        }
+        book.phraseUnseen = false
+        guard let carrier = server(at: person.server) else { throw SyncProblem("offline") }
+        return carrier
+    }
+
+    /// A server this device uses already. If it was signed out there, it comes in as a new device,
+    /// and its spaces go on.
+    private func comeBack(to carrier: SyncCarrierInfo, as person: ConnectedPerson) async throws {
+        if let client = client(carrier.id) {
+            do {
+                _ = try await Self.call { try client.myName() }
+                problems[carrier.id] = nil
+                listen(to: carrier)
+                return await refresh(carrier.id)
+            } catch { guard SyncProblem(error).code == "signed_out" else { throw error } }
+        }
+        let (server, words, device, notes, name) = (services.server, Self.tidy(person.phrase), services.newDevice(), notes, UIDevice.current.name)
+        let client = try await Self.call {
+            let client = try server(words, notes, person.server, device, name)
+            _ = try client.myName()
+            return client
+        }
+        try services.secrets.write(words, as: "phrase")
+        try services.secrets.write(device, as: "device-\(carrier.id)")
+        listeners.removeValue(forKey: carrier.id)?.cancel()
+        clients[carrier.id] = client
+        problems[carrier.id] = nil
+        listen(to: carrier)
+        await refresh(carrier.id)
+        Task { await syncAll(through: carrier.id) }
+    }
+
+    /// The name of a space on a server, if the server said it.
+    func carriedName(of space: SpaceRef.ID, on carrier: SyncCarrierInfo) -> String? {
+        carried[carrier.id]?.first { $0.id == space }?.name ?? library.spaces().first { $0.id == space }?.name
+    }
+
+    /// Brings a space the person chose on their other device, or goes on with one that had begun.
+    /// One that is on this device already, from before it was disconnected, syncs again: what was
+    /// written on both sides meanwhile is merged.
+    func bringChosen(_ space: SpaceRef.ID, from carrier: SyncCarrierInfo) async throws {
+        if let entry = book.spaces[space], entry.over == nil { await tryAgain(space) } else {
+            func find() -> CarriedSpace? { carried[carrier.id]?.first { $0.id == space } }
+            if find() == nil { await refresh(carrier.id) }
+            guard let found = find() else { throw problems[carrier.id] ?? SyncProblem("devices_no_space") }
+            try await bring(Offer(space: found, carrier: carrier))
+        }
+        switch status(of: space) {
+        case .needsAttention(let problem): throw problem
+        case .offline: throw SyncProblem("offline")
+        default: break
+        }
+    }
+
     /// Whether there is a phrase the person has not kept yet.
     var phraseUnseen: Bool { book.phraseUnseen && isOn }
     /// The person says that they kept the phrase.
@@ -818,6 +902,7 @@ final class SyncCenter {
     }
 
     func devices(on carrier: SyncCarrierInfo) async throws -> [SyncDevice] { try await ask(carrier) { try $0.devices() } }
+    func renameDevice(_ device: String, to name: String, on carrier: SyncCarrierInfo) async throws { try await ask(carrier) { try $0.renameDevice(device: device, name: name) } }
     func signOut(_ device: String, on carrier: SyncCarrierInfo) async throws { try await ask(carrier) { try $0.signOut(device: device) } }
     func myName(on carrier: SyncCarrierInfo) async throws -> String { try await ask(carrier) { try $0.myName() } }
     func rename(_ name: String, on carrier: SyncCarrierInfo) async throws { try await ask(carrier) { try $0.renameMe(name: name) } }

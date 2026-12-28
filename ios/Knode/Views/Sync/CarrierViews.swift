@@ -16,7 +16,7 @@ struct ICloudIntro: View {
                 Text("“\(space.name)” on all your devices").font(KFont.text(.title, .semibold)).tracking(-0.4).accessibilityAddTraits(.isHeader)
                 point(.note, "Its notes and files go to your iCloud", "They come down on each device where you turn this space on. Your other spaces stay where they are.")
                 point(.`private`, "Apple can't read them", "They are encrypted on this device before they leave it.")
-                point(.key, "Your recovery phrase opens them", "It is 24 words, kept in your iCloud Keychain so your next device types nothing. Keep them somewhere else too if you could lose every device. You find them in Sync and people.")
+                point(.key, "Your recovery phrase opens them", "It is 24 words, kept in your iCloud Keychain so your next device types nothing. Keep them somewhere else too if you could lose every device. You find them in Settings > Devices > Advanced.")
                 ProblemRow(problem: problem)
             }
             .padding(28)
@@ -105,7 +105,7 @@ struct ServerSetupView: View {
                     TextField("24 words", text: $phrase, axis: .vertical).lineLimit(3...6)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .accessibilityLabel("Your recovery phrase")
-                } header: { Text("Your recovery phrase") } footer: { Group { Text("On your other device: Sync and people, then See your recovery phrase.") }.kMeta() }
+                } header: { Text("Your recovery phrase") } footer: { Group { Text("On your other device: Settings > Devices > Advanced, then See your recovery phrase.") }.kMeta() }
             } else {
                 Section {
                     TextField("Your name", text: $name).textContentType(.name).accessibilityIdentifier("server-name")
@@ -217,9 +217,7 @@ struct CarrierScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var savedName = ""
-    @State private var devices: [SyncDevice]?
     @State private var problem: SyncProblem?
-    @State private var signingOut: SyncDevice?
     @State private var stops = false
     @State private var deletes = false
     @State private var deletesAnyway = false
@@ -270,14 +268,6 @@ struct CarrierScreen: View {
         .confirmationDialog("Delete it and lose what is not here?", isPresented: $deletesAnyway, titleVisibility: .visible) {
             Button("Delete my account anyway", role: .destructive) { deleteAccount(anyway: true) }
         } message: { Text("What is only on the server is lost for good.") }
-        .confirmationDialog("Sign out “\(signingOut?.name ?? "")”?", isPresented: Binding { signingOut != nil } set: { if !$0 { signingOut = nil } }, titleVisibility: .visible, presenting: signingOut) { device in
-            Button("Sign out", role: .destructive) {
-                problem = nil
-                Task {
-                    do { try await sync.signOut(device.id, on: carrier); await load() } catch { problem = SyncProblem(error) }
-                }
-            }
-        } message: { _ in Text("It keeps the notes it has, and whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there.") }
         .task { await load() }
         .refreshable { await load() }
     }
@@ -302,37 +292,11 @@ struct CarrierScreen: View {
         Section {
             TextField("Your name", text: $name).textContentType(.name).submitLabel(.done).onSubmit(rename)
         } header: { Text("Your name there") } footer: { Group { Text("The people you share a space with see it.") }.kMeta() }
-        if let code = sync.myCode {
-            Section { AccountCode(code: code).listRowInsets(EdgeInsets()) } header: { Text("Your code") } footer: {
-                Group {
-                Text("Someone who lets you in a space may ask for it, to be sure that you are you. It is no secret.")
-                }.kMeta()
-            }
-        }
-        Section {
-            if let devices {
-                ForEach(devices, id: \.id) { device in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: device.name)
-                            Text(device.current ? String(localized: "This device") : String(localized: "Used \(Date(timeIntervalSince1970: Double(device.lastSeenAt)).formatted(.relative(presentation: .named)))")).kMeta()
-                        }
-                        .accessibilityElement(children: .combine)
-                        Spacer()
-                        if !device.current { Button("Sign out") { signingOut = device }.buttonStyle(.bordered).font(KFont.text(.subheadline, .semibold)) }
-                    }
-                }
-            } else if problem == nil { ProgressView().frame(maxWidth: .infinity) }
-        } header: { Text("Your devices there") }
-        Section {
-            NavigationLink { NoteLinksScreen(carrier: carrier) } label: { KLabel("Links anyone can open", glyph: .link) }
-        } footer: { Group { Text("Notes and spaces that anyone with their link can read.") }.kMeta() }
     }
 
     private func load() async {
         guard carrier.isServer, trouble?.isOfCarrier != true else { return }
         do {
-            devices = try await sync.devices(on: carrier).sorted { ($0.current ? 1 : 0, $0.lastSeenAt) > ($1.current ? 1 : 0, $1.lastSeenAt) }
             savedName = try await sync.myName(on: carrier)
             if name.isEmpty { name = savedName }
         } catch { problem = SyncProblem(error) }
