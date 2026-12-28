@@ -2,12 +2,13 @@
 //! `KNODE_CLOUD_BIN=.../knode-cloud cargo test -p knode-sync --test pairing`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use knode_sync::keys::Person;
-use knode_sync::pairing::{Join, Offer, PairingError, PairingLink};
+use knode_sync::pairing::{Join, Offer, PairingError, PairingLink, Standing};
 use knode_sync::{HttpTransport, TransportError};
 use serde_json::{Value, json};
 use ulid::Ulid;
@@ -53,7 +54,7 @@ fn a_phone_gets_the_person_after_the_numbers_are_compared() {
     });
     let asking = offer.wait(LONG).unwrap().unwrap();
     assert_eq!(asking.name, "Ada's phone");
-    offer.still_asking(&asking).unwrap();
+    assert_eq!(offer.still_asking(&asking), Ok(Standing::Asking));
     offer.approve(&asking, "Ada", &spaces).unwrap();
     let (number, got) = phone.join().unwrap();
     assert_eq!(number, asking.number);
@@ -171,4 +172,72 @@ fn a_server_that_changes_what_goes_through_it_is_found_out() {
         }
     });
     assert_eq!(Offer::open(mac).unwrap_err(), PairingError::OldServer);
+}
+
+/// Loses the replies of what ends so, the first `times`: the server did what was asked.
+fn loses(proxy: &server::Proxy, end: &'static str, times: usize) {
+    let left = AtomicUsize::new(times);
+    proxy.lies(move |what, status, body| {
+        let mut left_now = left.load(Ordering::SeqCst);
+        if what.starts_with("POST") && what.ends_with(end) && left_now > 0 {
+            left_now -= 1;
+            left.store(left_now, Ordering::SeqCst);
+            *status = 502;
+            *body = b"the proxy lost it".to_vec();
+        }
+    });
+}
+
+#[test]
+fn a_reply_that_is_lost_leaves_both_sides_agreeing() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, dir.path(), &[]);
+    let mac = mac(&proxy.url(), [1; 32]);
+    let ready = || {
+        let offer = Offer::open(mac.clone()).unwrap();
+        let join = Join::ask(link(&offer), "Phone", None).unwrap();
+        let asking = offer.wait(NOW).unwrap().unwrap();
+        (offer, join, asking)
+    };
+
+    // Of the request: the same one goes again.
+    let offer = Offer::open(mac.clone()).unwrap();
+    loses(&proxy, "/request", 1);
+    let join = Join::ask(link(&offer), "Phone", None).unwrap();
+    assert_eq!(offer.wait(NOW).unwrap().unwrap().number, join.number());
+    offer.close().unwrap();
+
+    // Of the approval.
+    let (offer, join, asking) = ready();
+    loses(&proxy, "/answer", 1);
+    offer.approve(&asking, "Ada", &[]).unwrap();
+    assert_eq!(offer.still_asking(&asking), Ok(Standing::Approved));
+    offer.approve(&asking, "Ada", &[]).unwrap();
+
+    // Of the answer, that then comes again.
+    loses(&proxy, "/take", 1);
+    let lost = join.wait(NOW).unwrap_err();
+    assert_eq!(lost.code(), "unreachable");
+    assert!(offer.taken(NOW).unwrap());
+    let got = join.wait(NOW).unwrap().unwrap();
+    assert_eq!(got.name, "Ada");
+    // And not after it was opened.
+    assert_eq!(join.wait(NOW).unwrap_err(), PairingError::Refused);
+}
+
+#[test]
+fn a_server_says_whether_it_connects_devices() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, dir.path(), &[]);
+    let mac = mac(&proxy.url(), [1; 32]);
+    assert_eq!(mac.knows_pairings(), Ok(true));
+    proxy.lies(|what, status, body| {
+        if what == "GET /v1/pairings" {
+            *status = 404;
+            *body = br#"{"error":{"code":"not_found","message":"no"}}"#.to_vec();
+        }
+    });
+    assert_eq!(mac.knows_pairings(), Ok(false));
 }

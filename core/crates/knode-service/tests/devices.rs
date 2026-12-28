@@ -83,6 +83,7 @@ impl Computer {
             cloud: Some(cloud.unwrap_or_else(|| dir.join("nothing"))),
             tailscale: Some(fake_tailscale(dir)),
             local: true,
+            check_every: Duration::from_millis(200),
         };
         let (home, secrets) = (dir.join(name), Arc::new(MemoryKeyStore::new()));
         let (service, client) = Self::serve(&home, &secrets, &options);
@@ -135,6 +136,25 @@ impl Computer {
         let note = NewNode::note(format!("{name} plan"), "Ship it.");
         self.client.create_node(&path, note, &ada).unwrap();
         fs::canonicalize(path).unwrap()
+    }
+
+    /// Starts the server here, for Ada. Other tests look for a free port at the same moment.
+    fn start_host(&self) -> knode_service::DevicesHostStarted {
+        until(
+            || self.client.devices_host_start(Some("Ada")),
+            |started| match started {
+                Err(Error::Rpc(e)) => !e.message.contains("Address already in use"),
+                _ => true,
+            },
+        )
+        .unwrap()
+    }
+
+    fn joined(&self, id: &str) -> Connecting {
+        until(
+            || self.client.devices_connecting(id).unwrap(),
+            |now| now.connected || now.state == ConnectingState::Failed,
+        )
     }
 
     fn until(&self, id: &str, what: ConnectingState) -> Connecting {
@@ -267,7 +287,7 @@ fn a_computer_becomes_the_server_and_another_comes_in() {
     let mut mac = Computer::new(&dir, "mac", Some(program));
     let (work, home) = (mac.space("Work"), mac.space("Home"));
 
-    let started = mac.client.devices_host_start(Some("Ada")).unwrap();
+    let started = mac.start_host();
     assert_eq!(started.phrase.as_ref().unwrap().split(' ').count(), 24);
     assert!(!format!("{started:?}").contains(started.phrase.as_ref().unwrap()));
     let host = started.host;
@@ -310,10 +330,16 @@ fn a_computer_becomes_the_server_and_another_comes_in() {
         kind(mac.client.devices_approve(&offer.id, number)),
         "devices_not_asking"
     );
-    let done = until(
-        || laptop.client.devices_connecting(&asked.id).unwrap(),
-        |now| now.connected || now.state == ConnectingState::Failed,
-    );
+    // Nothing changes on the laptop before its person says yes too.
+    let confirming = laptop.until(&asked.id, ConnectingState::Confirming);
+    assert_eq!(confirming.person.as_deref(), Some("Ada"));
+    let code = mac.client.sync_status().unwrap().code;
+    assert_eq!(confirming.person_code, code);
+    assert!(laptop.client.sync_status().unwrap().carriers.is_empty());
+    laptop.client.devices_accept(&asked.id).unwrap();
+    let twice = laptop.client.devices_accept(&asked.id);
+    assert_eq!(kind(twice), "devices_not_confirming");
+    let done = laptop.joined(&asked.id);
     assert_eq!(done.state, ConnectingState::Approved, "{done:?}");
     until(
         || mac.client.devices_connecting(&offer.id).unwrap(),
@@ -395,38 +421,113 @@ fn a_computer_becomes_the_server_and_another_comes_in() {
     }
 }
 
+/// Where the server of a home keeps everything.
+fn data_of(mac: &Computer) -> PathBuf {
+    mac.home.join("Knode Cloud")
+}
+
+/// Below the ports the system gives out by itself, so nothing takes it before a server does.
+fn free_port() -> u16 {
+    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+    let base = 30_000 + (std::process::id() % 5_000) as u16;
+    loop {
+        let port = base + NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
+/// Runs a server as launchd does, and not Knode.
+fn run_apart(program: &Path, data: &Path, port: u16, public_url: Option<&str>) -> Apart {
+    let _ = fs::remove_file(data.join("running.json"));
+    let mut server = std::process::Command::new(program);
+    server.env_clear().arg("--data").arg(data);
+    server.args(["serve", "--listen", &format!("127.0.0.1:{port}")]);
+    if let Some(url) = public_url {
+        server.args(["--public-url", url]);
+    }
+    let server = Apart(server.stdout(std::process::Stdio::null()).spawn().unwrap());
+    until(|| data.join("running.json").exists(), |there| *there);
+    server
+}
+
+/// The server of before devices were connected with a QR: it holds its folder, writes nothing down
+/// and has no such address. It ends with the test.
+struct Old {
+    _lock: fs::File,
+    over: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Old {
+    fn run(data: &Path, port: u16) -> Old {
+        use std::io::{Read, Write};
+        use std::os::fd::AsRawFd;
+        fs::create_dir_all(data).unwrap();
+        let _ = fs::remove_file(data.join("running.json"));
+        let settings =
+            format!("listen = \"127.0.0.1:{port}\"\npublic_url = \"http://127.0.0.1:{port}\"\n");
+        fs::write(data.join("knode-cloud.toml"), settings).unwrap();
+        let lock = fs::File::create(data.join("server.lock")).unwrap();
+        // SAFETY: flock only reads the descriptor, which stays open for the call.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+        let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ended = over.clone();
+        std::thread::spawn(move || {
+            for mut client in listener.incoming().flatten() {
+                if ended.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                let mut asked = [0; 2048];
+                let n = client.read(&mut asked).unwrap_or(0);
+                let (status, body) = match asked[..n].starts_with(b"GET /healthz ") {
+                    true => ("200 OK", "ok"),
+                    false => (
+                        "404 Not Found",
+                        r#"{"error":{"code":"not_found","message":"no"}}"#,
+                    ),
+                };
+                let length = body.len();
+                let _ = write!(
+                    client,
+                    "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+                );
+            }
+        });
+        Old { _lock: lock, over }
+    }
+}
+
+impl Drop for Old {
+    fn drop(&mut self) {
+        self.over.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// What `tailscale serve` says once a person made a port of this computer reachable by hand.
+fn served(port: u16, public: bool) -> String {
+    format!(
+        r#"{{"TCP":{{"8443":{{"HTTPS":true}}}},"Web":{{"mac.example.ts.net:8443":{{"Handlers":{{"/":{{"Proxy":"http://127.0.0.1:{port}"}}}}}}}},"AllowFunnel":{{"mac.example.ts.net:8443":{public}}}}}"#
+    )
+}
+
 #[test]
 fn a_server_that_runs_already_is_used_and_left_alone() {
     let Some(program) = program() else { return };
     let (_dir, dir) = setup();
     let mut mac = Computer::new(&dir, "mac", Some(program.clone()));
-    let data = mac.home.join("Knode Cloud");
-    // Below the ports the system gives out by itself, so nothing takes it before the server.
-    let port = (30_000 + (std::process::id() % 5_000) as u16..)
-        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
-        .unwrap();
+    let (data, port) = (data_of(&mac), free_port());
     let url = format!("http://127.0.0.1:{port}");
-    let run = |with_url: bool| {
-        let mut server = std::process::Command::new(&program);
-        server.env_clear().arg("--data").arg(&data);
-        server.args(["serve", "--listen", &format!("127.0.0.1:{port}")]);
-        if with_url {
-            server.args(["--public-url", &url]);
-        }
-        let server = Apart(server.stdout(std::process::Stdio::null()).spawn().unwrap());
-        until(|| data.join("running.json").exists(), |there| *there);
-        server
-    };
-    let server = run(false);
+    let server = run_apart(&program, &data, port, None);
     let host = mac.client.devices_host().unwrap();
     assert_eq!(host.readiness, HostReadiness::LocalOnly);
     drop(server);
-    fs::remove_file(data.join("running.json")).unwrap();
 
-    let server = run(true);
+    let server = run_apart(&program, &data, port, Some(&url));
     let host = mac.client.devices_host().unwrap();
     assert!(host.running && !host.ready, "{host:?}");
-    let started = mac.client.devices_host_start(Some("Ada")).unwrap();
+    let started = mac.start_host();
     assert!(started.phrase.is_some() && started.host.ready);
     assert_eq!(started.host.url.as_ref(), Some(&url));
     assert!(!dir.join("serve.json").exists());
@@ -437,6 +538,202 @@ fn a_server_that_runs_already_is_used_and_left_alone() {
     mac.stop();
     assert!(listens(&url), "it is not ours to stop");
     drop(server);
+
+    // Down, it is for whoever runs it to start. There is no settings file to tell.
+    mac.restart();
+    let host = mac.client.devices_host().unwrap();
+    assert_eq!(host.readiness, HostReadiness::Stopped, "{host:?}");
+    assert!(!host.ready && !host.running);
+    let start = mac.client.devices_host_start(None);
+    assert_eq!(kind(start), "devices_stopped");
+    assert!(!listens(&url));
+}
+
+#[test]
+fn a_server_that_moves_to_another_program_keeps_its_address() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mut mac = Computer::new(&dir, "mac", Some(program.clone()));
+    let host = mac.start_host().host;
+    let url = host.url.unwrap();
+    let port: u16 = url.rsplit(':').next().unwrap().parse().unwrap();
+    mac.stop();
+
+    // The person gives the same folder and port to launchd, and serves it by hand.
+    let server = run_apart(&program, &data_of(&mac), port, Some(&url));
+    let serve = dir.join("serve.json");
+    fs::write(&serve, served(port, false)).unwrap();
+    fs::remove_file(dir.join("calls.log")).unwrap();
+    mac.restart();
+    let settings = || fs::read_to_string(mac.home.join("devices-host.json")).unwrap();
+    until(settings, |text| text.contains(r#""external": true"#));
+    let host = mac.client.devices_host().unwrap();
+    assert!(host.ready && host.running, "{host:?}");
+    assert!(mac.client.devices_host_start(None).unwrap().host.ready);
+    let stop = mac.client.devices_host_stop();
+    assert_eq!(kind(stop), "devices_host_external");
+    mac.stop();
+    knode_service::devices::take_away(&mac.home, &mac.options).unwrap();
+    assert!(listens(&url) && serve.exists(), "neither is ours");
+    let calls = fs::read_to_string(dir.join("calls.log")).unwrap_or_default();
+    assert!(!calls.contains("off"), "{calls}");
+    drop(server);
+}
+
+#[test]
+fn an_address_is_only_taken_away_when_it_is_of_this_home() {
+    let (_dir, dir) = setup();
+    let (serve, home) = (dir.join("serve.json"), dir.join("home"));
+    fs::create_dir(&home).unwrap();
+    let options = DevicesOptions {
+        cloud: None,
+        tailscale: Some(fake_tailscale(&dir)),
+        local: true,
+        check_every: Duration::from_secs(60),
+    };
+    let port = free_port();
+    let take_away = |on: bool| {
+        fs::write(&serve, served(port, false)).unwrap();
+        let file = serde_json::json!({
+            "version": 1, "on": on, "url": format!("http://127.0.0.1:{port}"), "port": port,
+            "https_port": 8443, "data": home.join("Knode Cloud"), "external": false,
+        });
+        fs::write(home.join("devices-host.json"), file.to_string()).unwrap();
+        knode_service::devices::take_away(&home, &options).unwrap();
+        !serve.exists()
+    };
+    assert!(
+        !take_away(false),
+        "it was off: another home has the port now"
+    );
+    assert!(take_away(true));
+    // The server of another home answers there.
+    let other = Old::run(&dir.join("other"), port);
+    assert!(!take_away(true));
+    drop(other);
+}
+
+#[test]
+fn a_server_from_before_the_qr_is_said_to_be_old() {
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", None);
+    let port = free_port();
+    let _old = Old::run(&data_of(&mac), port);
+    let host = mac.client.devices_host().unwrap();
+    assert_eq!(host.readiness, HostReadiness::ServerOld, "{host:?}");
+    assert!(host.running && !host.ready && host.advice.is_some());
+    let start = mac.client.devices_host_start(None);
+    assert_eq!(kind(start), "devices_server_old");
+    assert!(!mac.home.join("devices-host.json").exists());
+    let calls = fs::read_to_string(dir.join("calls.log")).unwrap_or_default();
+    assert!(!calls.contains("--bg") && !calls.contains("off"), "{calls}");
+}
+
+/// The one of a person who set it up by hand and syncs through it already.
+#[test]
+fn the_same_when_sync_uses_it_already() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", None);
+    let (data, port) = (data_of(&mac), free_port());
+    let url = format!("http://127.0.0.1:{port}");
+    fs::write(dir.join("serve.json"), served(port, false)).unwrap();
+    let carrier = knode_service::Carrier::Cloud { url: url.clone() };
+    let look = || mac.client.devices_host().unwrap();
+    {
+        let _new = run_apart(&program, &data, port, Some(&url));
+        mac.client.sync_set_up(&carrier, Some("Ada"), None).unwrap();
+        let host = look();
+        assert!(host.ready && host.running, "{host:?}");
+        assert_eq!(host.kind, DevicesHostKind::Here);
+        let stop = mac.client.devices_host_stop();
+        assert_eq!(kind(stop), "devices_host_external");
+    }
+    {
+        let _old = Old::run(&data, port);
+        let host = look();
+        assert_eq!(host.readiness, HostReadiness::ServerOld, "{host:?}");
+        assert_eq!(host.kind, DevicesHostKind::Here);
+        assert_eq!(host.url.as_ref(), Some(&url));
+        assert!(host.running && !host.ready && host.carrier.is_some());
+        let start = mac.client.devices_host_start(None);
+        assert_eq!(kind(start), "devices_server_old");
+    }
+    let host = look();
+    assert_eq!(host.readiness, HostReadiness::Stopped, "{host:?}");
+    assert!(!mac.home.join("devices-host.json").exists());
+    assert!(dir.join("serve.json").exists());
+}
+
+#[test]
+fn an_address_that_someone_changes_is_put_right() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", Some(program));
+    let host = mac.start_host().host;
+    let port: u16 = host
+        .url
+        .unwrap()
+        .rsplit(':')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let serve = dir.join("serve.json");
+    fs::remove_file(&serve).unwrap();
+    until(|| serve.exists(), |there| *there);
+
+    // Open to the whole internet: it is taken away, and it is said. The fake forgets that it was
+    // open, so it comes back only for the tailnet.
+    fs::write(dir.join("serve.new"), served(port, true)).unwrap();
+    fs::rename(dir.join("serve.new"), &serve).unwrap();
+    let said = until(|| mac.client.devices_host().unwrap(), |host| !host.ready);
+    assert!(said.error.unwrap().contains("whole internet"));
+    until(|| mac.client.devices_host().unwrap(), |host| host.ready);
+    let now = fs::read_to_string(&serve).unwrap();
+    assert!(
+        !now.contains(r#":true}}"#) || !now.contains("AllowFunnel"),
+        "{now}"
+    );
+}
+
+#[test]
+fn a_device_that_comes_back_keeps_its_spaces_and_what_it_wrote() {
+    let Some(program) = program() else { return };
+    let (_dir, dir) = setup();
+    let mac = Computer::new(&dir, "mac", Some(program));
+    let work = mac.space("Work");
+    mac.start_host();
+    let laptop = Computer::new(&dir, "laptop", None);
+    let connect = || {
+        let offer = mac.client.devices_connect(&[&work], None).unwrap();
+        let link = offer.link.clone().unwrap();
+        let asked = laptop.client.devices_join(&link, None, None).unwrap();
+        mac.until(&offer.id, ConnectingState::Asking);
+        mac.client.devices_approve(&offer.id, None).unwrap();
+        laptop.until(&asked.id, ConnectingState::Confirming);
+        laptop.client.devices_accept(&asked.id).unwrap();
+        let done = laptop.joined(&asked.id);
+        assert_eq!(done.spaces[0].error, None);
+        done.spaces[0].space.clone().unwrap()
+    };
+    let path = connect();
+    let has = |of: &Computer, space: &Path, title: &str| {
+        until(
+            || of.client.recent(space, 10).unwrap(),
+            |notes| notes.iter().any(|n| n.title == title),
+        );
+    };
+    has(&laptop, &path, "Work plan");
+    laptop.client.sync_stop().unwrap();
+    let note = NewNode::note("On the train", "Written alone.");
+    let ada = Provenance::person("Ada");
+    laptop.client.create_node(&path, note, &ada).unwrap();
+
+    assert_eq!(connect(), path);
+    has(&mac, &work, "On the train");
+    let spaces = fs::read_dir(laptop.home.join("spaces")).unwrap();
+    assert_eq!(spaces.count(), 1);
 }
 
 #[test]

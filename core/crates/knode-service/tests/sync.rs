@@ -358,6 +358,7 @@ fn agents_cannot_touch_sync() {
         "devices.approve",
         "devices.refuse",
         "devices.join",
+        "devices.accept",
         "devices.list",
         "devices.remove",
         "devices.rename",
