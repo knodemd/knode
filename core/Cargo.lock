@@ -2680,6 +2680,7 @@ dependencies = [
 name = "knode-format"
 version = "0.0.0"
 dependencies = [
+ "flate2",
  "knode-md",
  "postcard",
  "rusqlite",
@@ -2810,6 +2811,7 @@ dependencies = [
  "crypto_box",
  "curve25519-dalek",
  "ed25519-dalek",
+ "flate2",
  "hkdf",
  "hmac 0.12.1",
  "knode-format",

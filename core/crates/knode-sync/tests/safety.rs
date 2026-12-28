@@ -204,7 +204,8 @@ fn what_a_server_never_takes_is_named() {
     let (_, [mut a, _, _], _) = three(dir, &server.url());
     let id = a.write("Heavy", "");
     let who = a.who.clone();
-    let value = noise(3, 9_000_000);
+    // Bigger than the 8 MiB a server takes, also compressed.
+    let value = noise(3, 15_000_000);
     a.space().set_property(&id, "blob", &value, &who).unwrap();
     let error = a.try_sync().unwrap_err().to_string();
     assert!(error.contains("\"Heavy\""), "{error}");

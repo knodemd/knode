@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -169,6 +169,8 @@ pub struct Proxy {
     lie: Arc<Mutex<Option<Lie>>>,
     /// Every request that went through.
     pub asked: Arc<Mutex<Vec<String>>>,
+    /// Whether a lie gets the answers compressed, as they travel.
+    pub packs: Arc<AtomicBool>,
 }
 
 fn head(reader: &mut impl BufRead) -> Option<(String, Vec<String>, usize)> {
@@ -198,12 +200,14 @@ impl Proxy {
             port: listener.local_addr().unwrap().port(),
             lie: Arc::default(),
             asked: Arc::default(),
+            packs: Arc::default(),
         };
         let (lie, asked) = (proxy.lie.clone(), proxy.asked.clone());
+        let packs = proxy.packs.clone();
         std::thread::spawn(move || {
             for client in listener.incoming().flatten() {
-                let (lie, asked) = (lie.clone(), asked.clone());
-                std::thread::spawn(move || pass(client, server, &lie, &asked));
+                let (lie, asked, packs) = (lie.clone(), asked.clone(), packs.clone());
+                std::thread::spawn(move || pass(client, server, &lie, &asked, &packs));
             }
         });
         proxy
@@ -228,11 +232,19 @@ fn pass(
     server: u16,
     lie: &Mutex<Option<Lie>>,
     asked: &Mutex<Vec<String>>,
+    packs: &AtomicBool,
 ) -> Option<()> {
     let mut from = BufReader::new(client.try_clone().ok()?);
     let (first, headers, length) = head(&mut from)?;
     let mut body = vec![0; length];
     from.read_exact(&mut body).ok()?;
+    // A lie is about the text of an answer, unless it asked for what really travels.
+    let changes = lie.lock().unwrap().is_some() && !packs.load(Ordering::Relaxed);
+    let is_accept = |h: &String| h.to_lowercase().starts_with("accept-encoding:");
+    let headers: Vec<_> = headers
+        .into_iter()
+        .filter(|h| !(changes && is_accept(h)))
+        .collect();
     let mut upstream = TcpStream::connect(("127.0.0.1", server)).ok()?;
     let mut ask = format!(
         "{first}\r\n{}\r\nConnection: close\r\n",

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use flate2::read::GzDecoder;
 use knode_format::NodeId;
 use serde_json::{Value, json};
 use ureq::http::{Method, Request, Response, StatusCode};
@@ -149,6 +150,19 @@ fn bytes(value: &Value, what: &str) -> TransportResult<Vec<u8>> {
         .as_str()
         .and_then(|text| BASE64.decode(text).ok())
         .ok_or_else(|| odd(what))
+}
+
+/// An answer that came compressed, which may not be bigger than one that did not.
+fn unpacked(bytes: &[u8]) -> TransportResult<Vec<u8>> {
+    let mut plain = Vec::new();
+    GzDecoder::new(bytes)
+        .take(MAX_ANSWER + 1)
+        .read_to_end(&mut plain)
+        .map_err(|_| odd("an answer that is whole"))?;
+    if plain.len() as u64 > MAX_ANSWER {
+        return Err(odd("an answer of a size that fits"));
+    }
+    Ok(plain)
 }
 
 fn text(value: &Value, what: &str) -> TransportResult<String> {
@@ -556,11 +570,16 @@ impl HttpTransport {
         token: Option<&str>,
     ) -> TransportResult<Response<Body>> {
         self.check_pause()?;
+        let reads = method == Method::GET;
         let mut request = Request::builder()
             .method(method)
             .uri(format!("{}{path}", self.url));
         if let Some(token) = token {
             request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        if reads {
+            // Bytes are text in JSON, a third longer than they are: this takes that off.
+            request = request.header("Accept-Encoding", "gzip");
         }
         let answer = match body {
             Sent::Nothing => agent.run(request.body(()).map_err(unreachable)?),
@@ -629,9 +648,16 @@ impl HttpTransport {
         if answer.status() == StatusCode::NO_CONTENT {
             return Ok(Value::Null);
         }
+        let is_packed = answer
+            .headers()
+            .get("content-encoding")
+            .is_some_and(|how| how.as_bytes().eq_ignore_ascii_case(b"gzip"));
         let read = answer.body_mut().with_config().limit(MAX_ANSWER);
-        serde_json::from_slice(&read.read_to_vec().map_err(unreachable)?)
-            .map_err(|_| odd("valid JSON"))
+        let mut said = read.read_to_vec().map_err(unreachable)?;
+        if is_packed {
+            said = unpacked(&said)?;
+        }
+        serde_json::from_slice(&said).map_err(|_| odd("valid JSON"))
     }
 
     fn sign_in(&self, device: &str) -> TransportResult<Token> {
@@ -1370,6 +1396,18 @@ impl Teams for HttpTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_compressed_answer_is_read_up_to_the_same_size() {
+        let packed = |bytes: &[u8]| {
+            let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut to, bytes).unwrap();
+            to.finish().unwrap()
+        };
+        assert_eq!(unpacked(&packed(b"{}")).unwrap(), b"{}");
+        assert!(unpacked(b"{}").is_err());
+        assert!(unpacked(&packed(&vec![b' '; MAX_ANSWER as usize + 1])).is_err());
+    }
 
     #[test]
     fn only_the_server_says_that_something_is_not_there() {

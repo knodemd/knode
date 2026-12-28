@@ -8,7 +8,7 @@
 //! The space is locked for writing only a moment at a time: what a round does is cut into
 //! transactions, and the carrier is never asked inside one.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,7 +31,7 @@ use crate::log::{
     Entry, Head, Log, LogError, MAX_DEVICES, Position, commit, ends_writing, hash_of, is_device,
 };
 use crate::transport::{
-    RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate, SpaceState, Transport,
+    Page, RemoteSpace, Role, SealedKey, SealedSnapshot, SealedUpdate, SpaceState, Transport,
     TransportError,
 };
 
@@ -53,6 +53,8 @@ const PAUSE: Duration = Duration::from_millis(120);
 const PUSH_BYTES: usize = 4 * 1024 * 1024;
 const PUSH_COUNT: usize = 200;
 const PULL_COUNT: usize = 200;
+/// How much of what a new device reads before its first round it keeps for it, in bytes.
+const READ_BEFORE: usize = 64 * 1024 * 1024;
 /// The server the space syncs through, or nothing for another carrier: it has only one.
 const THROUGH: &str = "through";
 /// A device makes a snapshot after this many updates it has not covered with one.
@@ -412,6 +414,9 @@ pub struct Engine {
     /// Whether the server says that it was put back too soon after the last time to believe it.
     early: bool,
     /// The notes made since the last round of what purges had not seen.
+    /// What was read of the server before the round, by the cursor it was asked from: see
+    /// [`Engine::learn_purges`].
+    read_before: HashMap<String, Page>,
     /// How far the log of each space was checked already.
     checked: Mutex<BTreeMap<String, Position>>,
 }
@@ -465,6 +470,7 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
+            read_before: HashMap::new(),
             checked: Mutex::default(),
         }
     }
@@ -1250,6 +1256,12 @@ impl Engine {
     }
 
     fn rounds(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
+        let done = self.try_rounds(space, transport);
+        self.read_before.clear();
+        done
+    }
+
+    fn try_rounds(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
         match self.round(space, transport) {
             // Another copy of this space wrote as this device, where no note could tell.
             Err(SyncError::Transport(TransportError::Conflict)) => {
@@ -1394,7 +1406,10 @@ impl Engine {
         let mut variants;
         loop {
             self.go_on()?;
-            let page = transport.pull(&id, &cursor, PULL_COUNT)?;
+            let page = match self.read_before.remove(&cursor) {
+                Some(page) => page,
+                None => transport.pull(&id, &cursor, PULL_COUNT)?,
+            };
             let stuck = page.more && (page.updates.is_empty() || page.cursor == cursor);
             if (stuck && !page.gap) || report.refused.len() > MAX_REFUSED {
                 let why = "the updates of this space do not end";
@@ -2380,7 +2395,9 @@ impl Engine {
     /// Notes which nodes are over before a space that has just joined takes what the others wrote,
     /// so the text of one erased by then never gets here: the updates and the snapshots of before
     /// still have it. Only of nodes this device knows nothing of: what it has of any other goes to
-    /// Recently Deleted, with all that is still to come. What this looks at is asked for again.
+    /// Recently Deleted, with all that is still to come. What a server sent for this is kept for the
+    /// round, up to [`READ_BEFORE`], so a new device does not ask for everything twice. A folder is
+    /// read again: what fills it may have brought more.
     fn learn_purges(
         &mut self,
         space: &mut Space,
@@ -2391,6 +2408,9 @@ impl Engine {
         let id = space.manifest().id.clone();
         let mut found = Vec::new();
         let mut cursor = String::new();
+        let keeps = transport.teams().is_some();
+        let mut kept = 0;
+        self.read_before.clear();
         for (believed, snapshot) in snapshots {
             let Some((at, update, _)) = open_snapshot(&id, snapshot, trust) else {
                 continue;
@@ -2419,10 +2439,16 @@ impl Engine {
                     found.push((Some(device), purges));
                 }
             }
-            if !page.more || page.updates.is_empty() || page.cursor == cursor {
+            let next = page.cursor.clone();
+            let ends = !page.more || page.updates.is_empty() || next == cursor;
+            kept += page.updates.iter().map(|u| u.ct.len()).sum::<usize>();
+            if keeps && kept <= READ_BEFORE {
+                self.read_before.insert(cursor, page);
+            }
+            if ends {
                 break;
             }
-            cursor = page.cursor;
+            cursor = next;
         }
         if found.is_empty() {
             return Ok(());
