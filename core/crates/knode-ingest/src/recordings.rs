@@ -458,8 +458,11 @@ pub fn create(space: &mut Space, new: &NewRecording, by: &Provenance) -> Result<
         ));
     }
     let node = space.create_node_with_properties(
-        NewNode::note(new.title.clone(), header_body(&header, &planned))
-            .with_kind(new.kind.node_kind()),
+        NewNode::note(
+            crate::text::as_title(&new.title),
+            header_body(&header, &planned),
+        )
+        .with_kind(new.kind.node_kind()),
         &props,
         by,
     )?;
@@ -1147,9 +1150,10 @@ where
 /// `base`, or `base 2`, `base 3`... the first that no node but `own` has as its title, so a
 /// `[[link]]` to it finds that node and no other.
 pub(crate) fn free_title(space: &Space, base: &str, own: Option<NodeId>) -> Result<String> {
+    let base = crate::text::as_title(base);
     for n in 1.. {
         let title = if n == 1 {
-            base.to_string()
+            base.clone()
         } else {
             format!("{base} {n}")
         };

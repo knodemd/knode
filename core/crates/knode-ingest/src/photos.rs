@@ -213,7 +213,7 @@ pub(crate) fn create_separate(
     props.insert(keys::READING.into(), ReadingState::Pending.to_string());
     let header = header(&metadata, &Local);
     let node = space.create_node_with_properties(
-        NewNode::note(title, body(&header, &name)).with_kind(PHOTO_KIND),
+        NewNode::note(crate::text::as_title(&title), body(&header, &name)).with_kind(PHOTO_KIND),
         &props,
         by,
     )?;

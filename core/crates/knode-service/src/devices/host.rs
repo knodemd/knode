@@ -482,6 +482,16 @@ fn find_program(given: Option<&Path>) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     folders.extend(std::env::split_paths(&path).filter(|p| p.is_absolute()));
     folders.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    // The service may run from a `knode` of Homebrew while the app that carries it is installed.
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        folders.extend(
+            [Some(PathBuf::from("/")), home]
+                .into_iter()
+                .flatten()
+                .map(|root| root.join("Applications/Knode.app/Contents/Helpers")),
+        );
+    }
     let mut files = folders.into_iter().map(|folder| folder.join(PROGRAM));
     files.find(|file| file.is_file())
 }

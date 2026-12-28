@@ -155,6 +155,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- An event of your calendar, a recording or a photo with `[`, `]` or `|` in its name no longer stops the rest from
+  coming in: the name keeps them as `(`, `)` and `/`.
 - **Several programs can write to a space at once**: a write no longer fails at times with "database
   is locked" when another program writes at the same moment, and a space made by an older version can
   be opened by several programs at once. When two of them write over the same note, what each wrote

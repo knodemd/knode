@@ -396,6 +396,19 @@ fn events_of_the_same_title_and_day_have_their_own_titles() {
 }
 
 #[test]
+fn a_title_with_brackets_does_not_stop_the_calendar() {
+    let (_dir, mut space) = space();
+    let mut odd = event("ODD", T0);
+    odd.title = "[acme] launch | plan".into();
+    let events = [odd, event("NEXT", T0 + DAY_MS)];
+    assert_eq!(run(&mut space, &events, &[]).created, 2);
+    let (node, _) = node(&space, "ODD");
+    assert_eq!(node.title, "(acme) launch / plan (2026-11-24)");
+    // Written again: nothing changes.
+    assert_eq!(run(&mut space, &events, &[]).unchanged, 2);
+}
+
+#[test]
 fn excluded_calendars_are_never_written_or_changed() {
     let (_dir, mut space) = space();
     let mut private = event("P1", T0);
