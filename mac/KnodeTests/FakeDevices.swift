@@ -55,6 +55,7 @@ final class FakeDevices: DevicesClient {
 
     func stopHost() throws -> DevicesHost {
         try note("host_stop")
+        if let failure = failures["host_stop always"] { throw failure }
         place = DevicesHost(kind: "here", ready: false, readiness: "ready")
         return place
     }
@@ -86,6 +87,12 @@ final class FakeDevices: DevicesClient {
     func refuse(_ id: String) throws -> ConnectingDevice {
         try note("refuse", id)
         return device(.refused)
+    }
+
+    func accept(_ id: String) throws -> ConnectingDevice {
+        try note("accept", id)
+        next = device(.approved)
+        return next!
     }
 
     func join(_ link: String) throws -> ConnectingDevice {

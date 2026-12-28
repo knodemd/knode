@@ -107,6 +107,16 @@
         }
       }
     },
+    "Are these your notes?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Son tuyas estas notas?"
+          }
+        }
+      }
+    },
     "Ask them for the code they see in Knode, in Settings, under Sharing. Is it the same?" : {
       "localizations" : {
         "es" : {
@@ -367,6 +377,16 @@
         }
       }
     },
+    "It is not me" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No soy yo"
+          }
+        }
+      }
+    },
     "It is the same" : {
       "localizations" : {
         "es" : {
@@ -497,6 +517,16 @@
         }
       }
     },
+    "Nothing changed here, and that code does not work any more." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí no ha cambiado nada, y ese código ya no vale."
+          }
+        }
+      }
+    },
     "Nothing was shared, and that code does not work any more." : {
       "localizations" : {
         "es" : {
@@ -533,6 +563,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En tu iPhone, abre Knode y ve a Ajustes, en Dispositivos. En otro ordenador, copia el código y pégalo allí."
+          }
+        }
+      }
+    },
+    "On your other computer it is in Settings, under Sharing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En tu otro ordenador está en Ajustes, en Compartir."
           }
         }
       }
@@ -807,6 +847,16 @@
         }
       }
     },
+    "The Knode Cloud on this Mac goes on, because you set it up yourself. To stop it too, do it where you started it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Knode Cloud de este Mac sigue funcionando, porque lo configuraste tú. Para pararlo también, hazlo donde lo arrancaste."
+          }
+        }
+      }
+    },
     "The ones that are on go to your devices. They travel locked, and only your devices can read them." : {
       "localizations" : {
         "es" : {
@@ -833,6 +883,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Las personas de tus espacios y los enlaces que has creado."
+          }
+        }
+      }
+    },
+    "Their code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su código"
+          }
+        }
+      }
+    },
+    "These are the notes of %@. Is that you?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas son las notas de %@. ¿Eres tú?"
           }
         }
       }
@@ -867,6 +937,16 @@
         }
       }
     },
+    "This Mac did not connect" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no se ha conectado"
+          }
+        }
+      }
+    },
     "This Mac is connected" : {
       "localizations" : {
         "es" : {
@@ -883,6 +963,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unir este Mac a otro"
+          }
+        }
+      }
+    },
+    "This Mac no longer syncs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac ya no se sincroniza"
+          }
+        }
+      }
+    },
+    "This Mac will show them and send there what you put in those spaces. If someone else gave you the code, say no." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac las mostrará y enviará allí lo que pongas en esos espacios. Si el código te lo ha dado otra persona, di que no."
           }
         }
       }
@@ -933,6 +1033,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vale una sola vez, durante %@ más"
+          }
+        }
+      }
+    },
+    "Yes, they are mine" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí, son mías"
           }
         }
       }

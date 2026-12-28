@@ -42,6 +42,8 @@ final class SyncModel {
     /// The links that went on working when their server was removed, until the person has read it.
     var linksLeft = 0
     private(set) var isBusy = false
+    /// After stopping everything: the server of this Mac is one the person runs, and goes on.
+    private(set) var serverGoesOn = false
     var errorMessage: String?
     /// Whether deleting was refused because something is only there. The person may go on anyway.
     private(set) var wouldLose = false
@@ -363,7 +365,9 @@ final class SyncModel {
 
     @discardableResult
     func stopEverything(endingLinks: Bool = false) async -> Bool {
-        await perform {
+        serverGoesOn = false
+        if hosting?.host == nil { await hosting?.checkHost() }
+        return await perform {
             if endingLinks { try await self.endLinks(on: self.status.carriers.filter { $0.links ?? 0 > 0 }.map(\.id)) }
             let left = try await self.client.stop()
             self.take(left)
@@ -375,7 +379,7 @@ final class SyncModel {
             self.sharedNotes = []
             self.newPhrase = nil
             // Last, so this Mac could still tell it that it goes.
-            if let hosting = self.hosting, hosting.isHost { try await hosting.stopHost() }
+            if let hosting = self.hosting, hosting.isHost { self.serverGoesOn = try await !hosting.stopHost() }
         }
     }
 

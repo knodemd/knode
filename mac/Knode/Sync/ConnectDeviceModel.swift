@@ -34,6 +34,8 @@ final class ConnectDeviceModel: Identifiable {
 
     enum Ending: Equatable {
         case expired, refused
+        /// This Mac did not go into the notes of someone else.
+        case notMine
         case failed(String)
     }
 
@@ -86,7 +88,8 @@ final class ConnectDeviceModel: Identifiable {
         hasStarted = true
         let hidden = await findPrivate()
         await sync.refresh()
-        await check()
+        // Asking again may take seconds, and what fails is said when the code is made.
+        if devices.host?.ready == true { step = .choosing } else { await check() }
         for space in spaces {
             let note = note(on: space, hidden: hidden)
             notes[space.url] = note
@@ -191,6 +194,8 @@ final class ConnectDeviceModel: Identifiable {
             step = .connected(name: name)
             await sync.refresh()
             await devices.load()
+        // Only the device that joins confirms.
+        case .confirming: break
         case .refused: end(.refused)
         case .expired: end(.expired)
         case .failed: end(.failed(DevicesText.error(kind: now.errorKind, message: now.error)))
@@ -249,6 +254,9 @@ final class JoinDeviceModel: Identifiable {
     enum Step: Equatable {
         case paste
         case asking(server: String, number: String)
+        /// The other device said yes. Anyone can show a code of their own, so the person says whether
+        /// these notes are theirs before anything changes here.
+        case confirming(person: String, code: String?)
         case entering
         /// `missing` is how many spaces did not come.
         case connected(spaces: [URL], missing: Int)
@@ -287,10 +295,10 @@ final class JoinDeviceModel: Identifiable {
     }
 
     func look() async {
-        guard let pairing else { return }
+        guard let pairing, !isBusy else { return }
         do {
             let now = try await client.connecting(pairing)
-            if pairing == self.pairing { await take(now) }
+            if pairing == self.pairing, !isBusy { await take(now) }
         } catch let error as ServiceError where error.kind == "devices_not_connecting" {
             end(.failed(DevicesText.error(error)))
         } catch {}
@@ -309,6 +317,7 @@ final class JoinDeviceModel: Identifiable {
         case .asking:
             guard let number = now.number else { return }
             step = .asking(server: SyncModel.host(now.name ?? ""), number: number)
+        case .confirming: step = .confirming(person: SyncModel.trimmed(now.person) ?? "", code: now.personCode)
         case .approved:
             guard now.connected else { return step = .entering }
             pairing = nil
@@ -327,6 +336,28 @@ final class JoinDeviceModel: Identifiable {
     private func end(_ how: ConnectDeviceModel.Ending) {
         pairing = nil
         step = .ended(how)
+    }
+
+    /// These notes are of the person.
+    func accept() async {
+        guard case .confirming = step, let pairing, !isBusy else { return }
+        isBusy = true
+        errorMessage = nil
+        do {
+            let now = try await client.accept(pairing)
+            isBusy = false
+            await take(now)
+        } catch {
+            isBusy = false
+            errorMessage = DevicesText.error(error)
+        }
+    }
+
+    /// They are of someone else: nothing changes here.
+    func refuse() async {
+        guard case .confirming = step, let pairing else { return }
+        end(.notMine)
+        _ = try? await client.refuse(pairing)
     }
 
     func again() {

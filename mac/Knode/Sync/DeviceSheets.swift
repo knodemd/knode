@@ -166,6 +166,7 @@ struct JoinDeviceSheet: View {
         switch join.step {
         case .paste: paste
         case .asking(_, let number): asking(number)
+        case .confirming(let person, let code): confirming(person, code: code)
         case .entering: DeviceWait(title: String(localized: "Connecting this Mac"), message: String(localized: "Your spaces are coming. This can take a minute."), close: close)
         case .connected(let spaces, let missing): connected(spaces, missing: missing)
         case .ended(let how): DeviceEnd(how: how, isJoining: true, again: String(localized: "Paste another"), start: { join.again() }, close: close)
@@ -192,6 +193,22 @@ struct JoinDeviceSheet: View {
             KSheetHeader(title: String(localized: "Say yes on the other computer"), message: String(localized: "It has to show this same number."))
             DeviceNumber(number: number)
             SyncSheetActions(isBusy: true) { KButton(String(localized: "Cancel"), action: close) }
+        }
+    }
+
+    private func confirming(_ person: String, code: String?) -> some View {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KSheetHeader(title: person.isEmpty ? String(localized: "Are these your notes?") : String(localized: "These are the notes of \(person). Is that you?"),
+                         message: String(localized: "This Mac will show them and send there what you put in those spaces. If someone else gave you the code, say no."))
+            if let code {
+                KSettingRow(String(localized: "Their code"), detail: String(localized: "On your other computer it is in Settings, under Sharing.")) { CompareCode(code: code, size: 13) }
+            }
+            if let error = join.errorMessage { KErrorText(error) }
+            SyncSheetActions(isBusy: join.isBusy) {
+                KButton(String(localized: "It is not me"), size: .large) { Task { await join.refuse() } }.disabled(join.isBusy)
+            } trailing: {
+                KButton(String(localized: "Yes, they are mine"), icon: .done, kind: .primary, size: .large) { Task { await join.accept() } }.disabled(join.isBusy)
+            }
         }
     }
 
@@ -267,6 +284,7 @@ private struct DeviceEnd: View {
         switch how {
         case .expired: String(localized: "The code expired")
         case .refused: isJoining ? String(localized: "The other computer said no") : String(localized: "It did not connect")
+        case .notMine: String(localized: "This Mac did not connect")
         case .failed: String(localized: "It could not connect")
         }
     }
@@ -275,6 +293,7 @@ private struct DeviceEnd: View {
         switch how {
         case .expired: isJoining ? String(localized: "Each code works for ten minutes. Make a new one on the other computer.") : String(localized: "Each code works for ten minutes.")
         case .refused: isJoining ? String(localized: "If it was a mistake, make a new code there.") : String(localized: "Nothing was shared, and that code does not work any more.")
+        case .notMine: String(localized: "Nothing changed here, and that code does not work any more.")
         case .failed(let why): why
         }
     }

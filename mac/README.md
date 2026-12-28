@@ -120,7 +120,7 @@ server sync uses already), shows the QR and, when a device asks, the number to c
 start on, except those their agents are kept out of. `DevicesModel` holds the place and the list for the
 whole app, and `ConnectDeviceModel` one sheet: closing it ends its QR. The first recovery phrase comes after
 the device is in, and stays as a notice until it is kept. **This Mac joins another** takes the code of
-another computer. **Connect a device** is also in Command-K.
+another computer, and asks whose notes they are before anything changes here. **Connect a device** is also in Command-K.
 
 **Your spaces** turns each space on through what is in use already: iCloud, which only moves while the app
 is open, else a server or a folder, which Knode Service carries by itself. **Advanced** has the recovery phrase, iCloud, folders and

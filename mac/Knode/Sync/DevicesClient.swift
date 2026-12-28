@@ -14,6 +14,8 @@ protocol DevicesClient: Sendable {
     /// Lets the device in, only if `number` is the one it shows.
     func approve(_ id: String, number: String) async throws -> ConnectingDevice
     func refuse(_ id: String) async throws -> ConnectingDevice
+    /// On the device that joins: the notes are of its person, so it is set up.
+    func accept(_ id: String) async throws -> ConnectingDevice
     /// Asks to come in with the code another device shows.
     func join(_ link: String) async throws -> ConnectingDevice
     func list() async throws -> DeviceList
@@ -48,7 +50,7 @@ struct DevicesHostStarted: Sendable, Decodable {
 /// One device on its way in, from either side.
 struct ConnectingDevice: Hashable, Sendable, Decodable {
     enum State: String, Sendable, Decodable {
-        case waiting, asking, approved, refused, expired, failed
+        case waiting, asking, confirming, approved, refused, expired, failed
     }
 
     /// A space the device that joins was given.
@@ -65,6 +67,9 @@ struct ConnectingDevice: Hashable, Sendable, Decodable {
     var link: String?
     var name: String?
     var number: String?
+    /// Whose notes come to the device that joins, and the code others know them by.
+    var person: String?
+    var personCode: String?
     var connected = false
     var error: String?
     var errorKind: String?
@@ -109,6 +114,7 @@ struct ServiceDevices: DevicesClient {
     func connecting(_ id: String) async throws -> ConnectingDevice { try await call("connecting", ["id": .string(id)]) }
     func approve(_ id: String, number: String) async throws -> ConnectingDevice { try await call("approve", ["id": .string(id), "number": .string(number)]) }
     func refuse(_ id: String) async throws -> ConnectingDevice { try await call("refuse", ["id": .string(id)]) }
+    func accept(_ id: String) async throws -> ConnectingDevice { try await call("accept", ["id": .string(id)]) }
     func join(_ link: String) async throws -> ConnectingDevice { try await call("join", ["link": .string(link)]) }
     func list() async throws -> DeviceList { try await call("list") }
     func remove(_ id: String) async throws -> DeviceList { try await call("remove", ["id": .string(id)]) }

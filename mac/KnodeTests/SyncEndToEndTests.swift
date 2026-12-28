@@ -238,6 +238,11 @@ struct DevicesEndToEndTests {
         guard case .asking(_, let ours) = model.step else { return }
         #expect(ours == theirs && ours.count == 6)
         await model.approve()
+        // Nothing changes there until its person says the notes are theirs.
+        try await until("it confirms") { await join.look(); if case .confirming = join.step { return true } else { return false } }
+        await a.devices.sync.refresh()
+        #expect(join.step == .confirming(person: "Ada", code: a.devices.sync.status.code))
+        await join.accept()
         try await until("connected") { await join.look(); await model.look(); if case .connected = join.step, case .connected = model.step { return true } else { return false } }
         guard case .connected(let spaces, let missing) = join.step else { return }
         #expect(spaces.count == 1 && missing == 0)

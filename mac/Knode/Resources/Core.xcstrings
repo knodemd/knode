@@ -277,6 +277,42 @@
         }
       }
     },
+    "error.devices_server_old" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where your devices meet runs an older version that cannot connect them with a code. Update Knode there, or your Knode server. What syncs already goes on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sitio donde se encuentran tus dispositivos usa una versión antigua que no puede conectarlos con un código. Actualiza Knode allí, o tu servidor de Knode. Lo que ya se sincroniza sigue igual."
+          }
+        }
+      }
+    },
+    "error.devices_not_confirming" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is nothing to answer any more. Paste a new code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no hay nada que responder. Pega un código nuevo."
+          }
+        }
+      }
+    },
     "error.forbidden" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",

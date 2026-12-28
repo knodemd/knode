@@ -334,6 +334,19 @@ struct StopAllSheet: View {
     @State private var endsLinks = false
 
     var body: some View {
+        if sync.serverGoesOn { goesOn } else { ask }
+    }
+
+    /// Everything stopped but the server the person runs themselves.
+    private var goesOn: some View {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KSheetHeader(title: String(localized: "This Mac no longer syncs"),
+                         message: String(localized: "The Knode Cloud on this Mac goes on, because you set it up yourself. To stop it too, do it where you started it."))
+            SyncSheetActions { KButton(String(localized: "Done"), kind: .primary, action: close).keyboardShortcut(.defaultAction) }
+        }
+    }
+
+    private var ask: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(title: sync.isSetUp ? String(localized: "Stop syncing on this Mac?") : String(localized: "Forget your recovery phrase?"),
                          message: sync.isSetUp ? String(localized: "Your notes stay on this Mac and on your other devices, and stop following each other. This Mac also forgets your recovery phrase: without it you cannot sync these spaces here again.")
@@ -353,15 +366,13 @@ struct StopAllSheet: View {
             } trailing: {
                 KButton(String(localized: "Cancel"), action: close)
                 KButton(sync.isSetUp ? String(localized: "Stop syncing") : String(localized: "Forget it"), kind: .destructive) {
-                    Task { if await sync.stopEverything(endingLinks: endsLinks) { close() } }
+                    Task { if await sync.stopEverything(endingLinks: endsLinks), !sync.serverGoesOn { close() } }
                 }
                 .disabled(!kept || sync.isBusy)
             }
         }
-        .task {
-            await sync.hosting?.checkHost()
-            phrase = await sync.phrase()
-        }
+        .task { phrase = await sync.phrase() }
+        .task { await sync.hosting?.checkHost() }
     }
 }
 

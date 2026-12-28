@@ -242,7 +242,7 @@ struct DevicesModelTests {
         await bench.bench.clean()
     }
 
-    @Test(arguments: ["tailscale_missing", "tailscale_off", "tailscale_old", "no_certificates", "no_program", "no_free_port", "stopped", "local_only"])
+    @Test(arguments: ["tailscale_missing", "tailscale_off", "tailscale_old", "no_certificates", "no_program", "no_free_port", "stopped", "local_only", "server_old"])
     func everyReasonHasItsWords(_ readiness: String) {
         let host = DevicesHost(readiness: readiness, advice: "core")
         #expect(host.isBlocked && DevicesText.advice(of: host) != "core")
@@ -311,9 +311,13 @@ struct DevicesModelTests {
         await join.join()
         #expect(bench.client.calls == ["join \(FakeDevices.link)"] && join.link.isEmpty)
         #expect(join.step == .asking(server: "mac.example.ts.net:8443", number: "042917"))
-        bench.client.next = bench.client.device(.approved)
+        var theirs = bench.client.device(.confirming)
+        (theirs.person, theirs.personCode) = ("Ada", "abcd-efgh-ijkl-mnop")
+        bench.client.next = theirs
         await join.look()
-        #expect(join.step == .entering)
+        #expect(join.step == .confirming(person: "Ada", code: "abcd-efgh-ijkl-mnop"))
+        await join.accept()
+        #expect(bench.client.calls.last == "accept p0" && join.step == .entering)
         let home = bench.bench.space("Home")
         bench.client.next = bench.client.device(.approved, connected: true, spaces: [.init(id: "s1", space: home.path(percentEncoded: false)), .init(id: "s2", error: "no")])
         await join.look()
@@ -329,6 +333,31 @@ struct DevicesModelTests {
         await other.join()
         await other.close()
         #expect(bench.client.calls.last?.hasPrefix("refuse") == true)
+        await bench.bench.clean()
+    }
+
+    @Test(arguments: [false, true]) func theNotesOfSomeoneElseDoNotComeIn(_ closes: Bool) async {
+        let bench = DevicesBench()
+        let join = JoinDeviceModel(devices: bench.devices)
+        join.link = FakeDevices.link
+        await join.join()
+        bench.client.next = bench.client.device(.confirming)
+        await join.look()
+        #expect(join.step == .confirming(person: "", code: nil))
+        if closes { await join.close() } else {
+            await join.refuse()
+            #expect(join.step == .ended(.notMine))
+        }
+        #expect(bench.client.calls.last == "refuse p0" && !bench.client.calls.contains { $0.hasPrefix("accept") })
+        await bench.bench.clean()
+    }
+
+    @Test func aServerThePersonRunsIsTheirsToStop() async {
+        let bench = DevicesBench()
+        _ = await bench.showing()
+        bench.client.failures["host_stop always"] = FakeSync.failure("devices_host_external")
+        #expect(await bench.sync.stopEverything())
+        #expect(bench.sync.serverGoesOn && !bench.sync.isSetUp && bench.sync.errorMessage == nil)
         await bench.bench.clean()
     }
 
@@ -443,6 +472,14 @@ struct DevicesScreensTests {
         asking.link = FakeDevices.link
         await asking.join()
         try sheet("join-2", height: 340, JoinDeviceSheet(join: asking, close: {}))
+        let confirming = JoinDeviceModel(devices: bench.devices)
+        confirming.link = FakeDevices.link
+        await confirming.join()
+        var theirs = bench.client.device(.confirming)
+        (theirs.person, theirs.personCode) = ("Ada", "abcd-efgh-ijkl-mnop")
+        bench.client.next = theirs
+        await confirming.look()
+        try sheet("join-4-whose", height: 340, JoinDeviceSheet(join: confirming, close: {}))
         let done = JoinDeviceModel(devices: bench.devices)
         done.link = FakeDevices.link
         await done.join()

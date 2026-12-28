@@ -30,7 +30,13 @@ final class DevicesModel {
     // MARK: Reading
 
     func load() async {
-        await checkHost()
+        // The place may take seconds to answer: the list does not wait for it.
+        async let checked: Void = checkHost(quietly: true)
+        await loadList()
+        await checked
+    }
+
+    private func loadList() async {
         do {
             let found = try await client.list()
             if list != found { list = found }
@@ -42,9 +48,9 @@ final class DevicesModel {
     }
 
     /// Asks where the devices meet. What it said before stays when it cannot be asked.
-    func checkHost() async {
-        isChecking = true
-        defer { isChecking = false }
+    func checkHost(quietly: Bool = false) async {
+        if !quietly { isChecking = true }
+        defer { if !quietly { isChecking = false } }
         do {
             let found = try await client.host()
             if host != found { host = found }
@@ -84,12 +90,15 @@ final class DevicesModel {
         await perform { _ = try await self.prepare(name: nil) }
     }
 
-    /// Stops being where the devices meet. One that another program runs is left as it is.
-    func stopHost() async throws {
+    /// Stops being where the devices meet. False when the person runs it themselves, so it goes on.
+    func stopHost() async throws -> Bool {
+        defer { list = nil }
         do {
             host = try await client.stopHost()
-        } catch let error as ServiceError where error.kind == "devices_host_external" {}
-        list = nil
+            return true
+        } catch let error as ServiceError where error.kind == "devices_host_external" {
+            return false
+        }
     }
 
     // MARK: The list
