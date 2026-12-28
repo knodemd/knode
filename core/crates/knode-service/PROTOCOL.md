@@ -1024,6 +1024,7 @@ the rest.
 | `devices.connecting` | `id` | A **connecting**. For either side: ask about once a second, it costs nothing |
 | `devices.approve` | `id`, `number`? | A **connecting**. Lets the device in: it gets the person's secret. Only after a person said that both numbers are the same. Give the `number` they saw: with another, `devices_wrong_number` and nothing happens |
 | `devices.refuse` | `id` | A **connecting**. Says no, closes the QR, or stops asking on the device that joins. After approving it does nothing |
+| `devices.accept` | `id` | A **connecting**. On the device that joins, in `confirming`: these are the person's notes, so set it up. Else `devices_not_confirming` |
 | `devices.join` | `link`, `device_name`?, `folder`? | A **connecting**, `asking` from the start. Takes the whole text of the QR or what goes after its `#`. The spaces come to `folder`, or where new spaces go, and into the settings |
 | `devices.list` | none | A **list** |
 | `devices.remove` | `id` | The **list** left. Signs the device out of the servers that know it by that id. What it has stays on it, and it does not keep out who has the recovery phrase. Not for this one: `devices_this_one` |
@@ -1041,29 +1042,32 @@ A **host** is where the devices meet, or would:
 - `readiness`: `ready`, `tailscale_missing`, `tailscale_off`, `tailscale_old`, `no_certificates` (HTTPS is off in the
   tailnet, or Headscale runs it), `no_program` (`knode-cloud` is not here), `no_free_port`, `stopped` (someone
   set Knode Cloud up here by hand and it does not run) or `local_only` (one runs, with an address the other
-  devices do not reach). `advice`? is one or two sentences for a person. `devices.host_start` fails with
+  devices do not reach) or `server_old` (the server that is used, here or elsewhere, cannot connect devices until it is
+  updated; what it does already goes on). `advice`? is one or two sentences for a person. `devices.host_start` fails with
   `devices_` and the same word.
 - `url`?, `carrier`?: the address, and the id of the carrier once there is one. `running`: Knode Cloud runs on
-  this computer. `error`?: what is wrong with it now; it is tried again by itself.
+  this computer, by Knode or by something else. `error`?: what is wrong with it now; it is tried again by itself.
 
 A **connecting** is one device on its way in, from either side:
 
 ```json
 { "id": "01K…", "state": "asking", "expires_at": 1798000000, "name": "Ada's phone", "number": "042917",
-  "connected": false }
+  "person": "Ada", "person_code": "abcd-efgh-ijkl-mnop", "connected": false }
 ```
 
 | `state` | With the QR | On the device that joins |
 | --- | --- | --- |
 | `waiting` | Nobody scanned it yet | |
 | `asking` | Show `number` and `name`, what the device calls itself, and ask the person | Show `number`; `name` is the server |
+| `confirming` | | The other one said yes, and nothing changed here yet. Show `person`, whose notes come, and `person_code`, the `code` that `sync.status` says on their devices, and ask: anyone can show a QR of their own. Then `devices.accept`, or `devices.refuse`. It waits ten minutes. A device that syncs with that account already skips it |
 | `approved` | The person said yes. `connected` when the other one has the answer | `connected` when everything is set up |
 | `refused` | The person said no, or it was closed | The other one said no |
 | `expired` | Ten minutes went by | The same |
 | `failed` | `error` and `error_kind` say why | The same |
 
 On the device that joins, `spaces`? is `[{ "id", "space"?, "error"? }]`: each has its path once it is there, or why it
-did not come, and then `sync.bring` tries again. Its content goes on coming, as `sync.status` says. `link` is only
+did not come, and then `sync.bring` tries again. A space that was on this device before, in the settings or a folder of
+spaces, is not made again: both are merged where it is. Its content goes on coming, as `sync.status` says. `link` is only
 in the answer of `devices.connect`. Whoever has it can ask to come in: show it, and keep it nowhere.
 
 A **list** is `{ "devices": [{ "id", "name", "current", "created_at", "last_seen_at", "servers": [{ "carrier", "id" }] }],
@@ -1080,6 +1084,7 @@ same on several. `silent` are the servers that did not answer, whose devices are
 | `devices_expired`, `devices_refused` | As the states |
 | `devices_too_many_spaces` | More than 300 at once |
 | `devices_old_server` | The server cannot do this yet |
+| `devices_not_confirming` | There is nothing to accept |
 | `devices_not_connecting`, `devices_not_asking` | No such `id`, or no device waits for an answer there |
 | `devices_no_device` | No device has that id |
 | `devices_host_failed`, `devices_host_external` | The server of this computer did not start, or something else runs it |
@@ -1092,7 +1097,10 @@ set. `tailscale serve` lets the devices of the tailnet, and nobody else, reach i
 that port away and ends the program, and both come back when it starts. `devices-host.json` in the Knode
 home keeps the ports and the address. Devices sign that address, so it never changes by itself: when it cannot
 be had back, `error` says why. If another program, such as launchd, runs a Knode Cloud on that folder, that one
-is used with its `public_url`, and the service neither starts nor stops it.
+is used with its `public_url`, and the service neither starts nor stops it, nor touches what Tailscale serves, also
+when it was Knode who ran it before. About once a minute the service looks whether Tailscale still leads to its
+own server: it puts that back if it is gone, and takes it away if someone opened it to the internet, which
+`error` says.
 
 To try it without Tailscale, give the service `KNODE_CLOUD_LOCAL=1`: the address is then `http://127.0.0.1:<port>`, and
 Tailscale is only called if `KNODE_TAILSCALE` names a program.

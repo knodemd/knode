@@ -376,6 +376,8 @@ pub mod methods {
     pub const DEVICES_REFUSE: &str = "devices.refuse";
     /// Asks to come in with the QR of another device.
     pub const DEVICES_JOIN: &str = "devices.join";
+    /// Says yes on the device that joins, once it is known whose notes come.
+    pub const DEVICES_ACCEPT: &str = "devices.accept";
     /// The devices of the person, on all their servers.
     pub const DEVICES_LIST: &str = "devices.list";
     /// Signs a device out everywhere.

@@ -34,6 +34,10 @@ const PROGRAM: &str = "knode-cloud";
 /// The usual port of Knode Cloud, and how many are tried from there.
 const PORTS: std::ops::Range<u16> = 4747..4797;
 
+/// What to do about a server that something else ran.
+pub(super) const STOPPED: &str = "Knode Cloud is set up on this computer and does not run: start it \
+                                  as you did before, then try again.";
+
 /// How long a server has to answer after it started.
 const START: Duration = Duration::from_secs(20);
 /// How long one that the last service left may take to end.
@@ -62,6 +66,8 @@ pub(super) struct Health {
     pub running: bool,
     /// Whether the other devices can reach it.
     pub published: bool,
+    /// Whether the program that holds the folder is a child of this service.
+    child: bool,
     pub error: Option<String>,
 }
 
@@ -73,6 +79,13 @@ pub(super) struct Host {
     stop: Mutex<Option<Sender<Sender<()>>>>,
     /// Held while it starts or stops.
     changing: Mutex<()>,
+}
+
+/// A server of this computer that this service does not run, at an address sync uses.
+pub(super) enum Apart {
+    /// It answers at this port.
+    Runs(u16),
+    Stopped,
 }
 
 /// A server that runs on the folder, as it says itself.
@@ -88,6 +101,12 @@ pub(super) enum Plan {
     /// It can be started so.
     Can(HostFile),
     Cannot(HostReadiness, String),
+}
+
+impl HostFile {
+    pub fn port(&self) -> u16 {
+        self.port
+    }
 }
 
 impl Host {
@@ -116,23 +135,18 @@ impl Host {
     }
 
     fn save(&self, file: &HostFile) -> Result<(), RpcError> {
-        let write = || {
-            let path = self.home.join(DEVICES_HOST_FILE);
-            let new = path.with_extension("json.new");
-            std::fs::write(&new, serde_json::to_vec_pretty(file)?)?;
-            std::fs::rename(&new, &path)
-        };
-        write().map_err(|e: io::Error| failure(format!("{DEVICES_HOST_FILE}: {e}")))
+        save_file(&self.home, file).map_err(failure)
     }
 
     pub fn health(&self) -> Health {
         let external = self.file().ok().flatten().filter(|f| f.on && f.external);
         match external {
             Some(file) => {
-                let running = answers(file.port);
+                let running = is_held(&file.data) && answers(file.port);
                 Health {
                     running,
                     published: running,
+                    child: false,
                     error: (!running).then(|| {
                         "the Knode Cloud of this computer does not run: start it again".to_owned()
                     }),
@@ -140,6 +154,17 @@ impl Host {
             }
             None => lock_ignoring_poison(&self.health).clone(),
         }
+    }
+
+    /// The server that someone set up on this computer by hand, when `url` is its address.
+    pub fn apart(&self, url: &str) -> Option<Apart> {
+        let data = self.data();
+        if is_held(&data) {
+            let found = running(&data).filter(|found| found.public_url.as_deref() == Some(url));
+            return found.map(|found| Apart::Runs(found.listen.port()));
+        }
+        let set_up = settings(&data).and_then(|found| found.public_url);
+        (set_up.as_deref() == Some(url)).then_some(Apart::Stopped)
     }
 
     fn data(&self) -> PathBuf {
@@ -163,8 +188,8 @@ impl Host {
         let data = known
             .as_ref()
             .map_or_else(|| self.data(), |f| f.data.clone());
-        let ours = lock_ignoring_poison(&self.stop).is_some();
-        if !ours && lock::is_held(&data.join("server.lock")) {
+        let ours = lock_ignoring_poison(&self.health).child;
+        if !ours && is_held(&data) {
             let Some(found) = running(&data) else {
                 return cannot(
                     HostReadiness::LocalOnly,
@@ -196,12 +221,10 @@ impl Host {
                 external: true,
             }));
         }
-        if known.as_ref().is_none_or(|f| f.external) && data.join("knode-cloud.toml").exists() {
-            return cannot(
-                HostReadiness::Stopped,
-                "Knode Cloud is set up on this computer and does not run: start it as you did \
-                 before, then try again.",
-            );
+        // What something else ran is for it to start: a copy of ours would take its folder.
+        let set_up = || data.join("knode-cloud.toml").exists();
+        if known.as_ref().map_or_else(set_up, |f| f.external) {
+            return cannot(HostReadiness::Stopped, STOPPED);
         }
         if self.program().is_none() {
             return cannot(
@@ -292,9 +315,10 @@ impl Host {
         }
         let end = Instant::now() + START + tailscale::PATIENT;
         loop {
-            let health = lock_ignoring_poison(&self.health).clone();
+            let health = self.health();
             if health.running && health.published {
-                return Ok(file);
+                // Something else may have started one meanwhile.
+                return Ok(self.file()?.unwrap_or(file));
             }
             if health.error.is_some() || Instant::now() > end {
                 if known.is_none() {
@@ -317,13 +341,13 @@ impl Host {
         let Some(file) = self.file()?.filter(|f| f.on) else {
             return Ok(());
         };
-        if file.external {
-            return Err(failure(
-                "something else runs the Knode Cloud of this computer: stop it there",
-            )
-            .with_kind("devices_host_external"));
+        if !file.external {
+            self.end();
+            wait_for_the_last(&file.data);
         }
-        self.end();
+        if file.external || is_held(&file.data) {
+            return Err(not_ours());
+        }
         // Only said once Tailscale says it too.
         take_away_port(&self.options, &file).map_err(failure)?;
         self.save(&HostFile { on: false, ..file })?;
@@ -369,6 +393,7 @@ impl Host {
         *lock_ignoring_poison(&self.health) = Health::default();
         let (stop, asked) = channel();
         let keeper = Keeper {
+            home: self.home.clone(),
             file,
             program: self.program(),
             log: self.home.join(LOG),
@@ -396,17 +421,38 @@ fn read_file(home: &Path) -> Result<Option<HostFile>, String> {
     }
 }
 
+fn save_file(home: &Path, file: &HostFile) -> Result<(), String> {
+    let write = || {
+        let path = home.join(DEVICES_HOST_FILE);
+        let new = path.with_extension("json.new");
+        std::fs::write(&new, serde_json::to_vec_pretty(file)?)?;
+        std::fs::rename(&new, &path)
+    };
+    write().map_err(|e: io::Error| format!("{DEVICES_HOST_FILE}: {e}"))
+}
+
+pub(super) fn not_ours() -> RpcError {
+    failure("something else runs the Knode Cloud of this computer: stop it there")
+        .with_kind("devices_host_external")
+}
+
 /// Takes the address of Knode Cloud away from the tailnet, for when the service was killed and
 /// could not. Fine when there is none.
 pub fn take_away(home: &Path, options: &DevicesOptions) -> Result<(), String> {
     match read_file(home)? {
-        Some(file) if !file.external => take_away_port(options, &file),
+        Some(file) if file.on && !file.external => {
+            wait_for_the_last(&file.data);
+            take_away_port(options, &file)
+        }
         _ => Ok(()),
     }
 }
 
+/// Only once the server of this home has ended.
 fn take_away_port(options: &DevicesOptions, file: &HostFile) -> Result<(), String> {
-    if options.is_apart() {
+    // A server that answers there now is another one, of launchd or of another Knode home, and
+    // the address leads to it.
+    if options.is_apart() || is_held(&file.data) || answers(file.port) {
         return Ok(());
     }
     match tailscale::find(options.tailscale.as_deref()) {
@@ -440,85 +486,121 @@ fn find_program(given: Option<&Path>) -> Option<PathBuf> {
     files.find(|file| file.is_file())
 }
 
-/// Whether Knode Cloud answers on a port of this computer.
-fn answers(port: u16) -> bool {
-    let ask = || -> io::Result<bool> {
+/// What Knode Cloud answers on a port of this computer: the status.
+fn status(port: u16, path: &str) -> Option<u16> {
+    let ask = || -> io::Result<Vec<u8>> {
         let brief = Duration::from_secs(2);
         let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let mut server = TcpStream::connect_timeout(&to, brief)?;
         server.set_read_timeout(Some(brief))?;
         server.set_write_timeout(Some(brief))?;
         let host = format!("127.0.0.1:{port}");
-        write!(
-            server,
-            "GET /healthz HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
-        )?;
+        // In one piece: some read no further than the first.
+        let ask = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        server.write_all(ask.as_bytes())?;
         let mut said = Vec::new();
         let _ = server.take(4096).read_to_end(&mut said);
-        Ok(said.starts_with(b"HTTP/1.1 200"))
+        Ok(said)
     };
-    ask().unwrap_or(false)
+    let said = ask().ok()?;
+    let said = said.strip_prefix(b"HTTP/1.1 ")?.get(..3)?;
+    std::str::from_utf8(said).ok()?.parse().ok()
 }
 
-/// What the server that holds the folder says of itself, or its settings when it is of a version
-/// that says nothing.
+fn answers(port: u16) -> bool {
+    status(port, "/healthz") == Some(200)
+}
+
+/// Whether the server of a port is from before devices were connected through it.
+pub(super) fn is_old(port: u16) -> bool {
+    status(port, "/v1/pairings") == Some(404)
+}
+
+/// Whether a server uses the folder.
+fn is_held(data: &Path) -> bool {
+    lock::is_held(&data.join("server.lock"))
+}
+
+#[derive(Deserialize)]
+struct Running {
+    listen: SocketAddr,
+    public_url: Option<String>,
+    #[serde(default)]
+    pid: Option<u32>,
+}
+
+/// What the server that holds the folder wrote down, unless it is what a dead one left.
+fn said(data: &Path) -> Option<Running> {
+    let bytes = std::fs::read(data.join("running.json")).ok()?;
+    let said: Running = serde_json::from_slice(&bytes).ok()?;
+    let is_alive = |pid: u32| {
+        // SAFETY: signal 0 only asks whether the process is there.
+        let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
+        asked == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    };
+    said.pid.is_none_or(is_alive).then_some(said)
+}
+
+fn plain(url: &str) -> String {
+    url.trim_end_matches('/').to_lowercase()
+}
+
+/// What the settings of a server say, for one that writes nothing down.
+fn settings(data: &Path) -> Option<Found> {
+    let settings = std::fs::read_to_string(data.join("knode-cloud.toml")).ok()?;
+    // Only before the first table, where these two are.
+    let value = |key: &str| {
+        let mut lines = settings.lines().take_while(|l| !l.trim().starts_with('['));
+        let line = lines.find_map(|line| {
+            let (name, value) = line.split_once('=')?;
+            (name.trim() == key).then(|| value.trim())
+        })?;
+        let quote = line.chars().next().filter(|c| ['"', '\''].contains(c))?;
+        Some(line[1..].split(quote).next()?.to_owned())
+    };
+    Some(Found {
+        listen: match value("listen") {
+            Some(listen) => listen.parse().ok()?,
+            None => SocketAddr::from((Ipv4Addr::LOCALHOST, PORTS.start)),
+        },
+        public_url: value("public_url").map(|url| plain(&url)),
+    })
+}
+
+/// The server that holds the folder, once it answers.
 fn running(data: &Path) -> Option<Found> {
-    #[derive(Deserialize)]
-    struct Running {
-        listen: SocketAddr,
-        public_url: Option<String>,
-    }
-    let said = std::fs::read(data.join("running.json")).ok();
-    let said = said.and_then(|bytes| serde_json::from_slice::<Running>(&bytes).ok());
-    let found = match said {
+    let found = match said(data) {
         Some(said) => Found {
             listen: said.listen,
-            public_url: said.public_url,
+            public_url: said.public_url.map(|url| plain(&url)),
         },
-        None => {
-            let settings = std::fs::read_to_string(data.join("knode-cloud.toml"));
-            let settings = settings.unwrap_or_default();
-            // Only before the first table, where these two are.
-            let value = |key: &str| {
-                let mut lines = settings.lines().take_while(|l| !l.trim().starts_with('['));
-                let line = lines.find_map(|line| {
-                    let (name, value) = line.split_once('=')?;
-                    (name.trim() == key).then(|| value.trim())
-                })?;
-                let quote = line.chars().next().filter(|c| ['"', '\''].contains(c))?;
-                Some(line[1..].split(quote).next()?.to_owned())
-            };
-            Found {
-                listen: match value("listen") {
-                    Some(listen) => listen.parse().ok()?,
-                    None => SocketAddr::from((Ipv4Addr::LOCALHOST, PORTS.start)),
-                },
-                public_url: value("public_url"),
-            }
-        }
+        None => settings(data)?,
     };
-    answers(found.listen.port()).then(|| Found {
-        public_url: found
-            .public_url
-            .map(|url| url.trim_end_matches('/').to_lowercase()),
-        ..found
-    })
+    answers(found.listen.port()).then_some(found)
 }
 
 fn wait_for_the_last(data: &Path) {
     let end = Instant::now() + LEFT_BEHIND;
-    while lock::is_held(&data.join("server.lock")) && Instant::now() < end {
+    while is_held(data) && Instant::now() < end {
         thread::sleep(Duration::from_millis(100));
     }
 }
 
 /// Keeps one server up and reachable, on a thread of its own.
 struct Keeper {
+    home: PathBuf,
     file: HostFile,
     program: Option<PathBuf>,
     log: PathBuf,
     options: DevicesOptions,
     health: Arc<Mutex<Health>>,
+}
+
+/// Why the thread of a server ends.
+enum Over {
+    Asked(Option<Sender<()>>),
+    /// Something else keeps it up from now on.
+    Adopted,
 }
 
 impl Keeper {
@@ -530,7 +612,8 @@ impl Keeper {
         let mut failures = 0u32;
         let done = loop {
             match self.once(asked) {
-                Ok(done) => break done,
+                Ok(Over::Asked(done)) => break done,
+                Ok(Over::Adopted) => break None,
                 Err(why) => self.say(|h| {
                     *h = Health {
                         error: Some(why),
@@ -552,12 +635,42 @@ impl Keeper {
         }
     }
 
+    /// The folder belongs to a server that something else started, such as launchd: from now on it
+    /// is used and left alone, with its address.
+    fn adopt(&self) -> Result<Over, String> {
+        let found = running(&self.file.data)
+            .filter(|found| found.public_url.as_deref() == Some(self.file.url.as_str()));
+        let found = found.ok_or(
+            "something else runs a Knode Cloud on this computer, and not at the address your \
+             devices know: give it that address, or stop it",
+        )?;
+        let file = HostFile {
+            external: true,
+            port: found.listen.port(),
+            ..self.file.clone()
+        };
+        save_file(&self.home, &file)?;
+        Ok(Over::Adopted)
+    }
+
+    /// Whether the server that answers is the child, and not one that something else started at
+    /// the same port.
+    fn is_ours(&self, server: &Server) -> bool {
+        said(&self.file.data).is_some_and(|said| said.pid == Some(server.0.id()))
+            && answers(self.file.port)
+    }
+
     /// Runs the server until someone asks to stop it, or it ends by itself, which is an error.
-    fn once(&self, asked: &Receiver<Sender<()>>) -> Result<Option<Sender<()>>, String> {
+    /// Nothing is published, nor taken away, before the child is the one that answers.
+    fn once(&self, asked: &Receiver<Sender<()>>) -> Result<Over, String> {
         wait_for_the_last(&self.file.data);
+        if is_held(&self.file.data) {
+            return self.adopt();
+        }
         let mut server = self.spawn()?;
+        self.say(|h| h.child = true);
         let started = Instant::now();
-        let (mut running, mut published, mut next) = (false, false, Instant::now());
+        let (mut running, mut next) = (false, Instant::now());
         let done = loop {
             let wait = match running {
                 true => Duration::from_millis(500),
@@ -569,30 +682,44 @@ impl Keeper {
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if server.0.try_wait().is_ok_and(|ended| ended.is_some()) {
-                self.unpublish();
+                self.say(|h| h.child = false);
+                if is_held(&self.file.data) {
+                    return self.adopt();
+                }
+                if running {
+                    self.say_if_wrong(take_away_port(&self.options, &self.file));
+                }
                 return Err(self.last_words());
             }
             if !running {
-                running = answers(self.file.port);
+                running = self.is_ours(&server);
                 if !running && started.elapsed() > START {
                     return Err("Knode Cloud does not answer".into());
                 }
                 self.say(|h| h.running = running);
             }
-            if running && !published && Instant::now() >= next {
+            // Again from time to time: anyone can change what Tailscale serves.
+            if running && Instant::now() >= next {
                 let result = self.publish();
-                published = result.is_ok();
+                let published = result.is_ok();
                 self.say(|h| {
                     h.published = published;
                     h.error = result.err();
                 });
-                next = Instant::now() + AGAIN;
+                next = Instant::now()
+                    + match published {
+                        true => self.options.check_every,
+                        false => AGAIN.min(self.options.check_every),
+                    };
             }
         };
         // First the address, so that it never leads to whatever comes to the port next.
-        self.unpublish();
+        if running {
+            self.unpublish();
+        }
         server.end();
-        Ok(done)
+        self.say(|h| h.child = false);
+        Ok(Over::Asked(done))
     }
 
     fn publish(&self) -> Result<(), String> {
@@ -615,9 +742,15 @@ impl Keeper {
         if self.options.is_apart() {
             return;
         }
-        if let Some(program) = tailscale::find(self.options.tailscale.as_deref())
-            && let Err(e) = tailscale::unpublish_private(&program, self.file.port, tailscale::BRIEF)
-        {
+        if let Some(program) = tailscale::find(self.options.tailscale.as_deref()) {
+            let port = self.file.port;
+            let done = tailscale::unpublish_private(&program, port, tailscale::BRIEF);
+            self.say_if_wrong(done);
+        }
+    }
+
+    fn say_if_wrong(&self, done: Result<(), String>) {
+        if let Err(e) = done {
             eprintln!("Knode Service: {e}");
         }
     }

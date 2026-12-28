@@ -228,13 +228,29 @@ fn join(client: &Client, code: &str, name: Option<&str>, to: Option<PathBuf>) ->
     let asked = client.devices_join(code, name, to.as_deref())?;
     let number = asked.number.clone().unwrap_or_default();
     println!("Say yes on the other device if it shows this number: {number}");
-    let done = wait(client, &asked, |now| {
+    let is_over = |now: &Connecting| {
         now.connected
             || !matches!(
                 now.state,
                 ConnectingState::Asking | ConnectingState::Approved
             )
-    })?;
+    };
+    let mut done = wait(client, &asked, is_over)?;
+    if done.state == ConnectingState::Confirming {
+        let question = format!(
+            "These are the notes of {:?}, account {}. Is it you? This computer will send there \
+             what you add to sync.",
+            plain_text(done.person.as_deref().unwrap_or("someone")),
+            done.person_code.as_deref().unwrap_or("unknown")
+        );
+        if !confirm(&question)? {
+            client.devices_refuse(&asked.id)?;
+            println!("Nothing changed on this computer.");
+            return Ok(());
+        }
+        client.devices_accept(&asked.id)?;
+        done = wait(client, &asked, is_over)?;
+    }
     for space in &done.spaces {
         match (&space.space, &space.error) {
             (Some(path), _) => println!("{} is coming.", path.display()),
