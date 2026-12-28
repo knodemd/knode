@@ -14,8 +14,9 @@ final class ConnectFlow {
         case asking
         case compare(number: String)
         /// The other device said yes. Nothing is kept until the person says that these notes are theirs:
-        /// the code may have been of someone else.
-        case who(name: String)
+        /// the code may have been of someone else. Anyone can choose a name, so `code` says which account
+        /// it is, as the other device shows it.
+        case who(name: String, code: String)
         case joining
         case joined
         case failed(SyncProblem)
@@ -43,6 +44,8 @@ final class ConnectFlow {
     /// Only until it is used: whoever has it can ask to come in.
     @ObservationIgnored private var code: String?
     @ObservationIgnored private var host = ""
+    /// Of the code that was read. The core takes no answer of another one.
+    @ObservationIgnored private var account = ""
     @ObservationIgnored private var connection: (any DeviceConnectionProtocol)?
     /// The answer of the other device, which comes once, until this device has joined.
     @ObservationIgnored private var person: ConnectedPerson?
@@ -69,7 +72,8 @@ final class ConnectFlow {
         guard !isIn else { return }
         stop()
         do {
-            host = try sync.readCode(code).host
+            let read = try sync.readCode(code)
+            (host, account) = (read.host, read.account)
             self.code = code
             if asks { step = .confirm(host: host) } else { goOn() }
         } catch { step = .failed(SyncProblem(error)) }
@@ -97,13 +101,19 @@ final class ConnectFlow {
                 guard turn == self.turn else { return }
                 self.connection = nil
                 self.person = person
-                if sync.isMe(person) { await join() } else { step = .who(name: person.name) }
+                if sync.isMe(person) { await join() } else { step = .who(name: person.name, code: Self.groups(of: account)) }
             } catch {
                 guard turn == self.turn else { return }
                 connection = nil
                 fail(error)
             }
         }
+    }
+
+    /// The part of an account that people compare, as `account_code` of the core writes it.
+    static func groups(of account: String) -> String {
+        let letters = Array(account.prefix(16))
+        return stride(from: 0, to: letters.count, by: 4).map { String(letters[$0 ..< min($0 + 4, letters.count)]) }.joined(separator: "-")
     }
 
     /// These notes are the person's.

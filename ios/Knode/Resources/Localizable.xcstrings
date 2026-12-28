@@ -6973,6 +6973,16 @@
         }
       }
     },
+    "Your Mac shows this same code in Settings > Sharing." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac enseña este mismo código en Ajustes > Compartir."
+          }
+        }
+      }
+    },
     "Your memory starts here" : {
       "localizations" : {
         "es" : {

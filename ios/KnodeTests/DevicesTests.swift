@@ -51,7 +51,7 @@ struct DevicesTests {
         let connection = connection
         services.readCode = { code in
             guard code.contains("v1.") else { throw KnodeError.Sync(code: code.contains("v2.") ? "devices_newer" : "devices_not_a_link", message: "") }
-            return DeviceCode(server: "https://mac.tail1.ts.net", host: "mac.tail1.ts.net", account: "me")
+            return DeviceCode(server: "https://mac.tail1.ts.net", host: "mac.tail1.ts.net", account: "abcdefghijklmnopqrstuvwxyz")
         }
         services.connect = { _, _, phrase in
             if phrase == "someone else" { throw KnodeError.Sync(code: "devices_other_account", message: "") }
@@ -79,7 +79,7 @@ struct DevicesTests {
         #expect(!app.sync.isOn)
         connection.says(.success(person()))
         // Whose notes they are comes first, and nothing is kept until then.
-        await eventually("whose") { flow.step == .who(name: "Ada") }
+        await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
         #expect(secrets.names.isEmpty && fake.calls.isEmpty && !flow.isIn)
         flow.itIsMe()
         await eventually("both came") { flow.step == .joined && flow.isDone }
@@ -92,6 +92,12 @@ struct DevicesTests {
         // The last of the screen: nothing it did is undone.
         flow.close()
         #expect(flow.step == .joined && app.sync.isOn)
+    }
+
+    /// As the Mac and the terminal show it.
+    @Test func theCodeOfAnAccountIsTheOneOfTheCore() {
+        #expect(ConnectFlow.groups(of: "abcdefghijklmnopqrstuvwxyz") == "abcd-efgh-ijkl-mnop")
+        #expect(ConnectFlow.groups(of: "abcdef") == "abcd-ef" && ConnectFlow.groups(of: "") == "")
     }
 
     @Test func nothingIsAskedByOpeningALink() async throws {
@@ -145,7 +151,7 @@ struct DevicesTests {
         // No, or closing the screen.
         for no in [flow.cancel, flow.close] {
             flow.read(Self.code, asks: false)
-            await eventually("whose") { flow.step == .who(name: "Ada") }
+            await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
             no()
             #expect(flow.step == .scan && !flow.canTryAgain)
             flow.itIsMe()
@@ -225,7 +231,7 @@ struct DevicesTests {
         fake.set { $0.fails["myName"] = .SyncOffline(message: "") }
         connection.says(.success(person(["G"])))
         flow.tryAgain()
-        await eventually("whose") { flow.step == .who(name: "Ada") }
+        await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
         flow.itIsMe()
         await eventually("it is said") { flow.isIn && flow.step == .failed(.macAway("mac.tail1.ts.net")) }
         fake.set { $0.fails = [:] }
@@ -240,7 +246,7 @@ struct DevicesTests {
         fake.set { $0.spaces.removeAll { $0.id == "W" } }
         connection.says(.success(person()))
         flow.read(Self.code, asks: false)
-        await eventually("whose") { flow.step == .who(name: "Ada") }
+        await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
         flow.itIsMe()
         await eventually("one came and one did not") { flow.isDone && flow.step == .joined }
         #expect(flow.here == ["G"])

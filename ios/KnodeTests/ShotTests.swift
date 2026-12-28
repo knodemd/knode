@@ -170,7 +170,7 @@ struct ShotTests {
             $0.spaces = [("G", "Garden"), ("W", "Work")].map { CarriedSpace(id: $0.0, name: $0.1, role: "owner", waiting: false, refused: false) }
         }
         var services = SyncServices.fake(fake)
-        services.readCode = { _ in DeviceCode(server: "https://ada-mac.tail1234.ts.net", host: "ada-mac.tail1234.ts.net", account: "me") }
+        services.readCode = { _ in DeviceCode(server: "https://ada-mac.tail1234.ts.net", host: "ada-mac.tail1234.ts.net", account: "k7m2p9qxw4rtb6zdhn") }
         services.connect = { _, _, _ in connection }
         let app = try await AppModel.start(library: test.library, services: services)
         ConnectFlow.pause = .milliseconds(20)
@@ -188,7 +188,7 @@ struct ShotTests {
         try await screen("63-compare")
         try await screen("63-compare-large-text", size: .accessibility2)
         connection.says(.success(ConnectedPerson(phrase: newRecoveryPhrase(), name: "Ada", server: "https://ada-mac.tail1234.ts.net", spaces: ["G", "W", "gone"])))
-        await eventually { flow.step == .who(name: "Ada") }
+        await eventually { flow.step == .who(name: "Ada", code: "k7m2-p9qx-w4rt-b6zd") }
         try await screen("64-who")
         flow.itIsMe()
         await eventually { flow.isDone && flow.step == .joined }

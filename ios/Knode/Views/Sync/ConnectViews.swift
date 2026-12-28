@@ -46,7 +46,7 @@ struct ConnectScreen: View {
             case .confirm(let host): confirm(host)
             case .asking: working("Talking to your Mac…").bottomButton { cancel }
             case .compare(let number): compare(number)
-            case .who(let name): who(name)
+            case .who(let name, let code): who(name, code: code)
             case .joining: working("Connecting…")
             case .joined: ConnectedView(flow: flow, done: done)
             case .failed(let problem): failed(problem)
@@ -148,10 +148,12 @@ struct ConnectScreen: View {
 
     // MARK: Whose notes these are
 
-    private func who(_ name: String) -> some View {
+    private func who(_ name: String, code: String) -> some View {
         page {
             Glyph(.profile, points: 42).foregroundStyle(Color.kBrand).accessibilityHidden(true)
             title("These are the notes of \(name). Is that you?")
+            AccountCode(code: code).accessibilityIdentifier("connect-account")
+            Text("Your Mac shows this same code in Settings > Sharing.")
             Text("If it is not, say no and nothing changes on this device.").foregroundStyle(Color.kMuted)
         }
         .bottomButton {
