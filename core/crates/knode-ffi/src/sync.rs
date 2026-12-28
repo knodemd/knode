@@ -358,6 +358,16 @@ pub struct KeptNote {
     pub title: String,
 }
 
+/// How far the download of a round is, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SyncProgress {
+    /// What came.
+    pub received: u64,
+    /// About how much there is in all, as far as the server said. When it is all here, the notes
+    /// are still being put in place.
+    pub expected: u64,
+}
+
 /// What one round did.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct SyncReport {
@@ -712,6 +722,8 @@ pub struct KnodeSync {
     engine: Mutex<Engine>,
     carrier: Arc<dyn Transport>,
     server: Option<Arc<HttpTransport>>,
+    /// The space of the round that runs.
+    current: Mutex<Option<String>>,
 }
 
 impl KnodeSync {
@@ -727,6 +739,7 @@ impl KnodeSync {
             engine: Mutex::new(engine),
             carrier,
             server: None,
+            current: Mutex::default(),
         })
     }
 
@@ -744,6 +757,15 @@ impl KnodeSync {
     ) -> Result<T, KnodeError> {
         let mut space = aside(space)?;
         act(&mut self.engine(), &mut space, &*self.carrier).map_err(sync_error)
+    }
+
+    /// A round of a space begins, or none runs any more.
+    fn counts(&self, space: Option<String>) {
+        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(server) = self.server.as_ref().filter(|_| space.is_some()) {
+            server.start_counting();
+        }
+        *current = space;
     }
 
     fn engine(&self) -> std::sync::MutexGuard<'_, Engine> {
@@ -1272,7 +1294,9 @@ impl KnodeSync {
     pub fn sync(&self, space: &KnodeSpace) -> Result<SyncReport, KnodeError> {
         let mut other = aside(space)?;
         let mut engine = self.engine();
+        self.counts(Some(other.manifest().id.clone()));
         let done = engine.sync(&mut other, &*self.carrier);
+        self.counts(None);
         let standing = engine.my_role(&other).and_then(|role| {
             let people = engine.people(&other)?;
             let waiting = people.iter().filter(|p| p.standing == Standing::Waiting);
@@ -1320,6 +1344,15 @@ impl KnodeSync {
                 })
                 .collect(),
         })
+    }
+
+    /// How much of what the round of a space downloads is here, for a progress bar. Nothing when no
+    /// round of it runs or its carrier does not say. It waits for nothing: ask at any time.
+    pub fn progress(&self, space: String) -> Option<SyncProgress> {
+        let current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
+        let server = self.server.as_ref().filter(|_| *current == Some(space))?;
+        let (received, expected) = server.counted();
+        Some(SyncProgress { received, expected })
     }
 
     /// Asks again, in the next round, for updates that were refused: some may have arrived

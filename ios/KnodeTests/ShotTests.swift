@@ -172,6 +172,7 @@ struct ShotTests {
         var services = SyncServices.fake(fake)
         services.readCode = { _ in DeviceCode(server: "https://ada-mac.tail1234.ts.net", host: "ada-mac.tail1234.ts.net", account: "k7m2p9qxw4rtb6zdhn") }
         services.connect = { _, _, _ in connection }
+        services.continuedWork = { FakeContinuedWork() }
         let app = try await AppModel.start(library: test.library, services: services)
         ConnectFlow.pause = .milliseconds(20)
         let flow = ConnectFlow(app: app)
@@ -194,6 +195,23 @@ struct ShotTests {
         await eventually { flow.isDone && flow.step == .joined }
         try await screen("65-joined")
         try await screen("65-joined-large-text", size: .accessibility2)
+        // One of this device: those the fake makes have another id, and never sync.
+        let mine = app.space.id
+        fake.set {
+            $0.spaces = [(mine, "Garden"), ("W", "Work")].map { CarriedSpace(id: $0.0, name: $0.1, role: "owner", waiting: false, refused: false) }
+            $0.isSlow = true
+            $0.progress = SyncProgress(received: 1_300_000, expected: 4_100_000)
+        }
+        connection.says(.success(ConnectedPerson(phrase: app.sync.phrase ?? "", name: "Ada", server: "https://ada-mac.tail1234.ts.net", spaces: [mine, "W"])))
+        let slow = ConnectFlow(app: app)
+        slow.read("code", asks: false)
+        await eventually { app.sync.progress[mine] != nil && app.keepsGoing }
+        for (name, size) in [("65-coming", DynamicTypeSize.large), ("65-coming-large-text", .accessibility2)] {
+            try await shoot(name, app, styles: size == .large ? [.light, .dark] : [.light], size: size, NavigationStack { ConnectScreen(flow: slow, keeps: true) })
+        }
+        try await shoot("65-coming-list", app, NavigationStack { NoteListView() })
+        fake.set { $0.isSlow = false }
+        await eventually { slow.isDone }
         let now = Int64(Date.now.timeIntervalSince1970)
         fake.set { $0.devices = [
             SyncDevice(id: "p", name: "Ada's iPhone", createdAt: now, lastSeenAt: now, current: true),

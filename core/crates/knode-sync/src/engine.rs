@@ -413,9 +413,9 @@ pub struct Engine {
     head: u64,
     /// Whether the server says that it was put back too soon after the last time to believe it.
     early: bool,
-    /// What was read of the server before the round, by the cursor it was asked from: see
-    /// [`Engine::learn_purges`].
-    read_before: HashMap<String, Page>,
+    /// What was read of the server before the round, by the cursor it was asked from, and the space
+    /// it is of: see [`Engine::learn_purges`].
+    read_before: (String, HashMap<String, Page>),
     /// How far the log of each space was checked already.
     checked: Mutex<BTreeMap<String, Position>>,
 }
@@ -469,7 +469,7 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
-            read_before: HashMap::new(),
+            read_before: Default::default(),
             checked: Mutex::default(),
         }
     }
@@ -1256,7 +1256,12 @@ impl Engine {
 
     fn rounds(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
         let done = self.try_rounds(space, transport);
-        self.read_before.clear();
+        match &done {
+            // The line was cut: the next round goes on from what came. Not from the last page, which
+            // says that nothing comes after it.
+            Err(e) if e.is_temporary() => self.read_before.1.retain(|_, page| page.more),
+            _ => self.read_before.1.clear(),
+        }
         done
     }
 
@@ -1405,7 +1410,7 @@ impl Engine {
         let mut variants;
         loop {
             self.go_on()?;
-            let page = match self.read_before.remove(&cursor) {
+            let page = match self.read_before.1.remove(&cursor) {
                 Some(page) => page,
                 None => transport.pull(&id, &cursor, PULL_COUNT)?,
             };
@@ -2395,7 +2400,7 @@ impl Engine {
     /// so the text of one erased by then never gets here: the updates and the snapshots of before
     /// still have it. Only of nodes this device knows nothing of: what it has of any other goes to
     /// Recently Deleted, with all that is still to come. What a server sent for this is kept for the
-    /// round, up to [`READ_BEFORE`], so a new device does not ask for everything twice. A folder is
+    /// round, or for the next one if the line is cut, up to [`READ_BEFORE`], so a new device does not ask for everything twice. A folder is
     /// read again: what fills it may have brought more.
     fn learn_purges(
         &mut self,
@@ -2409,7 +2414,9 @@ impl Engine {
         let mut cursor = String::new();
         let keeps = transport.teams().is_some();
         let mut kept = 0;
-        self.read_before.clear();
+        if self.read_before.0 != id {
+            self.read_before = (id.clone(), HashMap::new());
+        }
         for (believed, snapshot) in snapshots {
             let Some((at, update, _)) = open_snapshot(&id, snapshot, trust) else {
                 continue;
@@ -2428,7 +2435,10 @@ impl Engine {
         }
         loop {
             self.go_on()?;
-            let page = transport.pull(&id, &cursor, PULL_COUNT)?;
+            let page = match self.read_before.1.remove(&cursor) {
+                Some(page) => page,
+                None => transport.pull(&id, &cursor, PULL_COUNT)?,
+            };
             for update in page.updates.iter().chain(&page.variants) {
                 let device = name_of(&update.account, &update.device);
                 if let Ok(payload) = check(&id, update, trust)
@@ -2442,7 +2452,7 @@ impl Engine {
             let ends = !page.more || page.updates.is_empty() || next == cursor;
             kept += page.updates.iter().map(|u| u.ct.len()).sum::<usize>();
             if keeps && kept <= READ_BEFORE {
-                self.read_before.insert(cursor, page);
+                self.read_before.1.insert(cursor, page);
             }
             if ends {
                 break;

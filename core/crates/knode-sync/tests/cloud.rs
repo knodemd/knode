@@ -1359,6 +1359,61 @@ fn a_new_device_asks_for_each_update_once() {
     assert!(idle.len() <= 3, "{idle:#?}");
 }
 
+/// A phone that loses the line goes on where it was, and says how far it is.
+#[test]
+fn a_first_sync_that_is_cut_goes_on() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, &dir.path().join("data"), &[]);
+    let ada = Somebody::new();
+    let mut mac = ada.device(dir.path(), &proxy.url(), "Ada", "mac");
+    register("Ada", &mac);
+    let id = mac.make(dir.path(), "Notes");
+    let mut last = None;
+    for n in 0..4u64 {
+        let words = (0..90_000u64).map(|i| {
+            format!(
+                "{:x} ",
+                (i + n * 90_000).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            )
+        });
+        last = Some(mac.write(&format!("Note {n}"), &words.collect::<String>()));
+        mac.sync();
+    }
+    let mut phone = ada.device(dir.path(), &proxy.url(), "Ada", "phone");
+    phone.bring(dir.path(), &id);
+    let pulls = Arc::new(Mutex::new(Vec::new()));
+    let seen = pulls.clone();
+    proxy
+        .packs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    proxy.lies(move |what, _, body| {
+        if what.contains("/updates?") {
+            let mut seen = seen.lock().unwrap();
+            seen.push(what.to_owned());
+            if seen.len() == 3 {
+                body.truncate(1000);
+            }
+        }
+    });
+    phone.carrier.start_counting();
+    assert!(phone.try_sync().unwrap_err().is_temporary());
+    let (received, expected) = phone.carrier.counted();
+    assert!(
+        received > 1_000_000 && received < expected,
+        "{received} of {expected}"
+    );
+    phone.carrier.start_counting();
+    phone.sync();
+    let (received, expected) = phone.carrier.counted();
+    assert_eq!(received, expected);
+    assert!(phone.body(&last.unwrap()).is_some());
+    let pulls = pulls.lock().unwrap();
+    assert!(pulls.len() > 4, "{pulls:#?}");
+    let twice = pulls.len() - pulls.iter().collect::<HashSet<_>>().len();
+    assert_eq!(twice, 1, "only the one that was cut: {pulls:#?}");
+}
+
 /// How long a new device takes to have the spaces of `KNODE_BENCH_SPACES`, a folder of copies,
 /// over a slow line. Run with `cargo test --release -p knode-sync --test cloud first_sync -- \
 /// --ignored --nocapture`.

@@ -131,10 +131,19 @@ private struct OfferRow: View {
             row(Text("An invitation"), Text("Waiting for someone to let you in"))
         } else {
             HStack {
-                row(Text(verbatim: offer.space.name), Role(rawValue: offer.space.role) == .owner ? Text(verbatim: offer.carrier.name) : Text(Role(rawValue: offer.space.role)?.title ?? ""))
+                VStack(alignment: .leading, spacing: 8) {
+                    row(Text(verbatim: offer.space.name), Role(rawValue: offer.space.role) == .owner ? Text(verbatim: offer.carrier.name) : Text(Role(rawValue: offer.space.role)?.title ?? ""))
+                    if let progress = model.sync.progress[offer.space.id] { SyncProgressBar(progress: progress) }
+                }
                 Spacer()
                 AsyncButton(problem: $problem) {
-                    let id = try await model.sync.bring(offer)
+                    let sync = model.sync
+                    var done: Result<SpaceRef.ID, any Error> = .failure(CancellationError())
+                    await model.keepGoing(String(localized: "Bringing your notes"), how: { (sync.progress[offer.space.id]?.fraction ?? 0, offer.space.name) }) {
+                        do { done = .success(try await sync.bring(offer)) } catch { done = .failure(error) }
+                        return (try? done.get()) != nil
+                    }
+                    let id = try done.get()
                     model.reloadSpaces()
                     if let space = model.spaces.first(where: { $0.id == id }) { model.toast = Toast(message: "“\(space.name)” is on this device now") }
                 } label: { Text("Bring here").font(KFont.text(.subheadline, .semibold)) }
@@ -165,6 +174,14 @@ struct SpaceNotice: View {
                    "Your copy stays here, and it is yours to change. It doesn't sync any more.") {
                 Button("Keep my copy") { model.sync.forget(id) }
             }
+        } else if let progress = model.sync.progress[id] {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Your notes are on their way").font(KFont.text(.subheadline, .semibold))
+                SyncProgressBar(progress: progress)
+            }
+            .padding(16)
+            .background(Color.kPanel, in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.kLine) }
         } else if model.sync.saysReadOnly(id) {
             notice(.show, "You can only read this space", "What others write reaches you. To write in it too, ask someone who owns it.") {
                 Button("OK") { model.sync.readOnlySaid(id) }

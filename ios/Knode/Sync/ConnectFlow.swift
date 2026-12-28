@@ -169,6 +169,28 @@ final class ConnectFlow {
 
     /// Brings what is not here, one space after another. One that fails keeps no other waiting.
     func bring() async {
+        guard !coming.isEmpty else { return }
+        await app.keepGoing(String(localized: "Bringing your notes"), how: { [self] in (fraction, detail) }) { [self] in
+            await bringAll()
+            return here.count == coming.count
+        }
+    }
+
+    /// How far everything that was chosen is, and the space it is at.
+    var fraction: Double {
+        let parts = coming.map { space -> Double in
+            switch space.state {
+            case .here: 1
+            case .coming: (sync.progress[space.id]?.fraction ?? 0) * 0.95
+            case .waiting, .failed: 0
+            }
+        }
+        return parts.reduce(0, +) / Double(max(parts.count, 1))
+    }
+
+    private var detail: String { coming.first { $0.state == .coming }?.name ?? "Knode" }
+
+    private func bringAll() async {
         guard let carrier, !isBringing else { return }
         isBringing = true
         for index in coming.indices where coming[index].state != .here { coming[index].state = .waiting }

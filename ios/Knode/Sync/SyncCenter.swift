@@ -24,6 +24,8 @@ final class SyncCenter {
     private(set) var reports: [SpaceRef.ID: SyncReport] = [:]
     /// What others compare before they let this person in. One for every server.
     private(set) var myCode: String?
+    /// How far the download of each space is, while a round brings more than a moment's worth.
+    private(set) var progress: [SpaceRef.ID: SyncProgress] = [:]
     private(set) var mirrorState = MirrorState.off
     private var book: SyncBook { didSet { if book != oldValue { try? book.write(bookFile) } } }
     private var failures: [SpaceRef.ID: SyncProblem] = [:]
@@ -32,6 +34,10 @@ final class SyncCenter {
 
     /// Changes of another device reached a space, or what the person may do in it changed.
     @ObservationIgnored var didChange: (@MainActor (SpaceRef.ID) -> Void)?
+
+    /// How often the core is asked how far a round is, and how many bytes are worth a bar.
+    static var look = Duration.milliseconds(250)
+    private static let worthABar: UInt64 = 64 * 1024
 
     @ObservationIgnored private let library: SpaceLibrary
     @ObservationIgnored private let services: SyncServices
@@ -77,6 +83,7 @@ final class SyncCenter {
 
     // MARK: What the screens read
 
+    func continuedWork() -> any ContinuedWork { services.continuedWork() }
     var isOn: Bool { !carriers.isEmpty }
     var hasICloud: Bool { services.sharedPhrase != nil }
     var iCloud: SyncCarrierInfo? { carriers.first { $0.kind == .iCloud } }
@@ -269,7 +276,12 @@ final class SyncCenter {
         // Deleted from this device: nothing is left to sync.
         guard library.spaces().contains(where: { $0.id == id }) else { return forget(id) }
         running.insert(id)
-        defer { running.remove(id) }
+        let meter = follow(id, client)
+        defer {
+            running.remove(id)
+            meter.cancel()
+            progress[id] = nil
+        }
         unsent.remove(id)
         do {
             let (report, icon) = try await inLane(id) { space in
@@ -311,6 +323,18 @@ final class SyncCenter {
                 problems[entry.carrier] = problem
             } else {
                 failures[id] = problem
+            }
+        }
+    }
+
+    /// Asks the core how far a round is, now and then. A short one ends before.
+    private func follow(_ id: SpaceRef.ID, _ client: any KnodeSyncProtocol) -> Task<Void, Never> {
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: Self.look)
+                guard !Task.isCancelled, let self else { return }
+                let now = client.progress(space: id).flatMap { $0.expected >= Self.worthABar ? $0 : nil }
+                if progress[id] != now { progress[id] = now }
             }
         }
     }

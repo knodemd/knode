@@ -257,6 +257,62 @@ struct DevicesTests {
         #expect(fake.calls.filter { $0 == "bring G" }.count == 1)
     }
 
+    /// Brings with a download that lasts until the fake says so.
+    private func bringSlowly(_ test: borrowing TestLibrary, _ work: FakeContinuedWork) async throws -> (AppModel, ConnectFlow) {
+        var services = services()
+        services.continuedWork = { work }
+        SyncCenter.look = .milliseconds(10)
+        let (app, flow) = try await start(test, services)
+        // One of this device: those the fake makes have another id, and never sync.
+        let mine = app.space
+        fake.set { $0.spaces = [Self.carried(mine.id, "Garden")]; $0.isSlow = true; $0.progress = SyncProgress(received: 1_000_000, expected: 4_000_000) }
+        connection.says(.success(person([mine.id])))
+        flow.read(Self.code, asks: false)
+        await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
+        flow.itIsMe()
+        await eventually("it says how far it is") { app.sync.progress[mine.id]?.fraction == 0.25 && app.keepsGoing }
+        return (app, flow)
+    }
+
+    @Test func aDownloadGoesOnWithTheDeviceLocked() async throws {
+        let test = try TestLibrary(), work = FakeContinuedWork()
+        let (app, flow) = try await bringSlowly(test, work)
+        #expect(abs(flow.fraction - 0.2375) < 0.001)
+        app.enterBackground()
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(app.sync.status(of: app.space.id) == .syncing && flow.here.isEmpty && work.told.contains { $0 > 0 })
+        fake.set { $0.isSlow = false }
+        await eventually("it came") { flow.here == [app.space.id] && work.finished == true }
+        // And then nothing is open, as when the app leaves the screen with nothing to do.
+        await eventually("it closed") { openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty }
+        #expect(app.sync.progress.isEmpty && !app.keepsGoing)
+        await app.becomeActive()
+    }
+
+    @Test func aDownloadThatIOSStopsLetsGoAndComesBack() async throws {
+        let test = try TestLibrary(), work = FakeContinuedWork()
+        let (app, flow) = try await bringSlowly(test, work)
+        app.enterBackground()
+        try await Task.sleep(for: .milliseconds(200))
+        await work.expire()
+        #expect(openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty)
+        await eventually("it stopped") { flow.isDone && work.finished == false }
+        #expect(flow.here.isEmpty)
+        fake.set { $0.isSlow = false }
+        await app.becomeActive()
+        await flow.comeBack()
+        await eventually("it came") { flow.here == [app.space.id] }
+    }
+
+    @Test func aDownloadStoppedFromTheLockScreenGoesOnWithTheAppInFront() async throws {
+        let test = try TestLibrary(), work = FakeContinuedWork()
+        let (app, flow) = try await bringSlowly(test, work)
+        await work.expire()
+        #expect(app.sync.status(of: app.space.id) == .syncing && !app.keepsGoing)
+        fake.set { $0.isSlow = false }
+        await eventually("it came") { flow.here == [app.space.id] }
+    }
+
     @Test func aRemovedDeviceComesBackWithItsSpaces() async throws {
         let test = try TestLibrary()
         var services = services()

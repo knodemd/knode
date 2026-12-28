@@ -11,6 +11,8 @@ struct SyncServices: Sendable {
     var mirror: @Sendable (_ folder: URL, _ state: URL) -> CloudMirror? = { _, _ in nil }
     var newPhrase: @Sendable () -> String = { newRecoveryPhrase() }
     var newDevice: @Sendable () -> String = { newSyncDevice() }
+    /// What lets a download the person started go on without the app in front.
+    var continuedWork: @MainActor @Sendable () -> any ContinuedWork = { SystemContinuedWork() }
     var readLink: @Sendable (String) throws -> TeamInviteLink = { try readInviteLink(link: $0) }
     var readCode: @Sendable (String) throws -> DeviceCode = { try readDeviceCode(code: $0) }
     /// Asks another device of the person to let this one in. It waits for the server.
