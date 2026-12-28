@@ -169,8 +169,15 @@ final class FakeContinuedWork: ContinuedWork {
     var finished: Bool?
     var stopped: (@MainActor () async -> Void)?
     nonisolated init() {}
-    func begin(title: String, stopped: @escaping @MainActor () async -> Void) { isGranted = true; self.stopped = stopped }
-    func tell(_ fraction: Double, _ detail: String) { told.append(fraction) }
+    /// Whether iOS says yes at once, or when the test does.
+    var isQuick = true
+    private var mayStart: (@MainActor () -> Bool)?
+    func begin(title: String, mayStart: @escaping @MainActor () -> Bool, stopped: @escaping @MainActor () async -> Void) {
+        (self.mayStart, self.stopped) = (mayStart, stopped)
+        if isQuick { grant() }
+    }
+    func grant() { isGranted = mayStart?() == true }
+    func tell(_ step: ContinuedStep) { told.append(step.fraction) }
     func finish(_ success: Bool) { finished = success; isGranted = false }
     func expire() async { isGranted = false; await stopped?() }
 }

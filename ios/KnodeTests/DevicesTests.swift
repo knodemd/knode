@@ -270,7 +270,7 @@ struct DevicesTests {
         flow.read(Self.code, asks: false)
         await eventually("whose") { flow.step == .who(name: "Ada", code: "abcd-efgh-ijkl-mnop") }
         flow.itIsMe()
-        await eventually("it says how far it is") { app.sync.progress[mine.id]?.fraction == 0.25 && app.keepsGoing }
+        await eventually("it says how far it is") { app.sync.progress[mine.id]?.fraction == 0.25 && app.keepsGoing == work.isQuick }
         return (app, flow)
     }
 
@@ -286,6 +286,31 @@ struct DevicesTests {
         // And then nothing is open, as when the app leaves the screen with nothing to do.
         await eventually("it closed") { openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty }
         #expect(app.sync.progress.isEmpty && !app.keepsGoing)
+        await app.becomeActive()
+    }
+
+    @Test func iOSThatSaysYesTooLateLeavesNothingOpen() async throws {
+        let test = try TestLibrary(), work = FakeContinuedWork()
+        work.isQuick = false
+        let (app, flow) = try await bringSlowly(test, work)
+        app.enterBackground()
+        work.grant()
+        #expect(!work.isGranted)
+        await eventually("it closed") { flow.isDone && openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty }
+        fake.set { $0.isSlow = false }
+        await app.becomeActive()
+        await flow.comeBack()
+        await eventually("it came") { flow.here == [app.space.id] }
+    }
+
+    @Test func aRecordingOfTheWatchThatRunsOutOfTimeStopsNoDownload() async throws {
+        let test = try TestLibrary(), work = FakeContinuedWork()
+        let (app, flow) = try await bringSlowly(test, work)
+        app.enterBackground()
+        await app.outOfTimeForWatch()
+        #expect(app.sync.status(of: app.space.id) == .syncing)
+        fake.set { $0.isSlow = false }
+        await eventually("it came") { flow.here == [app.space.id] && work.finished == true }
         await app.becomeActive()
     }
 

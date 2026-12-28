@@ -1381,6 +1381,11 @@ fn a_first_sync_that_is_cut_goes_on() {
         mac.sync();
     }
     let mut phone = ada.device(dir.path(), &proxy.url(), "Ada", "phone");
+    let first = mac.space.take();
+    let mut other = Space::create(dir.path().join("other.knode"), "Other").unwrap();
+    mac.engine.set_up(&mut other, &mac.carrier).unwrap();
+    let other = other.manifest().id.clone();
+    mac.space = first;
     phone.bring(dir.path(), &id);
     let pulls = Arc::new(Mutex::new(Vec::new()));
     let seen = pulls.clone();
@@ -1403,6 +1408,14 @@ fn a_first_sync_that_is_cut_goes_on() {
         received > 1_000_000 && received < expected,
         "{received} of {expected}"
     );
+    // A round of another space in between keeps what came of this one.
+    let cut = phone.space.take();
+    let path = dir.path().join("phone-other.knode");
+    let mut empty = Space::create_with_id(path, "Other", &other).unwrap();
+    phone.engine.set_up(&mut empty, &phone.carrier).unwrap();
+    phone.engine.sync(&mut empty, &phone.carrier).unwrap();
+    phone.space = cut;
+    pulls.lock().unwrap().retain(|what| what.contains(&id));
     phone.carrier.start_counting();
     phone.sync();
     let (received, expected) = phone.carrier.counted();

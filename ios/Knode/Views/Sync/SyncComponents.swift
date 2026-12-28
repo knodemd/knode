@@ -51,6 +51,8 @@ extension SyncProgress {
     /// Of the download. What comes is still to be put in place when it ends.
     var fraction: Double { expected == 0 ? 0 : min(Double(received) / Double(expected), 1) }
     var isHere: Bool { expected > 0 && received >= expected }
+    /// Changes while the round advances. Nothing says how far putting the notes in place is.
+    var mark: UInt64 { isHere ? UInt64(Date.now.timeIntervalSinceReferenceDate) : received }
 }
 
 /// How far the notes that come are.

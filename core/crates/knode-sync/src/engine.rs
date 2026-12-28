@@ -413,9 +413,9 @@ pub struct Engine {
     head: u64,
     /// Whether the server says that it was put back too soon after the last time to believe it.
     early: bool,
-    /// What was read of the server before the round, by the cursor it was asked from, and the space
-    /// it is of: see [`Engine::learn_purges`].
-    read_before: (String, HashMap<String, Page>),
+    /// What was read of the server before the round, by space and by the cursor it was asked
+    /// from: see [`Engine::learn_purges`].
+    read_before: HashMap<String, HashMap<String, Page>>,
     /// How far the log of each space was checked already.
     checked: Mutex<BTreeMap<String, Position>>,
 }
@@ -469,7 +469,7 @@ impl Engine {
             copies: Copies::default(),
             stop: Arc::default(),
             held: Default::default(),
-            read_before: Default::default(),
+            read_before: HashMap::new(),
             checked: Mutex::default(),
         }
     }
@@ -1259,10 +1259,21 @@ impl Engine {
         match &done {
             // The line was cut: the next round goes on from what came. Not from the last page, which
             // says that nothing comes after it.
-            Err(e) if e.is_temporary() => self.read_before.1.retain(|_, page| page.more),
-            _ => self.read_before.1.clear(),
+            Err(e) if e.is_temporary() => {
+                if let Some(pages) = self.read_before.get_mut(&space.manifest().id) {
+                    pages.retain(|_, page| page.more);
+                }
+            }
+            _ => {
+                self.read_before.remove(&space.manifest().id);
+            }
         }
         done
+    }
+
+    /// A page of a space that was read before, once.
+    fn read_page(&mut self, space: &str, cursor: &str) -> Option<Page> {
+        self.read_before.get_mut(space)?.remove(cursor)
     }
 
     fn try_rounds(&mut self, space: &mut Space, transport: &dyn Transport) -> Result<Report> {
@@ -1410,7 +1421,7 @@ impl Engine {
         let mut variants;
         loop {
             self.go_on()?;
-            let page = match self.read_before.1.remove(&cursor) {
+            let page = match self.read_page(&id, &cursor) {
                 Some(page) => page,
                 None => transport.pull(&id, &cursor, PULL_COUNT)?,
             };
@@ -2413,10 +2424,13 @@ impl Engine {
         let mut found = Vec::new();
         let mut cursor = String::new();
         let keeps = transport.teams().is_some();
-        let mut kept = 0;
-        if self.read_before.0 != id {
-            self.read_before = (id.clone(), HashMap::new());
-        }
+        // Those of other spaces, whose line was cut, count too.
+        let others = self.read_before.iter().filter(|(space, _)| **space != id);
+        let mut kept: usize = others
+            .flat_map(|(_, pages)| pages.values())
+            .flat_map(|page| &page.updates)
+            .map(|update| update.ct.len())
+            .sum();
         for (believed, snapshot) in snapshots {
             let Some((at, update, _)) = open_snapshot(&id, snapshot, trust) else {
                 continue;
@@ -2435,7 +2449,7 @@ impl Engine {
         }
         loop {
             self.go_on()?;
-            let page = match self.read_before.1.remove(&cursor) {
+            let page = match self.read_page(&id, &cursor) {
                 Some(page) => page,
                 None => transport.pull(&id, &cursor, PULL_COUNT)?,
             };
@@ -2452,7 +2466,8 @@ impl Engine {
             let ends = !page.more || page.updates.is_empty() || next == cursor;
             kept += page.updates.iter().map(|u| u.ct.len()).sum::<usize>();
             if keeps && kept <= READ_BEFORE {
-                self.read_before.1.insert(cursor, page);
+                let pages = self.read_before.entry(id.clone()).or_default();
+                pages.insert(cursor, page);
             }
             if ends {
                 break;

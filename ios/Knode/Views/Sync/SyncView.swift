@@ -137,15 +137,18 @@ private struct OfferRow: View {
                 }
                 Spacer()
                 AsyncButton(problem: $problem) {
-                    let sync = model.sync
-                    var done: Result<SpaceRef.ID, any Error> = .failure(CancellationError())
-                    await model.keepGoing(String(localized: "Bringing your notes"), how: { (sync.progress[offer.space.id]?.fraction ?? 0, offer.space.name) }) {
-                        do { done = .success(try await sync.bring(offer)) } catch { done = .failure(error) }
-                        return (try? done.get()) != nil
+                    let (sync, space) = (model.sync, offer.space)
+                    var problem: (any Error)?
+                    await model.keepGoing(String(localized: "Bringing your notes"), how: {
+                        let progress = sync.progress[space.id]
+                        return ContinuedStep(fraction: progress?.fraction ?? 0, detail: space.name, mark: progress?.mark ?? 0)
+                    }) {
+                        do { try await sync.bringChosen(space.id, from: offer.carrier) } catch { problem = error }
+                        return problem == nil
                     }
-                    let id = try done.get()
                     model.reloadSpaces()
-                    if let space = model.spaces.first(where: { $0.id == id }) { model.toast = Toast(message: "“\(space.name)” is on this device now") }
+                    if let problem { throw problem }
+                    if let space = model.spaces.first(where: { $0.id == offer.space.id }) { model.toast = Toast(message: "“\(space.name)” is on this device now") }
                 } label: { Text("Bring here").font(KFont.text(.subheadline, .semibold)) }
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Bring “\(offer.space.name)” here")
