@@ -228,7 +228,7 @@ fn folders_check_says_which_instructions_a_project_has() {
     instructions(&[]);
     assert_eq!(state(), "current");
     // An older block, updated in place.
-    let old = fs::read_to_string(&file).unwrap().replace("(v2)", "(v1)");
+    let old = fs::read_to_string(&file).unwrap().replace("(v3)", "(v1)");
     fs::write(&file, old).unwrap();
     assert_eq!(state(), "outdated");
     instructions(&[]);
