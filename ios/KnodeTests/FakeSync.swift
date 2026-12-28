@@ -27,6 +27,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         /// A round that lasts until sync is paused.
         var isSlow = false
         var isPaused = false
+        var progress: SyncProgress?
         var name = "Ada"
     }
 
@@ -104,6 +105,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
         return state.name
     }
     func passOwnership(space: KnodeSpace, account: String) throws { try did("passOwnership", account) }
+    func progress(space: String) -> SyncProgress? { state.withLock(\.progress) }
     func pause(paused: Bool) { set { $0.isPaused = paused } }
     func people(space: KnodeSpace) throws -> [TeamPerson] { try did("people").people }
     func refuse(space: KnodeSpace, account: String) throws { try did("refuse", account) }
@@ -157,6 +159,27 @@ final class MemorySecrets: SecretStore, SharedPhrase {
         try write(phrase, as: "phrase")
     }
     var names: Set<String> { Set(kept.withLock { $0.keys }) }
+}
+
+/// What iOS gives for a download that goes on, as a test says.
+@MainActor
+final class FakeContinuedWork: ContinuedWork {
+    var isGranted = false
+    var told: [Double] = []
+    var finished: Bool?
+    var stopped: (@MainActor () async -> Void)?
+    nonisolated init() {}
+    /// Whether iOS says yes at once, or when the test does.
+    var isQuick = true
+    private var mayStart: (@MainActor () -> Bool)?
+    func begin(title: String, mayStart: @escaping @MainActor () -> Bool, stopped: @escaping @MainActor () async -> Void) {
+        (self.mayStart, self.stopped) = (mayStart, stopped)
+        if isQuick { grant() }
+    }
+    func grant() { isGranted = mayStart?() == true }
+    func tell(_ step: ContinuedStep) { told.append(step.fraction) }
+    func finish(_ success: Bool) { finished = success; isGranted = false }
+    func expire() async { isGranted = false; await stopped?() }
 }
 
 extension SyncServices {

@@ -158,7 +158,8 @@ targets:
         # Now and then iOS lets the app sync without opening it.
         # While the device charges, iOS lets it index notes to search them by meaning.
         UIBackgroundModes: [audio, remote-notification, fetch, processing]
-        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync, md.knode.index]
+        # Bringing the notes of the Mac, which the person starts, goes on with the device locked.
+        BGTaskSchedulerPermittedIdentifiers: [md.knode.sync, md.knode.index, "$(PRODUCT_BUNDLE_IDENTIFIER).bring.*"]
         UIAppFonts: [Geist-Regular.ttf, Geist-Medium.ttf, Geist-SemiBold.ttf, Geist-Bold.ttf, GeistMono-Regular.ttf]
         CFBundleURLTypes:
           - CFBundleURLName: md.knode

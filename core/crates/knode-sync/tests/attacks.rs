@@ -2104,7 +2104,9 @@ fn what_waits_has_no_text_of_an_erased_note() {
     let send = |laptop: &mut Device, n: usize| {
         let id = note.to_string();
         let ops = ["title", "p:secret"].map(|f| {
-            let text = held(format!("XYLOPHONE {n}").into());
+            // Any but the first is long enough to travel compressed.
+            let words = (0..400 * (n - 1)).map(|i| format!(" {}", i * 7919 % 977));
+            let text = held(format!("XYLOPHONE {n}{}", words.collect::<String>()).into());
             field(Entity::Node, &id, f, text, soon())
         });
         let group = change(&name, ops.to_vec());
@@ -2112,13 +2114,16 @@ fn what_waits_has_no_text_of_an_erased_note() {
         laptop.try_sync().unwrap();
     };
     let kept = |mac: &mut Device| -> (i64, i64) {
-        let sql = "SELECT count(*), coalesce(sum(instr(payload, CAST('XYLOPHONE' AS BLOB)) > 0), 0)
-                   FROM sync_inbox";
-        raw(mac)
-            .query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
-            .unwrap()
+        let conn = raw(mac);
+        let mut waits = conn.prepare("SELECT payload FROM sync_inbox").unwrap();
+        let waits = waits.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap();
+        let waits: Vec<_> = waits
+            .map(|payload| format!("{:?}", Update::decode(&payload.unwrap()).unwrap()))
+            .collect();
+        let has = waits.iter().filter(|w| w.contains("XYLOPHONE")).count();
+        (waits.len() as i64, has as i64)
     };
-    send(&mut laptop, 1);
+    send(&mut laptop, 2);
     mac.try_sync().unwrap();
     assert_eq!(kept(&mut mac), (1, 1));
     let ada = mac.who.clone();
@@ -2126,9 +2131,11 @@ fn what_waits_has_no_text_of_an_erased_note() {
     mac.space().purge(&note, &ada).unwrap();
     assert_eq!(kept(&mut mac), (1, 0));
     // One that comes later too.
-    send(&mut laptop, 2);
+    send(&mut laptop, 1);
     mac.try_sync().unwrap();
-    assert_eq!(kept(&mut mac), (2, 0));
+    send(&mut laptop, 3);
+    mac.try_sync().unwrap();
+    assert_eq!(kept(&mut mac), (3, 0));
     // What they waited for arrives, and what Grace writes goes on.
     let first = vera.write("First", "x");
     vera.try_sync().unwrap();

@@ -28,6 +28,8 @@ final class ConnectFlow {
         var id: String
         var name: String?
         var state = State.waiting
+        /// Whether it did not come because the other device, or the line, was away.
+        var isAway: Bool { if case .failed(let problem) = state { problem.isAway } else { false } }
     }
 
     private(set) var step = Step.scan
@@ -51,6 +53,8 @@ final class ConnectFlow {
     @ObservationIgnored private var person: ConnectedPerson?
     @ObservationIgnored private var carrier: SyncCarrierInfo?
     @ObservationIgnored private var isBringing = false
+    /// The app came back while some were on their way: those that failed before are tried again.
+    @ObservationIgnored private var again = false
     /// Tells an answer that nobody waits for any more.
     @ObservationIgnored private var turn = 0
 
@@ -169,6 +173,33 @@ final class ConnectFlow {
 
     /// Brings what is not here, one space after another. One that fails keeps no other waiting.
     func bring() async {
+        guard !coming.isEmpty else { return }
+        await app.keepGoing(String(localized: "Bringing your notes"), how: { [self] in step(fraction, coming.first { $0.state == .coming }) }) { [self] in
+            repeat {
+                again = false
+                await bringAll()
+            } while again && coming.contains { $0.isAway }
+            return here.count == coming.count
+        }
+    }
+
+    /// How far everything that was chosen is, and the space it is at.
+    var fraction: Double {
+        let parts = coming.map { space -> Double in
+            switch space.state {
+            case .here: 1
+            case .coming: (sync.progress[space.id]?.fraction ?? 0) * 0.95
+            case .waiting, .failed: 0
+            }
+        }
+        return parts.reduce(0, +) / Double(max(parts.count, 1))
+    }
+
+    private func step(_ fraction: Double, _ space: Coming?) -> ContinuedStep {
+        ContinuedStep(fraction: fraction, detail: space?.name ?? "Knode", mark: space.flatMap { sync.progress[$0.id]?.mark } ?? 0)
+    }
+
+    private func bringAll() async {
         guard let carrier, !isBringing else { return }
         isBringing = true
         for index in coming.indices where coming[index].state != .here { coming[index].state = .waiting }
@@ -201,7 +232,8 @@ final class ConnectFlow {
     /// that goes on by itself.
     func comeBack() async {
         if person != nil, case .failed(let problem) = step, problem.isAway { return tryAgain() }
-        guard step == .joined, !isBringing, coming.contains(where: { if case .failed(let problem) = $0.state { problem.isAway } else { false } }) else { return }
+        guard !isBringing else { again = true; return }
+        guard step == .joined, coming.contains(where: \.isAway) else { return }
         await sync.becomeActive()
         await bring()
     }

@@ -47,6 +47,36 @@ struct SyncSign: View {
     }
 }
 
+extension SyncProgress {
+    /// Of the download. What comes is still to be put in place when it ends.
+    var fraction: Double { expected == 0 ? 0 : min(Double(received) / Double(expected), 1) }
+    var isHere: Bool { expected > 0 && received >= expected }
+    /// Changes while the round advances. Nothing says how far putting the notes in place is.
+    var mark: UInt64 { isHere ? UInt64(Date.now.timeIntervalSinceReferenceDate) : received }
+}
+
+/// How far the notes that come are.
+struct SyncProgressBar: View {
+    var progress: SyncProgress
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: progress.fraction).tint(Color.kBrand)
+            Group {
+                if progress.isHere { Text("Putting your notes in place…") } else {
+                    Text("\(size(progress.received)) of \(size(progress.expected)) · \(progress.fraction.formatted(.percent.precision(.fractionLength(0))))")
+                }
+            }
+            .kMeta().monospacedDigit()
+        }
+        .animation(.linear(duration: 0.25), value: progress.fraction)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("sync-progress")
+    }
+
+    private func size(_ bytes: UInt64) -> String { Int64(bytes).formatted(.byteCount(style: .file)) }
+}
+
 /// The head of a screen: an icon, a few words and what they mean.
 struct SyncHeading: View {
     var glyph: KGlyph

@@ -131,12 +131,24 @@ private struct OfferRow: View {
             row(Text("An invitation"), Text("Waiting for someone to let you in"))
         } else {
             HStack {
-                row(Text(verbatim: offer.space.name), Role(rawValue: offer.space.role) == .owner ? Text(verbatim: offer.carrier.name) : Text(Role(rawValue: offer.space.role)?.title ?? ""))
+                VStack(alignment: .leading, spacing: 8) {
+                    row(Text(verbatim: offer.space.name), Role(rawValue: offer.space.role) == .owner ? Text(verbatim: offer.carrier.name) : Text(Role(rawValue: offer.space.role)?.title ?? ""))
+                    if let progress = model.sync.progress[offer.space.id] { SyncProgressBar(progress: progress) }
+                }
                 Spacer()
                 AsyncButton(problem: $problem) {
-                    let id = try await model.sync.bring(offer)
+                    let (sync, space) = (model.sync, offer.space)
+                    var problem: (any Error)?
+                    await model.keepGoing(String(localized: "Bringing your notes"), how: {
+                        let progress = sync.progress[space.id]
+                        return ContinuedStep(fraction: progress?.fraction ?? 0, detail: space.name, mark: progress?.mark ?? 0)
+                    }) {
+                        do { try await sync.bringChosen(space.id, from: offer.carrier) } catch { problem = error }
+                        return problem == nil
+                    }
                     model.reloadSpaces()
-                    if let space = model.spaces.first(where: { $0.id == id }) { model.toast = Toast(message: "“\(space.name)” is on this device now") }
+                    if let problem { throw problem }
+                    if let space = model.spaces.first(where: { $0.id == offer.space.id }) { model.toast = Toast(message: "“\(space.name)” is on this device now") }
                 } label: { Text("Bring here").font(KFont.text(.subheadline, .semibold)) }
                     .buttonStyle(.bordered)
                     .accessibilityLabel("Bring “\(offer.space.name)” here")
@@ -165,6 +177,14 @@ struct SpaceNotice: View {
                    "Your copy stays here, and it is yours to change. It doesn't sync any more.") {
                 Button("Keep my copy") { model.sync.forget(id) }
             }
+        } else if let progress = model.sync.progress[id] {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Your notes are on their way").font(KFont.text(.subheadline, .semibold))
+                SyncProgressBar(progress: progress)
+            }
+            .padding(16)
+            .background(Color.kPanel, in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.kLine) }
         } else if model.sync.saysReadOnly(id) {
             notice(.show, "You can only read this space", "What others write reaches you. To write in it too, ask someone who owns it.") {
                 Button("OK") { model.sync.readOnlySaid(id) }

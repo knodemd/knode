@@ -1,5 +1,8 @@
 //! What travels between devices, before it is encrypted.
 
+use std::io::{Read, Write};
+
+use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -7,6 +10,15 @@ use crate::{ActorKind, Error, NodeId, Provenance, Result};
 
 /// The first byte of an update: the version of what follows.
 const VERSION: u8 = 1;
+/// The same, compressed with DEFLATE after the version.
+pub(super) const COMPRESSED: u8 = 2;
+/// Anything smaller travels as it is.
+const COMPRESS_FROM: usize = 1024;
+/// How many times bigger than what came an update may turn out. Nothing that shrinks more is
+/// written compressed, so whoever sends a small update that fills the memory is refused.
+const MOST_SHRUNK: usize = 16;
+/// The biggest one that travels compressed, in bytes as it is. A phone has to hold it.
+const MOST_COMPRESSED: usize = 64 * 1024 * 1024;
 
 /// The highest clock the time of a device gives, in the year 2200. Only counting on from a clock
 /// someone else wrote goes past it.
@@ -252,15 +264,40 @@ pub struct Update {
 impl Update {
     /// The update as bytes, ready to encrypt.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        postcard::to_extend(self, vec![VERSION])
-            .map_err(|e| Error::Invalid(format!("the update could not be written: {e}")))
+        let failed = |e: &dyn std::fmt::Display| {
+            Error::Invalid(format!("the update could not be written: {e}"))
+        };
+        let plain = postcard::to_extend(self, vec![VERSION]).map_err(|e| failed(&e))?;
+        if !(COMPRESS_FROM..=MOST_COMPRESSED).contains(&plain.len()) {
+            return Ok(plain);
+        }
+        let mut small = DeflateEncoder::new(vec![COMPRESSED], Compression::default());
+        small.write_all(&plain[1..]).map_err(|e| failed(&e))?;
+        let small = small.finish().map_err(|e| failed(&e))?;
+        let good = small.len() < plain.len() && plain.len() / MOST_SHRUNK < small.len();
+        Ok(if good { small } else { plain })
     }
 
     /// Reads an update.
     pub fn decode(bytes: &[u8]) -> Result<Update> {
+        let failed = |e: &dyn std::fmt::Display| {
+            Error::Invalid(format!("the update could not be read: {e}"))
+        };
         match bytes.split_first() {
-            Some((&VERSION, rest)) => postcard::from_bytes(rest)
-                .map_err(|e| Error::Invalid(format!("the update could not be read: {e}"))),
+            Some((&VERSION, rest)) => postcard::from_bytes(rest).map_err(|e| failed(&e)),
+            Some((&COMPRESSED, rest)) => {
+                let most = bytes.len().saturating_mul(MOST_SHRUNK);
+                let most = most.min(MOST_COMPRESSED);
+                let mut plain = Vec::new();
+                DeflateDecoder::new(rest)
+                    .take(most as u64 + 1)
+                    .read_to_end(&mut plain)
+                    .map_err(|e| failed(&e))?;
+                if plain.len() > most {
+                    return Err(failed(&"it is too big"));
+                }
+                postcard::from_bytes(&plain).map_err(|e| failed(&e))
+            }
             _ => Err(Error::Invalid(
                 "the update was written by a newer Knode; update Knode to read it".into(),
             )),
@@ -328,5 +365,48 @@ impl Group {
             detail: self.detail.clone(),
             ops: Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(text: String) -> Update {
+        Update {
+            devices: vec![text],
+            ..Update::default()
+        }
+    }
+
+    #[test]
+    fn a_long_update_travels_compressed_and_a_short_one_as_it_is() {
+        let words: String = (0..2000)
+            .map(|n| format!("note {} ", n * 7919 % 977))
+            .collect();
+        for (update, version) in [(with("a".into()), VERSION), (with(words), COMPRESSED)] {
+            let bytes = update.encode().unwrap();
+            assert_eq!(bytes[0], version);
+            assert_eq!(Update::decode(&bytes).unwrap(), update);
+        }
+    }
+
+    #[test]
+    fn what_was_written_before_is_still_read() {
+        let update = with("x y z ".repeat(1000));
+        let plain = postcard::to_extend(&update, vec![VERSION]).unwrap();
+        assert_eq!(Update::decode(&plain).unwrap(), update);
+    }
+
+    #[test]
+    fn an_update_that_grows_too_much_is_refused_and_never_written() {
+        let update = with("a".repeat(1 << 20));
+        let written = update.encode().unwrap();
+        assert_eq!(written[0], VERSION);
+        assert_eq!(Update::decode(&written).unwrap(), update);
+        let mut bomb = DeflateEncoder::new(vec![COMPRESSED], Compression::best());
+        bomb.write_all(&written[1..]).unwrap();
+        let refused = Update::decode(&bomb.finish().unwrap()).unwrap_err();
+        assert!(refused.to_string().contains("too big"), "{refused}");
     }
 }

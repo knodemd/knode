@@ -213,6 +213,7 @@ struct ConnectScreen: View {
 private struct ConnectedView: View {
     let flow: ConnectFlow
     let done: @MainActor ([SpaceRef.ID]) async -> Void
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         KForm {
@@ -225,7 +226,9 @@ private struct ConnectedView: View {
                     if flow.isDone, flow.here.count < flow.coming.count {
                         Button("Try again") { Task { await flow.bring() } }.font(KFont.text(.body, .semibold))
                     }
-                } header: { Text("Spaces") }
+                } header: { Text("Spaces") } footer: {
+                    if !flow.isDone, model.keepsGoing { Text("You can lock your device or use other apps. They keep coming.").kMeta() }
+                }
             }
         }
         .bottomButton {
@@ -248,16 +251,17 @@ private struct ConnectedView: View {
                 Group {
                     switch space.state {
                     case .waiting: Text("Waiting for its turn")
-                    case .coming: Text("Coming…")
+                    case .coming: if model.sync.progress[space.id] == nil { Text("Coming…") }
                     case .here: Text("On this device")
                     case .failed(let problem): Text("It didn't come. \(problem.localizedDescription)")
                     }
                 }
                 .kMeta()
+                if space.state == .coming, let progress = model.sync.progress[space.id] { SyncProgressBar(progress: progress) }
             }
             Spacer(minLength: 0)
             switch space.state {
-            case .coming: ProgressView().controlSize(.small)
+            case .coming: if model.sync.progress[space.id] == nil { ProgressView().controlSize(.small) }
             case .here: Glyph(.done, points: 17.5).foregroundStyle(Color.kBrand).accessibilityHidden(true)
             case .failed: Glyph(.warning, points: 17.5).foregroundStyle(Color.kDanger).accessibilityHidden(true)
             case .waiting: EmptyView()

@@ -193,6 +193,22 @@
         }
       }
     },
+    "%@ of %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@ · %3$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ de %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "%@ wrote it" : {
       "localizations" : {
         "es" : {
@@ -1311,6 +1327,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trae aquí tu espacio"
+          }
+        }
+      }
+    },
+    "Bringing your notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trayendo tus notas"
           }
         }
       }
@@ -4072,6 +4098,16 @@
         }
       }
     },
+    "Putting your notes in place…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colocando tus notas…"
+          }
+        }
+      }
+    },
     "Read or Edit" : {
       "localizations" : {
         "es" : {
@@ -4839,6 +4875,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Lo que se dice nunca sale de este dispositivo."
+          }
+        }
+      }
+    },
+    "Starting…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezando…"
           }
         }
       }
@@ -6713,6 +6759,16 @@
         }
       }
     },
+    "You can lock your device or use other apps. They keep coming." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes bloquear el dispositivo o usar otras apps. Siguen llegando."
+          }
+        }
+      }
+    },
     "You can only read this space" : {
       "localizations" : {
         "es" : {
@@ -7019,6 +7075,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas"
+          }
+        }
+      }
+    },
+    "Your notes are on their way" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas están llegando"
           }
         }
       }

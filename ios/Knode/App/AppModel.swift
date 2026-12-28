@@ -78,6 +78,11 @@ final class AppModel {
     @ObservationIgnored private var isInBackground = false
     /// How many things iOS lets the app do now without opening it.
     @ObservationIgnored private var backgroundWork = 0
+    /// What the person started and goes on with the app away.
+    @ObservationIgnored private var continued: (any ContinuedWork)?
+    @ObservationIgnored private var jobs = 0
+    /// Whether iOS lets it: then the app says that the device can be locked.
+    private(set) var keepsGoing = false
     @ObservationIgnored private var isOutOfTime = false
     @ObservationIgnored private var retrying: Task<Void, Never>?
 
@@ -420,10 +425,15 @@ final class AppModel {
             task = .invalid
         }
         task = application.beginBackgroundTask { [weak self] in
-            // Out of time: the spaces close all the same. What was not saved is in its file.
-            MainActor.assumeIsolated { self?.sync.stopTalking() }
+            // Out of time: the spaces close all the same. What was not saved is in its file. Unless
+            // iOS lets a download go on, which closes them itself.
+            let stays = MainActor.assumeIsolated {
+                let stays = self?.continued?.isGranted == true
+                if !stays { self?.sync.stopTalking() }
+                return stays
+            }
             Task { @MainActor in
-                await self?.closeSpaces(now: true)
+                if !stays { await self?.closeSpaces(now: true) }
                 end()
             }
         }
@@ -433,13 +443,60 @@ final class AppModel {
             await saveOpenNote?()
             await paused
             if isInBackground { await meaning.leave() }
-            if isInBackground { await sync.leave() }
+            if isInBackground, continued?.isGranted != true { await sync.leave() }
             await closeSpaces()
             if sync.isOn { BackgroundSync.schedule() }
             if meaning.isReady || recorder.speech.state == .ready { BackgroundIndexing.schedule() }
             await sync.finishLeaving()
             end()
         }
+    }
+
+    /// Runs something long the person asked for, such as bringing their notes. If iOS lets it, it goes
+    /// on with the device locked or another app in front, and iOS shows how far it is.
+    func keepGoing(_ title: String, how: @escaping @MainActor () -> ContinuedStep, _ work: @MainActor () async -> Bool) async {
+        jobs += 1
+        // One more joins the one that goes on: it ends with the last.
+        guard continued == nil, !isInBackground else {
+            let isDone = await work()
+            return await jobEnded(isDone)
+        }
+        let continued = sync.continuedWork()
+        self.continued = continued
+        continued.begin(title: title, mayStart: { [weak self] in self?.isInBackground == false }, stopped: { [weak self] in await self?.stopGoing() })
+        let teller = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, keepsGoing != continued.isGranted { keepsGoing = continued.isGranted }
+                continued.tell(how())
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        let isDone = await work()
+        teller.cancel()
+        await jobEnded(isDone)
+    }
+
+    private func jobEnded(_ isDone: Bool) async {
+        jobs -= 1
+        guard jobs == 0, let continued else { return }
+        self.continued = nil
+        keepsGoing = false
+        if isInBackground {
+            // As when the app left the screen, which waited for this.
+            await sync.leave()
+            await closeSpaces()
+            await sync.finishLeaving()
+        }
+        continued.finish(isDone)
+    }
+
+    /// iOS takes the time back: the spaces close now, and what is left comes when the app is back.
+    private func stopGoing() async {
+        keepsGoing = false
+        guard isInBackground else { return }
+        sync.stopTalking()
+        await sync.leave()
+        await closeSpaces(now: true)
     }
 
     /// iOS lets the app work for a moment without opening it.
@@ -519,13 +576,14 @@ final class AppModel {
     func outOfTimeForWatch() async {
         guard isInBackground else { return }
         await recorder.pauseProcessing()
+        guard continued?.isGranted != true else { return }
         await closeSpaces(now: true)
     }
 
     /// Closes the spaces unless something still works on them, which closes them when it ends. `now`
     /// closes them anyway, because iOS is about to suspend the app: that work waits for the app.
     private func closeSpaces(now: Bool = false) async {
-        guard now || backgroundWork == 0 else { return }
+        guard now || backgroundWork == 0 && continued?.isGranted != true else { return }
         guard isInBackground else { return }
         await library.gate.close()
         // The app came back meanwhile.

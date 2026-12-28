@@ -1316,3 +1316,172 @@ fn a_reader_can_erase_their_copy() {
     }
     settle(&mut [&mut mac, &mut phone, &mut laptop, &mut pad]);
 }
+
+#[test]
+fn a_new_device_asks_for_each_update_once() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, &dir.path().join("data"), &[]);
+    let ada = Somebody::new();
+    let mut mac = ada.device(dir.path(), &proxy.url(), "Ada", "mac");
+    register("Ada", &mac);
+    let id = mac.make(dir.path(), "Notes");
+    let notes: Vec<_> = (0..20)
+        .map(|n| mac.write(&format!("Note {n}"), "Some words. "))
+        .collect();
+    mac.sync();
+    let gone = mac.write("Over", "SECRET");
+    mac.sync();
+    mac.space()
+        .delete_node(&gone, &Provenance::person("Ada"))
+        .unwrap();
+    mac.sync();
+
+    let mut phone = ada.device(dir.path(), &proxy.url(), "Ada", "phone");
+    phone.bring(dir.path(), &id);
+    proxy.asked.lock().unwrap().clear();
+    phone.sync();
+    let asked = proxy.asked.lock().unwrap().clone();
+    let pulls: Vec<_> = asked.iter().filter(|a| a.contains("/updates?")).collect();
+    let once: HashSet<_> = pulls.iter().collect();
+    assert_eq!(pulls.len(), once.len(), "{asked:#?}");
+    assert_eq!(phone.body(&notes[0]).as_deref(), Some("Some words. "));
+    settle(&mut [&mut mac, &mut phone]);
+
+    // What comes later is asked for, not taken from what was read before.
+    let later = mac.write("Later", "More words. ");
+    mac.sync();
+    phone.sync();
+    assert!(phone.body(&later).is_some());
+    proxy.asked.lock().unwrap().clear();
+    phone.sync();
+    let idle = proxy.asked.lock().unwrap().clone();
+    assert!(idle.len() <= 3, "{idle:#?}");
+}
+
+/// A phone that loses the line goes on where it was, and says how far it is.
+#[test]
+fn a_first_sync_that_is_cut_goes_on() {
+    let Some(program) = program() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, &dir.path().join("data"), &[]);
+    let ada = Somebody::new();
+    let mut mac = ada.device(dir.path(), &proxy.url(), "Ada", "mac");
+    register("Ada", &mac);
+    let id = mac.make(dir.path(), "Notes");
+    let mut last = None;
+    for n in 0..4u64 {
+        let words = (0..90_000u64).map(|i| {
+            format!(
+                "{:x} ",
+                (i + n * 90_000).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            )
+        });
+        last = Some(mac.write(&format!("Note {n}"), &words.collect::<String>()));
+        mac.sync();
+    }
+    let mut phone = ada.device(dir.path(), &proxy.url(), "Ada", "phone");
+    let first = mac.space.take();
+    let mut other = Space::create(dir.path().join("other.knode"), "Other").unwrap();
+    mac.engine.set_up(&mut other, &mac.carrier).unwrap();
+    let other = other.manifest().id.clone();
+    mac.space = first;
+    phone.bring(dir.path(), &id);
+    let pulls = Arc::new(Mutex::new(Vec::new()));
+    let seen = pulls.clone();
+    proxy
+        .packs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    proxy.lies(move |what, _, body| {
+        if what.contains("/updates?") {
+            let mut seen = seen.lock().unwrap();
+            seen.push(what.to_owned());
+            if seen.len() == 3 {
+                body.truncate(1000);
+            }
+        }
+    });
+    phone.carrier.start_counting();
+    assert!(phone.try_sync().unwrap_err().is_temporary());
+    let (received, expected) = phone.carrier.counted();
+    assert!(
+        received > 1_000_000 && received < expected,
+        "{received} of {expected}"
+    );
+    // A round of another space in between keeps what came of this one.
+    let cut = phone.space.take();
+    let path = dir.path().join("phone-other.knode");
+    let mut empty = Space::create_with_id(path, "Other", &other).unwrap();
+    phone.engine.set_up(&mut empty, &phone.carrier).unwrap();
+    phone.engine.sync(&mut empty, &phone.carrier).unwrap();
+    phone.space = cut;
+    pulls.lock().unwrap().retain(|what| what.contains(&id));
+    phone.carrier.start_counting();
+    phone.sync();
+    let (received, expected) = phone.carrier.counted();
+    assert_eq!(received, expected);
+    assert!(phone.body(&last.unwrap()).is_some());
+    let pulls = pulls.lock().unwrap();
+    assert!(pulls.len() > 4, "{pulls:#?}");
+    let twice = pulls.len() - pulls.iter().collect::<HashSet<_>>().len();
+    assert_eq!(twice, 1, "only the one that was cut: {pulls:#?}");
+}
+
+/// How long a new device takes to have the spaces of `KNODE_BENCH_SPACES`, a folder of copies,
+/// over a slow line. Run with `cargo test --release -p knode-sync --test cloud first_sync -- \
+/// --ignored --nocapture`.
+#[test]
+#[ignore]
+fn how_long_a_first_sync_takes() {
+    let Some(program) = program() else { return };
+    let Some(from) = std::env::var_os("KNODE_BENCH_SPACES") else {
+        println!("SKIPPED: set KNODE_BENCH_SPACES to a folder with copies of spaces");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (_server, proxy) = Server::behind(&program, &dir.path().join("data"), &[]);
+    let ada = Somebody::new();
+    let mut mac = ada.device(dir.path(), &proxy.url(), "Ada", "mac");
+    register("Ada", &mac);
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let to = dir.path().join(path.file_name().unwrap());
+        common::copy(&path, &to);
+        let mut space = Space::open(&to).unwrap();
+        space.disable_sync().unwrap();
+        mac.engine.set_up(&mut space, &mac.carrier).unwrap();
+        mac.space = Some(space);
+        let start = std::time::Instant::now();
+        let sent = mac.sync().sent;
+        println!("sent {sent} updates in {:.2?}", start.elapsed());
+        all.push(mac.space().manifest().id.clone());
+    }
+    let kbits: u64 = std::env::var("KNODE_BENCH_KBITS").map_or(4000, |v| v.parse().unwrap());
+    let bytes = Arc::new(Mutex::new((0u64, Duration::ZERO)));
+    let seen = bytes.clone();
+    proxy
+        .packs
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    proxy.lies(move |_, _, body| {
+        let line = Duration::from_millis(60 + body.len() as u64 * 8 / kbits);
+        let mut seen = seen.lock().unwrap();
+        *seen = (seen.0 + body.len() as u64, seen.1 + line);
+        drop(seen);
+        std::thread::sleep(line);
+    });
+    let mut phone = ada.device(dir.path(), &proxy.url(), "Ada", "phone");
+    let start = std::time::Instant::now();
+    for id in &all {
+        phone.bring(dir.path(), id);
+        phone.sync();
+        phone.space = None;
+        std::fs::remove_dir_all(dir.path().join("phone.knode")).unwrap();
+        println!("one more space is here after {:.2?}", start.elapsed());
+    }
+    let (bytes, line) = *bytes.lock().unwrap();
+    println!(
+        "{} KB, {line:.2?} of it on the line at {kbits} kbit/s",
+        bytes / 1024
+    );
+}

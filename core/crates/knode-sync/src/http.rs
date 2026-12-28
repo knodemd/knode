@@ -4,13 +4,14 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use flate2::read::GzDecoder;
 use knode_format::NodeId;
 use serde_json::{Value, json};
 use ureq::http::{Method, Request, Response, StatusCode};
@@ -27,6 +28,8 @@ const CONNECT: Duration = Duration::from_secs(15);
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The slowest a file may go, in bytes a second: the server gives up below 4 KiB.
 const SLOWEST: u64 = 8 * 1024;
+/// How much is asked for at a time, in bytes: what a line that is cut may lose.
+const PULL_BYTES: usize = 1024 * 1024;
 const MAX_ANSWER: u64 = 64 * 1024 * 1024;
 const MAX_FILE: u64 = 1024 * 1024 * 1024;
 /// How many times a download goes on from where it stopped without a single byte more.
@@ -55,14 +58,32 @@ pub struct HttpTransport {
     tokens: Mutex<HashMap<String, Token>>,
     events: Mutex<Option<Events>>,
     paused: AtomicBool,
+    meter: Meter,
 }
 
 const PAUSED: &str = "sync is paused";
 
-/// Reads until it is paused.
+/// How much of what a round downloads is here.
+#[derive(Default)]
+struct Meter {
+    received: AtomicU64,
+    expected: AtomicU64,
+}
+
+impl Meter {
+    /// More is on its way, after all that was expected before.
+    fn expects(&self, bytes: u64) {
+        let received = self.received.load(Ordering::Relaxed);
+        self.expected
+            .store(received.saturating_add(bytes), Ordering::Relaxed);
+    }
+}
+
+/// Reads until it is paused, and counts.
 struct Pausing<'a, R> {
     inner: R,
     paused: &'a AtomicBool,
+    meter: Option<&'a Meter>,
 }
 
 impl<R: Read> Read for Pausing<'_, R> {
@@ -70,7 +91,11 @@ impl<R: Read> Read for Pausing<'_, R> {
         if self.paused.load(Ordering::Relaxed) {
             return Err(std::io::Error::other(PAUSED));
         }
-        self.inner.read(buffer)
+        let read = self.inner.read(buffer)?;
+        if let Some(meter) = self.meter {
+            meter.received.fetch_add(read as u64, Ordering::Relaxed);
+        }
+        Ok(read)
     }
 }
 
@@ -125,6 +150,8 @@ fn lasts(answer: &Value) -> TransportResult<i64> {
 
 enum Sent<'a> {
     Nothing,
+    /// Nothing, and the answer may come compressed: bytes are text in JSON, a third longer.
+    Packs,
     Json(Value),
     Bytes(&'a [u8], Vec<(&'static str, String)>),
 }
@@ -149,6 +176,29 @@ fn bytes(value: &Value, what: &str) -> TransportResult<Vec<u8>> {
         .as_str()
         .and_then(|text| BASE64.decode(text).ok())
         .ok_or_else(|| odd(what))
+}
+
+/// A header that is a number of bytes.
+fn length(answer: &Response<Body>, name: &str) -> Option<u64> {
+    answer.headers().get(name)?.to_str().ok()?.parse().ok()
+}
+
+fn is_packed(answer: &Response<Body>) -> bool {
+    let how = answer.headers().get("content-encoding");
+    how.is_some_and(|how| how.as_bytes().eq_ignore_ascii_case(b"gzip"))
+}
+
+/// An answer that came compressed, which may not be bigger than one that did not.
+fn unpacked(bytes: &[u8]) -> TransportResult<Vec<u8>> {
+    let mut plain = Vec::new();
+    GzDecoder::new(bytes)
+        .take(MAX_ANSWER + 1)
+        .read_to_end(&mut plain)
+        .map_err(|_| odd("an answer that is whole"))?;
+    if plain.len() as u64 > MAX_ANSWER {
+        return Err(odd("an answer of a size that fits"));
+    }
+    Ok(plain)
 }
 
 fn text(value: &Value, what: &str) -> TransportResult<String> {
@@ -297,6 +347,7 @@ impl HttpTransport {
             tokens: Mutex::default(),
             events: Mutex::default(),
             paused: AtomicBool::new(false),
+            meter: Meter::default(),
         })
     }
 
@@ -304,6 +355,20 @@ impl HttpTransport {
     /// the server cannot be reached, and lets go of the space. For a phone that is about to sleep.
     pub fn pause(&self, paused: bool) {
         self.paused.store(paused, Ordering::Relaxed);
+    }
+
+    /// Counts from nothing again, before a round.
+    pub fn start_counting(&self) {
+        self.meter.received.store(0, Ordering::Relaxed);
+        self.meter.expected.store(0, Ordering::Relaxed);
+    }
+
+    /// How many bytes came since [`start_counting`](Self::start_counting), and about how many there
+    /// are in all as far as the server said. For a progress bar: ask at any time.
+    pub fn counted(&self) -> (u64, u64) {
+        let received = self.meter.received.load(Ordering::Relaxed);
+        let expected = self.meter.expected.load(Ordering::Relaxed);
+        (received, expected.max(received))
     }
 
     fn check_pause(&self) -> TransportResult<()> {
@@ -564,6 +629,12 @@ impl HttpTransport {
         }
         let answer = match body {
             Sent::Nothing => agent.run(request.body(()).map_err(unreachable)?),
+            Sent::Packs => agent.run(
+                request
+                    .header("Accept-Encoding", "gzip")
+                    .body(())
+                    .map_err(unreachable)?,
+            ),
             Sent::Json(value) => agent.run(
                 request
                     .header("Content-Type", "application/json")
@@ -581,6 +652,7 @@ impl HttpTransport {
                         .body(SendBody::from_reader(&mut Pausing {
                             inner: *bytes,
                             paused: &self.paused,
+                            meter: None,
                         }))
                         .map_err(unreachable)?,
                 )
@@ -597,12 +669,20 @@ impl HttpTransport {
         }
         let wait = answer.headers().get("retry-after");
         let wait = wait.and_then(|v| v.to_str().ok()?.trim().parse().ok());
+        let is_packed = is_packed(&answer);
         let said: Value = answer
             .body_mut()
             .with_config()
             .limit(64 * 1024)
             .read_to_vec()
             .ok()
+            .and_then(|b| {
+                if is_packed {
+                    unpacked(&b).ok()
+                } else {
+                    Some(b)
+                }
+            })
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Err(failure(status, wait, &said))
@@ -629,9 +709,28 @@ impl HttpTransport {
         if answer.status() == StatusCode::NO_CONTENT {
             return Ok(Value::Null);
         }
-        let read = answer.body_mut().with_config().limit(MAX_ANSWER);
-        serde_json::from_slice(&read.read_to_vec().map_err(unreachable)?)
-            .map_err(|_| odd("valid JSON"))
+        let is_packed = is_packed(&answer);
+        let meter = matches!(body, Sent::Packs).then_some(&self.meter);
+        if let Some(meter) = meter {
+            let left = length(&answer, "knode-left").unwrap_or(0);
+            meter.expects(
+                length(&answer, "content-length")
+                    .unwrap_or(0)
+                    .saturating_add(left),
+            );
+        }
+        let mut said = Vec::new();
+        Pausing {
+            inner: answer.body_mut().with_config().limit(MAX_ANSWER).reader(),
+            paused: &self.paused,
+            meter,
+        }
+        .read_to_end(&mut said)
+        .map_err(unreachable)?;
+        if is_packed {
+            said = unpacked(&said)?;
+        }
+        serde_json::from_slice(&said).map_err(|_| odd("valid JSON"))
     }
 
     fn sign_in(&self, device: &str) -> TransportResult<Token> {
@@ -761,20 +860,18 @@ impl HttpTransport {
             Err(TransportError::NotFound) => return Ok(None),
             Err(e) => return Err(e),
         };
-        let total: Option<u64> = first
-            .headers()
-            .get("content-length")
-            .and_then(|v| v.to_str().ok()?.parse().ok());
+        let total = length(&first, "content-length");
         if total.is_some_and(|total| total > MAX_FILE) {
             return Err(TransportError::refused(
                 "too_large",
                 "the file is too large",
             ));
         }
+        self.meter.expects(total.unwrap_or(0));
         let tag = |answer: &Response<Body>| answer.headers().get("knode-cursor").cloned();
         let mut out = Vec::new();
         let mut stuck = 0;
-        let mut done = fill(&mut first, &mut out, &self.paused);
+        let mut done = fill(&mut first, &mut out, &self.paused, &self.meter);
         while done.is_err() || total.is_some_and(|total| (out.len() as u64) < total) {
             let before = out.len();
             match from(before) {
@@ -785,7 +882,7 @@ impl HttpTransport {
                             "the download was cut and another took its place",
                         ));
                     }
-                    done = fill(&mut more, &mut out, &self.paused);
+                    done = fill(&mut more, &mut out, &self.paused, &self.meter);
                 }
                 Err(e @ TransportError::Unreachable(_)) => done = Err(e),
                 Err(e) => return Err(e),
@@ -927,10 +1024,17 @@ fn fill(
     answer: &mut Response<Body>,
     out: &mut Vec<u8>,
     paused: &AtomicBool,
+    meter: &Meter,
 ) -> TransportResult<()> {
     let left = MAX_FILE.saturating_sub(out.len() as u64);
     let inner = answer.body_mut().as_reader();
-    let mut reader = Pausing { inner, paused }.take(left);
+    let meter = Some(meter);
+    let mut reader = Pausing {
+        inner,
+        paused,
+        meter,
+    }
+    .take(left);
     reader.read_to_end(out).map(|_| ()).map_err(unreachable)
 }
 
@@ -1072,11 +1176,14 @@ impl Transport for HttpTransport {
     }
 
     fn pull(&self, space: &str, cursor: &str, limit: usize) -> TransportResult<Page> {
-        let answer = self.get(&format!(
-            "/v1/spaces/{space}/updates?after={}&limit={}",
+        let path = format!(
+            "/v1/spaces/{space}/updates?after={}&limit={}&bytes={PULL_BYTES}",
             query(cursor),
             limit.clamp(1, 1000)
-        ))?;
+        );
+        let answer = self.signed_in(&self.device, |token| {
+            self.json(Method::GET, &path, &Sent::Packs, Some(token))
+        })?;
         let mut updates = Vec::new();
         for update in list(&answer["updates"], "updates")? {
             updates.push(SealedUpdate {
@@ -1372,6 +1479,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_compressed_answer_is_read_up_to_the_same_size() {
+        let packed = |bytes: &[u8]| {
+            let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            std::io::Write::write_all(&mut to, bytes).unwrap();
+            to.finish().unwrap()
+        };
+        assert_eq!(unpacked(&packed(b"{}")).unwrap(), b"{}");
+        assert!(unpacked(b"{}").is_err());
+        assert!(unpacked(&packed(&vec![b' '; MAX_ANSWER as usize + 1])).is_err());
+    }
+
+    #[test]
     fn only_the_server_says_that_something_is_not_there() {
         let says = |said: Value| failure(StatusCode::NOT_FOUND, None, &said);
         let server = says(json!({ "error": { "code": "not_found", "message": "no" } }));
@@ -1391,6 +1510,7 @@ mod tests {
         let mut body = Pausing {
             inner: &b"plums"[..],
             paused: &server.paused,
+            meter: None,
         };
         let mut read = [0; 2];
         assert!(body.read(&mut read).is_err());
