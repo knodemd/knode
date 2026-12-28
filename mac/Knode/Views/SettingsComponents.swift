@@ -67,18 +67,22 @@ struct KSettingRow<Trailing: View>: View {
     var title: String
     var detail: String?
     var icon: String?
+    /// The tile before the title: what the setting is about, at a glance.
+    var symbol: KSymbol?
     @ViewBuilder var trailing: Trailing
     @Environment(\.kTheme) private var theme
 
-    init(_ title: String, detail: String? = nil, icon: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, detail: String? = nil, icon: String? = nil, symbol: KSymbol? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.detail = detail
         self.icon = icon
+        self.symbol = symbol
         self.trailing = trailing()
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: KSpace.x3) {
+            if let symbol { KTile(symbol, size: 30) }
             KSettingText(title: title, detail: detail, icon: icon)
             Spacer(minLength: KSpace.x3)
             trailing
@@ -113,16 +117,23 @@ struct KSettingText: View {
 struct KSettingToggle: View {
     var title: String
     var detail: String?
+    var symbol: KSymbol?
     @Binding var isOn: Bool
 
-    init(_ title: String, detail: String? = nil, isOn: Binding<Bool>) {
+    init(_ title: String, detail: String? = nil, symbol: KSymbol? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.detail = detail
+        self.symbol = symbol
         self._isOn = isOn
     }
 
     var body: some View {
-        Toggle(isOn: $isOn) { KSettingText(title: title, detail: detail) }
+        Toggle(isOn: $isOn) {
+            HStack(spacing: KSpace.x3) {
+                if let symbol { KTile(symbol, size: 30) }
+                KSettingText(title: title, detail: detail)
+            }
+        }
             .toggleStyle(KToggleStyle())
             .settingsTarget(title)
     }
@@ -253,6 +264,8 @@ final class KOverlays {
     var connectingSource: SourceConnectFlow?
     /// What to show once the Connect sheet of a source closes, such as Connect your things again.
     var afterConnectingSource: (@MainActor () -> Void)?
+    /// The other ways to read Gmail, when this build cannot sign in with Google.
+    var gmailWays: ConnectSources.GmailWays?
     var addingProject: PendingProject?
     var keepingMedia: SpaceMediaModel?
     var syncSheet: SyncSheetRequest?
@@ -261,7 +274,7 @@ final class KOverlays {
 
     /// Whether any of them shows.
     var isPresenting: Bool {
-        confirmation != nil || connecting != nil || connectingSource != nil || addingProject != nil || keepingMedia != nil
+        confirmation != nil || connecting != nil || connectingSource != nil || gmailWays != nil || addingProject != nil || keepingMedia != nil
             || syncSheet != nil || recentlyDeleted != nil
     }
 }
@@ -290,6 +303,7 @@ extension View {
                 overlays.afterConnectingSource = nil
                 after()
             }
+            .kSheet(item: $overlays.gmailWays, width: 560) { ways in GmailWaysSheet(ways: ways, overlays: overlays) }
             .kSheet(item: $overlays.addingProject, width: 540) { project in
                 AddProjectSheet(project: project) { overlays.addingProject = nil }
             }

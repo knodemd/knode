@@ -172,7 +172,7 @@ extension SpaceSheet {
 private func deleteConfirmation(_ note: NoteDeletion, model: AppModel) -> KConfirmation {
     KConfirmation(
         title: String(localized: "Delete “\(note.title)”?"),
-        message: String(localized: "Its links go with it. You can bring it back, with its links, from Recently Deleted in the Space menu."),
+        message: String(localized: "You can bring it back, with its links, from Recently Deleted."),
         confirmTitle: String(localized: "Delete"),
         isDestructive: true,
         confirmIcon: .delete
@@ -193,7 +193,7 @@ private func endLinksConfirmation(_ left: LinksLeft, model: AppModel) -> KConfir
     }
     return KConfirmation(
         title: String(localized: "\(left.links.count) links still show “\(left.note.title)”"),
-        message: String(localized: "It is deleted here, but whoever has the link can still read it: \(names.formatted()). Ending a link ends all it shows. Links made on other devices can't be known here."),
+        message: String(localized: "Whoever has the link can still read it: \(names.formatted()). Ending a link ends all it shows. Links made on your other devices may exist too."),
         confirmTitle: String(localized: "End the links"),
         cancelTitle: String(localized: "Keep them"),
         isDestructive: true,
@@ -236,7 +236,7 @@ private struct RemoveSpaceCard: View {
             KSheetHeader(
                 kicker: String(localized: "Remove space"),
                 title: String(localized: "Remove \(item.name) from the list?"),
-                message: String(localized: "Its files stay where they are. Unless you stop capturing into it, Knode still knows the space and captures the conversations of its folders into it.")
+                message: String(localized: "Its file stays where it is, and you can open it again. Chats keep going into it unless you stop that too.")
             )
             HStack(spacing: KSpace.x2) {
                 KButton(String(localized: "Cancel")) { model.spaceToRemove = nil }
@@ -715,7 +715,7 @@ private struct SpaceSidebar: View {
                 if model.isReadOnly {
                     HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
                         KIcon(.show, size: .xs, color: theme.muted).accessibilityHidden(true)
-                        KExplanation(String(localized: "You can only read this space. Whoever runs it can change that."))
+                        KExplanation(String(localized: "You can only read this space."))
                     }
                     .padding(.horizontal, KSpace.x2)
                     .padding(.top, KSpace.x1)

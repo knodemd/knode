@@ -10,7 +10,8 @@ import Testing
 ///     TEST_RUNNER_KNODE_SCREENS=/tmp/shots xcodebuild test -scheme Knode \
 ///         -testLanguage es -only-testing:KnodeTests/ScreensTests
 ///
-/// `TEST_RUNNER_KNODE_SCREENS_DARK=1` draws them in the dark.
+/// `TEST_RUNNER_KNODE_SCREENS_DARK=1` draws them in the dark, and `TEST_RUNNER_KNODE_SCREENS_COLORS=ink`
+/// in ink and paper.
 @MainActor
 struct ScreensTests {
     private struct Agents: AgentDirectory {
@@ -100,6 +101,7 @@ struct ScreensTests {
             model = AppModel(store: PreviewSpaceStore(), library: SpaceLibrary(defaults: defaults), searchDelay: .zero, saveDelay: .seconds(60))
             // Or the main window opens the guided start over what is drawn.
             defaults.set(true, forKey: "didOfferGuidedOnboarding")
+            defaults.set(ProcessInfo.processInfo.environment["KNODE_SCREENS_COLORS"], forKey: KColors.key)
         }
 
         func callAsFunction(_ content: some View) -> some View {

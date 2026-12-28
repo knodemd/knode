@@ -14,6 +14,10 @@ belongs to, newest first.
 
 #### Added
 
+- **Screens that show instead of telling**: Get started, sources, agents, spaces, recordings, search and
+  remote access explain themselves with drawings, steps and cards to choose from, in a third of the words.
+  The details are one click away. Folders can be dropped where they are asked for.
+- **The logo of every app and AI**, drawn the Knode way, as on knode.md.
 - **Search everything with Command-K**: one field in the Mac app finds notes in every open space,
   projects, spaces and settings, and runs any command. `>` lists only commands.
 - **A home for each space**: with no note open, the Mac app shows what to do next, the notes to pick

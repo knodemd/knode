@@ -240,7 +240,7 @@ enum RecordingStatusText {
     @MainActor static func live(_ controller: RecordingController) -> String? {
         if let notice = controller.notice { return notice }
         if controller.isNearLimit {
-            return String(localized: "This recording stops by itself in about \(controller.minutesToLimit) min, at the longest a space keeps in one file. It is saved, and you can start a new one.")
+            return String(localized: "It stops and saves in about \(controller.minutesToLimit) min. You can start another one.")
         }
         return nil
     }
@@ -330,10 +330,10 @@ private struct RecordingConsentView: View {
 
     var body: some View {
         KSheetTitle(kicker: String(localized: "Before you record"), title: String(localized: "Ask everyone first"), message: nil, close: controller.cancelRequest)
-        VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation(String(localized: "Knode records meetings on this Mac, transcribes them and writes their minutes on this Mac. Nothing is sent anywhere."), size: 13)
-            KExplanation(String(localized: "In some places the law requires every participant to agree before a conversation is recorded. You are responsible for asking them."), size: 13)
-            KExplanation(String(localized: "Nothing is ever recorded unless you start it for that meeting, and a red dot shows in the menu bar for as long as it records."), size: 13)
+        VStack(alignment: .leading, spacing: KSpace.x4) {
+            KSettingRow(String(localized: "Everyone has to agree"), detail: String(localized: "In some places the law requires it. Asking them is up to you."), symbol: .glyph(.people)) { EmptyView() }
+            KSettingRow(String(localized: "Only when you start it"), detail: String(localized: "A red dot shows in the menu bar while it records."), symbol: .glyph(.record)) { EmptyView() }
+            KSettingRow(String(localized: "Written on this Mac"), detail: String(localized: "The audio, the transcript and the minutes go into the space you choose. If you sync or share it, they go with it."), symbol: .glyph(.private)) { EmptyView() }
         }
         HStack {
             Spacer()
@@ -419,7 +419,7 @@ private struct RecordingTargetView: View {
     private var betterDetail: String {
         let size = speechModels.model.size.formatted(.byteCount(style: .file))
         if case .downloading(let value) = speechModels.state { return String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%") }
-        return String(localized: "Starting also downloads the transcription models, once: \(size) from huggingface.co. They make far fewer mistakes and tell the voices apart. Your audio never leaves this Mac.")
+        return String(localized: "Far fewer mistakes, and voices apart. It downloads \(size), once, from huggingface.co.")
     }
 
     /// Writes `recordings.summaries` of the chosen space at once, as the capture switch does.

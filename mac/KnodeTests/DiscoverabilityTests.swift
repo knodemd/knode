@@ -97,40 +97,29 @@ struct RecordingCommandsTests {
     }
 }
 
-struct SourceAppsTests {
-    @Test func mapsSourcesToTheBundleIDsOfTheirApps() {
-        #expect(SourceApps.bundleIDs(for: "apple-mail") == ["com.apple.mail"])
-        #expect(SourceApps.bundleIDs(for: "messages") == ["com.apple.MobileSMS"])
-        #expect(SourceApps.bundleIDs(for: "voice-memos") == ["com.apple.VoiceMemos"])
-        #expect(SourceApps.bundleIDs(for: "calendar") == ["com.apple.iCal"])
-        #expect(SourceApps.bundleIDs(for: "slack") == ["com.tinyspeck.slackmacgap"])
-        #expect(SourceApps.bundleIDs(for: "apple-notes") == ["com.apple.Notes"])
-        #expect(SourceApps.bundleIDs(for: "bear") == ["net.shinyfrog.bear"])
+@MainActor
+struct LogoTests {
+    /// What `knode sources list` and `knode connect --list` give: each has a picture of its own.
+    private static let sources = ["apple-mail", "imessage", "voice-memos", "whatsapp-mac", "calendar", "photos-library", "telegram", "gmail", "imap", "granola",
+                                  "slack", "export", "markdown", "session", "pdf", "web", "kindle", "readwise", "readwise-api", "apple-notes", "bear", "notion",
+                                  "evernote", "mbox", "whatsapp", "claude-code-memory", "media"]
+
+    @Test func everySourceHasALogoOrALetter() {
+        for id in Self.sources { #expect(KLogo(id) != nil || SourceIcon.letters[id] != nil, "\(id)") }
+        #expect(KLogo("something-else") == nil && SourceIcon.glyph(for: "something-else") == .import)
+        #expect(SourceIcon.glyph(for: "other-mail") == .mail)
     }
 
-    @Test func variantsTakeTheAppOfTheirPrefix() {
-        #expect(SourceApps.bundleIDs(for: "whatsapp-mac") == ["net.whatsapp.WhatsApp", "desktop.WhatsApp"])
-        #expect(SourceApps.bundleIDs(for: "telegram-chat") == ["ru.keepcoder.Telegram", "org.telegram.desktop"])
-        #expect(SourceApps.bundleIDs(for: "photos-library") == ["com.apple.Photos"])
-        #expect(SourceApps.bundleIDs(for: "Slack") == ["com.tinyspeck.slackmacgap"])
+    @Test func everyAgentHasALogo() {
+        // Aider has none: it shows the terminal.
+        for agent in ConnectableAgent.allCases where agent.rawValue != "aider" { #expect(KLogo(agent.rawValue) != nil, "\(agent.rawValue)") }
     }
 
-    @Test func sourcesWithoutAnAppFallBackToAGlyph() {
-        #expect(SourceApps.bundleIDs(for: "gmail").isEmpty)
-        #expect(SourceApps.bundleIDs(for: "imap").isEmpty)
-        #expect(SourceApps.bundleIDs(for: "slackish").isEmpty)
-        #expect(SourceApps.glyph(for: "gmail") == .mail)
-        #expect(SourceApps.glyph(for: "imap") == .mail)
-        #expect(SourceApps.glyph(for: "calendar") == .calendar)
-        #expect(SourceApps.glyph(for: "telegram") == .chat)
-        #expect(SourceApps.glyph(for: "something-else") == .import)
-    }
-
-    @Test func findsTheFirstInstalledApp() {
-        let installed = ["desktop.WhatsApp": URL(filePath: "/Applications/WhatsApp.app")]
-        #expect(SourceApps.appURL(for: "whatsapp") { installed[$0] } == URL(filePath: "/Applications/WhatsApp.app"))
-        #expect(SourceApps.appURL(for: "telegram") { installed[$0] } == nil)
-        #expect(SourceApps.appURL(for: "gmail") { _ in URL(filePath: "/x") } == nil)
+    @Test func everyLogoFillsItsSquareAndNoMore() {
+        for (id, text) in KLogo.paths {
+            let box = KLogo.parse(text).boundingRect
+            #expect(max(box.width, box.height) > 9 && CGRect(x: -0.6, y: -0.6, width: 15.2, height: 15.2).contains(box), "\(id): \(box)")
+        }
     }
 }
 

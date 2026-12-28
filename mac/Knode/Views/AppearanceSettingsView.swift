@@ -12,7 +12,7 @@ struct AppearanceSettingsView: View {
     var body: some View {
         KSettingsPane {
             KSettingsSection(String(localized: "Colors")) {
-                KSettingRow(String(localized: "Light or dark")) {
+                KSettingRow(String(localized: "Light or dark"), symbol: .glyph(.show)) {
                     KSegmented(selection: $appearance, options: KAppearance.allCases.map { KOption($0, $0.title) }).fixedSize()
                 }
                 KHairline()
@@ -25,17 +25,17 @@ struct AppearanceSettingsView: View {
             }
 
             KSettingsSection(String(localized: "Notes")) {
-                KSettingRow(String(localized: "Open notes in"), detail: String(localized: "The buttons above a note change it too.")) {
+                KSettingRow(String(localized: "Open notes in"), symbol: .glyph(.split)) {
                     KSettingReset(isChanged: layout != .split) { layout = .split }
                     KSegmented(selection: $layout, options: EditorLayout.allCases.map { KOption($0, $0.title, icon: $0.glyph) }).fixedSize()
                 }
                 KHairline()
-                KSettingRow(String(localized: "Text size"), detail: String(localized: "Of notes. The rest of Knode stays as it is.")) {
+                KSettingRow(String(localized: "Text size"), symbol: .glyph(.text)) {
                     KSettingReset(isChanged: size != NoteText.standard) { size = NoteText.standard }
                     TextSizeStepper(size: $size)
                 }
                 KHairline()
-                KSettingRow(String(localized: "Text width"), detail: String(localized: "How long a line runs before it breaks.")) {
+                KSettingRow(String(localized: "Text width"), symbol: .glyph(.expand)) {
                     KSettingReset(isChanged: width != .comfortable) { width = .comfortable }
                     KSegmented(selection: $width, options: NoteWidth.allCases.map { KOption($0, $0.title) }).fixedSize()
                 }

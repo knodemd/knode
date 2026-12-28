@@ -12,7 +12,7 @@ struct RecentlyDeletedSheet: View {
     var body: some View {
         KSheetSurface(width: 600) {
             KSheetTitle(kicker: name, title: String(localized: "Recently Deleted"),
-                        message: String(localized: "Deleted notes stay here until you bring them back or erase them. The copy of a note erased on another device goes by itself after 30 days."),
+                        message: syncs ? String(localized: "They stay here until you bring them back or erase them. One erased on another device goes after 30 days.") : String(localized: "They stay here until you bring them back or erase them."),
                         close: close)
             if let deleted {
                 RecentlyDeletedList(deleted: deleted, canWrite: !model.isReadOnly, syncs: syncs)

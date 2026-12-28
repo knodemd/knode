@@ -19,7 +19,7 @@ struct SourcesSettingsView: View {
                 KEmptyState(icon: .import, title: String(localized: "No spaces"), message: String(localized: "Create or open a space to connect sources to it."))
             } else {
                 KSettingsPane {
-                    KSettingRow(String(localized: "Space"), detail: String(localized: "Sources bring things into one space. Each space has its own.")) {
+                    KSettingRow(String(localized: "Space"), detail: String(localized: "Each space has its own sources."), symbol: .glyph(.knode)) {
                         KDropdown(selection: $selection, options: spaces.map { item in
                             KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name)
                         })
@@ -57,22 +57,43 @@ struct SourcesSettingsView: View {
 /// The connectors, each in its own card, then the importers.
 private struct SourcesSections: View {
     @Environment(SourcesModel.self) private var sources
+    @Environment(\.kOverlays) private var overlays
     let spaceName: String
 
     var body: some View {
+        let connected = sources.connectors.filter(\.isConnected), others = sources.connectors.filter { !$0.isConnected }
         KSettingsSection(String(localized: "Connectors")) {
-            KExplanation(String(localized: "A connector runs in Knode Service, on this Mac, and brings in what is new as it happens. Everything comes in except what you leave out. Nothing is sent anywhere."))
+            KFlow([
+                .init([.source("apple-mail"), .source("messages"), .source("calendar")], String(localized: "Your apps")),
+                .init(.private, String(localized: "Read on this Mac")),
+                .init(.knode, spaceName, isFilled: true),
+            ])
             if sources.connectors.isEmpty {
                 KHairline()
                 KExplanation(String(localized: "This version of Knode has no connectors yet."))
+            } else {
+                KPoints([.init(.refresh, String(localized: "What is new comes in by itself")), .init(.show, String(localized: "Knode only reads")), .init(.cloud, String(localized: "Nothing of yours goes to us"))])
             }
         }
-        ForEach(sources.connectors) { source in
+        ForEach(connected) { source in
             SourceCard(source: source, spaceName: spaceName)
+        }
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: KSpace.x2) {
+                KSectionLabel(connected.isEmpty ? String(localized: "Connect one") : String(localized: "Connect more")).padding(.horizontal, KSpace.x1)
+                SourceTilesGrid(tiles: others) { source in
+                    if ConnectSources.state(of: source) == .otherWays {
+                        overlays?.gmailWays = ConnectSources.gmailWays(in: sources.sources)
+                    } else {
+                        overlays?.connectingSource = sources.connectFlow(for: source)
+                    }
+                }
+                .disabled(sources.isBusy)
+            }
         }
         if !sources.importers.isEmpty {
             KSettingsSection(String(localized: "Importers")) {
-                KExplanation(String(localized: "An importer runs once, on an export you give it, with the knode import command. Importing again brings in only what is new."))
+                KExplanation(String(localized: "For an export you already have. Run knode import with it, once or again: only what is new comes in."))
                 ForEach(sources.importers) { source in
                     KHairline()
                     HStack(spacing: KSpace.x3) {
@@ -113,7 +134,7 @@ struct SourceCard: View {
         KHairline()
         if source.isConnected {
             KSettingToggle(String(localized: "On in \(spaceName)"),
-                           detail: source.isOn ? String(localized: "Off pauses it: nothing new comes in until you turn it on again.") : String(localized: "Paused: nothing new comes in."),
+                           detail: source.isOn ? nil : String(localized: "Paused: nothing new comes in."),
                            isOn: Binding(get: { source.isOn }, set: { on in Task { await sources.setOn(on, for: source) } }))
                 .disabled(sources.isBusy || source.state == .unavailable)
             if source.media {
@@ -162,11 +183,11 @@ struct SourceCard: View {
 
     private func confirmDisconnect() {
         let secrets = source.needsSignIn
-            ? " " + String(localized: "Once no space on this Mac has it connected, its sign-in is removed from your Keychain.")
+            ? " " + String(localized: "When no space uses it, its sign-in leaves your Keychain.")
             : ""
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Disconnect \(source.name)?"),
-            message: String(localized: "It stops bringing things into \(spaceName). Everything it brought in stays in the space, and so do your notes about it.") + secrets + " " + String(localized: "Connecting it again asks for the history again."),
+            message: String(localized: "Nothing new comes into \(spaceName). What it brought in stays.") + secrets,
             confirmTitle: String(localized: "Disconnect"),
             isDestructive: true,
             confirmIcon: .close
@@ -182,7 +203,7 @@ private struct SourceMediaLimitRow: View {
 
     var body: some View {
         KSettingRow(String(localized: "Largest file to download"),
-                    detail: String(localized: "In MB, from its next run. 0 downloads none; empty uses \(source.name)'s default. Larger files are named in the text.")) {
+                    detail: String(localized: "In MB. 0 for none, empty for the usual size. Larger ones are named in the text.")) {
             HStack(spacing: KSpace.x2) {
                 KTextField(String(localized: "Default"), text: $text, size: .small) { apply() }
                     .frame(width: 90)
@@ -260,7 +281,7 @@ private struct SourceNotice: View {
         switch source.state {
         case .needsUpdate:
             KBanner(.error, title: String(localized: "Needs an update"),
-                    message: String(localized: "\(source.name) changed how it keeps its data. Knode brings in nothing from it until Knode is updated; what came in before stays.") + detail)
+                    message: String(localized: "\(source.name) changed how it keeps its data. Update Knode to go on. What came in before stays.") + detail)
         case .needsAttention:
             KBanner(.warning, title: String(localized: "Needs your attention"),
                     message: source.lastError.map { CoreText.sourceError($0, of: source.id) } ?? String(localized: "A permission or a sign-in is missing."), actionsBelow: true) {
@@ -281,10 +302,10 @@ private struct SourceNotice: View {
             }
         case .stopped:
             KBanner(.info, title: String(localized: "Stopped on this Mac"),
-                    message: String(localized: "Connectors are off: sources or capture is off in Knode's config.toml, or Knode Service is not running them."))
+                    message: String(localized: "Sources or capture is off in Knode’s config.toml."))
         case .unavailable:
             KBanner(.info, title: String(localized: "Not on this Mac"),
-                    message: String(localized: "It was connected to \(spaceName) on another device. This Mac has no such connector, so it does not run here."))
+                    message: String(localized: "Another device has it connected to \(spaceName). This Mac can’t run it."))
         default:
             EmptyView()
         }
@@ -323,7 +344,7 @@ struct SourcesServiceStoppedNotice: View {
 
     var body: some View {
         KBanner(.warning, title: String(localized: "Knode Service is not running"),
-                message: String(localized: "Connectors run in Knode Service, and are managed through it. Start it to see and change them."), actions: {
+                message: String(localized: "Start it to see your sources and bring in what is new."), actions: {
             KButton(String(localized: "Start"), icon: .play, kind: .primary, size: .small) {
                 Task { await sources.startServiceAndLoad() }
             }
@@ -347,7 +368,7 @@ struct ConnectSourceSheet: View {
                             message: flow.source.reads, close: cancel)
             }
             if !flow.isManaging {
-                SourceStepsBar(steps: flow.steps, current: flow.stepIndex)
+                KStepsBar(steps: flow.steps, current: flow.stepIndex)
             }
             switch flow.step {
             case .fullDiskAccess: FullDiskAccessStep(flow: flow)
@@ -418,33 +439,6 @@ struct ConnectSourceSheet: View {
     }
 }
 
-/// Where the person is in the steps of connecting.
-private struct SourceStepsBar: View {
-    let steps: [String]
-    let current: Int
-    @Environment(\.kTheme) private var theme
-
-    var body: some View {
-        HStack(spacing: KSpace.x3) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { index, name in
-                HStack(spacing: KSpace.x2) {
-                    Text("\(index + 1)").kLineStyle(10)
-                        .foregroundStyle(index <= current ? theme.onAccent : theme.muted)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(index <= current ? theme.accent : theme.panel))
-                        .overlay(Circle().strokeBorder(index <= current ? .clear : theme.line))
-                    Text(name).kLineStyle(10).foregroundStyle(index == current ? theme.fg : theme.muted)
-                }
-                if index < steps.count - 1 {
-                    Rectangle().fill(theme.line).frame(height: 1).frame(maxWidth: 32)
-                }
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(current + 1) of \(steps.count), \(steps.indices.contains(current) ? steps[current] : "")")
-    }
-}
-
 /// Full Disk Access: why it is needed, the pane of System Settings where it is turned on, a
 /// picture of what to turn on, and, while it shows, a check every second that goes on by itself
 /// once Knode can read the source.
@@ -455,22 +449,19 @@ private struct FullDiskAccessStep: View {
     var body: some View {
         KCard(padding: KSpace.x4) {
             VStack(alignment: .leading, spacing: KSpace.x3) {
-                HStack(spacing: KSpace.x2) {
-                    KIcon(.private, size: .sm, color: theme.mark)
-                    Text("Give Knode Full Disk Access").font(KFont.ui(13, .semibold))
-                }
-                KExplanation(String(localized: "\(flow.source.name) keeps its data where macOS lets an app read only with Full Disk Access. Knode reads a copy of it, never changes it, and keeps what it reads on this Mac."))
-                HStack(alignment: .center, spacing: KSpace.x4) {
-                    VStack(alignment: .leading, spacing: KSpace.x1) {
-                        KExplanation(String(localized: "1. In System Settings, in Full Disk Access, turn on Knode."))
-                        KExplanation(String(localized: "2. Not in the list? Add it with the + button, from Applications."))
-                        KExplanation(flow.canWatchAccess ? String(localized: "3. That's it: this sheet goes on by itself.") : String(localized: "3. Come back here and continue."))
+                HStack(alignment: .top, spacing: KSpace.x5) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        KStep(1, String(localized: "Open Full Disk Access"), detail: String(localized: "macOS asks for it to read \(flow.source.name).")) {
+                            KButton(String(localized: "Open System Settings"), icon: .settings, kind: .primary, size: .small) { flow.openFullDiskAccess() }
+                        }
+                        KStep(2, String(localized: "Turn on Knode"), detail: String(localized: "Not in the list? Add it with +, from Applications."))
+                        KStep(3, flow.canWatchAccess ? String(localized: "That’s it") : String(localized: "Come back here"),
+                              detail: flow.canWatchAccess ? String(localized: "This sheet goes on by itself.") : nil, isDone: flow.accessWatch == .granted, isLast: true)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                     FullDiskAccessPicture()
                 }
+                KPoints([.init(.show, String(localized: "Knode only reads")), .init(.private, String(localized: "It stays on this Mac"))])
                 HStack(spacing: KSpace.x2) {
-                    KButton(String(localized: "Open System Settings"), icon: .settings, size: .small) { flow.openFullDiskAccess() }
                     switch flow.accessWatch {
                     case .waiting:
                         KSpinner(size: 12)
@@ -572,7 +563,7 @@ private struct SignInStepView: View {
                     }
                 }
                 if !step.fields.isEmpty {
-                    KExplanation(String(localized: "What you enter goes to Knode Service on this Mac, which keeps the sign-in in your Keychain."), size: 11)
+                    KExplanation(String(localized: "Kept in your Keychain, on this Mac."), size: 11)
                 }
             }
         }
@@ -590,12 +581,9 @@ private struct SourcePresetGuide: View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             Text(preset.title).font(KFont.ui(13, .semibold))
             ForEach(Array(preset.steps.enumerated()), id: \.offset) { index, text in
-                HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
-                    Text("\(index + 1)").kLineStyle(10)
-                        .foregroundStyle(theme.onAccent)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(theme.accent))
-                    KExplanation(text)
+                HStack(spacing: KSpace.x3) {
+                    KStepNumber(number: index + 1)
+                    Text(text).font(KFont.ui(13)).foregroundStyle(theme.fg).fixedSize(horizontal: false, vertical: true)
                 }
             }
             KButton(preset.linkTitle, icon: .web, kind: .primary, size: .small, action: open)
@@ -639,13 +627,13 @@ private struct HistoryStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
             Text("What should it bring in?").font(KFont.ui(13, .semibold))
-            KCard(padding: KSpace.x2) {
-                VStack(spacing: KSpace.x1) {
-                    choice(.fromToday, title: String(localized: "From today"), detail: String(localized: "What is new from the start of today on. Recommended."))
-                    choice(.everything, title: String(localized: "Everything"), detail: String(localized: "Everything \(flow.source.name) has, then what is new. A long history can take a while."))
-                }
+            KChoices {
+                KChoiceCard(symbol: .glyph(.calendar), title: String(localized: "From today"), detail: String(localized: "Only what is new."),
+                            badge: String(localized: "Recommended"), isSelected: flow.history == .fromToday) { flow.history = .fromToday }
+                KChoiceCard(symbol: .glyph(.archive), title: String(localized: "Everything"), detail: String(localized: "All that \(flow.source.name) has. It can take a while."),
+                            isSelected: flow.history == .everything) { flow.history = .everything }
             }
-            KExplanation(String(localized: "The history is chosen once. To change it, disconnect and connect again; what came in stays."))
+            KExplanation(String(localized: "To change it later, disconnect and connect again."))
             if flow.offersMediaLimit {
                 VStack(alignment: .leading, spacing: KSpace.x2) {
                     Text("Largest file to download").font(KFont.ui(13, .semibold))
@@ -654,7 +642,7 @@ private struct HistoryStep: View {
                             .frame(width: 110)
                         Text("MB").font(KFont.ui(13))
                     }
-                    KExplanation(String(localized: "Photos and files up to this size are attached; larger ones are named in the text. 0 downloads none; leave it empty for \(flow.source.name)'s default. You can change it later in Settings."))
+                    KExplanation(String(localized: "0 for none, empty for the usual size. Larger ones are named in the text."))
                 }
             }
             if let names = flow.contactNames {
@@ -664,14 +652,6 @@ private struct HistoryStep: View {
                 }
             }
         }
-    }
-
-    private func choice(_ history: SourceHistory, title: String, detail: String) -> some View {
-        KRow(isSelected: flow.history == history, action: { flow.history = history }) {
-            KRadioMark(isOn: flow.history == history)
-            KSettingText(title: title, detail: detail)
-        }
-        .accessibilityLabel(title)
     }
 }
 
@@ -683,23 +663,9 @@ struct ContactNamesToggle: View {
     var body: some View {
         KSettingToggle(String(localized: "Names from Contacts"),
                        detail: isOn
-                           ? String(localized: "People show by their names in Contacts. Knode reads Contacts on this Mac and keeps the names in its own folder, never in the space.")
-                           : String(localized: "People show by phone number or email address. Turn on to show their names from Contacts; Knode asks for access first."),
+                           ? String(localized: "The names stay on this Mac, never in the space.")
+                           : String(localized: "Instead of phone numbers. Knode asks for access first."),
                        isOn: Binding(get: { isOn }, set: { on in Task { await set(on) } }))
-    }
-}
-
-/// A round mark for one choice among a few.
-private struct KRadioMark: View {
-    var isOn: Bool
-    @Environment(\.kTheme) private var theme
-
-    var body: some View {
-        ZStack {
-            Circle().strokeBorder(isOn ? theme.indigo : theme.line, lineWidth: 1.5)
-            if isOn { Circle().fill(theme.indigo).padding(4) }
-        }
-        .frame(width: 16, height: 16)
     }
 }
 
@@ -717,11 +683,11 @@ private struct ContainersStep: View {
         let noun = flow.containerNoun
         VStack(alignment: .leading, spacing: KSpace.x3) {
             if flow.source.picks {
-                KExplanation(String(localized: "Only the \(noun) you switch on are read, none until you pick one. One switched off is not read again; what came from it stays, marked as no longer read.")
-                    + (flow.isManaging ? "" : " " + String(localized: "Nothing is read until you start it.")))
+                Text("Which \(noun) should it read?").font(KFont.ui(14, .semibold))
+                KExplanation(String(localized: "None is read until you pick it."))
             } else {
-                KExplanation(String(localized: "Every one of your \(noun) comes in, and new ones too, except the ones you switch off. One switched off is never read again; what came from it stays.")
-                    + (flow.isManaging ? "" : " " + String(localized: "Nothing is read until you start it.")))
+                Text("Switch off the \(noun) you want to leave out").font(KFont.ui(14, .semibold))
+                KExplanation(String(localized: "Everything else comes in, also new ones."))
             }
             if flow.containers.count > 8 {
                 KSearchField(placeholder: String(localized: "Find"), text: $filter, size: .small)
@@ -751,7 +717,9 @@ private struct ContainersStep: View {
                 }
             }
             if !flow.isManaging {
-                KExplanation(String(localized: "\(flow.source.name) is paused until you start it, so nothing is read before you choose."))
+                KPoints([.init(.pause, String(localized: "Nothing is read until you start it"))])
+            } else {
+                KExplanation(String(localized: "What already came in stays."))
             }
         }
     }
@@ -786,7 +754,7 @@ private struct SourceAccountRow: View {
     private func confirmSignOut() {
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Sign out of \(source.name)?"),
-            message: String(localized: "Knode ends its session and removes the sign-in from your Keychain. \(source.name) brings in nothing more, in any space, until you sign in again. What it brought in stays."),
+            message: String(localized: "It brings in nothing more, in any space, until you sign in again. What it brought in stays."),
             confirmTitle: String(localized: "Sign out"),
             isDestructive: true,
             confirmIcon: .key
