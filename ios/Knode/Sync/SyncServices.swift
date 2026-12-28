@@ -12,6 +12,11 @@ struct SyncServices: Sendable {
     var newPhrase: @Sendable () -> String = { newRecoveryPhrase() }
     var newDevice: @Sendable () -> String = { newSyncDevice() }
     var readLink: @Sendable (String) throws -> TeamInviteLink = { try readInviteLink(link: $0) }
+    var readCode: @Sendable (String) throws -> DeviceCode = { try readDeviceCode(code: $0) }
+    /// Asks another device of the person to let this one in. It waits for the server.
+    var connect: @Sendable (_ code: String, _ name: String, _ phrase: String?) throws -> any DeviceConnectionProtocol = {
+        try DeviceConnection.ask(code: $0, deviceName: $1, currentPhrase: $2)
+    }
     var server: @Sendable (_ phrase: String, _ notes: String, _ url: String, _ device: String, _ name: String) throws -> any KnodeSyncProtocol = {
         try KnodeSync.throughServer(phrase: $0, notes: $1, url: $2, device: $3, deviceName: $4)
     }

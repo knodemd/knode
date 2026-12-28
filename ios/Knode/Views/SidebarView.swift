@@ -147,7 +147,8 @@ struct SpaceMenu: View {
             }
             .pickerStyle(.inline)
             Button { model.sheet = .newSpace } label: { KLabel("New Space", glyph: .add) }
-            Button { model.sheet = .sync } label: { KLabel("Sync and people", glyph: .cloud) }
+            Button { model.sheet = .devices } label: { KLabel("Devices", glyph: .cloud) }
+            Button { model.sheet = .sharing } label: { KLabel("Sharing", glyph: .people) }
             Divider()
             Button { model.sheet = .settings } label: { KLabel("Settings", glyph: .settings) }
         } label: {
@@ -172,7 +173,7 @@ struct SyncFootnote: View {
 
     var body: some View {
         let status = model.sync.status(of: model.space.id)
-        Button { model.sheet = .sync } label: {
+        Button { model.sheet = .devices } label: {
             HStack(spacing: 8) {
                 Glyph(status.glyph, points: 14).accessibilityHidden(true)
                 Text(status.title).lineLimit(2).minimumScaleFactor(0.7)

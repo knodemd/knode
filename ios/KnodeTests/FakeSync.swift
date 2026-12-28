@@ -113,6 +113,7 @@ final class FakeSync: KnodeSyncProtocol, Sendable {
     }
     func remove(space: KnodeSpace) throws { try did("remove") }
     func removePerson(space: KnodeSpace, account: String) throws { try did("removePerson", account) }
+    func renameDevice(device: String, name: String) throws { try did("renameDevice", "\(device) \(name)") }
     func renameMe(name: String) throws { try did("renameMe", name) }
     func setRole(space: KnodeSpace, account: String, role: String) throws { try did("setRole", "\(account) \(role)") }
     func shareNote(space: KnodeSpace, note: String, expiresIn: Int64?) throws -> NewNoteLink {

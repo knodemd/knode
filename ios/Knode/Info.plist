@@ -52,7 +52,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Knode takes a photo only when you choose to add one to a note. It stays in your space.</string>
+	<string>Knode uses the camera only when you take a photo for a note, which stays in your space, or scan the code of your Mac to connect it. No picture is kept of the code.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

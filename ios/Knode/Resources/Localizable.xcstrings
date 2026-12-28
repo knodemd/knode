@@ -1,1108 +1,12 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here." : {
+    "“%@”" : {
       "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld link anyone can open was made on this device. It goes on working, and after this it can't be ended from here."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here."
-                }
-              }
-            }
-          }
-        },
         "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "En este dispositivo se hizo %lld enlace que cualquiera puede abrir. Sigue funcionando, y después ya no se podrá terminar desde aquí."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "En este dispositivo se hicieron %lld enlaces que cualquiera puede abrir. Siguen funcionando, y después ya no se podrán terminar desde aquí."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld links go on working" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld link goes on working"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld links go on working"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld enlace sigue funcionando"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld enlaces siguen funcionando"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld notes are still being indexed. Until then they are found by their words." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld note is still being indexed. Until then it is found by its words."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld notes are still being indexed. Until then they are found by their words."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld nota se está indexando todavía. Hasta entonces se encuentra por sus palabras."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld notas se están indexando todavía. Hasta entonces se encuentran por sus palabras."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld of %lld" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld de %2$lld"
-          }
-        }
-      }
-    },
-    "%lld%% of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$lld%% of %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld %% de %2$@"
-          }
-        }
-      }
-    },
-    "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un dispositivo con un Knode más nuevo cambió quién está en este espacio. Actualiza Knode aquí para seguir sincronizando. Tus notas están a salvo."
-          }
-        }
-      }
-    },
-    "A link made on another device" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un enlace hecho en otro dispositivo"
-          }
-        }
-      }
-    },
-    "A long meeting takes a while to write down. Keep Knode open, or leave this device charging: it goes on where it was." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una reunión larga tarda un rato en transcribirse. Deja Knode abierto, o este dispositivo cargando: sigue por donde iba."
-          }
-        }
-      }
-    },
-    "A note is too long for a link. Split it, or share a project without it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una nota es demasiado larga para un enlace. Divídela o comparte un proyecto sin ella."
-          }
-        }
-      }
-    },
-    "All the notes of %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todas las notas de %@"
-          }
-        }
-      }
-    },
-    "Anyone you invite to this space reads what you write in it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las personas que invites a este espacio leen lo que escribas en él."
-          }
-        }
-      }
-    },
-    "Apple Watch" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple Watch"
-          }
-        }
-      }
-    },
-    "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modelo de Apple en el dispositivo todavía no escribe en este idioma (%@). La transcripción se conserva."
-          }
-        }
-      }
-    },
-    "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El modelo de Apple en el dispositivo aún se está descargando o preparando. Inténtalo más tarde. La transcripción se conserva."
-          }
-        }
-      }
-    },
-    "Apple's speech recognition does not know %@. Download the transcription models in Settings > Recordings, then retry." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz de Apple no conoce %@. Descarga los modelos de transcripción en Ajustes > Grabaciones y vuelve a intentarlo."
-          }
-        }
-      }
-    },
-    "Better transcripts" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mejores transcripciones"
-          }
-        }
-      }
-    },
-    "Checking what arrived" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comprobando lo que ha llegado"
-          }
-        }
-      }
-    },
-    "Core Media error %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Error %@ de Core Media"
-          }
-        }
-      }
-    },
-    "Delete the search model?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar el modelo de búsqueda?"
-          }
-        }
-      }
-    },
-    "Delete the transcription models?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Eliminar los modelos de transcripción?"
-          }
-        }
-      }
-    },
-    "Delete What Was Downloaded…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar lo descargado…"
-          }
-        }
-      }
-    },
-    "Downloaded" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descargado"
-          }
-        }
-      }
-    },
-    "Downloading" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Descargando"
-          }
-        }
-      }
-    },
-    "Encrypted. All your spaces and links there use %@ of %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cifrado. Todos tus espacios y enlaces allí ocupan %1$@ de %2$@."
-          }
-        }
-      }
-    },
-    "Encrypted. That server sets you no limit." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cifrado. Ese servidor no te pone límite."
-          }
-        }
-      }
-    },
-    "Encrypted. You sent %@ of the %@ you may add to this space." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cifrado. Has enviado %1$@ de los %2$@ que puedes añadir a este espacio."
-          }
-        }
-      }
-    },
-    "End the links and stop" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminar los enlaces y dejarlo"
-          }
-        }
-      }
-    },
-    "Erase for good" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar para siempre"
-          }
-        }
-      }
-    },
-    "Erase “%@” for good?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Borrar «%@» para siempre?"
-          }
-        }
-      }
-    },
-    "Find notes by what they mean" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encuentra notas por lo que significan"
-          }
-        }
-      }
-    },
-    "it could not be opened. Remove it in Settings > Recordings and download it again" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no se ha podido abrir. Quítalo en Ajustes > Grabaciones y vuelve a descargarlo"
-          }
-        }
-      }
-    },
-    "It is almost full there: %@ of %@. When it is, what is new stays on this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allí está casi lleno: %1$@ de %2$@. Cuando lo esté, lo nuevo se quedará en este dispositivo."
-          }
-        }
-      }
-    },
-    "It is not shown again, so copy it or send it now. You can stop it in the links of its server." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se vuelve a mostrar, así que cópialo o envíalo ahora. Puedes detenerlo en los enlaces de su servidor."
-          }
-        }
-      }
-    },
-    "It needs a search model of %@, downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesita un modelo de búsqueda de %@, que se descarga una vez de huggingface.co. Aquí ocupa más o menos la mitad y no va en tus copias de seguridad. Hasta que lo actives, la búsqueda es por palabras."
-          }
-        }
-      }
-    },
-    "It needs models of %@, downloaded once from huggingface.co. They are not in your backups. Until you turn it on, Apple's speech recognition writes your recordings." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesita unos modelos de %@, que se descargan una sola vez de huggingface.co. No entran en tus copias de seguridad. Hasta que lo actives, el reconocimiento de voz de Apple escribe tus grabaciones."
-          }
-        }
-      }
-    },
-    "It shows the title and the text of %lld notes, without the attached files." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "It shows the title and the text of %lld note, without the attached files."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "It shows the title and the text of %lld notes, without the attached files."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Muestra el título y el texto de %lld nota, sin los archivos adjuntos."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "It waits a moment: other things need the memory." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espera un momento: otras cosas necesitan la memoria."
-          }
-        }
-      }
-    },
-    "It waits until the recording ends." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espera a que termine la grabación."
-          }
-        }
-      }
-    },
-    "It waits until this device cools down." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espera a que este dispositivo se enfríe."
-          }
-        }
-      }
-    },
-    "It waits while Low Power Mode is on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Espera mientras el modo de bajo consumo está activado."
-          }
-        }
-      }
-    },
-    "Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. En el servidor o en la carpeta compartida queda una copia cifrada: quien esté en este espacio, también alguien a quien invites después, podría recuperarla con otro programa. No se puede deshacer."
-          }
-        }
-      }
-    },
-    "Its text, its earlier versions and its files go from this device now. This can't be undone." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. No se puede deshacer."
-          }
-        }
-      }
-    },
-    "Let anyone read it…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Que cualquiera pueda leerlo…"
-          }
-        }
-      }
-    },
-    "Links anyone can open" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enlaces que cualquiera puede abrir"
-          }
-        }
-      }
-    },
-    "Look for “dinner ideas” and find a recipe that never says dinner, also when it is in another language. It works on this device: what you write and what you search never leave it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Busca «ideas para cenar» y encuentra una receta que nunca dice cena, también si está en otro idioma. Funciona en este dispositivo: lo que escribes y lo que buscas nunca salen de él."
-          }
-        }
-      }
-    },
-    "Make one from the menu of a note, or from the sync of a space on this server, and anyone with it can read that." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crea uno desde el menú de una nota, o desde la sincronización de un espacio de este servidor, y cualquiera que lo tenga podrá leerlo."
-          }
-        }
-      }
-    },
-    "Minutes cannot be written on this Mac: %@. The transcript is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se puede escribir el acta en este Mac: %@. La transcripción se conserva."
-          }
-        }
-      }
-    },
-    "Needs you" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Te necesita"
-          }
-        }
-      }
-    },
-    "New and changed notes are indexed while Knode is open, and now and then while this device charges." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas nuevas y las que cambian se indexan mientras Knode está abierto y, de vez en cuando, mientras este dispositivo se carga."
-          }
-        }
-      }
-    },
-    "Notes and spaces that anyone with their link can read." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notas y espacios que puede leer cualquiera con su enlace."
-          }
-        }
-      }
-    },
-    "Off" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivada"
-          }
-        }
-      }
-    },
-    "On" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activada"
-          }
-        }
-      }
-    },
-    "On the server" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En el servidor"
-          }
-        }
-      }
-    },
-    "Ready" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lista"
-          }
-        }
-      }
-    },
-    "Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las grabaciones se escriben con muchos menos errores, en unos 100 idiomas, y se distingue cada voz de una reunión. Funciona en este dispositivo: lo que se dice nunca sale de él."
-          }
-        }
-      }
-    },
-    "Saved a recording from your Apple Watch" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Guardada una grabación de tu Apple Watch"
-          }
-        }
-      }
-    },
-    "Scroll to the last word to go on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Baja hasta la última palabra para seguir."
-          }
-        }
-      }
-    },
-    "Search by meaning" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buscar por significado"
-          }
-        }
-      }
-    },
-    "Search goes on by words." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La búsqueda sigue por palabras."
-          }
-        }
-      }
-    },
-    "Speech recognition on the device is not available on this Mac." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El reconocimiento de voz en el dispositivo no está disponible en este Mac."
-          }
-        }
-      }
-    },
-    "Starting also downloads the transcription models, once: %@ from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Lo que se dice nunca sale de este dispositivo."
-          }
-        }
-      }
-    },
-    "Stopped" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detenida"
-          }
-        }
-      }
-    },
-    "the audio cannot be converted" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no se puede convertir el audio"
-          }
-        }
-      }
-    },
-    "the audio cannot be decoded" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no se puede leer el audio"
-          }
-        }
-      }
-    },
-    "The audio could not be read: %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha podido leer el audio: %@."
-          }
-        }
-      }
-    },
-    "the file has no audio" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el archivo no tiene audio"
-          }
-        }
-      }
-    },
-    "The file that came is not the expected one, so it was deleted. Try again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo que ha llegado no es el esperado, así que se ha borrado. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
-    "The server answered with an error (%@). Try again later." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El servidor ha respondido con un error (%@). Inténtalo más tarde."
-          }
-        }
-      }
-    },
-    "The server doesn't answer. Check its address and your connection, and try again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El servidor no responde. Comprueba su dirección y tu conexión, y vuelve a intentarlo."
-          }
-        }
-      }
-    },
-    "The server that keeps the search model answered with something else (%lld). Try again later." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El servidor que guarda el modelo de búsqueda ha respondido otra cosa (%lld). Inténtalo más tarde."
-          }
-        }
-      }
-    },
-    "The speech model for this language could not be installed: %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha podido instalar el modelo de voz de este idioma: %@."
-          }
-        }
-      }
-    },
-    "The transcript is empty, so there is nothing to write minutes from." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La transcripción está vacía, así que no hay nada con que escribir el acta."
-          }
-        }
-      }
-    },
-    "The transcription models are downloading, %lld%%. What you record is written down when they are ready." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los modelos de transcripción se están descargando, %lld %%. Lo que grabes se transcribe cuando estén listos."
-          }
-        }
-      }
-    },
-    "There is no room left there: what is new stays on this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya no queda sitio allí: lo nuevo se queda en este dispositivo."
-          }
-        }
-      }
-    },
-    "There is not enough room on this device for the search model." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay espacio suficiente en este dispositivo para el modelo de búsqueda."
-          }
-        }
-      }
-    },
-    "They can't be ended from this device any more. Use the same server again with your recovery phrase to see them." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya no se pueden terminar desde este dispositivo. Vuelve a usar el mismo servidor con tu frase de recuperación para verlos."
-          }
-        }
-      }
-    },
-    "This link is on a server that this device does not use any more, so it can't be ended from here. Add the server again with your recovery phrase." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este enlace está en un servidor que este dispositivo ya no usa, así que no se puede terminar desde aquí. Añade otra vez el servidor con tu frase de recuperación."
-          }
-        }
-      }
-    },
-    "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Mac no puede usar el modelo de Apple en el dispositivo, así que no se escribe el acta. La transcripción se conserva."
-          }
-        }
-      }
-    },
-    "Transcription on the device does not support %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La transcripción en el dispositivo no admite este idioma (%@)."
-          }
-        }
-      }
-    },
-    "Turn Off" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivar"
-          }
-        }
-      }
-    },
-    "Turn Off and Delete the Models…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivar y eliminar los modelos…"
-          }
-        }
-      }
-    },
-    "Turn Off and Delete the Model…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desactivar y eliminar el modelo…"
-          }
-        }
-      }
-    },
-    "Turn On and Download" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activar y descargar"
-          }
-        }
-      }
-    },
-    "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activa Apple Intelligence en Ajustes del Sistema para escribir el acta en este Mac. La transcripción se conserva."
-          }
-        }
-      }
-    },
-    "Until then, Apple's speech recognition writes your recordings." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hasta entonces, el reconocimiento de voz de Apple escribe tus grabaciones."
-          }
-        }
-      }
-    },
-    "Use mobile data too" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usar también datos móviles"
-          }
-        }
-      }
-    },
-    "Waiting for a connection" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esperando conexión"
-          }
-        }
-      }
-    },
-    "Waiting for Wi-Fi" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esperando una red wifi"
-          }
-        }
-      }
-    },
-    "What you record on your Apple Watch goes to this space. Choose one of its projects on the watch. This iPhone turns the recordings into text: nothing is sent anywhere else." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que grabas en tu Apple Watch va a este espacio. Elige uno de sus proyectos en el reloj. Este iPhone pasa las grabaciones a texto: no se envía nada a ningún otro sitio."
-          }
-        }
-      }
-    },
-    "Whisper error %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Error %@ de Whisper"
-          }
-        }
-      }
-    },
-    "Whoever has the link reads a copy of the notes as they are now, in a browser and without Knode. What you change later doesn't reach them." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quien tenga el enlace lee una copia de las notas como están ahora, en un navegador y sin Knode. Lo que cambies después no le llega."
-          }
-        }
-      }
-    },
-    "Write down every word" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cada palabra, por escrito"
-          }
-        }
-      }
-    },
-    "You can leave Knode meanwhile. Search is by words until it is ready." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puedes salir de Knode mientras tanto. La búsqueda es por palabras hasta que esté listo."
-          }
-        }
-      }
-    },
-    "You can leave Knode meanwhile. What you record is written down when it is ready." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puedes salir de Knode mientras tanto. Lo que grabes se transcribe cuando esté listo."
-          }
-        }
-      }
-    },
-    "Your notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus notas"
-          }
-        }
-      }
-    },
-    "Your notes stay as they are, and search is by words. You can download it again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus notas se quedan como están y la búsqueda es por palabras. Puedes volver a descargarlo."
-          }
-        }
-      }
-    },
-    "Your recordings and transcripts stay as they are. You can download the models again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus grabaciones y transcripciones se quedan como están. Puedes volver a descargar los modelos."
-          }
-        }
-      }
-    },
-    "Your words could not be saved with it. They are still here." : {
-      "localizations" : {
-        "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus palabras no se han podido guardar con ello. Siguen aquí."
+            "value" : "«%@»"
           }
         }
       }
@@ -1435,6 +339,216 @@
         }
       }
     },
+    "%lld imported documents, conversations, messages and other things stay out." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld imported document, conversation, message or other thing stays out."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld imported documents, conversations, messages and other things stay out."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda fuera %lld documento importado, conversación, mensaje u otra cosa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan fuera %lld documentos importados, conversaciones, mensajes y otras cosas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link anyone can open was made on this device. It goes on working, and after this it can't be ended from here."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links anyone can open were made on this device. They go on working, and after this they can't be ended from here."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En este dispositivo se hizo %lld enlace que cualquiera puede abrir. Sigue funcionando, y después ya no se podrá terminar desde aquí."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "En este dispositivo se hicieron %lld enlaces que cualquiera puede abrir. Siguen funcionando, y después ya no se podrán terminar desde aquí."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links go on working" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link goes on working"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links go on working"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlace sigue funcionando"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlaces siguen funcionando"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links still show “%@”" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld link still shows “%2$@”"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld links still show “%2$@”"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld enlace sigue mostrando «%2$@»"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld enlaces siguen mostrando «%2$@»"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld more" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld más"
+          }
+        }
+      }
+    },
+    "%lld notes are still being indexed. Until then they are found by their words." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note is still being indexed. Until then it is found by its words."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes are still being indexed. Until then they are found by their words."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota se está indexando todavía. Hasta entonces se encuentra por sus palabras."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas se están indexando todavía. Hasta entonces se encuentran por sus palabras."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld notes not saved yet. Your text is kept here." : {
       "localizations" : {
         "en" : {
@@ -1475,6 +589,16 @@
         }
       }
     },
+    "%lld of %lld" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld"
+          }
+        }
+      }
+    },
     "%lld texts were written in a space you can only read now." : {
       "localizations" : {
         "en" : {
@@ -1508,6 +632,46 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Hay %lld textos escritos en un espacio que ahora solo puedes leer."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld things could not be used. Knode left them out to keep your notes safe." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "One thing could not be used. Knode left it out to keep your notes safe."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld things could not be used. Knode left them out to keep your notes safe."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hay algo que no se ha podido usar. Knode lo ha dejado fuera para proteger tus notas."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hay %lld cosas que no se han podido usar. Knode las ha dejado fuera para proteger tus notas."
                 }
               }
             }
@@ -1555,12 +719,48 @@
         }
       }
     },
+    "%lld%% of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld%% of %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld %% de %2$@"
+          }
+        }
+      }
+    },
     "24 words" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "24 palabras"
+          }
+        }
+      }
+    },
+    "24 words that open your notes on a new device if you lose the others." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "24 palabras que abren tus notas en un dispositivo nuevo si pierdes los demás."
+          }
+        }
+      }
+    },
+    "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un dispositivo con un Knode más nuevo cambió quién está en este espacio. Actualiza Knode aquí para seguir sincronizando. Tus notas están a salvo."
           }
         }
       }
@@ -1585,6 +785,56 @@
         }
       }
     },
+    "A link made on another device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace hecho en otro dispositivo"
+          }
+        }
+      }
+    },
+    "A link that is stopped shows nothing any more. Whoever opened it before may have kept the text. When you erase a note for good, the links made on this device that show it end. Your other devices end theirs when they know, and links that other people made can't be known here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un enlace detenido ya no muestra nada. Quien lo abriera antes puede haber guardado el texto. Cuando borras una nota para siempre, terminan los enlaces creados en este dispositivo que la muestran. Tus otros dispositivos terminan los suyos cuando se enteran, y los enlaces que crearon otras personas no se pueden conocer aquí."
+          }
+        }
+      }
+    },
+    "A long meeting takes a while to write down. Keep Knode open, or leave this device charging: it goes on where it was." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una reunión larga tarda un rato en transcribirse. Deja Knode abierto, o este dispositivo cargando: sigue por donde iba."
+          }
+        }
+      }
+    },
+    "A note is too long for a link. Split it, or share a project without it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nota es demasiado larga para un enlace. Divídela o comparte un proyecto sin ella."
+          }
+        }
+      }
+    },
+    "A note it shows was erased for good. The link ends when the server answers." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una nota que muestra se borró para siempre. El enlace termina cuando responda el servidor."
+          }
+        }
+      }
+    },
     "A recording is going into this space. Stop it first." : {
       "localizations" : {
         "es" : {
@@ -1605,12 +855,12 @@
         }
       }
     },
-    "A space stays on this device until you choose it below. What leaves is encrypted here first: only you, and the people you invite, can read it." : {
+    "A space of your Mac" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un espacio se queda en este dispositivo hasta que lo eliges aquí abajo. Lo que sale se cifra aquí antes: solo podéis leerlo tú y las personas que invites."
+            "value" : "Un espacio de tu Mac"
           }
         }
       }
@@ -1685,12 +935,122 @@
         }
       }
     },
+    "Advanced" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avanzado"
+          }
+        }
+      }
+    },
     "All Notes" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Todas las notas"
+          }
+        }
+      }
+    },
+    "All the notes of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las notas de %@"
+          }
+        }
+      }
+    },
+    "Allow it in the Settings app, or paste the code below." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permítelo en la app Ajustes o pega el código aquí abajo."
+          }
+        }
+      }
+    },
+    "Also of %lld conversations, messages and other things." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %lld conversation, message or other thing."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %lld conversations, messages and other things."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %lld conversación, mensaje u otra cosa."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %lld conversaciones, mensajes y otras cosas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Also of %lld imported documents: %@." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %1$lld imported document: %2$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Also of %1$lld imported documents: %2$@."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %1$lld documento importado: %2$@."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "También los de %1$lld documentos importados: %2$@."
+                }
+              }
+            }
           }
         }
       }
@@ -1745,12 +1105,42 @@
         }
       }
     },
+    "Another device used the same code, so neither came in. Make a new code and let nobody else see it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro dispositivo usó el mismo código, así que no entró ninguno. Haz un código nuevo y que no lo vea nadie más."
+          }
+        }
+      }
+    },
+    "Anyone in a space, also who can only read, can make a link that shows all of it to anyone. Its owners don't see those links and can't stop them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cualquier persona de un espacio, aunque solo pueda leer, puede crear un enlace que lo muestra entero a quien sea. Sus propietarios no ven esos enlaces ni pueden detenerlos."
+          }
+        }
+      }
+    },
     "Anyone with this link can read it" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cualquiera con este enlace puede leerla"
+          }
+        }
+      }
+    },
+    "Anyone you invite to this space reads what you write in it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las personas que invites a este espacio leen lo que escribas en él."
           }
         }
       }
@@ -1765,6 +1155,46 @@
         }
       }
     },
+    "Apple Watch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Watch"
+          }
+        }
+      }
+    },
+    "Apple's on-device model does not write in %@ yet. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de Apple en el dispositivo todavía no escribe en este idioma (%@). La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Apple's on-device model is still downloading or getting ready. Try again later; the transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El modelo de Apple en el dispositivo aún se está descargando o preparando. Inténtalo más tarde. La transcripción se conserva."
+          }
+        }
+      }
+    },
+    "Apple's speech recognition does not know %@. Download the transcription models in Settings > Recordings, then retry." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz de Apple no conoce %@. Descarga los modelos de transcripción en Ajustes > Grabaciones y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "Ask everyone first" : {
       "localizations" : {
         "es" : {
@@ -1775,12 +1205,12 @@
         }
       }
     },
-    "Ask them for the code they see in Knode, in Sync and people, by phone or face to face. Is it the same?" : {
+    "Ask them for the code they see in Knode, in Settings > Sharing, by phone or face to face. Is it the same?" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pídele el código que ve en Knode, en Sincronización y personas, por teléfono o en persona. ¿Es el mismo?"
+            "value" : "Pídele el código que ve en Knode, en Ajustes > Compartir, por teléfono o en persona. ¿Es el mismo?"
           }
         }
       }
@@ -1811,6 +1241,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antes de grabar"
+          }
+        }
+      }
+    },
+    "Better transcripts" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mejores transcripciones"
           }
         }
       }
@@ -1851,6 +1291,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Traer aquí"
+          }
+        }
+      }
+    },
+    "Bring mine from my Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traer el mío de mi Mac"
+          }
+        }
+      }
+    },
+    "Bring your space here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trae aquí tu espacio"
+          }
+        }
+      }
+    },
+    "Camera" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cámara"
           }
         }
       }
@@ -1925,6 +1395,46 @@
         }
       }
     },
+    "Check that Tailscale is on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba que Tailscale está encendido."
+          }
+        }
+      }
+    },
+    "Check that your Mac shows the same number, and confirm it there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprueba que tu Mac muestra el mismo número y confírmalo allí."
+          }
+        }
+      }
+    },
+    "Checking what arrived" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando lo que ha llegado"
+          }
+        }
+      }
+    },
+    "Choose a space to see its people or invite someone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige un espacio para ver quién está en él o invitar a alguien."
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "es" : {
@@ -1955,12 +1465,92 @@
         }
       }
     },
+    "Coming…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llegando…"
+          }
+        }
+      }
+    },
     "Connect" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conectar"
+          }
+        }
+      }
+    },
+    "Connect again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar otra vez"
+          }
+        }
+      }
+    },
+    "Connect to my Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar con mi Mac"
+          }
+        }
+      }
+    },
+    "Connect to this computer?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Conectar con este ordenador?"
+          }
+        }
+      }
+    },
+    "Connect to your Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta con tu Mac"
+          }
+        }
+      }
+    },
+    "Connect your Mac once, and your notes stay the same on both. They are encrypted before they leave this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta tu Mac una vez y tus notas serán las mismas en los dos. Se cifran antes de salir de este dispositivo."
+          }
+        }
+      }
+    },
+    "Connected as %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado como %@"
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectando…"
           }
         }
       }
@@ -2015,12 +1605,32 @@
         }
       }
     },
+    "Copy it on your Mac first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cópialo antes en tu Mac."
+          }
+        }
+      }
+    },
     "Copy Link" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiar enlace"
+          }
+        }
+      }
+    },
+    "Copy the code on your Mac and paste it below." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia el código en tu Mac y pégalo aquí abajo."
           }
         }
       }
@@ -2041,6 +1651,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiar las notas de este dispositivo a iCloud"
+          }
+        }
+      }
+    },
+    "Core Media error %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error %@ de Core Media"
           }
         }
       }
@@ -2105,12 +1725,52 @@
         }
       }
     },
+    "Delete it and lose what is not here?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar y perder lo que no está aquí?"
+          }
+        }
+      }
+    },
+    "Delete it anyway…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrarlo de todos modos…"
+          }
+        }
+      }
+    },
     "Delete my account" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Borrar mi cuenta"
+          }
+        }
+      }
+    },
+    "Delete my account anyway" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar mi cuenta de todos modos"
+          }
+        }
+      }
+    },
+    "Delete my account anyway…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar mi cuenta de todos modos…"
           }
         }
       }
@@ -2145,12 +1805,42 @@
         }
       }
     },
+    "Delete the search model?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar el modelo de búsqueda?"
+          }
+        }
+      }
+    },
+    "Delete the transcription models?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar los modelos de transcripción?"
+          }
+        }
+      }
+    },
     "Delete this recording?" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Borrar esta grabación?"
+          }
+        }
+      }
+    },
+    "Delete What Was Downloaded…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar lo descargado…"
           }
         }
       }
@@ -2191,6 +1881,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lo borra solo de este dispositivo. Sigue en tus otros dispositivos y en los de las personas que están en él."
+          }
+        }
+      }
+    },
+    "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo borra de este dispositivo. No está todo en tus otros dispositivos ni con otras personas, así que puede haber algo que solo esté aquí."
+          }
+        }
+      }
+    },
+    "Devices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositivos"
           }
         }
       }
@@ -2265,6 +1975,26 @@
         }
       }
     },
+    "Downloaded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargado"
+          }
+        }
+      }
+    },
+    "Downloading" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargando"
+          }
+        }
+      }
+    },
     "Edit" : {
       "localizations" : {
         "es" : {
@@ -2285,6 +2015,56 @@
         }
       }
     },
+    "Encrypted. All your spaces and links there use %@ of %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Todos tus espacios y enlaces allí ocupan %1$@ de %2$@."
+          }
+        }
+      }
+    },
+    "Encrypted. That server sets you no limit." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Ese servidor no te pone límite."
+          }
+        }
+      }
+    },
+    "Encrypted. You sent %@ of the %@ you may add to this space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado. Has enviado %1$@ de los %2$@ que puedes añadir a este espacio."
+          }
+        }
+      }
+    },
+    "End the links" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminar los enlaces"
+          }
+        }
+      }
+    },
+    "End the links and stop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminar los enlaces y dejarlo"
+          }
+        }
+      }
+    },
     "Ends" : {
       "localizations" : {
         "es" : {
@@ -2301,6 +2081,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Termina %@"
+          }
+        }
+      }
+    },
+    "Erase “%@” for good?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar «%@» para siempre?"
+          }
+        }
+      }
+    },
+    "Erase for good" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar para siempre"
+          }
+        }
+      }
+    },
+    "Erased on another device. Your copy is here until %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrada para siempre en otro dispositivo. Tu copia está aquí hasta el %@."
           }
         }
       }
@@ -2335,6 +2145,16 @@
         }
       }
     },
+    "Find notes by what they mean" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentra notas por lo que significan"
+          }
+        }
+      }
+    },
     "For people in the same room. Ask everyone before you start." : {
       "localizations" : {
         "es" : {
@@ -2345,12 +2165,72 @@
         }
       }
     },
+    "Forget it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olvidarla"
+          }
+        }
+      }
+    },
+    "Forget it on this device…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olvidarla en este dispositivo…"
+          }
+        }
+      }
+    },
+    "Forget your recovery phrase?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Olvidar tu frase de recuperación?"
+          }
+        }
+      }
+    },
     "Go" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ir"
+          }
+        }
+      }
+    },
+    "Go on only if it is yours and the code is on its screen now. Your notes there come to this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sigue solo si es tuyo y el código está ahora en su pantalla. Las notas que tienes en él vendrán a este dispositivo."
+          }
+        }
+      }
+    },
+    "Go to my notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir a mis notas"
+          }
+        }
+      }
+    },
+    "Got it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entendido"
           }
         }
       }
@@ -2448,6 +2328,16 @@
         }
       }
     },
+    "I'll do it later" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo haré luego"
+          }
+        }
+      }
+    },
     "I'm new" : {
       "localizations" : {
         "es" : {
@@ -2518,12 +2408,42 @@
         }
       }
     },
+    "If it is not, say no and nothing changes on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si no lo eres, di que no y no cambia nada en este dispositivo."
+          }
+        }
+      }
+    },
     "If they ask for your code, it is this one:" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Si te piden tu código, es este:"
+          }
+        }
+      }
+    },
+    "If they sent you a link to a space of theirs." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si te han enviado un enlace a un espacio suyo."
+          }
+        }
+      }
+    },
+    "If you are new to Knode. It is on this device, and you can take it to others later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si es tu primera vez con Knode. Está en este dispositivo, y luego puedes llevarlo a otros."
           }
         }
       }
@@ -2598,12 +2518,32 @@
         }
       }
     },
+    "Invites someone" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invita a alguien"
+          }
+        }
+      }
+    },
     "Is it really %@?" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "¿Seguro que es %@?"
+          }
+        }
+      }
+    },
+    "Is it the same number?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Es el mismo número?"
           }
         }
       }
@@ -2618,22 +2558,72 @@
         }
       }
     },
-    "It happens by itself when a device of an owner or an admin is on. The space then shows in Sync and people, to bring it here." : {
+    "it could not be opened. Remove it in Settings > Recordings and download it again" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ocurre solo cuando está encendido un dispositivo de alguien que es propietario o administra. Después el espacio aparece en Sincronización y personas, para traerlo aquí."
+            "value" : "no se ha podido abrir. Quítalo en Ajustes > Grabaciones y vuelve a descargarlo"
           }
         }
       }
     },
-    "It is 24 words, kept in your iCloud Keychain so your next device types nothing. Keep them somewhere else too if you could lose every device. You find them in Sync and people." : {
+    "It couldn't connect. Make a new code on your Mac and try again." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Son 24 palabras, guardadas en tu llavero de iCloud para que no escribas nada en tu próximo dispositivo. Guárdalas también en otro sitio si puedes perder todos tus dispositivos. Están en Sincronización y personas."
+            "value" : "No se ha podido conectar. Haz un código nuevo en tu Mac y prueba otra vez."
+          }
+        }
+      }
+    },
+    "It didn't come. %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha llegado. %@"
+          }
+        }
+      }
+    },
+    "It didn't connect" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha conectado"
+          }
+        }
+      }
+    },
+    "It ended: a note it showed was erased for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminó: una nota que mostraba se borró para siempre."
+          }
+        }
+      }
+    },
+    "It happens by itself when a device of an owner or an admin is on. The space then shows in Settings > Sharing, to bring it here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocurre solo cuando está encendido un dispositivo de alguien que es propietario o administra. Después el espacio aparece en Ajustes > Compartir, para traerlo aquí."
+          }
+        }
+      }
+    },
+    "It is 24 words, kept in your iCloud Keychain so your next device types nothing. Keep them somewhere else too if you could lose every device. You find them in Settings > Devices > Advanced." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son 24 palabras, guardadas en tu llavero de iCloud para que no escribas nada en tu próximo dispositivo. Guárdalas también en otro sitio si puedes perder todos tus dispositivos. Están en Ajustes > Dispositivos > Avanzado."
           }
         }
       }
@@ -2644,6 +2634,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es un ordenador que llevas tú o alguien de tu confianza. Lleva las notas de «%@» entre vosotros, y no puede leerlas."
+          }
+        }
+      }
+    },
+    "It is almost full there: %@ of %@. When it is, what is new stays on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allí está casi lleno: %1$@ de %2$@. Cuando lo esté, lo nuevo se quedará en este dispositivo."
+          }
+        }
+      }
+    },
+    "It is deleted here, but whoever has the link can still read it: %@. Ending a link ends all it shows. Links made on other devices can't be known here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí está eliminada, pero quien tenga el enlace todavía puede leerla: %@. Al terminar un enlace deja de verse todo lo que muestra. Los enlaces creados en otros dispositivos no se pueden conocer aquí."
+          }
+        }
+      }
+    },
+    "It is not shown again, so copy it or send it now. You can stop it in the links of its server." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se vuelve a mostrar, así que cópialo o envíalo ahora. Puedes detenerlo en los enlaces de su servidor."
           }
         }
       }
@@ -2668,22 +2688,132 @@
         }
       }
     },
-    "It keeps the notes it has, and whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conserva las notas que tiene, y quien pueda desbloquearlo puede volver a entrar. Si te lo han robado, pasa tus espacios a una cuenta nueva: invítala como admin desde aquí, hazla propietaria y, desde ella, quita esta."
-          }
-        }
-      }
-    },
     "It lets in one person, once. It is not shown again, so send it now." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deja entrar a una persona, una vez. No se vuelve a mostrar: envíalo ahora."
+          }
+        }
+      }
+    },
+    "It needs a search model of %@, downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita un modelo de búsqueda de %@, que se descarga una vez de huggingface.co. Aquí ocupa más o menos la mitad y no va en tus copias de seguridad. Hasta que lo actives, la búsqueda es por palabras."
+          }
+        }
+      }
+    },
+    "It needs models of %@, downloaded once from huggingface.co. They are not in your backups. Until you turn it on, Apple's speech recognition writes your recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesita unos modelos de %@, que se descargan una sola vez de huggingface.co. No entran en tus copias de seguridad. Hasta que lo actives, el reconocimiento de voz de Apple escribe tus grabaciones."
+          }
+        }
+      }
+    },
+    "It shows the title and the text of %lld notes, without the attached files." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It shows the title and the text of %lld note, without the attached files."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "It shows the title and the text of %lld notes, without the attached files."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Muestra el título y el texto de %lld nota, sin los archivos adjuntos."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Muestra el título y el texto de %lld notas, sin los archivos adjuntos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "It stops syncing for everyone, for good. Each person keeps the copy they have, without the files they never opened. Type its name to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deja de sincronizarse para todos, para siempre. Cada persona se queda con la copia que tiene, sin los archivos que nunca abrió. Escribe su nombre para seguir."
+          }
+        }
+      }
+    },
+    "It stops syncing. It keeps the notes it has, and whoever can unlock it can come back in. If it was stolen, move your spaces to a new account: invite it as admin from here, make it the owner, and take this one out from there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deja de sincronizar. Conserva las notas que tiene, y quien pueda desbloquearlo puede volver a entrar. Si te lo han robado, pasa tus espacios a una cuenta nueva: invítala como admin desde aquí, hazla propietaria y, desde ella, quita esta."
+          }
+        }
+      }
+    },
+    "It waits a moment: other things need the memory." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera un momento: otras cosas necesitan la memoria."
+          }
+        }
+      }
+    },
+    "It waits until the recording ends." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera a que termine la grabación."
+          }
+        }
+      }
+    },
+    "It waits until this device cools down." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera a que este dispositivo se enfríe."
+          }
+        }
+      }
+    },
+    "It waits while Low Power Mode is on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera mientras el modo de bajo consumo está activado."
           }
         }
       }
@@ -2738,12 +2868,52 @@
         }
       }
     },
+    "Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus espacios se quedan aquí y dejan de sincronizarse. Este dispositivo guarda tu frase de recuperación, por si quieres volver."
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this device now. On your other devices, and on those of the people in this space, it moves to Recently Deleted for 30 days. An encrypted copy stays on the server or in the shared folder: whoever is in this space, also someone you invite later, could recover it with other software. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. En tus otros dispositivos, y en los de las personas de este espacio, pasa a Borradas hace poco durante 30 días. En el servidor o en la carpeta compartida queda una copia cifrada: quien esté en este espacio, también alguien a quien invites después, podría recuperarla con otro programa. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "Its text, its earlier versions and its files go from this device now. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. No se puede deshacer."
+          }
+        }
+      }
+    },
     "Keep my copy" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quedarme con mi copia"
+          }
+        }
+      }
+    },
+    "Keep them" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dejarlos"
           }
         }
       }
@@ -2778,12 +2948,32 @@
         }
       }
     },
+    "Knode can't use the camera" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no puede usar la cámara"
+          }
+        }
+      }
+    },
     "Knode could not check that they had your link, so you decide." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no ha podido comprobar que tuvieran tu enlace, así que decides tú."
+          }
+        }
+      }
+    },
+    "Knode keeps notes in spaces. You can have several, such as one for home and one for work, and each is kept apart." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode guarda las notas en espacios. Puedes tener varios, como uno para casa y otro para el trabajo, y cada uno va aparte."
           }
         }
       }
@@ -2818,6 +3008,16 @@
         }
       }
     },
+    "Knode on your Mac needs an update to connect devices with a code." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay que actualizar Knode en tu Mac para conectar dispositivos con un código."
+          }
+        }
+      }
+    },
     "Knode records on this device and turns what is said into text on this device. Nothing is sent anywhere." : {
       "localizations" : {
         "es" : {
@@ -2834,6 +3034,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servidor de Knode"
+          }
+        }
+      }
+    },
+    "Later" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más tarde"
           }
         }
       }
@@ -2864,6 +3074,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Salir de este espacio…"
+          }
+        }
+      }
+    },
+    "Let anyone read it…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que cualquiera pueda leerlo…"
           }
         }
       }
@@ -2918,6 +3138,16 @@
         }
       }
     },
+    "Links anyone can open" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlaces que cualquiera puede abrir"
+          }
+        }
+      }
+    },
     "Links to" : {
       "localizations" : {
         "es" : {
@@ -2934,6 +3164,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lista"
+          }
+        }
+      }
+    },
+    "Look again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar otra vez"
+          }
+        }
+      }
+    },
+    "Look for “dinner ideas” and find a recipe that never says dinner, also when it is in another language. It works on this device: what you write and what you search never leave it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca «ideas para cenar» y encuentra una receta que nunca dice cena, también si está en otro idioma. Funciona en este dispositivo: lo que escribes y lo que buscas nunca salen de él."
           }
         }
       }
@@ -2964,6 +3214,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crear un enlace para cualquiera…"
+          }
+        }
+      }
+    },
+    "Make one from the menu of a note, or from the sync of a space on this server, and anyone with it can read that." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea uno desde el menú de una nota, o desde la sincronización de un espacio de este servidor, y cualquiera que lo tenga podrá leerlo."
           }
         }
       }
@@ -3028,12 +3288,32 @@
         }
       }
     },
+    "Minutes cannot be written on this Mac: %@. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede escribir el acta en este Mac: %@. La transcripción se conserva."
+          }
+        }
+      }
+    },
     "More" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Más"
+          }
+        }
+      }
+    },
+    "My notes are on a Knode server…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis notas están en un servidor de Knode…"
           }
         }
       }
@@ -3054,6 +3334,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nombre del espacio"
+          }
+        }
+      }
+    },
+    "Name your space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponle nombre a tu espacio"
+          }
+        }
+      }
+    },
+    "Needs you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te necesita"
+          }
+        }
+      }
+    },
+    "New and changed notes are indexed while Knode is open, and now and then while this device charges." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas nuevas y las que cambian se indexan mientras Knode está abierto y, de vez en cuando, mientras este dispositivo se carga."
           }
         }
       }
@@ -3098,6 +3408,16 @@
         }
       }
     },
+    "No" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        }
+      }
+    },
     "No links" : {
       "localizations" : {
         "es" : {
@@ -3114,6 +3434,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aún no hay notas"
+          }
+        }
+      }
+    },
+    "No space was chosen on your Mac. You can bring them later, in Settings > Devices." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No has elegido ningún espacio en tu Mac. Puedes traerlos después, en Ajustes > Dispositivos."
           }
         }
       }
@@ -3144,6 +3474,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ninguno"
+          }
+        }
+      }
+    },
+    "Not everything in it is somewhere else, so this may be the only copy. This can't be undone." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No todo lo que contiene está en otro sitio, así que esta puede ser la única copia. No se puede deshacer."
           }
         }
       }
@@ -3194,6 +3534,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ya no se sincroniza"
+          }
+        }
+      }
+    },
+    "Notes and spaces that anyone with their link can read." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas y espacios que puede leer cualquiera con su enlace."
           }
         }
       }
@@ -3261,6 +3611,16 @@
         }
       }
     },
+    "Off" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivada"
+          }
+        }
+      }
+    },
     "Offline" : {
       "localizations" : {
         "es" : {
@@ -3277,6 +3637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vale"
+          }
+        }
+      }
+    },
+    "On" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activada"
           }
         }
       }
@@ -3311,6 +3681,36 @@
         }
       }
     },
+    "On the Mac, turn on iCloud for the space, in Settings > Devices > Advanced. This device needs the same Apple Account. The space then shows here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el Mac, activa iCloud para el espacio, en Ajustes > Dispositivos > Avanzado. Este dispositivo necesita la misma cuenta de Apple. Después, el espacio aparece aquí."
+          }
+        }
+      }
+    },
+    "On the server" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el servidor"
+          }
+        }
+      }
+    },
+    "On this device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En este dispositivo"
+          }
+        }
+      }
+    },
     "On this device only" : {
       "localizations" : {
         "es" : {
@@ -3321,12 +3721,22 @@
         }
       }
     },
-    "On your other device: Sync and people, then See your recovery phrase." : {
+    "On your Mac, open Settings > Devices > Connect a device. Then point the camera at the code." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En tu otro dispositivo: Sincronización y personas, y después Ver tu frase de recuperación."
+            "value" : "En tu Mac, abre Ajustes > Dispositivos > Conectar un dispositivo. Después apunta con la cámara al código."
+          }
+        }
+      }
+    },
+    "On your other device: Settings > Devices > Advanced, then See your recovery phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En tu otro dispositivo: Ajustes > Dispositivos > Avanzado, y después Ver tu frase de recuperación."
           }
         }
       }
@@ -3401,6 +3811,16 @@
         }
       }
     },
+    "Only you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo tú"
+          }
+        }
+      }
+    },
     "Open" : {
       "localizations" : {
         "es" : {
@@ -3441,6 +3861,16 @@
         }
       }
     },
+    "Open Settings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir Ajustes"
+          }
+        }
+      }
+    },
     "Opens it whole" : {
       "localizations" : {
         "es" : {
@@ -3461,12 +3891,42 @@
         }
       }
     },
+    "Options for %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opciones de %@"
+          }
+        }
+      }
+    },
+    "Other ways to bring them" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otras formas de traerlas"
+          }
+        }
+      }
+    },
     "Owner" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Propietario"
+          }
+        }
+      }
+    },
+    "Paste the code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega el código"
           }
         }
       }
@@ -3572,6 +4032,16 @@
         }
       }
     },
+    "Point it at the code on your Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apunta al código de tu Mac"
+          }
+        }
+      }
+    },
     "Previous 7 days" : {
       "localizations" : {
         "es" : {
@@ -3628,6 +4098,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lee, escribe y borra notas."
+          }
+        }
+      }
+    },
+    "Ready" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista"
           }
         }
       }
@@ -3722,6 +4202,76 @@
         }
       }
     },
+    "Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones se escriben con muchos menos errores, en unos 100 idiomas, y se distingue cada voz de una reunión. Funciona en este dispositivo: lo que se dice nunca sale de él."
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar"
+          }
+        }
+      }
+    },
+    "Remove “%@”?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar «%@»?"
+          }
+        }
+      }
+    },
+    "Remove…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar…"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar nombre"
+          }
+        }
+      }
+    },
+    "Rename this device" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia el nombre de este dispositivo"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar nombre…"
+          }
+        }
+      }
+    },
     "Save" : {
       "localizations" : {
         "es" : {
@@ -3738,6 +4288,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Guarda desde cualquier app"
+          }
+        }
+      }
+    },
+    "Saved a recording from your Apple Watch" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardada una grabación de tu Apple Watch"
           }
         }
       }
@@ -3782,12 +4342,62 @@
         }
       }
     },
+    "Scan a code on your Mac, and they come by themselves." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanea un código en tu Mac y vienen solas."
+          }
+        }
+      }
+    },
+    "Scan another code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanear otro código"
+          }
+        }
+      }
+    },
+    "Scroll to the last word to go on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baja hasta la última palabra para seguir."
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buscar"
+          }
+        }
+      }
+    },
+    "Search by meaning" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar por significado"
+          }
+        }
+      }
+    },
+    "Search goes on by words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda sigue por palabras."
           }
         }
       }
@@ -3838,6 +4448,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enviando y recibiendo lo que ha cambiado."
+          }
+        }
+      }
+    },
+    "Servers, iCloud and your recovery phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidores, iCloud y tu frase de recuperación."
           }
         }
       }
@@ -3912,32 +4532,42 @@
         }
       }
     },
+    "Shared with you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartidos contigo"
+          }
+        }
+      }
+    },
+    "Sharing" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartir"
+          }
+        }
+      }
+    },
+    "Show my copy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver mi copia"
+          }
+        }
+      }
+    },
     "Show the words" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mostrar las palabras"
-          }
-        }
-      }
-    },
-    "Sign out" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cerrar sesión"
-          }
-        }
-      }
-    },
-    "Sign out “%@”?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Cerrar la sesión de «%@»?"
           }
         }
       }
@@ -3952,12 +4582,43 @@
         }
       }
     },
+    "Some attached files are not on this device and could not be brought. Nothing was deleted. Try again when the device that has them is on." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay archivos adjuntos que no están aquí y no se han podido traer. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
+          }
+        }
+      }
+    },
+    "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Settings > Devices." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algunos de tus espacios de este servidor no están en este dispositivo. No se ha borrado nada. Tráelos antes, desde Ajustes > Dispositivos."
+          }
+        }
+      }
+    },
     "Some servers ask for one. Whoever runs the server has it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Algunos servidores lo piden. Lo tiene quien lleva el servidor."
+          }
+        }
+      }
+    },
+    "Someone erased notes you had changed: %@. What you had is in Recently Deleted for 30 days, only on this device." : {
+      "comment" : "The value is the title of a note, or several: “Plan” and “Trip”",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguien ha borrado para siempre notas que habías cambiado: %@. Lo que tenías está en Borradas hace poco durante 30 días, solo en este dispositivo."
           }
         }
       }
@@ -3978,6 +4639,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alguien del espacio"
+          }
+        }
+      }
+    },
+    "Someone invited me" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me han invitado"
           }
         }
       }
@@ -4052,6 +4723,16 @@
         }
       }
     },
+    "Something it shows is not here any more, and the link still shows it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo de lo que muestra ya no está aquí, y el enlace lo sigue mostrando."
+          }
+        }
+      }
+    },
     "Something went wrong" : {
       "localizations" : {
         "es" : {
@@ -4112,6 +4793,16 @@
         }
       }
     },
+    "Speech recognition on the device is not available on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El reconocimiento de voz en el dispositivo no está disponible en este Mac."
+          }
+        }
+      }
+    },
     "Start" : {
       "localizations" : {
         "es" : {
@@ -4122,12 +4813,32 @@
         }
       }
     },
+    "Start a new space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar un espacio nuevo"
+          }
+        }
+      }
+    },
     "Start recording" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empezar a grabar"
+          }
+        }
+      }
+    },
+    "Starting also downloads the transcription models, once: %@ from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Lo que se dice nunca sale de este dispositivo."
           }
         }
       }
@@ -4208,6 +4919,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dejar de usar este servidor aquí…"
+          }
+        }
+      }
+    },
+    "Stopped" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detenida"
           }
         }
       }
@@ -4332,12 +5053,32 @@
         }
       }
     },
+    "Talking to your Mac…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hablando con tu Mac…"
+          }
+        }
+      }
+    },
     "Task" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarea"
+          }
+        }
+      }
+    },
+    "Technical details" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detalles técnicos"
           }
         }
       }
@@ -4352,6 +5093,16 @@
         }
       }
     },
+    "That is not a code of Knode." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese no es un código de Knode."
+          }
+        }
+      }
+    },
     "That is not the name of the space. Nothing was deleted." : {
       "localizations" : {
         "es" : {
@@ -4362,12 +5113,82 @@
         }
       }
     },
+    "That is too much for a link. Share one project instead." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es demasiado para un enlace. Comparte un solo proyecto."
+          }
+        }
+      }
+    },
+    "the audio cannot be converted" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede convertir el audio"
+          }
+        }
+      }
+    },
+    "the audio cannot be decoded" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no se puede leer el audio"
+          }
+        }
+      }
+    },
+    "The audio could not be read: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer el audio: %@."
+          }
+        }
+      }
+    },
+    "The code has ended. Make a new one on your Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código ha caducado. Haz uno nuevo en tu Mac."
+          }
+        }
+      }
+    },
     "The code or the invitation was used, was cancelled or has ended. Ask for another." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "El código o la invitación ya se ha usado, se ha cancelado o ha terminado. Pide otra."
+          }
+        }
+      }
+    },
+    "the file has no audio" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "el archivo no tiene audio"
+          }
+        }
+      }
+    },
+    "The file that came is not the expected one, so it was deleted. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo que ha llegado no es el esperado, así que se ha borrado. Inténtalo de nuevo."
           }
         }
       }
@@ -4442,6 +5263,16 @@
         }
       }
     },
+    "The notes of %@ are on their way." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notas de %@ están en camino."
+          }
+        }
+      }
+    },
     "The people in the space see it." : {
       "localizations" : {
         "es" : {
@@ -4462,12 +5293,42 @@
         }
       }
     },
+    "The project %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El proyecto %@"
+          }
+        }
+      }
+    },
     "The recording stopped, because the microphone or the storage failed. What was recorded until then is saved." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "La grabación se ha parado porque ha fallado el micrófono o el almacenamiento. Lo grabado hasta entonces está guardado."
+          }
+        }
+      }
+    },
+    "The server answered with an error (%@). Try again later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor ha respondido con un error (%@). Inténtalo más tarde."
+          }
+        }
+      }
+    },
+    "The server doesn't answer. Check its address and your connection, and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no responde. Comprueba su dirección y tu conexión, y vuelve a intentarlo."
           }
         }
       }
@@ -4512,6 +5373,16 @@
         }
       }
     },
+    "The server that keeps the search model answered with something else (%lld). Try again later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor que guarda el modelo de búsqueda ha respondido otra cosa (%lld). Inténtalo más tarde."
+          }
+        }
+      }
+    },
     "The space couldn't be read or saved: %@" : {
       "localizations" : {
         "es" : {
@@ -4528,6 +5399,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los espacios en los que solo estás tú se borran allí, y sales de los de otras personas. Todas las copias de tus dispositivos se quedan. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "The speech model for this language could not be installed: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido instalar el modelo de voz de este idioma: %@."
+          }
+        }
+      }
+    },
+    "The transcript is empty, so there is nothing to write minutes from." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción está vacía, así que no hay nada con que escribir el acta."
+          }
+        }
+      }
+    },
+    "The transcription models are downloading, %lld%%. What you record is written down when they are ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los modelos de transcripción se están descargando, %lld %%. Lo que grabes se transcribe cuando estén listos."
+          }
+        }
+      }
+    },
+    "The whole space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo el espacio"
           }
         }
       }
@@ -4562,6 +5473,16 @@
         }
       }
     },
+    "There is no camera to use here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí no hay cámara"
+          }
+        }
+      }
+    },
     "There is no connection. What you write is kept here and sent later." : {
       "localizations" : {
         "es" : {
@@ -4582,12 +5503,42 @@
         }
       }
     },
+    "There is no note to show." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay ninguna nota que mostrar."
+          }
+        }
+      }
+    },
     "There is no room left on the server. Tell whoever runs it." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No queda sitio en el servidor. Díselo a quien lo lleva."
+          }
+        }
+      }
+    },
+    "There is no room left there: what is new stays on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no queda sitio allí: lo nuevo se queda en este dispositivo."
+          }
+        }
+      }
+    },
+    "There is not enough room on this device for the search model." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay espacio suficiente en este dispositivo para el modelo de búsqueda."
           }
         }
       }
@@ -4622,6 +5573,26 @@
         }
       }
     },
+    "These are the notes of %@, and they stay the same on both." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas son las notas de %@, y serán las mismas en los dos."
+          }
+        }
+      }
+    },
+    "These are the notes of %@. Is that you?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas son las notas de %@. ¿Eres tú?"
+          }
+        }
+      }
+    },
     "They accepted an invitation to this space." : {
       "localizations" : {
         "es" : {
@@ -4642,6 +5613,16 @@
         }
       }
     },
+    "They can't be ended from this device any more. Use the same server again with your recovery phrase to see them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no se pueden terminar desde este dispositivo. Vuelve a usar el mismo servidor con tu frase de recuperación para verlos."
+          }
+        }
+      }
+    },
     "They come down on each device where you turn this space on. Your other spaces stay where they are." : {
       "localizations" : {
         "es" : {
@@ -4658,6 +5639,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entra cuando esté encendido este dispositivo, o el de otra persona que sea propietaria o administre. Si cambias de idea, cancélala en Personas."
+          }
+        }
+      }
+    },
+    "They connect in Knode for Mac. What you write here reaches them when your Mac has the same space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se conectan en Knode para Mac. Lo que escribes aquí les llega cuando tu Mac tiene el mismo espacio."
           }
         }
       }
@@ -4692,12 +5683,22 @@
         }
       }
     },
-    "They see the same one in their Knode, in Sync and people. If it is another, someone is taking their place." : {
+    "They see the same one in their Knode, in Settings > Sharing. If it is another, someone is taking their place." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ve el mismo en su Knode, en Sincronización y personas. Si es otro, alguien se está haciendo pasar por esa persona."
+            "value" : "Ve el mismo en su Knode, en Ajustes > Compartir. Si es otro, alguien se está haciendo pasar por esa persona."
+          }
+        }
+      }
+    },
+    "They will see everything in the space, also what was written before. With other software they could also recover notes erased for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verá todo lo que hay en el espacio, también lo escrito antes. Con otro programa también podría recuperar notas borradas para siempre."
           }
         }
       }
@@ -4712,12 +5713,32 @@
         }
       }
     },
+    "This code is from a newer Knode. Update Knode on this device and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este código es de un Knode más nuevo. Actualiza Knode en este dispositivo y prueba otra vez."
+          }
+        }
+      }
+    },
     "This device" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este dispositivo"
+          }
+        }
+      }
+    },
+    "This device already uses Knode as someone else, so nothing changed. To connect it to this Mac, first stop its sync and forget its recovery phrase, in Settings > Devices > Advanced." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo ya usa Knode como otra persona, así que no ha cambiado nada. Para conectarlo con este Mac, antes para su sincronización y olvida su frase de recuperación, en Ajustes > Dispositivos > Avanzado."
           }
         }
       }
@@ -4762,12 +5783,32 @@
         }
       }
     },
-    "This device was signed out of the server. Stop using the server here and set it up again with your recovery phrase." : {
+    "This device keeps it, to sync again whenever you want." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se ha cerrado la sesión de este dispositivo en el servidor. Deja de usar el servidor aquí y vuelve a configurarlo con tu frase de recuperación."
+            "value" : "Este dispositivo la guarda, para volver a sincronizar cuando quieras."
+          }
+        }
+      }
+    },
+    "This device was taken off your devices. Connect it again with a code from your Mac, or stop using the server here and set it up again with your recovery phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este dispositivo se ha quitado de tus dispositivos. Conéctalo otra vez con un código de tu Mac, o deja de usar el servidor aquí y vuelve a configurarlo con tu frase de recuperación."
+          }
+        }
+      }
+    },
+    "This is not a code to connect a device. On your Mac, open Settings > Devices > Connect a device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este no es un código para conectar un dispositivo. En tu Mac, abre Ajustes > Dispositivos > Conectar un dispositivo."
           }
         }
       }
@@ -4802,12 +5843,42 @@
         }
       }
     },
+    "This link is on a server that this device does not use any more, so it can't be ended from here. Add the server again with your recovery phrase." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este enlace está en un servidor que este dispositivo ya no usa, así que no se puede terminar desde aquí. Añade otra vez el servidor con tu frase de recuperación."
+          }
+        }
+      }
+    },
+    "This Mac cannot run Apple's on-device model, so no minutes are written. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac no puede usar el modelo de Apple en el dispositivo, así que no se escribe el acta. La transcripción se conserva."
+          }
+        }
+      }
+    },
     "This note changed again afterwards. Undoing would also undo those later changes." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta nota cambió después. Deshacer también desharía esos cambios."
+          }
+        }
+      }
+    },
+    "This note has no text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta nota no tiene texto."
           }
         }
       }
@@ -4932,6 +6003,16 @@
         }
       }
     },
+    "Transcription on the device does not support %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La transcripción en el dispositivo no admite este idioma (%@)."
+          }
+        }
+      }
+    },
     "Try again" : {
       "localizations" : {
         "es" : {
@@ -4962,12 +6043,62 @@
         }
       }
     },
+    "Turn Off" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar"
+          }
+        }
+      }
+    },
+    "Turn Off and Delete the Model…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar y eliminar el modelo…"
+          }
+        }
+      }
+    },
+    "Turn Off and Delete the Models…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivar y eliminar los modelos…"
+          }
+        }
+      }
+    },
     "Turn on" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Activar"
+          }
+        }
+      }
+    },
+    "Turn On and Download" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activar y descargar"
+          }
+        }
+      }
+    },
+    "Turn on Apple Intelligence in System Settings to write minutes on this Mac. The transcript is kept." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Apple Intelligence en Ajustes del Sistema para escribir el acta en este Mac. La transcripción se conserva."
           }
         }
       }
@@ -4998,6 +6129,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hasta que lo detenga"
+          }
+        }
+      }
+    },
+    "Until then, Apple's speech recognition writes your recordings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta entonces, el reconocimiento de voz de Apple escribe tus grabaciones."
           }
         }
       }
@@ -5052,6 +6193,16 @@
         }
       }
     },
+    "Use mobile data too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar también datos móviles"
+          }
+        }
+      }
+    },
     "Used %@" : {
       "localizations" : {
         "es" : {
@@ -5102,6 +6253,16 @@
         }
       }
     },
+    "Waiting for a connection" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando conexión"
+          }
+        }
+      }
+    },
     "Waiting for its turn" : {
       "localizations" : {
         "es" : {
@@ -5122,6 +6283,26 @@
         }
       }
     },
+    "Waiting for Wi-Fi" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando una red wifi"
+          }
+        }
+      }
+    },
+    "Waiting for your Mac…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando a tu Mac…"
+          }
+        }
+      }
+    },
     "Waiting to be let in" : {
       "localizations" : {
         "es" : {
@@ -5138,6 +6319,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Antes se llamaba %@."
+          }
+        }
+      }
+    },
+    "What is only on the server is lost for good." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que solo está en el servidor se pierde para siempre."
           }
         }
       }
@@ -5168,6 +6359,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Te llega lo que escriben los demás. Para escribir tú también, pídeselo a quien sea propietario."
+          }
+        }
+      }
+    },
+    "What the link would show has changed. Look at it again before you make it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que mostraría el enlace ha cambiado. Míralo otra vez antes de crearlo."
           }
         }
       }
@@ -5212,6 +6413,36 @@
         }
       }
     },
+    "What to share" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué compartir"
+          }
+        }
+      }
+    },
+    "What was imported or captured too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También lo importado o capturado"
+          }
+        }
+      }
+    },
+    "What you record on your Apple Watch goes to this space. Choose one of its projects on the watch. This iPhone turns the recordings into text: nothing is sent anywhere else." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que grabas en tu Apple Watch va a este espacio. Elige uno de sus proyectos en el reloj. Este iPhone pasa las grabaciones a texto: no se envía nada a ningún otro sitio."
+          }
+        }
+      }
+    },
     "What you recorded is not kept anywhere." : {
       "localizations" : {
         "es" : {
@@ -5232,12 +6463,52 @@
         }
       }
     },
+    "Where do your notes start?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Dónde empiezan tus notas?"
+          }
+        }
+      }
+    },
+    "Whisper error %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error %@ de Whisper"
+          }
+        }
+      }
+    },
+    "Who is in each space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién está en cada espacio"
+          }
+        }
+      }
+    },
     "Who you are there" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quién eres allí"
+          }
+        }
+      }
+    },
+    "Whoever has the link reads a copy of the notes as they are now, in a browser and without Knode. What you change later doesn't reach them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quien tenga el enlace lee una copia de las notas como están ahora, en un navegador y sin Knode. Lo que cambies después no le llega."
           }
         }
       }
@@ -5262,6 +6533,16 @@
         }
       }
     },
+    "Without it, nobody can open what you left on a server. Keep the 24 words somewhere else first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin ella, nadie puede abrir lo que dejaste en un servidor. Guarda antes las 24 palabras en otro sitio."
+          }
+        }
+      }
+    },
     "Works until you stop it" : {
       "localizations" : {
         "es" : {
@@ -5278,6 +6559,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Escribe una nota, graba una idea o guarda algo de otra app con Compartir."
+          }
+        }
+      }
+    },
+    "Write down every word" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada palabra, por escrito"
           }
         }
       }
@@ -5332,6 +6623,16 @@
         }
       }
     },
+    "Yes, it's me" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sí, soy yo"
+          }
+        }
+      }
+    },
     "Yesterday" : {
       "localizations" : {
         "es" : {
@@ -5378,6 +6679,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Recuperaste una versión anterior"
+          }
+        }
+      }
+    },
+    "You can change it later, and make more spaces." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes cambiarlo después y crear más espacios."
+          }
+        }
+      }
+    },
+    "You can leave Knode meanwhile. Search is by words until it is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes salir de Knode mientras tanto. La búsqueda es por palabras hasta que esté listo."
+          }
+        }
+      }
+    },
+    "You can leave Knode meanwhile. What you record is written down when it is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes salir de Knode mientras tanto. Lo que grabes se transcribe cuando esté listo."
           }
         }
       }
@@ -5472,6 +6803,16 @@
         }
       }
     },
+    "You need its address and your recovery phrase, the 24 words Knode gave you on the other device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Necesitas su dirección y tu frase de recuperación, las 24 palabras que Knode te dio en el otro dispositivo."
+          }
+        }
+      }
+    },
     "You own spaces with other people. Pass each one on, or delete it from the server, and try again." : {
       "localizations" : {
         "es" : {
@@ -5512,6 +6853,16 @@
         }
       }
     },
+    "Your AIs, from the Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus IA, desde el Mac"
+          }
+        }
+      }
+    },
     "Your code" : {
       "localizations" : {
         "es" : {
@@ -5542,12 +6893,32 @@
         }
       }
     },
-    "Your devices there" : {
+    "Your devices" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus dispositivos allí"
+            "value" : "Tus dispositivos"
+          }
+        }
+      }
+    },
+    "Your devices already use another recovery phrase, and one phrase opens everything. To use that one here, stop syncing and forget the phrase of this device first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos ya usan otra frase de recuperación, y una sola lo abre todo. Para usar esa aquí, deja antes de sincronizar y olvida la frase de este dispositivo."
+          }
+        }
+      }
+    },
+    "Your devices on %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos en %@"
           }
         }
       }
@@ -5558,6 +6929,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu almacenamiento de iCloud está lleno, así que algunas notas esperan aquí."
+          }
+        }
+      }
+    },
+    "Your Mac didn't let this device in. To try again, make a new code there." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac no ha dejado entrar a este dispositivo. Para probar otra vez, haz un código nuevo allí."
+          }
+        }
+      }
+    },
+    "Your Mac doesn't answer" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac no responde"
+          }
+        }
+      }
+    },
+    "Your Mac has not sent it yet. Open Knode there and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac no lo ha enviado todavía. Abre Knode allí y prueba otra vez."
+          }
+        }
+      }
+    },
+    "Your Mac is asleep or this device is not in its network." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac está en reposo o este dispositivo no está en su red."
           }
         }
       }
@@ -5592,6 +7003,16 @@
         }
       }
     },
+    "Your notes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas"
+          }
+        }
+      }
+    },
     "Your notes are safe on this device." : {
       "localizations" : {
         "es" : {
@@ -5618,6 +7039,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas en todos tus dispositivos"
+          }
+        }
+      }
+    },
+    "Your notes stay as they are, and search is by words. You can download it again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas se quedan como están y la búsqueda es por palabras. Puedes volver a descargarlo."
+          }
+        }
+      }
+    },
+    "Your notes, linked to each other and saved by themselves." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas, enlazadas entre sí y guardadas solas."
+          }
+        }
+      }
+    },
+    "Your recordings and transcripts stay as they are. You can download the models again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus grabaciones y transcripciones se quedan como están. Puedes volver a descargar los modelos."
           }
         }
       }
@@ -5672,136 +7123,6 @@
         }
       }
     },
-    "%lld things could not be used. Knode left them out to keep your notes safe." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "One thing could not be used. Knode left it out to keep your notes safe."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld things could not be used. Knode left them out to keep your notes safe."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hay algo que no se ha podido usar. Knode lo ha dejado fuera para proteger tus notas."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Hay %lld cosas que no se han podido usar. Knode las ha dejado fuera para proteger tus notas."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Its spaces stay here and stop syncing. This device keeps your recovery phrase, to come back." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sus espacios se quedan aquí y dejan de sincronizarse. Este dispositivo guarda tu frase de recuperación, por si quieres volver."
-          }
-        }
-      }
-    },
-    "Your devices already use another recovery phrase, and one phrase opens everything. To use that one here, stop syncing and forget the phrase of this device first." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus dispositivos ya usan otra frase de recuperación, y una sola lo abre todo. Para usar esa aquí, deja antes de sincronizar y olvida la frase de este dispositivo."
-          }
-        }
-      }
-    },
-    "Some attached files are not on this device and could not be brought. Nothing was deleted. Try again when the device that has them is on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay archivos adjuntos que no están aquí y no se han podido traer. No se ha borrado nada. Vuelve a intentarlo cuando esté encendido el dispositivo que los tiene."
-          }
-        }
-      }
-    },
-    "Some of your spaces on this server are not on this device. Nothing was deleted. Bring them here first, from Sync and people." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Algunos de tus espacios de este servidor no están en este dispositivo. No se ha borrado nada. Tráelos antes, desde Sincronización y personas."
-          }
-        }
-      }
-    },
-    "Delete my account anyway…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar mi cuenta de todos modos…"
-          }
-        }
-      }
-    },
-    "Delete my account anyway" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrar mi cuenta de todos modos"
-          }
-        }
-      }
-    },
-    "Delete it anyway…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrarlo de todos modos…"
-          }
-        }
-      }
-    },
-    "Delete it and lose what is not here?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Borrar y perder lo que no está aquí?"
-          }
-        }
-      }
-    },
-    "What is only on the server is lost for good." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que solo está en el servidor se pierde para siempre."
-          }
-        }
-      }
-    },
     "Your spaces stay on this device." : {
       "localizations" : {
         "es" : {
@@ -5812,693 +7133,12 @@
         }
       }
     },
-    "Forget it on this device…" : {
+    "Your words could not be saved with it. They are still here." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Olvidarla en este dispositivo…"
-          }
-        }
-      }
-    },
-    "Forget it" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Olvidarla"
-          }
-        }
-      }
-    },
-    "This device keeps it, to sync again whenever you want." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este dispositivo la guarda, para volver a sincronizar cuando quieras."
-          }
-        }
-      }
-    },
-    "Forget your recovery phrase?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Olvidar tu frase de recuperación?"
-          }
-        }
-      }
-    },
-    "Without it, nobody can open what you left on a server. Keep the 24 words somewhere else first." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin ella, nadie puede abrir lo que dejaste en un servidor. Guarda antes las 24 palabras en otro sitio."
-          }
-        }
-      }
-    },
-    "Technical details" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detalles técnicos"
-          }
-        }
-      }
-    },
-    "It stops syncing for everyone, for good. Each person keeps the copy they have, without the files they never opened. Type its name to go on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deja de sincronizarse para todos, para siempre. Cada persona se queda con la copia que tiene, sin los archivos que nunca abrió. Escribe su nombre para seguir."
-          }
-        }
-      }
-    },
-    "Anyone in a space, also who can only read, can make a link that shows all of it to anyone. Its owners don't see those links and can't stop them." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquier persona de un espacio, aunque solo pueda leer, puede crear un enlace que lo muestra entero a quien sea. Sus propietarios no ven esos enlaces ni pueden detenerlos."
-          }
-        }
-      }
-    },
-    "What was imported or captured too" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "También lo importado o capturado"
-          }
-        }
-      }
-    },
-    "%lld more" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld más"
-          }
-        }
-      }
-    },
-    "Also of %lld imported documents: %@." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Also of %1$lld imported document: %2$@."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Also of %1$lld imported documents: %2$@."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "También los de %1$lld documento importado: %2$@."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "También los de %1$lld documentos importados: %2$@."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "Also of %lld conversations, messages and other things." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Also of %lld conversation, message or other thing."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Also of %lld conversations, messages and other things."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "También los de %lld conversación, mensaje u otra cosa."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "También los de %lld conversaciones, mensajes y otras cosas."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld imported documents, conversations, messages and other things stay out." : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld imported document, conversation, message or other thing stays out."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld imported documents, conversations, messages and other things stay out."
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Queda fuera %lld documento importado, conversación, mensaje u otra cosa."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Quedan fuera %lld documentos importados, conversaciones, mensajes y otras cosas."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "It ended: a note it showed was erased for good." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminó: una nota que mostraba se borró para siempre."
-          }
-        }
-      }
-    },
-    "A note it shows was erased for good. The link ends when the server answers." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Una nota que muestra se borró para siempre. El enlace termina cuando responda el servidor."
-          }
-        }
-      }
-    },
-    "Something it shows is not here any more, and the link still shows it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Algo de lo que muestra ya no está aquí, y el enlace lo sigue mostrando."
-          }
-        }
-      }
-    },
-    "%lld links still show “%@”" : {
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld link still shows “%2$@”"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld links still show “%2$@”"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld enlace sigue mostrando «%2$@»"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld enlaces siguen mostrando «%2$@»"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "It is deleted here, but whoever has the link can still read it: %@. Ending a link ends all it shows. Links made on other devices can't be known here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aquí está eliminada, pero quien tenga el enlace todavía puede leerla: %@. Al terminar un enlace deja de verse todo lo que muestra. Los enlaces creados en otros dispositivos no se pueden conocer aquí."
-          }
-        }
-      }
-    },
-    "End the links" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminar los enlaces"
-          }
-        }
-      }
-    },
-    "Keep them" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dejarlos"
-          }
-        }
-      }
-    },
-    "What to share" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Qué compartir"
-          }
-        }
-      }
-    },
-    "The whole space" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todo el espacio"
-          }
-        }
-      }
-    },
-    "Remove" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar"
-          }
-        }
-      }
-    },
-    "The project %@" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El proyecto %@"
-          }
-        }
-      }
-    },
-    "That is too much for a link. Share one project instead." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es demasiado para un enlace. Comparte un solo proyecto."
-          }
-        }
-      }
-    },
-    "What the link would show has changed. Look at it again before you make it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo que mostraría el enlace ha cambiado. Míralo otra vez antes de crearlo."
-          }
-        }
-      }
-    },
-    "There is no note to show." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay ninguna nota que mostrar."
-          }
-        }
-      }
-    },
-    "A link that is stopped shows nothing any more. Whoever opened it before may have kept the text. When you erase a note for good, the links made on this device that show it end. Your other devices end theirs when they know, and links that other people made can't be known here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un enlace detenido ya no muestra nada. Quien lo abriera antes puede haber guardado el texto. Cuando borras una nota para siempre, terminan los enlaces creados en este dispositivo que la muestran. Tus otros dispositivos terminan los suyos cuando se enteran, y los enlaces que crearon otras personas no se pueden conocer aquí."
-          }
-        }
-      }
-    },
-    "“%@”" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«%@»"
-          }
-        }
-      }
-    },
-    "Show my copy" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver mi copia"
-          }
-        }
-      }
-    },
-    "Got it" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entendido"
-          }
-        }
-      }
-    },
-    "Erased on another device. Your copy is here until %@." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Borrada para siempre en otro dispositivo. Tu copia está aquí hasta el %@."
-          }
-        }
-      }
-    },
-    "This note has no text." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esta nota no tiene texto."
-          }
-        }
-      }
-    },
-    "Your notes, linked to each other and saved by themselves." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus notas, enlazadas entre sí y guardadas solas."
-          }
-        }
-      }
-    },
-    "Your AIs, from the Mac" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tus IA, desde el Mac"
-          }
-        }
-      }
-    },
-    "They connect in Knode for Mac. What you write here reaches them when your Mac has the same space." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se conectan en Knode para Mac. Lo que escribes aquí les llega cuando tu Mac tiene el mismo espacio."
-          }
-        }
-      }
-    },
-    "Where do your notes start?" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Dónde empiezan tus notas?"
-          }
-        }
-      }
-    },
-    "Knode keeps notes in spaces. You can have several, such as one for home and one for work, and each is kept apart." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Knode guarda las notas en espacios. Puedes tener varios, como uno para casa y otro para el trabajo, y cada uno va aparte."
-          }
-        }
-      }
-    },
-    "Start a new space" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empezar un espacio nuevo"
-          }
-        }
-      }
-    },
-    "If you are new to Knode. It is on this device, and you can take it to others later." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si es tu primera vez con Knode. Está en este dispositivo, y luego puedes llevarlo a otros."
-          }
-        }
-      }
-    },
-    "Bring mine from my Mac" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Traer el mío de mi Mac"
-          }
-        }
-      }
-    },
-    "If you already use Knode on another device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si ya usas Knode en otro dispositivo."
-          }
-        }
-      }
-    },
-    "Someone invited me" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Me han invitado"
-          }
-        }
-      }
-    },
-    "If they sent you a link to a space of theirs." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Si te han enviado un enlace a un espacio suyo."
-          }
-        }
-      }
-    },
-    "Go to my notes" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ir a mis notas"
-          }
-        }
-      }
-    },
-    "Name your space" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ponle nombre a tu espacio"
-          }
-        }
-      }
-    },
-    "You can change it later, and make more spaces." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Puedes cambiarlo después y crear más espacios."
-          }
-        }
-      }
-    },
-    "Bring your space here" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trae aquí tu espacio"
-          }
-        }
-      }
-    },
-    "Look again" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buscar otra vez"
-          }
-        }
-      }
-    },
-    "My notes are on a Knode server…" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mis notas están en un servidor de Knode…"
-          }
-        }
-      }
-    },
-    "You need its address and your recovery phrase, the 24 words Knode gave you on the other device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Necesitas su dirección y tu frase de recuperación, las 24 palabras que Knode te dio en el otro dispositivo."
-          }
-        }
-      }
-    },
-    "I'll do it later" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo haré luego"
-          }
-        }
-      }
-    },
-    "On the Mac, choose Sync and People in the Space menu and turn on iCloud for the space. This device needs the same Apple Account. The space then shows here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En el Mac, elige Sincronización y personas en el menú Espacio y activa iCloud para el espacio. Este dispositivo necesita la misma cuenta de Apple. Después, el espacio aparece aquí."
-          }
-        }
-      }
-    },
-    "Someone erased notes you had changed: %@. What you had is in Recently Deleted for 30 days, only on this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alguien ha borrado para siempre notas que habías cambiado: %@. Lo que tenías está en Borradas hace poco durante 30 días, solo en este dispositivo."
-          }
-        }
-      },
-      "comment" : "The value is the title of a note, or several: “Plan” and “Trip”"
-    },
-    "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lo borra de este dispositivo. No está todo en tus otros dispositivos ni con otras personas, así que puede haber algo que solo esté aquí."
-          }
-        }
-      }
-    },
-    "Not everything in it is somewhere else, so this may be the only copy. This can't be undone." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No todo lo que contiene está en otro sitio, así que esta puede ser la única copia. No se puede deshacer."
-          }
-        }
-      }
-    },
-    "They will see everything in the space, also what was written before. With other software they could also recover notes erased for good." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verá todo lo que hay en el espacio, también lo escrito antes. Con otro programa también podría recuperar notas borradas para siempre."
+            "value" : "Tus palabras no se han podido guardar con ello. Siguen aquí."
           }
         }
       }

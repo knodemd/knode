@@ -96,10 +96,12 @@ struct KnodeApp: App {
             do {
                 #if DEBUG
                 let library = try DebugLibrary.make() ?? SpaceLibrary.shared()
+                let services = DebugLibrary.services()
                 #else
+                let services = SyncServices.live()
                 let library = try SpaceLibrary.shared()
                 #endif
-                let model = try await AppModel.start(library: library, services: .live(), fetcher: ModelFetcher())
+                let model = try await AppModel.start(library: library, services: services, fetcher: ModelFetcher())
                 #if DEBUG
                 await DebugLibrary.arrange(model)
                 #endif

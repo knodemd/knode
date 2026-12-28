@@ -25,6 +25,12 @@ enum KFont {
         return .custom(Theme.Typeface.display, size: size, relativeTo: .largeTitle)
     }
 
+    /// A number to compare with the one on another screen.
+    static var number: Font {
+        Theme.Typeface.register()
+        return .custom(Theme.Typeface.code, size: 52, relativeTo: .largeTitle)
+    }
+
     static func ui(_ name: String, _ size: CGFloat, _ style: UIFont.TextStyle) -> UIFont {
         Theme.Typeface.register()
         let base = UIFont(name: name, size: size) ?? .systemFont(ofSize: size)
