@@ -1220,7 +1220,7 @@ fn is_left_empty(path: &Path, id: &str) -> bool {
         })
 }
 
-fn manifest_id(path: &Path) -> Option<String> {
+pub(crate) fn manifest_id(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path.join(MANIFEST_FILE)).ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
     Some(value["id"].as_str()?.to_owned())

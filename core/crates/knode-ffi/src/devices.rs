@@ -34,11 +34,13 @@ pub struct ConnectedPerson {
     ///
     /// [`KnodeSync::through_server`]: crate::sync::KnodeSync::through_server
     pub phrase: String,
-    /// The name others see the person with.
+    /// The name others see the person with. Anyone can show a QR of their own, so ask whether it is
+    /// them before the phrase is kept or used, with [`DeviceCode::account`] next to it.
     pub name: String,
     /// The address of the server. The account is there already: do not register.
     pub server: String,
-    /// The ids of the spaces the person chose to bring.
+    /// The ids of the spaces the person chose to bring. One that is on this device already, by its
+    /// id, is added to sync where it is: a new package would leave what was written there alone.
     pub spaces: Vec<String>,
 }
 

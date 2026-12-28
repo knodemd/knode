@@ -521,6 +521,32 @@ impl HttpTransport {
         }
     }
 
+    /// The new device has the answer.
+    pub(crate) fn end_pairing(&self, id: &str, box_key: &[u8; 32]) -> TransportResult<()> {
+        let body = json!({ "box_key": BASE64.encode(box_key) });
+        let path = format!("/v1/pairings/{id}/done");
+        self.json(Method::POST, &path, &Sent::Json(body), None)?;
+        Ok(())
+    }
+
+    /// Whether the server can connect devices with a QR, asked without an account and with
+    /// little patience.
+    pub fn knows_pairings(&self) -> TransportResult<bool> {
+        let agent: Agent = Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(4)))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
+        let answer = self.request(&agent, Method::GET, "/v1/pairings", &Sent::Nothing, None)?;
+        match Self::good(answer) {
+            // Something answered, and not that it has no such address.
+            Ok(_) | Err(TransportError::Refused { .. }) => Ok(true),
+            Err(TransportError::NotFound) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     fn request(
         &self,
         agent: &Agent,

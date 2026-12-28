@@ -73,6 +73,12 @@ impl Client {
         )
     }
 
+    /// Says yes on the device that joins, after the person saw whose notes come: `person` and
+    /// `person_code`. Until then nothing changes here.
+    pub fn devices_accept(&self, id: &str) -> Result<Connecting> {
+        self.request(methods::DEVICES_ACCEPT, json!({ "id": id }))
+    }
+
     /// The devices of the person, on all their servers.
     pub fn devices_list(&self) -> Result<PersonDevices> {
         self.request(methods::DEVICES_LIST, json!({}))

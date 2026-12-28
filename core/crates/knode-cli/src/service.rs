@@ -156,20 +156,25 @@ fn stop(paths: &Paths) -> Result<()> {
 /// Takes away the public port of remote access, when the service was killed or could not.
 fn take_away(paths: &Paths) -> Result<()> {
     let options = knode_service::DevicesOptions::default();
-    if let Err(e) = knode_service::devices::take_away(&paths.home, &options) {
-        bail!(
-            "The service is stopped, but the address of your Knode Cloud may still be there: {e}"
-        );
-    }
+    // Both, whatever happens to the first: one of them may be open to the internet.
+    let cloud = knode_service::devices::take_away(&paths.home, &options);
     let tailscale = std::env::var_os(knode_remote::tailscale::TAILSCALE_VAR).map(PathBuf::from);
-    match knode_remote::take_away(&paths.home, tailscale.as_deref()) {
-        Ok(false) => Ok(()),
-        Ok(true) => {
-            println!("Took away the public port of remote access.");
-            Ok(())
-        }
-        Err(e) => bail!(
-            "The service is stopped, but the public port of remote access may still be there: {e}"
+    let remote = knode_remote::take_away(&paths.home, tailscale.as_deref());
+    if let Ok(true) = remote {
+        println!("Took away the public port of remote access.");
+    }
+    let mut left = Vec::new();
+    if let Err(e) = remote {
+        left.push(format!("the public port of remote access: {e}"));
+    }
+    if let Err(e) = cloud {
+        left.push(format!("the address of your Knode Cloud: {e}"));
+    }
+    match left.is_empty() {
+        true => Ok(()),
+        false => bail!(
+            "The service is stopped, but this may still be there: {}",
+            left.join("; ")
         ),
     }
 }

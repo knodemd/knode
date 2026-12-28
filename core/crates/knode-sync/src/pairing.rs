@@ -11,6 +11,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
@@ -41,6 +42,9 @@ const VERSION: &str = "v1";
 const NONCE: usize = 24;
 /// The longest name of a device or a person, in letters.
 const NAME: usize = 60;
+/// How many times a request whose reply was lost is sent, and how long it waits in between.
+const TRIES: u32 = 3;
+const PAUSE: Duration = Duration::from_secs(1);
 /// The most spaces one answer names: the server takes no larger one.
 pub const MAX_SPACES: usize = 300;
 
@@ -374,12 +378,24 @@ pub struct Asking {
     box_key: [u8; 32],
 }
 
+/// What became of a device that asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// It waits for the person.
+    Asking,
+    /// It has been let in.
+    Approved,
+}
+
 /// The side of the device that is in: it shows the QR and lets the other one in.
 pub struct Offer {
     server: Arc<HttpTransport>,
     link: PairingLink,
     id: String,
     expires_at: i64,
+    /// Whether an answer was sent. Its reply may have been lost, and then the server says whether
+    /// it arrived.
+    answered: AtomicBool,
 }
 
 impl fmt::Debug for Offer {
@@ -409,6 +425,7 @@ impl Offer {
             link,
             id,
             expires_at: unix_seconds() + lasts,
+            answered: AtomicBool::new(false),
         })
     }
 
@@ -470,20 +487,44 @@ impl Offer {
         })
     }
 
-    /// Whether the device that asked is still the one that waits. The server only keeps one, so
-    /// another that came later ended the pairing.
-    pub fn still_asking(&self, asking: &Asking) -> Result<()> {
+    /// Whether the device that asked is still the one that waits, or was let in by an answer whose
+    /// reply was lost. The server only keeps one, so another that came later ended the pairing.
+    pub fn still_asking(&self, asking: &Asking) -> Result<Standing> {
+        if self.is_answered()? {
+            return Ok(Standing::Approved);
+        }
         match self.wait(Duration::ZERO)? {
-            Some(now) if now == *asking => Ok(()),
+            Some(now) if now == *asking => Ok(Standing::Asking),
             _ => Err(PairingError::Contested),
         }
     }
 
+    /// Whether an answer was sent from here, also when nobody knows if it arrived.
+    pub fn was_answered(&self) -> bool {
+        self.answered.load(Ordering::Acquire)
+    }
+
+    /// Whether an answer that was sent from here is on the server, or with the new device.
+    fn is_answered(&self) -> Result<bool> {
+        if !self.was_answered() {
+            return Ok(false);
+        }
+        let phase = self.server.pairing(&self.id, Duration::ZERO);
+        Ok(matches!(
+            phase.map_err(|e| self.gone(e))?,
+            PairingPhase::Answered | PairingPhase::Taken
+        ))
+    }
+
     /// Lets the device in: it gets the person's secret, their name and which spaces to bring.
-    /// Only after the person said that the numbers are the same.
+    /// Only after the person said that the numbers are the same. After an error it may be called
+    /// again: an answer that arrived is not sent twice.
     pub fn approve(&self, asking: &Asking, name: &str, spaces: &[String]) -> Result<()> {
         if spaces.len() > MAX_SPACES {
             return Err(PairingError::TooManySpaces);
+        }
+        if self.is_answered()? {
+            return Ok(());
         }
         let ct = seal_answer(
             &self.link,
@@ -495,14 +536,20 @@ impl Offer {
             |key, plain| key.seal(&mut OsRng, plain).ok(),
         )
         .ok_or(PairingError::BadAnswer)?;
-        self.server
-            .answer_pairing(&self.id, &ct)
-            .map_err(|e| match e {
-                TransportError::Refused { code, .. } if code == "pairing_not_asking" => {
-                    PairingError::Contested
-                }
-                other => self.gone(other),
-            })
+        self.answered.store(true, Ordering::Release);
+        let Err(e) = self.server.answer_pairing(&self.id, &ct) else {
+            return Ok(());
+        };
+        // The reply may be what was lost, not the answer.
+        if self.is_answered().unwrap_or(false) {
+            return Ok(());
+        }
+        Err(match e {
+            TransportError::Refused { code, .. } if code == "pairing_not_asking" => {
+                PairingError::Contested
+            }
+            other => self.gone(other),
+        })
     }
 
     /// After approving: whether the new device has the answer. Waits for up to `wait`.
@@ -573,12 +620,19 @@ impl Join {
         let name_ct = link.seal(NAME_LABEL, &box_key, name.as_bytes(), random());
         let proof = link.proof(&box_key, &name_ct).finalize().into_bytes();
         let id = BASE64.encode(link.id());
-        let lasts = server
-            .ask_pairing(&id, &box_key, &name_ct, &proof)
-            .map_err(|e| match e {
-                TransportError::NotFound => PairingError::Expired,
-                other => other.into(),
-            })?;
+        let mut tries = 1;
+        let lasts = loop {
+            // The same bytes each time: another request would be another device.
+            match server.ask_pairing(&id, &box_key, &name_ct, &proof) {
+                Ok(lasts) => break lasts,
+                Err(TransportError::Unreachable(_)) if tries < TRIES => {
+                    tries += 1;
+                    std::thread::sleep(PAUSE);
+                }
+                Err(TransportError::NotFound) => return Err(PairingError::Expired),
+                Err(e) => return Err(e.into()),
+            }
+        };
         Ok(Join {
             server,
             link,
@@ -608,11 +662,18 @@ impl Join {
         self.expires_at
     }
 
-    /// Waits for the person to approve, for up to `wait`, which the server cuts at 25 seconds.
+    /// Waits for the person to approve, for up to `wait`, which the server cuts at 25 seconds. After
+    /// [`TransportError::Unreachable`] call it again: the server gives the same answer until it
+    /// knows that it came.
     pub fn wait(&self, wait: Duration) -> Result<Option<Approved>> {
         let box_key = self.key.public_key();
         match self.server.take_pairing(&self.id, box_key.as_bytes(), wait) {
-            Ok(Some(ct)) => open_answer(&self.link, &self.key, &ct).map(Some),
+            Ok(Some(ct)) => {
+                let approved = open_answer(&self.link, &self.key, &ct)?;
+                // Without it the server forgets the answer when the time is over.
+                let _ = self.server.end_pairing(&self.id, box_key.as_bytes());
+                Ok(Some(approved))
+            }
             Ok(None) => Ok(None),
             // The server does not say why, to someone without an account.
             Err(TransportError::NotFound) if unix_seconds() >= self.expires_at => {
