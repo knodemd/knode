@@ -177,3 +177,85 @@ struct SyncEndToEndTests {
         }
     }
 }
+
+/// Connecting a computer with a QR, through two real Knode Services and the Knode Cloud one of them runs. Off
+/// unless told where they are:
+///
+///     TEST_RUNNER_KNODE_DEVICES_E2E=/tmp/run xcodebuild test … -only-testing:KnodeTests/DevicesEndToEndTests
+///
+/// The folder holds `a` and `b`, the homes of two running services with nothing set up, `a` with
+/// `KNODE_CLOUD_LOCAL=1` and `KNODE_CLOUD_BIN`.
+@MainActor
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["KNODE_DEVICES_E2E"] != nil), .serialized)
+struct DevicesEndToEndTests {
+    private func until(_ what: String, _ done: () async throws -> Bool) async throws {
+        for _ in 0..<240 {
+            if try await done() { return }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        Issue.record("never happened: \(what)")
+        throw CancellationError()
+    }
+
+    @Test func aComputerComesInWithACode() async throws {
+        let run = URL(filePath: try #require(ProcessInfo.processInfo.environment["KNODE_DEVICES_E2E"]), directoryHint: .isDirectory)
+        func side(_ name: String) -> (devices: DevicesModel, store: ServiceSpaceStore) {
+            let home = KnodeHome(url: run.appending(path: name, directoryHint: .isDirectory))
+            let sync = SyncModel(client: ServiceSync(socketURL: home.socketURL), cloud: CloudSync(home: home, store: nil, phrases: FakePhrases()))
+            return (DevicesModel(client: ServiceDevices(socketURL: home.socketURL), sync: sync), ServiceSpaceStore(socketURL: home.socketURL, person: name))
+        }
+        let (a, b) = (side("a"), side("b"))
+        let garden = run.appending(path: "Garden.knode", directoryHint: .isDirectory)
+        let space = try await a.store.createSpace(at: garden, name: "Garden")
+        let plan = try await a.store.createNode(in: space.id, title: "Plan", body: "Tomatoes")
+
+        func connect() async -> ConnectDeviceModel {
+            let model = ConnectDeviceModel(devices: a.devices, spaces: [DeviceSpace(url: garden, name: "Garden")])
+            model.name = "Ada"
+            await model.start()
+            await model.makeCode()
+            return model
+        }
+
+        // Closing the sheet ends its code.
+        let closed = await connect()
+        guard case .code(let old, _) = closed.step else { Issue.record("\(closed.step) \(closed.errorMessage ?? "")"); return }
+        #expect(RecoveryPhrase.words(a.devices.sync.newPhrase?.phrase ?? "").count == 24)
+        await closed.close()
+        let late = JoinDeviceModel(devices: b.devices)
+        late.link = old
+        await late.join()
+        #expect(late.step == .paste && late.errorMessage != nil, "\(late.step)")
+
+        // A new one lets the other computer in, after comparing the number.
+        let model = await connect()
+        guard case .code(let link, _) = model.step else { Issue.record("\(model.step) \(model.errorMessage ?? "")"); return }
+        let join = JoinDeviceModel(devices: b.devices)
+        join.link = link
+        await join.join()
+        guard case .asking(_, let theirs) = join.step else { Issue.record("\(join.step) \(join.errorMessage ?? "")"); return }
+        try await until("it asks") { await model.look(); if case .asking = model.step { return true } else { return false } }
+        guard case .asking(_, let ours) = model.step else { return }
+        #expect(ours == theirs && ours.count == 6)
+        await model.approve()
+        try await until("connected") { await join.look(); await model.look(); if case .connected = join.step, case .connected = model.step { return true } else { return false } }
+        guard case .connected(let spaces, let missing) = join.step else { return }
+        #expect(spaces.count == 1 && missing == 0)
+
+        // Its notes come, and both see two devices.
+        let copy = try await b.store.openSpace(at: try #require(spaces.first))
+        try await until("the plan") { try await b.store.listNodes(in: copy.id).contains { $0.id == plan.id } }
+        await a.devices.load()
+        #expect(a.devices.list?.devices.count == 2 && a.devices.isHost, "\(a.devices.errorMessage ?? "")")
+        let other = try #require(a.devices.list?.devices.first { !$0.current })
+        #expect(await a.devices.rename(other, to: "Studio"), "\(a.devices.errorMessage ?? "")")
+        await b.devices.load()
+        #expect(b.devices.list?.devices.first?.name == "Studio")
+        await a.devices.remove(other)
+        #expect(a.devices.list?.devices.count == 1, "\(a.devices.errorMessage ?? "")")
+
+        // Stopping everything stops the server too.
+        #expect(await a.devices.sync.stopEverything(), "\(a.devices.sync.errorMessage ?? "")")
+        #expect(a.devices.host?.running == false && !a.devices.sync.isSetUp)
+    }
+}

@@ -46,7 +46,14 @@ final class SyncModel {
     /// Whether deleting was refused because something is only there. The person may go on anyway.
     private(set) var wouldLose = false
     /// A phrase made now, that the person has not said they kept.
-    var newPhrase: NewPhrase?
+    var newPhrase: NewPhrase? {
+        didSet {
+            phraseToKeep = newPhrase != nil
+            preferences?.set(phraseToKeep, forKey: Self.phraseToKeepKey)
+        }
+    }
+    /// Whether the person has a phrase they have not said they kept, also one of an earlier launch.
+    private(set) var phraseToKeep = false
 
     let cloud: CloudSync
     @ObservationIgnored let client: any SyncClient
@@ -59,11 +66,15 @@ final class SyncModel {
     /// Where it is remembered that the person stopped iCloud on this Mac.
     @ObservationIgnored private let preferences: UserDefaults?
     private static let stoppedKey = "KnodeCloudStoppedHere"
+    private static let phraseToKeepKey = "KnodePhraseToKeep"
+    /// Where the devices meet when that is this Mac, which stops with everything else.
+    @ObservationIgnored weak var hosting: DevicesModel?
 
     init(client: any SyncClient = ServiceSync(), cloud: CloudSync, preferences: UserDefaults? = nil) {
         self.client = client
         self.cloud = cloud
         self.preferences = preferences
+        phraseToKeep = preferences?.bool(forKey: Self.phraseToKeepKey) == true
     }
 
     // MARK: What there is
@@ -86,6 +97,11 @@ final class SyncModel {
     /// The server a space goes through: only there can it have people.
     func server(for url: URL?) -> SyncCarrier? {
         entry(for: url).flatMap { carrier($0.carrier) }.flatMap { $0.isServer ? $0 : nil }
+    }
+
+    /// Where a space goes when it is turned on: the way the others go already.
+    var usualPlace: SyncCarrier? {
+        cloudCarrier ?? servers.first { $0.id == hosting?.host?.carrier } ?? servers.first ?? folders.first
     }
 
     func goesThroughCloud(_ space: SyncedSpace) -> Bool { cloudCarrier != nil && space.carrier == cloudCarrier?.id }
@@ -357,6 +373,9 @@ final class SyncModel {
             self.devices = [:]
             self.names = [:]
             self.sharedNotes = []
+            self.newPhrase = nil
+            // Last, so this Mac could still tell it that it goes.
+            if let hosting = self.hosting, hosting.isHost { try await hosting.stopHost() }
         }
     }
 

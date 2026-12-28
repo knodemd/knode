@@ -18,6 +18,10 @@ belongs to, newest first.
   show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
   lists them all, and `join`, `rename`, `remove` and `stop` do the rest.
+- **Connect a device from the Mac app**: Settings > Devices shows the QR, asks you to compare the number and
+  lists your devices, to rename or remove. You choose which spaces go; those your agents cannot read start
+  off. Your recovery phrase comes once the device is in. **Sharing** has its own section for people,
+  invitations and links, and what was in Sync before is under Advanced.
 - **Search everything with Command-K**: one field in the Mac app finds notes in every open space,
   projects, spaces and settings, and runs any command. `>` lists only commands.
 - **A home for each space**: with no note open, the Mac app shows what to do next, the notes to pick

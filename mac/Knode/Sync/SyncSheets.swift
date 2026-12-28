@@ -20,6 +20,8 @@ struct SyncSheetView: View {
             case .deleteSpace(let space, let name): DeleteSpaceSheet(sync: sync, space: space, name: name, close: close)
             case .share(let note, let title, let space): ShareNoteSheet(sync: sync, note: note, title: title, space: space, close: close)
             case .shareSpace(let space, let name, let projects): ShareSpaceSheet(sync: sync, space: space, name: name, projects: projects, close: close)
+            case .connectDevice(let connect): ConnectDeviceSheet(connect: connect, close: close)
+            case .joinDevice(let join): JoinDeviceSheet(join: join, close: close)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +133,7 @@ struct TurnOnCloudSheet: View {
         } else if asksPhrase {
             VStack(alignment: .leading, spacing: KSpace.x5) {
                 KSheetHeader(title: String(localized: "Your iCloud already has spaces"),
-                             message: String(localized: "Another device of yours put them there. Type its recovery phrase to use them here too. On that device it is in Settings, under Sync."))
+                             message: String(localized: "Another device of yours put them there. Type its recovery phrase to use them here too. On that device it is in Settings, under Devices."))
                 PhraseEditor(text: $typed)
                 if let error = sync.errorMessage { KErrorText(error) }
                 SyncSheetActions(isBusy: sync.isBusy) {
@@ -338,6 +340,9 @@ struct StopAllSheet: View {
                             : String(localized: "Without it, nobody can open what you left on a server or in a folder. Your notes stay on this Mac."))
             if let phrase { PhraseGrid(phrase: phrase) }
             KCheckbox(String(localized: "I have kept them in a safe place"), isOn: $kept)
+            if sync.hosting?.isHost == true {
+                KWarningText(String(localized: "Your devices meet on this Mac, and that stops too: they no longer follow each other until you connect them again."))
+            }
             if sync.linksWorking > 0 {
                 KExplanation(LinksThatStay.warning(sync.linksWorking))
                 KCheckbox(String(localized: "End the links first"), isOn: $endsLinks)
@@ -353,7 +358,10 @@ struct StopAllSheet: View {
                 .disabled(!kept || sync.isBusy)
             }
         }
-        .task { phrase = await sync.phrase() }
+        .task {
+            await sync.hosting?.checkHost()
+            phrase = await sync.phrase()
+        }
     }
 }
 
@@ -431,7 +439,7 @@ struct CompareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetHeader(title: title, message: String(localized: "Ask them for the code they see in Knode, in Settings, under Sync. Is it the same?"))
+            KSheetHeader(title: title, message: String(localized: "Ask them for the code they see in Knode, in Settings, under Sharing. Is it the same?"))
             VStack(spacing: KSpace.x2) {
                 if !person.name.isEmpty { Text(person.name).font(KFont.ui(15, .semibold)).foregroundStyle(theme.fg) }
                 CompareCode(code: person.code)
@@ -611,7 +619,7 @@ struct OpenInviteSheet: View {
     private var waiting: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetHeader(title: String(localized: "Waiting to be let in"),
-                         message: String(localized: "It happens by itself when a device of someone who runs the space is on. You can close this: the space will be in Settings, under Sync."))
+                         message: String(localized: "It happens by itself when a device of someone who runs the space is on. You can close this: the space will be in Settings, under Sharing."))
             if let code = invite.sync.status.code {
                 VStack(spacing: KSpace.x2) {
                     Text("Your code").kLineStyle(10.5).foregroundStyle(theme.muted)

@@ -23,7 +23,7 @@ struct SyncScreensTests {
 
     private func pane(_ name: String, _ bench: SyncBench, _ spaces: [String], height: CGFloat = 760, showsMore: Bool = false) throws {
         try Screens.render("sync-settings-\(name)", width: 660, height: height) {
-            SyncPane(sync: bench.sync, spaces: spaces.map { item(bench, $0) }, showsMore: showsMore)
+            DevicesPane(devices: DevicesModel(client: FakeDevices(), sync: bench.sync), spaces: spaces.map { item(bench, $0) }, showsAdvanced: showsMore)
                 .environment(AgentsModel(directory: NoAgents(), command: { KnodeCommand(executable: URL(filePath: "/usr/bin/false")) }, startService: {}, remote: { [] }))
         }
     }

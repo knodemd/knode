@@ -108,6 +108,11 @@ struct ContentView: View {
         }
         .onChange(of: model.invitation?.id) { openInvitation() }
         .onAppear { openInvitation() }
+        .onChange(of: model.connectingDevice?.id) {
+            guard let connect = model.connectingDevice else { return }
+            model.connectingDevice = nil
+            overlays.show(.connectDevice(connect), of: connect.devices.sync)
+        }
         .onChange(of: model.noteToShare) { shareNote() }
         .task {
             if !didOfferGuidedOnboarding, model.sheet == nil {
