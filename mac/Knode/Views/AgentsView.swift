@@ -17,7 +17,7 @@ struct AgentsSettingsView: View {
 
     var body: some View {
         KSettingsPane {
-            KSettingsSection(String(localized: "Agents and access")) {
+            KSettingsSection(String(localized: "What each one may do")) {
                 KButton(String(localized: "Connect an agent"), icon: .connect, kind: .primary, size: .small) { overlays?.connecting = .claudeCode }
                     .disabled(agents.isBusy)
             } content: {
@@ -34,17 +34,9 @@ struct AgentsSettingsView: View {
                 HStack(spacing: KSpace.x2) { KSpinner(); KExplanation(String(localized: "Loading agents")) }
             }
             ForEach(agents.agents) { agent in
-                KSettingsSection(agent.name) {
-                    if agent.isRemote {
-                        KChip(String(localized: "Remote"), icon: .web, kind: .accent)
-                    } else if agent.kind != agent.name {
-                        KChip(agent.kind)
-                    }
-                } content: {
-                    if agent.isRemote {
-                        KExplanation(String(localized: "It connects from elsewhere, not from this Mac.") + " " + (agents.claims[agent.name] ?? String(localized: "It is not connected now.")))
-                    }
-                    AgentDetails(agent: agent, onConnect: { overlays?.connecting = $0 })
+                KCard(padding: KSpace.x4) {
+                    VStack(alignment: .leading, spacing: KSpace.x3) {
+                    AgentDetails(agent: agent, claim: agents.claims[agent.name], onConnect: { overlays?.connecting = $0 }) { confirmRevoke(agent) }
                     if let connectable = ConnectableAgent.checkable(agent) {
                         KHairline()
                         AgentCheckSection(agent: connectable, checks: checks)
@@ -57,11 +49,6 @@ struct AgentsSettingsView: View {
                     ForEach(spaces) { space in
                         GrantPicker(agent: agent, title: space.title, icon: space.icon, url: space.url)
                     }
-                    KHairline()
-                    HStack {
-                        Spacer()
-                        KButton(String(localized: "Revoke"), icon: .key, kind: .destructive, size: .small) { confirmRevoke(agent) }
-                            .disabled(agents.isBusy || agent.validKey == nil)
                     }
                 }
             }
@@ -80,7 +67,7 @@ struct AgentsSettingsView: View {
     private func confirmRevoke(_ agent: AgentInfo) {
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Revoke \(agent.name)?"),
-            message: String(localized: "Its keys stop working on its next call, and it loses access to every space. Its past changes keep its name. Connect it again to give it a new key."),
+            message: String(localized: "It loses access to every space at once. What it wrote stays. You can connect it again."),
             confirmTitle: String(localized: "Revoke"),
             isDestructive: true
         ) { [agents] in Task { await agents.revoke(agent) } }
@@ -159,12 +146,16 @@ struct ConnectAgentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetTitle(kicker: String(localized: "Connect an agent"), title: String(localized: "Give an agent a key"), close: close)
-            KSettingRow(String(localized: "Agent")) {
-                KDropdown(selection: $agent, options: ConnectableAgent.allCases.map { KOption($0, $0.title) })
-                    .frame(width: 200)
+            KSheetTitle(kicker: String(localized: "Connect an agent"), title: String(localized: "Which one?"), close: close)
+            KWrap(spacing: KSpace.x2) {
+                ForEach(ConnectableAgent.allCases, id: \.self) { one in AgentPick(agent: one, isSelected: one == agent) { agent = one } }
             }
-            KExplanation(String(localized: "Connecting gives \(agent.title) a key of its own, kept in your Keychain, and adds Knode to its settings with knode connect \(agent.rawValue). The first time, it can read and write only the space for agents. Connecting an agent again gives it a new key; its old one stops working."))
+            KFlow([.init(.agent(agent.rawValue), agent.title), .init(.key, String(localized: "A key of its own")), .init(.knode, String(localized: "The space for agents"), isFilled: true)])
+            KExplanation(String(localized: "At first, it can read and write only in the space for agents. What it reads goes to its provider."))
+            KMore(String(localized: "What connecting does")) {
+                KExplanation(String(localized: "Knode keeps the key in your Keychain and adds itself to the settings of \(agent.title), as knode connect \(agent.rawValue) does."))
+                KExplanation(String(localized: "If it was connected before, it gets a new key and the old one stops working."))
+            }
 
             if let output = agents.connectOutput, output.agent == agent {
                 VStack(alignment: .leading, spacing: KSpace.x2) {
@@ -209,18 +200,39 @@ struct ConnectAgentView: View {
     }
 }
 
-/// What grants do, and what they do not.
+/// What grants do, and what they do not: the three levels side by side.
 struct GrantsExplanation: View {
     @Environment(\.kTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: KSpace.x2) {
-            HStack(spacing: KSpace.x2) {
-                KIcon(.private, size: .sm, color: theme.mark)
-                Text("Each agent sees only the spaces you give it").font(KFont.ui(13, .semibold))
+        VStack(alignment: .leading, spacing: KSpace.x4) {
+            HStack(alignment: .top, spacing: KSpace.x4) {
+                ForEach(GrantLevel.allCases, id: \.self) { level in
+                    HStack(alignment: .top, spacing: KSpace.x3) {
+                        KTile(level.glyph, size: 30, isFilled: level == .write)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(level.title).font(KFont.ui(13, .semibold)).foregroundStyle(theme.fg)
+                            KExplanation(level.meaning)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .accessibilityElement(children: .combine)
+                }
             }
-            KExplanation(String(localized: "No Access hides a space from the agent completely. Read lets it read and search. Read and Write also lets it write, and undo its own changes. Changes take effect on the agent's next call."))
-            KExplanation(String(localized: "Grants are not a sandbox: they decide what an agent can do through Knode. A program running as you can still open the files of a space, or run the knode command, which acts for you."))
+            KMore(String(localized: "What this does not stop")) {
+                KExplanation(String(localized: "These permissions cover what an agent asks Knode. A program that can open all your files could open a space too, or run the knode command as you."))
+            }
+        }
+    }
+}
+
+extension GrantLevel {
+    /// What a level lets an agent do, in a few words.
+    var meaning: String {
+        switch self {
+        case .none: String(localized: "It never knows the space exists.")
+        case .read: String(localized: "It searches and reads.")
+        case .write: String(localized: "It also saves, and undoes its own changes.")
         }
     }
 }
@@ -240,39 +252,78 @@ struct ServiceStoppedNotice: View {
     }
 }
 
-/// When an agent was added and the state of its key.
+/// One agent to connect, as its logo and name.
+private struct AgentPick: View {
+    let agent: ConnectableAgent
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.kTheme) private var theme
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: KRadius.row, style: .continuous)
+        Button(action: action) {
+            HStack(spacing: KSpace.x2) {
+                KTile(.agent(agent.rawValue), size: 26, isFilled: isSelected)
+                Text(agent.title).font(KFont.ui(13, .medium)).foregroundStyle(theme.fg).lineLimit(1)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, KSpace.x3)
+            .frame(height: 38)
+            .background(shape.fill(isSelected ? theme.highlight : hovering ? theme.hoverFill : .clear))
+            .overlay(shape.strokeBorder(isSelected ? theme.indigo : theme.line, lineWidth: isSelected ? 1.5 : 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(KPlainButtonStyle())
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The top of an agent's card: its logo, its name, whether its key works, and what can be done.
 struct AgentDetails: View {
     let agent: AgentInfo
+    /// Who a remote agent says it is, when it is connected.
+    var claim: String?
     let onConnect: (ConnectableAgent) -> Void
+    let onRevoke: () -> Void
+    @Environment(AgentsModel.self) private var agents
     @Environment(\.kTheme) private var theme
 
     var body: some View {
-        HStack(alignment: .top, spacing: KSpace.x6) {
+        HStack(spacing: KSpace.x3) {
+            KTile(agent.isRemote && KLogo(agent.kind) == nil ? .glyph(.web) : .agent(agent.kind), size: 40)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Added").kLineStyle(10).foregroundStyle(theme.muted)
-                Text(agent.created, format: .dateTime.day().month(.abbreviated).year()).font(KFont.ui(13))
+                HStack(spacing: KSpace.x2) {
+                    Text(ConnectableAgent(agent: agent.kind).map { agent.name == agent.kind ? $0.title : agent.name } ?? agent.name)
+                        .font(KFont.ui(15, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
+                    if agent.isRemote { KChip(String(localized: "Remote"), icon: .web, kind: .accent) }
+                }
+                Text(detail).font(KFont.ui(12)).foregroundStyle(theme.muted).lineLimit(2)
+                    .kTooltip(agent.validKey.map { String(localized: "Fingerprint \($0.fingerprint). The key itself stays in your Keychain.") })
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Key").kLineStyle(10).foregroundStyle(theme.muted)
-                if let key = agent.validKey {
-                    Text("Active, \(key.fingerprint.prefix(15))…")
-                        .font(KFont.mono(12))
-                        .kTooltip(String(localized: "Fingerprint \(key.fingerprint). The key itself stays in your Keychain."))
-                } else {
-                    Text("Revoked").font(KFont.ui(13)).foregroundStyle(theme.muted)
+            Spacer(minLength: KSpace.x3)
+            if agent.validKey != nil {
+                KButton(String(localized: "Revoke"), icon: .key, kind: .destructive, size: .small, action: onRevoke).disabled(agents.isBusy)
+            } else {
+                KChip(String(localized: "Revoked"))
+                if let connectable = ConnectableAgent(agent: agent.kind) {
+                    KButton(String(localized: "Connect again"), icon: .connect, size: .small) { onConnect(connectable) }
                 }
             }
-            Spacer()
-            if agent.validKey == nil, let connectable = ConnectableAgent(agent: agent.kind) {
-                KButton(String(localized: "Connect again"), icon: .connect, size: .small) { onConnect(connectable) }
-            }
         }
+    }
+
+    private var detail: String {
+        if agent.isRemote { return claim ?? String(localized: "It is not connected now.") }
+        return String(localized: "Added \(agent.created.formatted(.dateTime.day().month(.abbreviated).year()))")
     }
 }
 
 /// The level of one agent in one space.
 struct GrantPicker: View {
     @Environment(AgentsModel.self) private var agents
+    @Environment(\.kTheme) private var theme
     let agent: AgentInfo
     let title: String
     let icon: String?
@@ -288,12 +339,13 @@ struct GrantPicker: View {
         } else if grant != nil, grant?.level == nil {
             KSettingRow(title, detail: String(localized: "Space unavailable"), icon: icon) { EmptyView() }
         } else {
-            KSettingRow(title, detail: agent.validKey == nil ? String(localized: "Revoked: connect it again first.") : agent.level(for: url).explanation, icon: icon) {
-                KDropdown(selection: Binding(
+            KSettingRow(title, detail: agent.validKey == nil ? String(localized: "Revoked: connect it again first.") : nil, icon: icon) {
+                Text(agent.level(for: url).title).font(KFont.ui(12)).foregroundStyle(theme.muted)
+                KSegmented(selection: Binding(
                     get: { agent.level(for: url) },
                     set: { level in Task { await agents.setLevel(level, for: agent, in: url) } }
-                ), options: GrantLevel.allCases.map { KOption($0, $0.title, icon: $0.glyph) }, size: .small)
-                .frame(width: 170)
+                ), options: GrantLevel.allCases.map { KOption($0, $0.title, icon: $0.glyph) }, showsTitles: false)
+                .fixedSize()
                 .disabled(agents.isBusy || agent.validKey == nil)
             }
         }
@@ -358,13 +410,12 @@ struct ConnectAgentsPanel: View {
     private var waitsForSpace: String? {
         guard spaces.isEmpty else { return nil }
         return model.awaySpaces.isEmpty
-            ? String(localized: "Create the space first: an agent connects to a space.")
+            ? String(localized: "Create your space first.")
             : String(localized: "You can connect agents once the space is back.")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            KExplanation(String(localized: "Connecting gives an agent a key of its own, kept in your Keychain, and adds Knode to its settings. The first time, it can read and write only this space."))
             if let refusal = connect.refusal {
                 KBanner(.warning, title: String(localized: "Knode is not in Applications"), message: refusal, actions: {
                     KButton(String(localized: "Move to Applications"), icon: .folder, kind: .primary, size: .small) {
@@ -380,7 +431,7 @@ struct ConnectAgentsPanel: View {
                     FirstSpaceField { space = $0 }
                 }
             } else {
-                KSettingRow(String(localized: "Space")) {
+                KSettingRow(String(localized: "They will use")) {
                     KDropdown(selection: $space, options: spaces.map { KOption(Optional($0.url), $0.isDefault ? String(localized: "\($0.name) (space for agents)") : $0.name) }, size: .small)
                         .frame(width: 260)
                 }
@@ -395,14 +446,28 @@ struct ConnectAgentsPanel: View {
                 KExplanation(String(localized: "No agents found on this Mac. Install Claude Code or Codex, then check again."))
                 KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await connect.load() } }
             case .loaded:
-                ForEach(connect.agents) { agent in row(agent) }
-                HStack {
-                    if let waitsForSpace { KExplanation(waitsForSpace) }
-                    Spacer()
-                    KButton(String(localized: "Connect all detected"), icon: .connect, kind: .primary, size: .small) {
-                        Task { await connect.connectAllDetected(space: space, defaultSpace: model.defaultSpaceURL) }
+                KCard(padding: KSpace.x3) {
+                    VStack(alignment: .leading, spacing: KSpace.x3) {
+                        ForEach(connect.agents) { agent in
+                            if agent != connect.agents.first { KHairline() }
+                            row(agent)
+                        }
                     }
-                    .disabled(connect.isBusy || waitsForSpace != nil || connect.refusal != nil || connect.detectedNotConnected.isEmpty)
+                }
+                if waitsForSpace != nil || connect.detectedNotConnected.count > 1 {
+                    HStack {
+                        if let waitsForSpace { KExplanation(waitsForSpace) }
+                        Spacer()
+                        KButton(String(localized: "Connect all"), icon: .connect, kind: .primary, size: .small) {
+                            Task { await connect.connectAllDetected(space: space, defaultSpace: model.defaultSpaceURL) }
+                        }
+                        .disabled(connect.isBusy || waitsForSpace != nil || connect.refusal != nil || connect.detectedNotConnected.isEmpty)
+                    }
+                }
+                KExplanation(String(localized: "At first, each one can read and write only in this space. What it reads goes to its provider."))
+                KMore(String(localized: "What connecting does")) {
+                    KExplanation(String(localized: "It gives the AI a key of its own, kept in your Keychain, and adds Knode to its settings."))
+                    KExplanation(String(localized: "You can change what it may do in Settings > Agents and access."))
                 }
             }
         }
@@ -424,14 +489,15 @@ struct ConnectAgentsPanel: View {
 
     private func row(_ agent: AgentOnThisMachine) -> some View {
         VStack(alignment: .leading, spacing: KSpace.x1) {
-            HStack(spacing: KSpace.x2) {
+            HStack(spacing: KSpace.x3) {
+                KTile(.agent(agent.agent), size: 30)
                 Text(agent.title).font(KFont.ui(13, .semibold))
                 if !agent.detected { Text("Not found on this Mac").font(KFont.ui(11)).foregroundStyle(theme.muted) }
                 Spacer()
                 if agent.connected, case .checked(let check) = checks.results[agent.agent], !check.ok {
-                    HStack(spacing: KSpace.x1) { KIcon(.warning, size: .sm); Text("Needs attention").font(KFont.ui(12)) }
+                    KChip(String(localized: "Needs attention"), icon: .warning, kind: .solid)
                 } else if agent.connected {
-                    HStack(spacing: KSpace.x1) { KIcon(.done, size: .sm); Text("Connected").font(KFont.ui(12)) }
+                    KChip(String(localized: "Connected"), icon: .done, kind: .accent)
                 } else if connect.outcomes[agent.agent] == .connecting {
                     KSpinner()
                 } else {

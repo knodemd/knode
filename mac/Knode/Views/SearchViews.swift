@@ -137,10 +137,10 @@ struct SearchSettingsView: View {
     var body: some View {
         KSettingsPane {
             KSettingsSection(SettingsTab.search.title) {
-                KExplanation(String(localized: "Knode finds notes by the words they contain and by what they mean. Search by meaning runs on this Mac, in Knode Service, with a small model: nothing is sent anywhere."))
+                MeaningExample(isOn: index.isEnabled)
                 KHairline()
                 KSettingToggle(String(localized: "Search by meaning"),
-                               detail: String(localized: "The first time, Knode downloads its search model once, about 490 MB. Off, it downloads and indexes nothing, and search is by words."),
+                               detail: String(localized: "It runs on this Mac. The first time, it downloads 490 MB, once."), symbol: .glyph(SearchMode.meaning.glyph),
                                isOn: Binding(get: { index.isEnabled }, set: { on in Task { await index.setEnabled(on) } }))
                     .disabled(index.isBusy)
             }
@@ -159,6 +159,40 @@ struct SearchSettingsView: View {
             }
         }
         .task { await index.watch() }
+    }
+}
+
+/// What search by meaning adds, as one search and what it finds.
+private struct MeaningExample: View {
+    var isOn: Bool
+    @Environment(\.kTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KSpace.x2) {
+            HStack(spacing: KSpace.x2) {
+                KIcon(.search, size: .sm, color: theme.mark)
+                Text("where do we eat").font(KFont.ui(14)).foregroundStyle(theme.fg)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, KSpace.x3)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous).fill(theme.field))
+            .overlay(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous).strokeBorder(theme.line))
+            found(String(localized: "Where we eat in Lisbon"), String(localized: "Same words"), isShown: true)
+            found(String(localized: "Dinner by the river, Friday at nine"), String(localized: "Same meaning"), isShown: isOn)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func found(_ title: String, _ why: String, isShown: Bool) -> some View {
+        HStack(spacing: KSpace.x3) {
+            KTile(.note, size: 26)
+            Text(title).font(KFont.ui(13, .medium)).foregroundStyle(theme.fg).strikethrough(!isShown, color: theme.muted)
+            Spacer(minLength: KSpace.x2)
+            KChip(isShown ? why : String(localized: "Not found"), kind: isShown ? .accent : .neutral)
+        }
+        .padding(.horizontal, KSpace.x2)
+        .opacity(isShown ? 1 : 0.5)
     }
 }
 
@@ -208,7 +242,7 @@ struct SearchIndexSections: View {
                     SpaceIndexRow(space: space)
                 }
                 KHairline()
-                KExplanation(String(localized: "Knode indexes each open space in the background, and waits while this Mac runs on battery."))
+                KExplanation(String(localized: "It works in the background, and waits while on battery."))
             }
         }
     }
@@ -220,7 +254,7 @@ struct SpaceIndexRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSettingRow(space.name, detail: space.summary) {
+            KSettingRow(space.name, detail: space.summary, symbol: .glyph(.knode)) {
                 if space.indexing { KSpinner(size: 12) }
             }
             if space.waiting > 0, space.nodes > 0 {
@@ -238,7 +272,7 @@ struct SearchServiceStoppedNotice: View {
 
     var body: some View {
         KBanner(.warning, title: String(localized: "Knode Service is not running"),
-                message: String(localized: "Search by meaning runs in Knode Service. Until it runs, the app searches by words."), actions: {
+                message: String(localized: "Until it starts, search is by words."), actions: {
             KButton(String(localized: "Start"), icon: .play, kind: .primary, size: .small) {
                 Task { await index.startServiceAndLoad() }
             }

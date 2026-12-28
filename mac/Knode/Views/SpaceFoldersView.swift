@@ -55,7 +55,7 @@ struct SpacesSettingsView: View {
                 KEmptyState(icon: .folder, title: String(localized: "No spaces"), message: String(localized: "Create or open a space to choose the folders that feed it."))
             } else {
                 KSettingsPane {
-                    KSettingRow(String(localized: "Space"), detail: String(localized: "The folders that feed it, and whether it captures agent conversations.")) {
+                    KSettingRow(String(localized: "Space"), detail: String(localized: "Each one keeps its own chats, folders and files."), symbol: .glyph(.knode)) {
                         KDropdown(selection: $selection, options: spaces.map { item in
                             KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name)
                         })
@@ -97,18 +97,23 @@ struct SpaceFoldersForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x6) {
             KSettingsSection(String(localized: "Capture")) {
-                KSettingToggle(String(localized: "Capture agent conversations into this space"),
+                KFlow([
+                    .init([.agent("claude-code"), .agent("codex")], String(localized: "You talk with an AI")),
+                    .init(.folder, String(localized: "In a folder of this space")),
+                    .init(.knode, String(localized: "The chat is kept here"), isFilled: folders.captures),
+                ])
+                KHairline()
+                KSettingToggle(String(localized: "Keep my chats with AIs in this space"),
                                detail: folders.captureAsks
-                                   ? String(localized: "Off, because other people have this space. If you turn it on, they can read the conversations with agents you keep in it from now on.")
+                                   ? String(localized: "Off, because you share this space. On, the others can read your new chats.")
                                    : folders.captures && folders.isShared
-                                   ? String(localized: "On. The other people in \(folders.spaceName) can read what is captured into it.")
+                                   ? String(localized: "The other people in \(folders.spaceName) can read them.")
                                    : folders.captureWaits
-                                   ? String(localized: "Waiting until \(folders.spaceName) is set up. Turn it on to keep your conversations from now on, or add a folder or a note.")
-                                   : String(localized: "Off, nothing captured is written to \(folders.spaceName), whatever its folders say."),
+                                   ? String(localized: "Waiting for your first folder or note. Turn it on to start now.")
+                                   : folders.captures ? String(localized: "Saved by themselves, on this Mac.") : String(localized: "Off. No chat is saved here."),
                                isOn: Binding(get: { folders.captures }, set: { on in Task { await folders.setCaptureEnabled(on) } }))
                     .disabled(!folders.isLoaded || folders.isBusy)
-                KHairline()
-                RoutingExplanation()
+                KMore(String(localized: "Where each chat goes")) { RoutingExplanation() }
             }
 
             KSettingsSection(String(localized: "Folders")) {
@@ -122,7 +127,10 @@ struct SpaceFoldersForm: View {
                 .disabled(!folders.isLoaded || folders.isBusy)
             } content: {
                 if folders.isLoaded, folders.folders.isEmpty {
-                    KExplanation(String(localized: "Add the folder where a project's files live, then repeat for your other projects. Each project folder adds the project of the same name to this space. Importing notes and connecting an agent are separate steps."), size: 13)
+                    KDropZone(title: String(localized: "Drop a project folder here, or choose one"), detail: String(localized: "Its chats come to this space, in a project of the same name."), takesSeveral: false) {
+                        if let url = SpacePanels.chooseFolder(title: String(localized: "Add a Folder"), message: String(localized: "Agent conversations held in this folder, or in any folder inside it, are captured into this space.")) { confirmProject(at: url) }
+                    } drop: { urls in if let first = urls.first { confirmProject(at: first) } }
+                    .disabled(folders.isBusy)
                 }
                 if let notice = folders.notice {
                     KExplanation(notice, size: 13)
@@ -139,9 +147,12 @@ struct SpaceFoldersForm: View {
                 ProjectChecksSection(space: space, folders: folders.folders)
             }
 
-            KSettingsSection(String(localized: "Use a project with an agent")) {
-                KExplanation(String(localized: "Check the agent's access in Settings > Agents. Adding a project folder does not connect an agent, change the space it uses, or import the folder's notes. Every project in this space shares the space's access."))
-                KExplanation(String(localized: "After connecting, ask the agent to save a project decision in Knode. Start a fresh session and ask it to retrieve that decision and the next action. Keep build and execution rules in your repository instructions."))
+            KSettingsSection(String(localized: "Try it with an AI")) {
+                VStack(alignment: .leading, spacing: 0) {
+                    KStep(1, String(localized: "Let it in"), detail: String(localized: "In Agents and access, give it this space."))
+                    KStep(2, String(localized: "Ask it to save a decision"), detail: String(localized: "In a project folder: “Save this decision in Knode.”"))
+                    KStep(3, String(localized: "Ask for it in a new chat"), detail: String(localized: "“What did we decide, and what comes next?”"), isLast: true)
+                }
             }
             if let error = folders.errorMessage {
                 KErrorText(error)
@@ -169,7 +180,7 @@ struct SpaceFoldersForm: View {
 extension SpaceFoldersForm {
     /// What removing a folder keeps: everything captured or imported, and a project folder's project.
     static func removeMessage(for folder: SpaceFolder) -> String {
-        let kept = String(localized: "The space stops being fed by it. Nothing already captured or imported from it is removed.")
+        let kept = String(localized: "Nothing new comes from it. What already came in stays.")
         guard let project = folder.project else { return kept }
         return kept + " " + String(localized: "The project \u{201C}\(project.title)\u{201D} and its notes stay.")
     }
@@ -178,7 +189,11 @@ extension SpaceFoldersForm {
 /// How captured conversations find their space, in two sentences (specification, section 15.5).
 struct RoutingExplanation: View {
     var body: some View {
-        KExplanation(String(localized: "A conversation an agent holds in a project folder is captured into every space that lists the folder with capture on; one held anywhere else goes to the space used for agents and capture. Turn capture off for a project and nothing of it is kept, in any space."))
+        VStack(alignment: .leading, spacing: KSpace.x2) {
+            KExplanation(String(localized: "In a project folder: to every space that has that folder."))
+            KExplanation(String(localized: "Anywhere else: to the space for agents."))
+            KExplanation(String(localized: "In a folder with capture off: nowhere."))
+        }
     }
 }
 
@@ -200,7 +215,7 @@ struct FolderRow: View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             row
             ForEach(overlaps, id: \.self) { message in
-                KWarningText(message).padding(.leading, 18 + KSpace.x3)
+                KWarningText(message).padding(.leading, 30 + KSpace.x3)
             }
         }
         .accessibilityElement(children: .contain)
@@ -208,11 +223,12 @@ struct FolderRow: View {
 
     private var row: some View {
         HStack(alignment: .center, spacing: KSpace.x3) {
-            KIcon(Self.glyph(folder.knownKind), size: .sm, color: theme.muted)
-                .frame(width: 18)
+            KTile(folder.knownKind == .agent && folder.agent != nil ? .agent(folder.agent ?? "") : .glyph(Self.glyph(folder.knownKind)), size: 30)
             VStack(alignment: .leading, spacing: 3) {
+                Text(URL(filePath: folder.path).lastPathComponent).font(KFont.ui(13, .semibold)).lineLimit(1)
                 Text(Self.displayPath(folder))
-                    .font(KFont.mono(12))
+                    .font(KFont.mono(11))
+                    .foregroundStyle(theme.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .kTooltip(folder.localURL?.path(percentEncoded: false) ?? folder.path)
@@ -334,16 +350,21 @@ struct AddProjectSheet: View {
     var body: some View {
         KSheetSurface(width: 540) {
             KSheetTitle(kicker: String(localized: "Project folder"), title: String(localized: "Add to \(project.spaceName)"), close: close)
-            Text(project.url.path(percentEncoded: false)).font(KFont.mono(12)).textSelection(.enabled)
-            KExplanation(String(localized: "The folder where this project's files live. Knode does not move its files or import its notes."))
-            KExplanation(Self.projectExplanation(for: project.url))
+            KSettingRow(project.url.lastPathComponent, detail: project.url.path(percentEncoded: false), symbol: .glyph(.code)) { EmptyView() }
+            KFlow([
+                .init(.chat, String(localized: "Chats in this folder")),
+                .init(.folder, SpaceFolder.projectName(for: project.url).map { String(localized: "Project \u{201C}\($0)\u{201D}") } ?? String(localized: "No project")),
+                .init(.knode, project.spaceName, isFilled: capture && project.spaceCaptureEnabled),
+            ])
+            KSettingToggle(String(localized: "Keep the chats of this folder"),
+                           detail: capture ? String(localized: "Also those of the folders inside it.") : String(localized: "Not in this space or any other. AIs can still save notes."), isOn: $capture)
+            if !project.spaceCaptureEnabled, capture {
+                KWarningText(String(localized: "\(project.spaceName) keeps no chats now. Turn it on in its settings."))
+            }
             FolderOverlapsView(overlaps: overlaps, spaceName: project.spaceName)
-            KToggle(String(localized: "Capture conversations held in this folder"), isOn: $capture)
-            KExplanation(capture
-                ? String(localized: "Conversations agents hold in this folder, or in any folder inside it, are captured into this space while capture is on for the space and for Knode Service.")
-                : String(localized: "Nothing agents say in this folder is captured, in any space. Agents can still save notes through MCP when they can write to this space."))
-            if !project.spaceCaptureEnabled {
-                KExplanation(String(localized: "Capture is off for \(project.spaceName). Adding this folder does not turn it on."))
+            KMore(String(localized: "What happens to the folder")) {
+                KExplanation(String(localized: "Knode does not move its files or import its notes."))
+                KExplanation(Self.projectExplanation(for: project.url))
             }
             HStack {
                 KButton(String(localized: "Cancel"), kind: .secondary, action: close)
@@ -367,6 +388,6 @@ struct AddProjectSheet: View {
         guard let name = SpaceFolder.projectName(for: url) else {
             return String(localized: "This folder has no name of its own, so no project is added for it.")
         }
-        return String(localized: "Adds the project \u{201C}\(name)\u{201D} to this space, or uses the one of that name it already has. If another folder named \u{201C}\(name)\u{201D} holds that project, this one gets its own, named after its parent folder too. Removing the folder later keeps the project and its notes.")
+        return String(localized: "It uses the project \u{201C}\(name)\u{201D}, or makes it. If another folder of that name has it, this one gets its own. Removing the folder keeps the project and its notes.")
     }
 }

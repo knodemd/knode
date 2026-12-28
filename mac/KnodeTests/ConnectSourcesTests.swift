@@ -350,54 +350,6 @@ import Testing
         #expect(!probe(existing: [], readable: [safari]), "A folder that is not there says nothing.")
     }
 
-    // MARK: Icons from web apps
-
-    @Test func webAppsNamedAfterAServiceGiveTheirIcon() {
-        let home = URL(filePath: "/Users/ada/Applications", directoryHint: .isDirectory)
-        let chrome = home.appending(path: "Chrome Apps.localized", directoryHint: .isDirectory)
-        let system = URL(filePath: "/Applications", directoryHint: .isDirectory)
-        let folders: [String: [String]] = [
-            home.path(percentEncoded: false): ["Gmail.app", "Notes.txt", "Telegram Desktop.app"],
-            chrome.path(percentEncoded: false): ["Google Calendar.app", "WA.app"],
-            system.path(percentEncoded: false): ["Slack.app", "Gmail.app"],
-        ]
-        let bundles: [String: WebAppFinder.Bundle] = [
-            "/Users/ada/Applications/Gmail.app/": .init(name: "Gmail", bundleID: "com.apple.Safari.WebApp.1234"),
-            "/Users/ada/Applications/Telegram Desktop.app/": .init(name: "Telegram Desktop", bundleID: "org.telegram.desktop"),
-            "/Users/ada/Applications/Chrome Apps.localized/Google Calendar.app/": .init(name: "Google Calendar", bundleID: "com.google.Chrome.app.abc"),
-            "/Users/ada/Applications/Chrome Apps.localized/WA.app/": .init(name: "WhatsApp", bundleID: "com.google.Chrome.app.def"),
-            "/Applications/Slack.app/": .init(name: "Slack", bundleID: "com.example.slack"),
-            "/Applications/Gmail.app/": .init(name: "Gmail", bundleID: "com.example.gmail"),
-        ]
-        let finder = WebAppFinder(
-            folders: [home, chrome, system],
-            contents: { folders[$0.path(percentEncoded: false)] ?? [] },
-            bundle: { bundles[$0.path(percentEncoded: false)] }
-        )
-        #expect(finder.appURL(for: "gmail")?.path(percentEncoded: false) == "/Users/ada/Applications/Gmail.app/")
-        #expect(finder.appURL(for: "google-calendar")?.lastPathComponent == "Google Calendar.app")
-        #expect(finder.appURL(for: "whatsapp-mac")?.lastPathComponent == "WA.app", "Matched by the name in its bundle.")
-        #expect(finder.appURL(for: "slack")?.path(percentEncoded: false) == "/Applications/Slack.app/", "An app named after it counts too.")
-        #expect(finder.appURL(for: "telegram") == nil, "Telegram Desktop is not called Telegram.")
-        #expect(finder.appURL(for: "imap") == nil)
-        #expect(WebAppFinder.isWebApp("com.apple.Safari.WebApp.X"))
-        #expect(!WebAppFinder.isWebApp("com.apple.Safari"))
-    }
-
-    @Test func aWebAppWinsOverAnAppOfTheSameName() {
-        let folder = URL(filePath: "/Applications", directoryHint: .isDirectory)
-        let finder = WebAppFinder(
-            folders: [folder],
-            contents: { _ in ["Gmail.app", "Gmail 2.app"] },
-            bundle: { url in
-                url.lastPathComponent == "Gmail.app"
-                    ? .init(name: "Gmail", bundleID: "com.example.mailer")
-                    : .init(name: "Gmail", bundleID: "com.google.Chrome.app.xyz")
-            }
-        )
-        #expect(finder.appURL(for: "gmail")?.lastPathComponent == "Gmail 2.app")
-    }
-
     // MARK: Opening by itself
 
     @Test func connectYourThingsOpensOnceAfterTheFirstRunSheets() {

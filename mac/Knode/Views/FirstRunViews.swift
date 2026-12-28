@@ -10,10 +10,11 @@ struct FirstSpaceField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KExplanation(String(localized: "Start with a space: the folder of notes you and your agents share. You can add more later."))
+            Text("First, name your space").font(KFont.ui(13, .semibold))
+            KExplanation(String(localized: "The file where you and your AIs keep everything. You can add more later."))
             HStack(spacing: KSpace.x2) {
                 KTextField(String(localized: "Space name"), text: $name) { create() }
-                KButton(String(localized: "Create space"), icon: .add, kind: .primary, size: .small, action: create)
+                KButton(String(localized: "Create space"), icon: .add, kind: .primary, action: create)
                     .disabled(isBusy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -67,7 +68,7 @@ struct FoundMemoryRow: View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             if let memory {
                 KSettingRow(String(localized: "Claude Code's memory"),
-                            detail: String(localized: "\(memory.notes ?? 0) notes it keeps for your folders. Knode imports a copy, once.")) {
+                            detail: String(localized: "\(memory.notes ?? 0) notes, found on this Mac."), symbol: .agent("claude-code")) {
                     if isBusy {
                         KSpinner()
                     } else {

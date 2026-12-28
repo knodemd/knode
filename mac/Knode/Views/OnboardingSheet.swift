@@ -51,11 +51,11 @@ struct OnboardingSheet: View {
         _checks = State(initialValue: AgentChecks(refusal: ConnectAgentsModel.refusalHere, run: run))
     }
     @Environment(AppModel.self) private var model
+    @Environment(\.kTheme) private var theme
     @State private var step = 0
     /// Whether an agent does the import, the default, or the person does it in this sheet.
     @State private var byAgent = true
     @State private var agentPrompt: String?
-    @State private var copied = false
     @State private var mode = "vault"
     /// The folders to bring in, all into the one new space.
     @State private var sources: [URL] = []
@@ -85,7 +85,6 @@ struct OnboardingSheet: View {
     @State private var confirmArchive = false
     @State private var recoveryNote: String?
     @State private var documentFilter = ""
-    @State private var bulkProject = ""
 
     private var command: KnodeCommand {
         KnodeCommand(executable: Bundle.main.bundleURL.appending(path: "Contents/Helpers/knode"))
@@ -101,7 +100,10 @@ struct OnboardingSheet: View {
 
     var body: some View {
         KSheetSurface(width: 760) {
-            KSheetTitle(kicker: step == 0 && byAgent ? String(localized: "Get started") : String(localized: "Get started, step \(step + 1) of 3"), title: step == 0 ? String(localized: "Bring your projects") : step == 1 ? String(localized: "Review your new memory") : String(localized: "Try your imported copy"), close: { if !busy { model.sheet = nil } })
+            KSheetTitle(kicker: String(localized: "Get started"), title: step == 0 ? String(localized: "Bring in what you know") : step == 1 ? String(localized: "Check what comes in") : String(localized: "Your memory is ready"), close: { if !busy { model.sheet = nil } })
+            if step > 0 || !byAgent {
+                KStepsBar(steps: [String(localized: "Choose"), String(localized: "Check"), String(localized: "Ready")], current: step)
+            }
             // One scroll for each step, so each starts at its top.
             if step == 0 { KSheetScroll { startingPoint } }
             if step == 1 { KSheetScroll { review } }
@@ -111,7 +113,7 @@ struct OnboardingSheet: View {
                 if let result {
                     HStack {
                         Spacer()
-                        KButton(String(localized: "Open imported space"), icon: .folder, kind: .primary) {
+                        KButton(String(localized: "Open my memory"), icon: .folder, kind: .primary) {
                             Task {
                                 let url = URL(filePath: result.destination, directoryHint: .isDirectory)
                                 await model.openSpace(at: url)
@@ -146,38 +148,33 @@ struct OnboardingSheet: View {
             HStack {
                 KButton(String(localized: "Back")) { step = 0; acknowledged = false }
                 Spacer()
-                KButton(String(localized: "Create imported copy"), icon: .add, kind: .primary) { Task { await createCopy() } }
+                KButton(String(localized: "Create my memory"), icon: .add, kind: .primary) { Task { await createCopy() } }
                     .disabled(!acknowledged || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || plan.groups.isEmpty || (mode == "vault" && included == 0) || (bringsSessions && sessionsPreview == nil))
             }
         } else if byAgent {
-            HStack {
-                KButton(String(localized: "Not now")) { model.sheet = nil }
-                Spacer()
-                KButton(copied ? String(localized: "Copied") : String(localized: "Copy prompt"), icon: copied ? .done : .copy, kind: .primary) {
-                    guard let agentPrompt else { return }
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(agentPrompt, forType: .string)
-                    copied = true
-                }
-                .disabled(agentPrompt == nil)
+            HStack(spacing: KSpace.x3) {
+                KPoints([.init(.copy, String(localized: "Knode keeps a copy")), .init(.private, String(localized: "It asks before changing a file"))])
+                KButton(String(localized: "Done"), kind: .primary) { model.sheet = nil }.fixedSize()
             }
         } else {
             HStack {
                 KButton(String(localized: "Not now")) { model.sheet = nil }
                 Spacer()
-                KButton(String(localized: "Analyze locally"), icon: .search, kind: .primary) { Task { await analyze() } }
+                KButton(String(localized: "Continue"), icon: .forward, kind: .primary) { Task { await analyze() } }
                     .disabled(mode != "empty" && sources.isEmpty)
             }
         }
     }
 
     private var startingPoint: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Picker("Who brings your notes in?", selection: $byAgent) {
-                Text("Let your agent do it").tag(true)
-                Text("Do it yourself").tag(false)
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KChoices {
+                KChoiceCard(symbol: .glyph(.chat), title: String(localized: "Let your AI do it"),
+                            detail: String(localized: "It finds your notes and asks you only what it can’t decide."),
+                            badge: String(localized: "Recommended"), isSelected: byAgent) { byAgent = true }
+                KChoiceCard(symbol: .glyph(.select), title: String(localized: "Do it yourself"),
+                            detail: String(localized: "Choose the folders and check every note."), isSelected: !byAgent) { byAgent = false }
             }
-            .pickerStyle(.segmented)
             if byAgent { agentStart } else { manualStart }
         }
     }
@@ -185,107 +182,139 @@ struct OnboardingSheet: View {
     /// The agent reads the guide that comes with Knode (`knode onboard guide`), decides what needs
     /// judgment with the person and runs the same commands this sheet runs.
     private var agentStart: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Connect your AIs").font(KFont.ui(13, .semibold))
-            ConnectAgentsPanel(run: run)
-            KDivider()
-            Text("Or bring your notes in from an agent session you already have open").font(KFont.ui(13, .semibold))
-            KExplanation(String(localized: "Your agent reads a guide that comes with Knode, looks at your folders and asks you only what needs your judgment: which notes are yours, which stay with their code, which projects keep their files. Then it imports them, connects itself and moves your instruction files to Knode, showing you each change first. Your files are never changed: Knode imports a copy."))
-            SourceFoldersField(sources: $sources, empty: String(localized: "No folder chosen: your agent will ask."), title: String(localized: "Where are your notes?"), message: String(localized: "Read only: your agent imports a copy into a separate space."))
-            FoundVaultsView(sources: $sources, run: run)
-            Text("Paste this into Claude Code, Codex or any agent that can run commands on this Mac:").font(KFont.ui(13))
-            ScrollView {
-                Text(agentPrompt ?? "…").font(KFont.mono(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            KStep(1, String(localized: "Connect your AIs")) {
+                ConnectAgentsPanel(run: run)
             }
-            .frame(height: 76)
+            KStep(2, String(localized: "Where are your notes?"), detail: String(localized: "Optional. Without a folder, your AI asks you.")) {
+                SourceFoldersField(sources: $sources, title: String(localized: "Where are your notes?"), message: String(localized: "Read only: your agent imports a copy into a separate space."))
+                FoundVaultsView(sources: $sources, run: run)
+            }
+            KStep(3, String(localized: "Paste this in a new chat"), detail: String(localized: "In Claude Code, Codex or any AI that can run commands on this Mac."), isLast: true) {
+                KCopyBox(text: agentPrompt, copyTitle: String(localized: "Copy prompt"))
+                KMore(String(localized: "What your AI will do")) {
+                    KExplanation(String(localized: "It looks at your folders and asks which notes are yours, which stay with their code and which projects keep their files."))
+                    KExplanation(String(localized: "Then it imports them, connects itself and moves your instruction files to Knode. It shows you each change first."))
+                }
+            }
         }
         .task(id: sources) {
-            copied = false
             agentPrompt = try? await command.run(["onboard", "prompt"] + ImportPlan.arguments(for: sources)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
     private var manualStart: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            KExplanation(String(localized: "Knode creates a separate copy. Your current notes, project files and Obsidian settings stay where they are. You can review the organization, archive the copy and start again."))
-            Picker("How do you work today?", selection: $mode) {
-                Text("Obsidian / Markdown memory").tag("vault")
-                Text("A project with agents").tag("project")
-                Text("Start from scratch").tag("empty")
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            VStack(alignment: .leading, spacing: KSpace.x3) {
+                Text("What do you have today?").font(KFont.ui(14, .semibold))
+                KChoices {
+                    KChoiceCard(symbol: .source("obsidian"), title: String(localized: "Notes"),
+                                detail: String(localized: "An Obsidian vault or a folder of Markdown."), isSelected: mode == "vault") { mode = "vault" }
+                    KChoiceCard(symbol: .glyph(.code), title: String(localized: "Projects"),
+                                detail: String(localized: "Folders you and your AIs work in."), isSelected: mode == "project") { mode = "project" }
+                    KChoiceCard(symbol: .glyph(.add), title: String(localized: "Nothing yet"),
+                                detail: String(localized: "Start with an empty space."), isSelected: mode == "empty") { mode = "empty" }
+                }
             }
-            .pickerStyle(.segmented)
             if mode != "empty" {
-                KExplanation(mode == "vault" ? String(localized: "Choose your vault or notes folder, and add more if your notes are in several places. Folder names suggest projects; you can rename, merge, exclude or reassign notes before importing.") : String(localized: "Choose one or more project folders. Markdown documentation and agent instruction files provide its starting context. Code, build rules and your repository stay in place."))
-                SourceFoldersField(sources: $sources, empty: String(localized: "No folder selected."), title: String(localized: "Choose your source"), message: String(localized: "Read only: Knode will import a copy into a separate space."))
-                if mode == "vault" { FoundVaultsView(sources: $sources, run: run) }
+                VStack(alignment: .leading, spacing: KSpace.x3) {
+                    Text(mode == "vault" ? "Where are your notes?" : "Which projects?").font(KFont.ui(14, .semibold))
+                    SourceFoldersField(sources: $sources, title: String(localized: "Choose your source"), message: String(localized: "Read only: Knode will import a copy into a separate space."))
+                    if mode == "vault" { FoundVaultsView(sources: $sources, run: run) }
+                    KMore(String(localized: "What Knode reads")) {
+                        KExplanation(mode == "vault"
+                            ? String(localized: "Your Markdown notes. Folder names become projects, and you can rename, merge or leave out any of them in the next step.")
+                            : String(localized: "The Markdown documentation and the instruction files of your AIs. Code and build rules stay where they are."))
+                    }
+                }
             }
+            KPoints([.init(.copy, String(localized: "Knode keeps a copy")), .init(.private, String(localized: "Your files never change")), .init(.undo, String(localized: "You can start again"))])
             if let recoveryNote { KExplanation(recoveryNote) }
             if let archive {
-                KExplanation(String(localized: "Previous copy archived at \(archive.path(percentEncoded: false)). Its notes and edits remain recoverable with Open space."))
-                KButton(String(localized: "Recover archived copy")) { Task { await model.openSpace(at: archive); model.sheet = nil } }
+                KBanner(.info, title: String(localized: "Your previous copy is archived"), message: archive.lastPathComponent, actions: {
+                    KButton(String(localized: "Open it"), icon: .folder, size: .small) { Task { await model.openSpace(at: archive); model.sheet = nil } }
+                })
+                .kTooltip(archive.path(percentEncoded: false))
             }
         }
     }
 
     private var review: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("New space").font(KFont.ui(13))
-                KTextField(String(localized: "Space name"), text: $name)
-                KButton(String(localized: "Location"), icon: .folder, size: .small) {
-                    if let folder = SpacePanels.chooseFolder(title: String(localized: "Choose destination"), message: String(localized: "Choose a location outside the source. Existing spaces are never overwritten.")) { destinationFolder = folder }
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            HStack(spacing: KSpace.x3) {
+                KStat(value: "\(included)", title: String(localized: "notes of \(plan.documents.count)"))
+                KStat(value: "\(plan.groups.count)", title: Self.projects(plan.groups.count))
+                KStat(value: "\(sources.count)", title: sources.count == 1 ? String(localized: "folder", comment: "Under the number 1") : String(localized: "folders", comment: "Under a number: how many folders"))
+            }
+
+            part(String(localized: "Your new space"), .knode) {
+                HStack(spacing: KSpace.x2) {
+                    KTextField(String(localized: "Space name"), text: $name)
+                    KButton(String(localized: "Change place"), icon: .folder) {
+                        if let folder = SpacePanels.chooseFolder(title: String(localized: "Choose destination"), message: String(localized: "Choose a location outside the source. Existing spaces are never overwritten.")) { destinationFolder = folder }
+                    }
+                }
+                Text(destination.path(percentEncoded: false)).font(KFont.mono(11)).foregroundStyle(theme.muted).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+            }
+
+            if !plan.warningTexts.isEmpty {
+                KBanner(.warning, title: String(localized: "\(plan.warningTexts.count) things to know"), message: plan.warningTexts.joined(separator: "\n"))
+                    .textSelection(.enabled)
+            }
+
+            part(String(localized: "Projects"), .folder, detail: String(localized: "Two with the same name become one.")) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: KSpace.x2), GridItem(.flexible(), spacing: KSpace.x2)], spacing: KSpace.x2) {
+                    ForEach(plan.groups.indices.map { ReviewRow(section: "group", index: $0) }) { row in
+                        KTextField(String(localized: "Project name"), text: $plan.groups[row.index].name, icon: .folder)
+                    }
+                }
+                KButton(String(localized: "Add project"), icon: .add, size: .small) { plan.groups.append(ImportGroup(id: UUID().uuidString, name: String(localized: "New project"))) }
+                if !destinations.isEmpty {
+                    if destinations.contains(where: \.isAmbiguous) {
+                        ProjectDestinationsView(destinations: destinations, spaceName: name)
+                    } else {
+                        KMore(String(localized: "Where each project goes")) { ProjectDestinationsView(destinations: destinations, spaceName: name) }
+                    }
                 }
             }
-            Text(destination.path(percentEncoded: false)).font(KFont.mono(11)).textSelection(.enabled)
-            KExplanation(String(localized: "Rename projects below. Give groups the same name to merge them, or change each note's assignment. Original notes stay intact; Knode adds editable context indexes and part-of links. It does not infer decisions or invent a project status."))
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    ForEach(plan.groups.indices.map { ReviewRow(section: "group", index: $0) }) { row in
-                        let i = row.index
-                        KTextField(String(localized: "Project name"), text: $plan.groups[i].name)
-                    }
-                    KButton(String(localized: "Add project"), icon: .add, size: .small) { plan.groups.append(ImportGroup(id: UUID().uuidString, name: String(localized: "New project"))) }
-                    Divider()
-                    if !destinations.isEmpty {
-                        ProjectDestinationsView(destinations: destinations, spaceName: name)
-                        Divider()
-                    }
-                    if !trackedRepositories.isEmpty {
-                        repositoryDocuments
-                        Divider()
-                    }
-                    Text("\(included) of \(plan.documents.count) Markdown documents selected").font(KFont.ui(12))
+
+            if !trackedRepositories.isEmpty {
+                part(String(localized: "Documentation in your repositories"), .code, detail: String(localized: "Left out: it lives with its code. Turn on the ones with notes of yours.")) { repositoryDocuments }
+            }
+
+            if !plan.documents.isEmpty {
+                part(String(localized: "Notes"), .note) {
                     bulkAssignment
-                    Text("\(matchingDocuments.count) documents match this path filter").font(KFont.ui(11))
-                    ForEach(matchingDocuments.map { ReviewRow(section: "document", index: $0) }) { row in
-                        let i = row.index
-                        HStack {
-                            Toggle(isOn: $plan.documents[i].include) { Text(plan.documents[i].path).font(KFont.mono(11)).lineLimit(2) }
-                            Spacer()
-                            Picker("Project", selection: $plan.documents[i].project) {
-                                ForEach(plan.groups) { group in Text(group.name).tag(group.id) }
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: KSpace.x2) {
+                            ForEach(matchingDocuments.map { ReviewRow(section: "document", index: $0) }) { row in
+                                let i = row.index
+                                HStack {
+                                    Toggle(isOn: $plan.documents[i].include) { Text(plan.documents[i].path).font(KFont.mono(11)).lineLimit(1).truncationMode(.middle) }
+                                        .toggleStyle(KCheckboxStyle())
+                                    Spacer()
+                                    KDropdown(selection: $plan.documents[i].project, options: plan.groups.map { KOption($0.id, $0.name) }, size: .small).frame(width: 170)
+                                }
                             }
-                            .labelsHidden().frame(width: 190)
                         }
                     }
-                    Divider()
-                    Text("Review before continuing").font(KFont.ui(13))
-                    ForEach(plan.warningTexts.indices.map { ReviewRow(section: "warning", index: $0) }) { row in
-                        Text("• " + plan.warningTexts[row.index]).font(KFont.ui(11)).textSelection(.enabled)
-                    }
+                    .frame(maxHeight: 220)
                 }
-            }.frame(height: 300)
-            if mode != "empty" {
-                Toggle("Also bring the conversations your agents (Claude Code, Codex…) held in these project folders, each in its project.", isOn: $bringsSessions)
-                    .font(KFont.ui(12))
-                    .onChange(of: bringsSessions) { _, on in
-                        sessionsPreview = nil
-                        if on { Task { await previewSessions() } }
-                    }
-                if bringsSessions, let sessionsPreview { sessionsSummary(sessionsPreview) }
             }
-            Toggle("I reviewed the assignments and compatibility notes. Create a separate copy with capture off.", isOn: $acknowledged)
-                .font(KFont.ui(12))
+
+            if mode != "empty" {
+                part(String(localized: "Past chats with your AIs"), .chat) {
+                    KSettingToggle(String(localized: "Bring them too"), detail: String(localized: "What you talked about in these folders with Claude Code, Codex and others, each in its project."), isOn: $bringsSessions)
+                        .onChange(of: bringsSessions) { _, on in
+                            sessionsPreview = nil
+                            if on { Task { await previewSessions() } }
+                        }
+                    if bringsSessions, let sessionsPreview { sessionsSummary(sessionsPreview) }
+                }
+            }
+            Toggle("It looks right. Create a copy, keep my files as they are, and don’t save new chats yet.", isOn: $acknowledged)
+                .toggleStyle(KCheckboxStyle())
+                .font(KFont.ui(13, .medium))
         }
         .onChange(of: plan) { _, _ in
             // The projects kept decide which conversations come: list them again.
@@ -297,6 +326,26 @@ struct OnboardingSheet: View {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             await loadDestinations()
+        }
+    }
+
+    private static func projects(_ count: Int) -> String {
+        count == 1 ? String(localized: "project", comment: "Under the number 1") : String(localized: "projects", comment: "Under a number: how many projects")
+    }
+
+    /// One part of a step: its icon and name over its card.
+    private func part(_ title: String, _ glyph: KGlyph, detail: String? = nil, @ViewBuilder content: () -> some View) -> some View {
+        KCard(padding: KSpace.x4) {
+            VStack(alignment: .leading, spacing: KSpace.x3) {
+                HStack(spacing: KSpace.x3) {
+                    KTile(glyph, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(KFont.ui(14, .semibold))
+                        if let detail { KExplanation(detail) }
+                    }
+                }
+                content()
+            }
         }
     }
 
@@ -337,8 +386,6 @@ struct OnboardingSheet: View {
 
     private var repositoryDocuments: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Documentation tracked in your repositories").font(KFont.ui(13))
-            KExplanation(String(localized: "These start unchecked: they live with their code, where agents read them, and a copy here would not follow their changes. Turn a repository on if it keeps your own notes, such as a status note or session logs."))
             ForEach(trackedRepositories, id: \.name) { repository in
                 Toggle(isOn: Binding(
                     get: { repository.brought == repository.total },
@@ -356,48 +403,96 @@ struct OnboardingSheet: View {
                         Text(verbatim: "\(repository.name), \(documents)").font(KFont.mono(11))
                     }
                 }
+                .toggleStyle(KCheckboxStyle())
             }
         }
     }
 
     private var bulkAssignment: some View {
-        HStack {
-            KTextField(String(localized: "Filter paths, e.g. Projects/Knode/"), text: $documentFilter)
-            Picker("Assign to", selection: $bulkProject) {
-                Text("Choose project").tag("")
-                ForEach(plan.groups) { group in Text(group.name).tag(group.id) }
-            }.frame(width: 180)
-            KButton(String(localized: "Assign matches"), size: .small) {
-                for index in matchingDocuments { plan.documents[index].project = bulkProject }
-                acknowledged = false
-            }.disabled(documentFilter.isEmpty || bulkProject.isEmpty || matchingDocuments.isEmpty)
+        HStack(spacing: KSpace.x2) {
+            KTextField(String(localized: "Find by folder or name"), text: $documentFilter, icon: .search, size: .small)
+            if !documentFilter.isEmpty {
+                Text("\(matchingDocuments.count) found").font(KFont.ui(12)).foregroundStyle(theme.muted).fixedSize()
+                KMenuButton(style: .secondary) {
+                    plan.groups.map { group in
+                        .action(group.name, icon: .folder) {
+                            for index in matchingDocuments { plan.documents[index].project = group.id }
+                            acknowledged = false
+                        }
+                    }
+                } label: { Text("Move all to…") }
+                .disabled(matchingDocuments.isEmpty)
+            }
         }
     }
 
     private var completion: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
             if let result {
-                KExplanation(String(localized: "Created \(result.contexts.count) projects from your folders, each with its notes, the projects inside it and related projects. The import left your original source unchanged; edits here are independent. Optional instruction installation is a separate file edit."))
-                Text(result.contexts.keys.sorted().joined(separator: ", ")).font(KFont.ui(13))
-                if let brought = result.conversations {
-                    Text("Brought \(brought.brought) agent conversations into their projects.").font(KFont.ui(12))
-                    if brought.redacted > 0 {
-                        Text("\(brought.redacted) likely secrets in them were replaced with [redacted].").font(KFont.ui(12))
+                HStack(spacing: KSpace.x3) {
+                    KStat(value: "\(result.contexts.count)", title: Self.projects(result.contexts.count))
+                    if let brought = result.conversations {
+                        KStat(value: "\(brought.brought)", title: brought.brought == 1 ? String(localized: "chat brought in", comment: "Under the number 1") : String(localized: "chats brought in", comment: "Under a number: how many chats"))
+                        if brought.redacted > 0 { KStat(value: "\(brought.redacted)", title: brought.redacted == 1 ? String(localized: "secret removed", comment: "Under the number 1") : String(localized: "secrets removed", comment: "Under a number: how many passwords and keys were taken out")) }
                     }
                 }
+                KWrap(spacing: KSpace.x2) {
+                    ForEach(result.contexts.keys.sorted(), id: \.self) { KChip($0, icon: .folder) }
+                }
                 if let message = result.conversationsError {
-                    KErrorText(message).textSelection(.enabled)
-                    KButton(String(localized: "Try bringing conversations again"), icon: .chat, size: .small) { Task { await retrySessions() } }
+                    KBanner(.error, title: String(localized: "The chats did not come in"), message: message, actions: {
+                        KButton(String(localized: "Try again"), icon: .refresh, size: .small) { Task { await retrySessions() } }
+                    })
                 }
-                if let leftOut = result.leftOut, !leftOut.isEmpty {
-                    let count = leftOut.values.reduce(0) { $0 + $1.count }
-                    KExplanation(String(localized: "\(count) links point to documents you left out. That is expected: they stay as written."))
+                leftToReview(result)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    KStep(1, String(localized: "Connect Codex to it"), detail: String(localized: "It can read and write in this space. What it reads goes to its provider."), isDone: connected) {
+                        KButton(connected ? String(localized: "Codex connected") : String(localized: "Connect Codex"), icon: connected ? .done : .connect) { Task { await connectCodex() } }.disabled(connected)
+                        AgentCheckView(checks: checks, agent: "codex", title: ConnectableAgent.codex.title)
+                        KMore(String(localized: "What changes")) {
+                            KExplanation(String(localized: "It replaces Codex’s connection to Knode and keeps a private copy of the one before. Its other tools stay as they are."))
+                            KExplanation(String(localized: "Nothing is sent now."))
+                        }
+                    }
+                    KStep(2, String(localized: "Tell it to use Knode"), detail: String(localized: "Optional. Adds a few lines to the instructions of a folder you work in. You see them first."), isDone: instructions?.applied == true) {
+                        HStack(spacing: KSpace.x2) {
+                            KSegmented(selection: $instructionsAgent, options: InstructionsPreview.agents.map { KOption($0, $0.title) })
+                                .fixedSize()
+                                .disabled(busy)
+                            KButton(String(localized: "Choose folder"), icon: .folder, size: .small) { Task { await previewInstructions() } }
+                            if let instructions, workingFolder != nil {
+                                KButton(instructions.applied ? String(localized: "Added") : String(localized: "Add these lines"), icon: instructions.applied ? .done : .add, kind: .primary, size: .small) { Task { await installInstructions() } }
+                                    .disabled(instructions.applied || instructions.upToDate)
+                            }
+                        }
+                        .onChange(of: instructionsAgent) { _, _ in
+                            guard let workingFolder else { return }
+                            Task { await loadInstructions(for: workingFolder) }
+                        }
+                        if let instructions { InstructionsPreviewView(preview: instructions) }
+                    }
+                    KStep(3, String(localized: "Try it"), detail: String(localized: "Ask this in a new chat."), isLast: true) {
+                        KCopyBox(text: String(localized: "Find my project context in Knode. Tell me what is documented, what is unverified and what we should do next."))
+                    }
                 }
-                if !result.unresolved.isEmpty || !result.report.attachments.isEmpty || !result.report.unlinked.isEmpty {
+                startAgain
+            }
+        }
+    }
+
+    /// What the import could not follow or left as it was, folded: most people need none of it.
+    @ViewBuilder private func leftToReview(_ result: ImportResult) -> some View {
+        let leftOut = (result.leftOut ?? [:]).values.reduce(0) { $0 + $1.count }
+        let unresolved = result.unresolved.keys.sorted()
+        let count = unresolved.count + result.report.unlinked.count + result.report.attachments.count
+        if count > 0 || leftOut > 0 {
+            KMore(count > 0 ? String(localized: "\(count) things to look at") : String(localized: "Links to notes you left out")) {
+                if leftOut > 0 { KExplanation(String(localized: "\(leftOut) links point to notes you left out. They stay as written.")) }
+                if count > 0 {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 5) {
-                            Text("Items to review").font(KFont.ui(13))
-                            ForEach(result.unresolved.keys.sorted(), id: \.self) { path in
+                            ForEach(unresolved, id: \.self) { path in
                                 Text("\(path): unresolved \(result.unresolved[path, default: []].joined(separator: ", "))").font(KFont.mono(11))
                             }
                             ForEach(Array(result.report.unlinked.enumerated()), id: \.offset) { _, item in
@@ -405,44 +500,32 @@ struct OnboardingSheet: View {
                             }
                             ForEach(Array(result.report.attachments.prefix(30)), id: \.self) { path in Text("Not imported as an attachment: \(path)").font(KFont.mono(11)) }
                             if result.report.attachments.count > 30 {
-                                Text("\(result.report.attachments.count) unused/source files in total. The full report is saved as onboarding.json in this copy.").font(KFont.ui(11))
+                                Text("\(result.report.attachments.count) in all. The full list is in onboarding.json, in this space.").font(KFont.ui(11))
                             }
                         }
-                    }.frame(maxHeight: 110)
-                }
-                Divider()
-                KExplanation(String(localized: "Optional: connect Codex to this copy with read/write access. This replaces its Knode MCP connection and saves a private recovery snapshot. Other MCP servers and existing space grants remain unchanged. No content is sent to a model by this tutorial. Content Codex retrieves later goes to its model provider."))
-                KButton(connected ? String(localized: "Codex connected") : String(localized: "Connect Codex"), icon: .link) { Task { await connectCodex() } }.disabled(connected)
-                AgentCheckView(checks: checks, agent: "codex", title: ConnectableAgent.codex.title)
-                KExplanation(String(localized: "Optional: add Knode's memory instructions to a working folder. You see the exact text first. Only that file is edited, with a numbered backup, and it does not connect the agent or give it access. In a notes import, a folder you brought in cannot be chosen, so your source stays unchanged."))
-                HStack {
-                    KSegmented(selection: $instructionsAgent, options: InstructionsPreview.agents.map { KOption($0, $0.title) })
-                        .disabled(busy)
-                    KButton(String(localized: "Choose working folder"), icon: .folder, size: .small) { Task { await previewInstructions() } }
-                    if let instructions, workingFolder != nil {
-                        KButton(instructions.applied ? String(localized: "Instructions installed") : String(localized: "Install this text"), size: .small) { Task { await installInstructions() } }
-                            .disabled(instructions.applied || instructions.upToDate)
                     }
-                }
-                .onChange(of: instructionsAgent) { _, _ in
-                    guard let workingFolder else { return }
-                    Task { await loadInstructions(for: workingFolder) }
-                }
-                if let instructions { InstructionsPreviewView(preview: instructions) }
-                KExplanation(String(localized: "After connecting, start a fresh Codex session. Ask: ‘Find my project context in Knode. Tell me what is documented, what is unverified and what we should do next.’ Save a small checkpoint, then retrieve it from another session. Claude can be connected later."))
-                HStack {
-                    KButton(String(localized: "Archive copy and start again"), kind: .destructive, size: .small) { confirmArchive = true }
-                    Spacer()
-
-                }
-                if confirmArchive {
-                    KExplanation(String(localized: "Archive keeps all notes and edits in a recoverable .knode copy. It removes agent access to this space and briefly reconnects the memory service. The previous Codex configuration is restored if it has not changed since setup; otherwise it is left untouched for review. Instruction-file edits are separate; their backups remain in the working folder. Your original source is never deleted."))
-                    HStack {
-                        KButton(String(localized: "Keep this copy")) { confirmArchive = false }
-                        KButton(String(localized: "Confirm archive"), kind: .destructive) { Task { await archiveCopy() } }
-                    }
+                    .frame(maxHeight: 110)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var startAgain: some View {
+        if confirmArchive {
+            KBanner(.warning, title: String(localized: "Archive it and start again?"),
+                    message: String(localized: "Its notes stay in a copy you can open again. Your AIs lose access to this one."), actionsBelow: true) {
+                HStack(spacing: KSpace.x2) {
+                    KButton(String(localized: "Keep it"), size: .small) { confirmArchive = false }
+                    KButton(String(localized: "Archive and start again"), kind: .destructive, size: .small) { Task { await archiveCopy() } }
+                }
+                KMore(String(localized: "What happens to Codex")) {
+                    KExplanation(String(localized: "Its settings go back to how they were, unless you changed them since. Instructions you added stay, with their backups beside them."))
+                }
+            }
+        } else {
+            Button("Not what you expected? Start again") { confirmArchive = true }
+                .buttonStyle(KLinkButtonStyle(muted: true))
+                .font(KFont.ui(12))
         }
     }
 

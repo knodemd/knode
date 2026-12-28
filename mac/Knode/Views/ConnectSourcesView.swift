@@ -22,7 +22,7 @@ struct ConnectSourcesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x5) {
             KSheetTitle(kicker: String(localized: "Sources"), title: showsGmailWays ? String(localized: "Connect Gmail") : String(localized: "Connect your things"),
-                        message: showsGmailWays ? nil : String(localized: "Knode brings in what is new from your apps as it happens, on this Mac. Nothing is sent anywhere. Pick one to connect it; you can change everything later in Settings > Sources."),
+                        message: showsGmailWays ? nil : String(localized: "Pick an app. What is new in it comes into your space by itself."),
                         close: { model.sheet = nil })
             if spaces.isEmpty {
                 KEmptyState(icon: .import, title: String(localized: "No spaces yet"), message: String(localized: "Create or open a space first: sources bring things into a space."))
@@ -70,7 +70,7 @@ struct ConnectSourcesSheet: View {
     }
 
     private var spaceRow: some View {
-        KSettingRow(String(localized: "Into"), detail: String(localized: "What you connect comes into this space. Each space has its own sources.")) {
+        KSettingRow(String(localized: "Into"), detail: String(localized: "Each space has its own sources."), symbol: .glyph(.knode)) {
             KDropdown(selection: $space, options: spaces.map { item in
                 KOption(Optional(item.url), item.icon.map { "\($0) \(item.name)" } ?? item.name)
             })
@@ -145,10 +145,10 @@ struct SourceReadersRow: View {
 
     var body: some View {
         if readers.isEmpty {
-            KExplanation(String(localized: "No agent reads this space. You can let one in later, in Settings > Agents and access."))
+            KPoints([.init(.private, String(localized: "No AI reads this space")), .init(.show, String(localized: "Knode only reads your apps")), .init(.cloud, String(localized: "Nothing of yours goes to us"))])
         } else {
             KSettingRow(String(localized: "Who will read it"),
-                        detail: String(localized: "\(readers.formatted(.list(type: .and))) can read everything in this space, also the mail and chats you bring in.")) {
+                        detail: String(localized: "\(readers.formatted(.list(type: .and))), also the mail and chats you bring in."), symbol: .glyph(.people)) {
                 KButton(String(localized: "Use a private space"), size: .small) {
                     isBusy = true
                     Task {
@@ -175,7 +175,7 @@ struct MeetingWays: View {
             Text("Your meetings").font(KFont.ui(13, .semibold))
             HStack(alignment: .top, spacing: KSpace.x3) {
                 way(title: String(localized: "Record with Knode"),
-                    detail: String(localized: "Calls and conversations in person, written down and summarised on this Mac. You need no other app.")) {
+                    detail: String(localized: "Calls and talks in person, written down and summarised on this Mac.")) {
                     KIcon(.record, size: .md)
                 } action: {
                     KButton(String(localized: "Record Meeting…"), icon: .record, size: .small, action: record)
@@ -183,7 +183,7 @@ struct MeetingWays: View {
                 }
                 if let granola {
                     way(title: String(localized: "Keep using Granola"),
-                        detail: String(localized: "Its meetings come in with their summary and transcript. It needs Granola Business or Enterprise.")) {
+                        detail: String(localized: "With its summary and transcript. Needs Granola Business or Enterprise.")) {
                         SourceIcon(sourceID: granola.id, size: 24)
                     } action: {
                         switch ConnectSources.state(of: granola) {
@@ -297,11 +297,29 @@ private struct SourceTile: View {
     }
 }
 
+/// The other ways to read Gmail over Settings, for the space chosen there.
+struct GmailWaysSheet: View {
+    let ways: ConnectSources.GmailWays
+    let overlays: KOverlays
+    @Environment(SourcesModel.self) private var sources
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: KSpace.x5) {
+            KSheetTitle(kicker: String(localized: "Sources"), title: String(localized: "Connect Gmail"), close: { overlays.gmailWays = nil })
+            GmailWaysView(ways: ways, connect: { source, preset in
+                overlays.gmailWays = nil
+                overlays.connectingSource = sources.connectFlow(for: source, preset: preset)
+            }, back: nil)
+        }
+    }
+}
+
 /// Gmail in a build without Sign in with Google: Apple Mail first, then an app password.
 private struct GmailWaysView: View {
     let ways: ConnectSources.GmailWays
     let connect: (SourceStatus, SourceConnectPreset?) -> Void
-    let back: () -> Void
+    /// Nil where there is no list to go back to.
+    let back: (() -> Void)?
     @Environment(SourcesModel.self) private var sources
     @Environment(\.kTheme) private var theme
 
@@ -309,16 +327,16 @@ private struct GmailWaysView: View {
         VStack(alignment: .leading, spacing: KSpace.x4) {
             HStack(spacing: KSpace.x3) {
                 SourceIcon(sourceID: ConnectSources.gmail, size: 36)
-                KExplanation(String(localized: "This build of Knode cannot sign in with Google yet. These read the same mail, on this Mac:"))
+                KExplanation(String(localized: "This version can’t sign in with Google yet. Read the same mail another way, on this Mac."))
             }
             if let appleMail = ways.appleMail {
                 way(number: 1, title: String(localized: "Use Apple Mail"), glyph: .mail) {
                     switch appleMail {
                     case .connect:
-                        KExplanation(String(localized: "If your Gmail account is in Mail, Knode reads it from there. Recommended."))
+                        KExplanation(String(localized: "Knode reads the Gmail account you have in Mail."))
                         KButton(String(localized: "Connect Apple Mail"), icon: .connect, kind: .primary, size: .small) { connectSource(ConnectSources.appleMail) }
                     case .addAccount:
-                        KExplanation(String(localized: "Mail has no account yet. In Mail, choose Mail > Add Account > Google and sign in, then come back and connect Apple Mail."))
+                        KExplanation(String(localized: "Add your account first: Mail > Add Account > Google."))
                         HStack(spacing: KSpace.x2) {
                             KButton(String(localized: "Open Mail"), icon: .mail, kind: .primary, size: .small) { openMail() }
                             KButton(String(localized: "Connect Apple Mail"), icon: .connect, size: .small) { connectSource(ConnectSources.appleMail) }
@@ -328,16 +346,18 @@ private struct GmailWaysView: View {
             }
             if ways.appPassword {
                 way(number: ways.appleMail == nil ? 1 : 2, title: String(localized: "Use an app password"), glyph: .key) {
-                    KExplanation(String(localized: "Knode signs in to Gmail over IMAP with a password Google makes for Knode alone. It takes a minute; the next sheet walks you through it."))
+                    KExplanation(String(localized: "Google makes a password only for Knode. It takes a minute, step by step."))
                     KButton(String(localized: "Use an app password"), icon: .key, size: .small) {
                         connectSource(ConnectSources.imap, preset: .gmailAppPassword)
                     }
                 }
             }
-            Button(action: back) {
-                HStack(spacing: KSpace.x1) { KIcon(.back, size: .xs); Text("All sources") }
+            if let back {
+                Button(action: back) {
+                    HStack(spacing: KSpace.x1) { KIcon(.back, size: .xs); Text("All sources") }
+                }
+                .buttonStyle(KLinkButtonStyle(muted: true))
             }
-            .buttonStyle(KLinkButtonStyle(muted: true))
         }
     }
 
@@ -345,12 +365,9 @@ private struct GmailWaysView: View {
         KCard(padding: KSpace.x4) {
             VStack(alignment: .leading, spacing: KSpace.x2) {
                 HStack(spacing: KSpace.x2) {
-                    Text("\(number)").kLineStyle(10)
-                        .foregroundStyle(theme.onAccent)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(theme.accent))
-                    KIcon(glyph, size: .sm, color: theme.mark)
-                    Text(title).font(KFont.ui(13, .semibold))
+                    KTile(glyph, size: 28)
+                    Text(title).font(KFont.ui(14, .semibold))
+                    if number == 1 { Spacer(minLength: 0); KChip(String(localized: "Recommended"), kind: .accent) }
                 }
                 content()
             }

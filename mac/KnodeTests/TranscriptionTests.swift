@@ -335,9 +335,17 @@ struct TranscriptionTests {
 /// With `KNODE_SCREENS` set to a folder, the images are kept there to look at.
 @MainActor
 enum Screens {
+    /// How the app looks in the pictures, whatever the person of this Mac chose:
+    /// `KNODE_SCREENS_COLORS=ink` draws them in ink and paper.
+    static let looks: UserDefaults = {
+        let defaults = UserDefaults(suiteName: "md.knode.screens") ?? .standard
+        defaults.set(ProcessInfo.processInfo.environment["KNODE_SCREENS_COLORS"], forKey: KColors.key)
+        return defaults
+    }()
+
     static func render<Content: View>(_ name: String, width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) throws {
         for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let view = NSHostingView(rootView: content().frame(width: width, height: height).knodeTheme(background: true))
+            let view = NSHostingView(rootView: content().frame(width: width, height: height).knodeTheme(background: true).defaultAppStorage(looks))
             view.frame = NSRect(x: 0, y: 0, width: width, height: height)
             let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -359,7 +367,7 @@ enum Screens {
 
     /// The same once what the screen loads has come: it waits without holding the main actor.
     static func renderLoaded<Content: View>(_ name: String, width: CGFloat, height: CGFloat, @ViewBuilder content: () -> Content) async throws {
-        let view = NSHostingView(rootView: content().frame(width: width, height: height).knodeTheme(background: true))
+        let view = NSHostingView(rootView: content().frame(width: width, height: height).knodeTheme(background: true).defaultAppStorage(looks))
         view.frame = NSRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

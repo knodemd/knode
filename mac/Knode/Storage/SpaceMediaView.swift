@@ -12,7 +12,7 @@ struct SpaceMediaSheet: View {
     var body: some View {
         KSheetSurface(width: 600) {
             KSheetTitle(kicker: String(localized: "Storage"), title: String(localized: "What this space keeps"),
-                        message: String(localized: "Photos, videos and audio take the most room. Keep the originals, smaller copies, or only the text read in them. Your own files outside Knode are never touched."),
+                        message: String(localized: "Make room with smaller copies, or keep only the text. Your own files outside Knode never change."),
                         close: close)
             if !model.isLoaded {
                 HStack { Spacer(); KSpinner(); Spacer() }.padding(KSpace.x6)
@@ -52,7 +52,7 @@ struct SpaceMediaSheet: View {
                 }
                 .frame(height: min(CGFloat(max(model.listed.count, 1)) * 44, 220))
             }
-            KExplanation(String(localized: "A choice changes the files here now, also when you pick all that a source added. Files it adds later come with their originals."))
+            KExplanation(String(localized: "New files keep coming with their originals."))
             HStack(spacing: KSpace.x2) {
                 Text(selection).font(KFont.ui(12)).foregroundStyle(theme.muted)
                 Spacer()

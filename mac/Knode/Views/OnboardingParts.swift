@@ -1,29 +1,33 @@
 import SwiftUI
 
-/// The folders to bring into one space: any number, wherever they are.
+/// The folders to bring into one space: any number, wherever they are, chosen or dropped.
 struct SourceFoldersField: View {
     @Binding var sources: [URL]
-    var empty: String
     var title: String
     var message: String
     @Environment(\.kTheme) private var theme
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            if sources.isEmpty {
-                KExplanation(empty)
-            }
             ForEach(sources, id: \.self) { source in
-                HStack(spacing: KSpace.x2) {
-                    KIcon(.folder, size: .sm, color: theme.muted)
-                    Text(source.path(percentEncoded: false)).font(KFont.mono(12)).lineLimit(1).truncationMode(.middle)
+                HStack(spacing: KSpace.x3) {
+                    KTile(.folder, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(source.lastPathComponent).font(KFont.ui(13, .semibold)).lineLimit(1)
+                        Text(source.path(percentEncoded: false)).font(KFont.mono(11)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
+                    }
                     Spacer(minLength: KSpace.x2)
                     KIconButton(.close, title: String(localized: "Leave \(source.lastPathComponent) out"), size: .small) { sources.removeAll { $0 == source } }
                 }
+                .padding(KSpace.x2)
+                .background(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous).fill(theme.hoverFill))
             }
-            KButton(sources.isEmpty ? String(localized: "Choose folder") : String(localized: "Add another folder"), icon: sources.isEmpty ? .folder : .add, size: .small) {
+            KDropZone(title: sources.isEmpty ? String(localized: "Drop a folder here, or choose one") : String(localized: "Add another folder"),
+                      detail: String(localized: "Knode reads a copy. Your files never change."), isCompact: !sources.isEmpty) {
                 guard let folder = SpacePanels.chooseFolder(title: title, message: message) else { return }
                 sources = ImportPlan.adding(folder, to: sources)
+            } drop: { folders in
+                for folder in folders { sources = ImportPlan.adding(folder, to: sources) }
             }
         }
     }
@@ -37,8 +41,7 @@ struct ProjectDestinationsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            Text("Where each project goes").font(KFont.ui(13))
-            KExplanation(String(localized: "The notes of every project go to \u{201C}\(spaceName)\u{201D}. This does not change where new conversations go: that depends on the project folders of each space."))
+            KExplanation(String(localized: "All the notes go to \u{201C}\(spaceName)\u{201D}. New chats keep going where they go today."))
             ForEach(destinations) { destination in
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
@@ -94,7 +97,7 @@ struct FolderOverlapsView: View {
         case .failure:
             KWarningText(String(localized: "Could not check whether another space has this folder."))
         case .success(let found) where found.isEmpty:
-            KExplanation(String(localized: "No other project folder overlaps this one: its conversations go to \u{201C}\(spaceName)\u{201D} only."))
+            KPoints([.init(.done, String(localized: "Its chats go to \(spaceName) only"))])
         case .success(let found):
             VStack(alignment: .leading, spacing: KSpace.x2) {
                 KExplanation(String(localized: "Once added:"))

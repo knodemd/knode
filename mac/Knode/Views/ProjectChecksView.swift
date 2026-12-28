@@ -19,7 +19,6 @@ struct ProjectChecksSection: View {
                     KButton(String(localized: "Check again"), icon: .search, size: .small) { Task { await checks?.load() } }
                         .disabled(checks == nil || checks?.isBusy == true)
                 } content: {
-                    KExplanation(String(localized: "A project folder decides where its conversations go. It does not change the space an agent's settings fix it to, or what an agent may do: here is what each one does today."))
                     if let checks { content(checks) }
                 }
             }
@@ -45,8 +44,9 @@ struct ProjectChecksSection: View {
             if !report.accessKnown {
                 KWarningText(String(localized: "Knode Service did not answer, so what the agents may do is not known."))
             }
-            ForEach(report.projects(in: space)) { project in
-                KHairline()
+            let projects = report.projects(in: space)
+            ForEach(projects) { project in
+                if project.id != projects.first?.id { KHairline() }
                 ProjectCheckRow(project: project, checks: checks)
             }
         }
@@ -65,13 +65,14 @@ private struct ProjectCheckRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: KSpace.x3) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
+            HStack(spacing: KSpace.x3) {
+                KTile(.code, size: 30)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(project.title).font(KFont.ui(13, .semibold))
-                    Text(project.path).font(KFont.mono(11)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
+                    KExplanation(project.destinationText)
                 }
-                KExplanation(project.destinationText)
             }
+            .kTooltip(project.path)
             ForEach(project.agents) { agent in row(agent) }
             ForEach(project.instructions) { one in row(one) }
             if let preview = checks.preview, preview.project == project.id {
@@ -90,6 +91,7 @@ private struct ProjectCheckRow: View {
     private func row(_ agent: ProjectCheck.Agent) -> some View {
         VStack(alignment: .leading, spacing: KSpace.x2) {
             HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
+                KTile(.agent(agent.name), size: 22).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 6 }
                 Text(agent.title).font(KFont.ui(12, .medium))
                 Spacer(minLength: KSpace.x2)
                 Text(Self.access(agent)).font(KFont.ui(12)).foregroundStyle(theme.muted).multilineTextAlignment(.trailing)

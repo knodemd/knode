@@ -25,3 +25,6 @@ Neither app bundles the transcription models. Each person downloads them from hu
 large-v3-turbo by OpenAI and Silero VAD, both under the MIT License, and the speaker models of
 pyannote.audio and WeSpeaker, as converted by Fluid Inference, under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/).
+
+The Mac app draws the logos of the AIs and apps Knode works with (mac/Knode/DesignSystem/KLogos.swift).
+Those names and logos belong to their owners. Knode is not affiliated with them.
