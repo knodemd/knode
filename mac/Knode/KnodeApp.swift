@@ -51,6 +51,7 @@ struct KnodeApp: App {
             model.refreshKnownSpaces()
         }
         model.sync = sync
+        model.devices = DevicesModel(sync: sync)
         if !testing { sync.start() }
         // The models that write recordings best. Until they are here, Apple's recognition does.
         let speechModels = SpeechModelStore(folder: KnodeHome.current.speechModels)

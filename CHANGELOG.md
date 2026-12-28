@@ -22,6 +22,10 @@ belongs to, newest first.
   only you can do. Your agent reads it too, and `knode setup guide` (or the `setup_guide` tool) now has a guide for
   each part: your notes, your mail, chats and meetings, your devices, Claude and ChatGPT elsewhere, and how to
   keep the memory in order.
+- **Connect a device from the Mac app**: Settings > Devices shows the QR, asks you to compare the number and
+  lists your devices, to rename or remove. You choose which spaces go; those your agents cannot read start
+  off. Your recovery phrase comes once the device is in. **Sharing** has its own section for people,
+  invitations and links, and what was in Sync before is under Advanced.
 - **Search everything with Command-K**: one field in the Mac app finds notes in every open space,
   projects, spaces and settings, and runs any command. `>` lists only commands.
 - **A home for each space**: with no note open, the Mac app shows what to do next, the notes to pick

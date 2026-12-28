@@ -182,6 +182,10 @@ struct ScreensTests {
         let all = try Everything()
         defer { all.clean() }
         try await all.openWork()
+        let bench = SyncBench()
+        await bench.sync.refresh()
+        all.model.sync = bench.sync
+        all.model.devices = DevicesModel(client: FakeDevices(), sync: bench.sync)
         // `RemoteAccessTests` draws remote access, over a fake.
         for tab in SettingsTab.allCases where tab != .remote {
             SettingsTab.select(tab, in: all.defaults)

@@ -277,6 +277,42 @@
         }
       }
     },
+    "error.devices_server_old" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where your devices meet runs an older version that cannot connect them with a code. Update Knode there, or your Knode server. What syncs already goes on."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sitio donde se encuentran tus dispositivos usa una versión antigua que no puede conectarlos con un código. Actualiza Knode allí, o tu servidor de Knode. Lo que ya se sincroniza sigue igual."
+          }
+        }
+      }
+    },
+    "error.devices_not_confirming" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is nothing to answer any more. Paste a new code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya no hay nada que responder. Pega un código nuevo."
+          }
+        }
+      }
+    },
     "error.forbidden" : {
       "comment" : "Said by the core in English; see CoreText.swift.",
       "extractionState" : "manual",
@@ -3945,6 +3981,528 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Los chats de WhatsApp para Mac"
+          }
+        }
+      }
+    },
+    "error.devices_tailscale_missing" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To reach this Mac from your other devices, Knode uses Tailscale. Install it here and on them, and sign in with the same account. It is free for personal use."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para llegar a este Mac desde tus otros dispositivos, Knode usa Tailscale. Instálalo aquí y en ellos, y entra con la misma cuenta. Es gratis para uso personal."
+          }
+        }
+      }
+    },
+    "error.devices_tailscale_off" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Tailscale on this Mac, sign in and turn it on. MagicDNS has to be on too."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Tailscale en este Mac, entra en tu cuenta y actívalo. MagicDNS también tiene que estar activado."
+          }
+        }
+      }
+    },
+    "error.devices_tailscale_old" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale on this Mac is too old. Update it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale es demasiado antiguo en este Mac. Actualízalo."
+          }
+        }
+      }
+    },
+    "error.devices_no_certificates" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale gives no HTTPS certificates to your network. Turn them on at login.tailscale.com/admin/dns. If another server, such as Headscale, runs your network, it cannot: use a Knode server with an address of its own, under Advanced."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale no da certificados HTTPS a tu red. Actívalos en login.tailscale.com/admin/dns. Si tu red la lleva otro servidor, como Headscale, no puede: usa un servidor de Knode con dirección propia, en Avanzado."
+          }
+        }
+      }
+    },
+    "error.devices_no_program" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of Knode does not have what it takes to connect devices from this Mac yet. You can use a Knode server or a folder instead, under Advanced."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versión de Knode todavía no trae lo necesario para conectar dispositivos desde este Mac. Mientras tanto puedes usar un servidor de Knode o una carpeta, en Avanzado."
+          }
+        }
+      }
+    },
+    "error.devices_no_free_port" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other programs use all the ports Knode can use on this Mac or in Tailscale. Close one of them and check again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otros programas ocupan todos los puertos que Knode puede usar en este Mac o en Tailscale. Cierra alguno y vuelve a comprobarlo."
+          }
+        }
+      }
+    },
+    "error.devices_stopped" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode Cloud is set up by hand on this Mac, and it is stopped. Start it as you did before."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode Cloud está configurado a mano en este Mac, y está parado. Arráncalo como lo hacías."
+          }
+        }
+      }
+    },
+    "error.devices_local_only" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Knode Cloud that runs on this Mac has an address your other devices cannot reach. Give it a public_url they know, or stop it and check again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El Knode Cloud que funciona en este Mac tiene una dirección a la que tus otros dispositivos no llegan. Dale una public_url que conozcan, o páralo y vuelve a comprobarlo."
+          }
+        }
+      }
+    },
+    "error.devices_no_host" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is nowhere for your devices to meet yet. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus dispositivos aún no tienen dónde encontrarse. Prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_not_a_link" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is not a code to connect a device. Copy the whole code and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso no es un código para conectar un dispositivo. Copia el código entero y prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_newer" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That code comes from a newer Knode. Update Knode on this Mac and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese código es de un Knode más nuevo. Actualiza Knode en este Mac y prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_other_account" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac already syncs as someone else. Keep its recovery phrase, stop everything under Advanced, and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este Mac ya se sincroniza con otra cuenta. Guarda su frase de recuperación, para todo en Avanzado y prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_expired" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The code expired. Make a new one on the other device."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código ha caducado. Crea uno nuevo en el otro dispositivo."
+          }
+        }
+      }
+    },
+    "error.devices_refused" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other device said no. If it was a mistake, make a new code there."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El otro dispositivo ha dicho que no. Si ha sido un error, crea un código nuevo allí."
+          }
+        }
+      }
+    },
+    "error.devices_contested" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two devices used the same code, so neither came in. Make a new one and let nobody else see it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dos dispositivos han usado el mismo código y no ha entrado ninguno. Crea uno nuevo y que no lo vea nadie más."
+          }
+        }
+      }
+    },
+    "error.devices_forged" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something without the code tried to come in, so it was closed. Make a new one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Algo ha intentado entrar sin el código y se ha cerrado. Crea uno nuevo."
+          }
+        }
+      }
+    },
+    "error.devices_bad_answer" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The answer did not come from your other device. Make a new code and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La respuesta no venía de tu otro dispositivo. Crea un código nuevo y prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_too_many_spaces" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many spaces at once. Choose up to 300 now, and turn on the rest later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiados espacios a la vez. Elige hasta 300 ahora y activa el resto después."
+          }
+        }
+      }
+    },
+    "error.devices_old_server" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Knode server is too old to connect devices with a code. It needs an update."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor de Knode es demasiado antiguo para conectar dispositivos con un código. Hay que actualizarlo."
+          }
+        }
+      }
+    },
+    "error.devices_not_connecting" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That code is over. Make a new one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese código ya no vale. Crea uno nuevo."
+          }
+        }
+      }
+    },
+    "error.devices_not_asking" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The device is not waiting any more. Make a new code."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo ya no está esperando. Crea un código nuevo."
+          }
+        }
+      }
+    },
+    "error.devices_wrong_number" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The number changed. Look at both again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El número ha cambiado. Vuelve a mirar los dos."
+          }
+        }
+      }
+    },
+    "error.devices_no_device" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That device is not in the list any more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese dispositivo ya no está en la lista."
+          }
+        }
+      }
+    },
+    "error.devices_this_one" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That is this Mac. To take it out, stop everything under Advanced."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ese es este Mac. Para quitarlo, para todo en Avanzado."
+          }
+        }
+      }
+    },
+    "error.devices_host_failed" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode could not get this Mac ready for your devices. Try again in a moment."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no ha podido preparar este Mac para tus dispositivos. Prueba otra vez en un momento."
+          }
+        }
+      }
+    },
+    "error.devices_host_external" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another program runs the Knode Cloud of this Mac. Stop it there."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro programa lleva el Knode Cloud de este Mac. Páralo allí."
+          }
+        }
+      }
+    },
+    "error.devices_cancelled" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was stopped before it was ready. Try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se ha parado antes de estar listo. Prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_unreachable" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing answers where your devices meet. Check your connection and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No contesta nada donde se encuentran tus dispositivos. Comprueba tu conexión y prueba otra vez."
+          }
+        }
+      }
+    },
+    "error.devices_wait" : {
+      "comment" : "Said by the app in both languages: the core's words are for developers.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many tries. Wait a minute and try again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiados intentos. Espera un minuto y prueba otra vez."
           }
         }
       }

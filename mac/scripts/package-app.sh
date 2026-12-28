@@ -19,7 +19,11 @@ helper="$app/Contents/Helpers/knode"
 actual="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 [ "$actual" = "$version" ] || fail "app version $actual does not match $version"
 [ "$("$helper" --version)" = "knode $version" ] || fail "embedded knode version does not match $version"
-for binary in "$app/Contents/MacOS/Knode" "$helper"; do
+# Only a build with the source of knode-cloud at hand carries it.
+cloud="$app/Contents/Helpers/knode-cloud"
+[ -e "$cloud" ] || cloud=""
+[ -n "$cloud" ] || echo "warning: the app has no knode-cloud, so it cannot be where devices meet" >&2
+for binary in "$app/Contents/MacOS/Knode" "$helper" ${cloud:+"$cloud"}; do
     architectures="$(lipo -archs "$binary")"
     for architecture in arm64 x86_64; do
         echo "$architectures" | grep -qw "$architecture" || fail "$binary lacks $architecture"
