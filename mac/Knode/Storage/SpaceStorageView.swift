@@ -11,31 +11,27 @@ struct SpaceStorageSection: View {
     var body: some View {
         KSettingsSection(String(localized: "Storage")) {
             if let summary = model.summary {
-                KSettingRow(String(localized: "Total"), detail: String(localized: "\(summary.nodes) nodes, \(summary.files) files. Sizes are computed on this Mac.")) {
-                    Text(StorageText.size(summary.total)).font(KFont.ui(13, .semibold)).monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: KSpace.x2) {
+                    Text(StorageText.size(summary.total)).kBlockStyle(24).foregroundStyle(theme.fg)
+                    Text(verbatim: "\(String(localized: "\(summary.nodes) notes")) · \(String(localized: "\(summary.files) files"))").font(KFont.ui(12)).foregroundStyle(theme.muted)
                 }
+                StorageBar(kinds: model.kinds.map { ($0.name, $0.size) })
                 if summary.over {
-                    KErrorText(String(localized: "This space is past its size limit: imports ask first, and the Photos library adds nothing new until there is room."))
+                    KErrorText(String(localized: "This space is past its limit. The Photos library waits for room."))
                 }
                 if let cloud = model.cloud { CloudStorageRow(cloud: cloud) }
-                ForEach(model.kinds, id: \.name) { kind in
-                    KHairline()
-                    KSettingRow(kind.name) {
-                        Text(StorageText.size(kind.size)).font(KFont.ui(12)).foregroundStyle(theme.muted).monospacedDigit()
-                    }
-                }
                 if model.canChooseMedia {
                     KHairline()
-                    KSettingRow(String(localized: "Photos, videos and audio"), detail: String(localized: "Keep the originals, smaller copies, or only the text read in them. What you do not keep can be put back for 30 days.")) {
+                    KSettingRow(String(localized: "Photos, videos and audio"), detail: String(localized: "Keep smaller copies, or only their text. You can go back for 30 days."), symbol: .glyph(.image)) {
                         KButton(String(localized: "Choose…"), icon: .image, size: .small) { overlays?.keepingMedia = model.mediaModel() }
                     }
                 }
                 if !summary.sources.isEmpty {
                     KHairline()
-                    KSettingRow(String(localized: "Added by"), detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", ")) { EmptyView() }
+                    KSettingRow(String(localized: "Added by"), detail: summary.sources.prefix(4).map { "\(StorageText.actor($0.actor)): \(StorageText.size($0.size))" }.joined(separator: ", "), symbol: .glyph(.import)) { EmptyView() }
                 }
                 KHairline()
-                KSettingRow(String(localized: "Warn past"), detail: String(localized: "Imports ask first and the Photos library holds back once the space is larger.")) {
+                KSettingRow(String(localized: "Warn past"), detail: String(localized: "Above it, imports ask first."), symbol: .glyph(.alerts)) {
                     KDropdown(selection: Binding(get: { summary.limits.warnAt }, set: { value in Task { await model.setWarnAt(value) } }),
                               options: Self.warnOptions(current: summary.limits.warnAt))
                         .frame(width: 140)
@@ -66,10 +62,49 @@ struct SpaceStorageSection: View {
     private func confirmRemove(_ file: StorageFile) {
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Remove \(file.name)?"),
-            message: String(localized: "\(file.title) keeps its text, such as what was read or transcribed. Undo in the history brings the file back until you free the room."),
+            message: String(localized: "\(file.title) keeps its text. You can undo it in the history until you free the room."),
             confirmTitle: String(localized: "Remove file"),
             isDestructive: true
         ) { [model] in Task { await model.remove(file) } }
+    }
+}
+
+/// What takes the room, as one bar and its key.
+struct StorageBar: View {
+    var kinds: [(name: String, size: Int64)]
+    @Environment(\.kTheme) private var theme
+
+    /// From the strongest ink to the faintest, for as many kinds as there are.
+    private func ink(_ index: Int) -> Color {
+        [theme.indigo, theme.fg.opacity(0.75), theme.indigo.opacity(0.55), theme.fg.opacity(0.4), theme.indigo.opacity(0.28)][min(index, 4)]
+    }
+
+    var body: some View {
+        let shown = kinds.filter { $0.size > 0 }.sorted { $0.size > $1.size }
+        let total = max(shown.reduce(0) { $0 + $1.size }, 1)
+        VStack(alignment: .leading, spacing: KSpace.x3) {
+            GeometryReader { geo in
+                let room = geo.size.width - CGFloat(max(shown.count - 1, 0)) * 2
+                HStack(spacing: 2) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { index, kind in
+                        ink(index).frame(width: max(room * CGFloat(kind.size) / CGFloat(total), 2))
+                    }
+                }
+            }
+            .frame(height: 12)
+            .clipShape(Capsule())
+            .accessibilityHidden(true)
+            KWrap(spacing: KSpace.x4) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { index, kind in
+                    HStack(spacing: 6) {
+                        Circle().fill(ink(index)).frame(width: 8, height: 8)
+                        Text(kind.name).font(KFont.ui(12)).foregroundStyle(theme.fg)
+                        Text(StorageText.size(kind.size)).font(KFont.ui(12)).foregroundStyle(theme.muted).monospacedDigit()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 }
 

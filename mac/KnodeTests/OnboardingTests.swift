@@ -88,7 +88,7 @@ struct OnboardingTests {
         let destinations = try Self.destinations()
         try Screens.render("onboarding-parts", width: 720, height: 900) {
             VStack(alignment: .leading, spacing: 20) {
-                SourceFoldersField(sources: .constant([URL(filePath: "/tmp/ada/Notes"), URL(filePath: "/tmp/ada/code/app")]), empty: "", title: "", message: "")
+                SourceFoldersField(sources: .constant([URL(filePath: "/tmp/ada/Notes"), URL(filePath: "/tmp/ada/code/app")]), title: "", message: "")
                 ProjectDestinationsView(destinations: destinations, spaceName: "Imported memory")
                 InstructionsPreviewView(preview: Self.preview)
                 FolderOverlapsView(overlaps: .success(found), spaceName: "Home")

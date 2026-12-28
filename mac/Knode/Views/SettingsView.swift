@@ -304,7 +304,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         KSettingsPane {
             KSettingsSection(String(localized: "Knode Service")) {
-                KSettingRow(String(localized: "Knode Service"), detail: serviceDetail) {
+                KSettingRow(String(localized: "Knode Service"), detail: serviceDetail, symbol: .glyph(.knode)) {
                     ServiceStatusChip(state: monitor.state)
                     if monitor.isRunning {
                         KButton(String(localized: "Stop"), icon: .stop, size: .small) { Task { await monitor.stopService() } }
@@ -315,21 +315,21 @@ struct GeneralSettingsView: View {
                     }
                 }
                 KHairline()
-                KSettingToggle(String(localized: "Start at login"), detail: String(localized: "Knode Service starts when you log in, so agents can reach your spaces before you open the app."),
+                KSettingToggle(String(localized: "Start at login"), detail: String(localized: "Your AIs can use Knode without opening the app."), symbol: .glyph(.play),
                                isOn: Binding(get: { monitor.runsAtLogin }, set: { on in Task { await monitor.setRunsAtLogin(on) } }))
                     .disabled(monitor.isBusy)
                 if let error = monitor.errorMessage { KErrorText(error) }
             }
 
             KSettingsSection(String(localized: "Agents and capture")) {
-                KSettingRow(String(localized: "Space for agents"), detail: String(localized: "Agents and capture write here, unless a folder of another space sends a conversation there.")) {
+                KSettingRow(String(localized: "Space for agents"), detail: String(localized: "Where your AIs save, unless a project says another."), symbol: .glyph(.pin)) {
                     DefaultSpaceDropdown()
                         .frame(width: 210)
                 }
             }
 
             KSettingsSection(String(localized: "Command line tool")) {
-                KSettingRow(String(localized: "The knode command"), detail: String(localized: "With it, Claude Code, Codex and your terminal can use Knode.")) {
+                KSettingRow(String(localized: "The knode command"), detail: String(localized: "Claude Code, Codex and your terminal use it."), symbol: .glyph(.terminal)) {
                     KButton(String(localized: "Uninstall"), icon: .delete, kind: .ghost, size: .small) { Task { await installer.uninstall() } }
                     KButton(String(localized: "Install"), icon: .terminal, size: .small) { Task { await installer.install() } }
                 }
@@ -340,7 +340,7 @@ struct GeneralSettingsView: View {
     private var serviceDetail: String {
         switch monitor.state {
         case .checking: String(localized: "Checking whether it runs.")
-        case .stopped: String(localized: "Agents reach your spaces through it. It is not running.")
+        case .stopped: String(localized: "Stopped. It starts again when one of your AIs needs it.")
         case .running(let status): ServiceMenu.summary(of: status).prefix(1).uppercased() + ServiceMenu.summary(of: status).dropFirst() + "."
         }
     }

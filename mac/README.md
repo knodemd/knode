@@ -91,14 +91,22 @@ groups: **General**, **Appearance** and **Shortcuts**; your memory (**Spaces**, 
 **Search**); your AIs (**Agents and access**, **Remote access**); devices and people (**Sync**); and
 **About Knode**. Up and Down move between them. Command-F searches every setting, also by words that are
 not on screen (`SettingsSearch.entries`), and choosing one scrolls to its group and lights up its row. A
-new setting goes in that list. Each source shows with the icon of its app, read from the copy installed on
-this Mac (no third-party logo ships with Knode), or a web app named after it, or a Knode icon when
-neither is here, such as IMAP. **Connect…** at the top of Sources opens Connect your things in the
+new setting goes in that list. Each source and agent shows with its logo drawn
+the Knode way, the same as on knode.md (`KLogo`), an app with none with its first letter. **Connect…** at the top of Sources opens Connect your things in the
 main window.
 
 **Appearance** keeps its choices in the app's preferences (`Knode/Store/AppearanceSettings.swift`). The
 palette **Knode** has the colours of knode.md, and **Ink and paper** those the app had before.
 `PaletteTests` checks the contrast of every text in each palette, in light and in dark.
+
+## How screens explain themselves
+
+One line says what something does and a picture says how; the rest waits folded in `KMore`. The pieces are in
+`Knode/DesignSystem/KGuides.swift`: `KFlow` (a drawing of tiles and arrows), `KChoiceCard` (one of a few ways
+to go), `KStep` and `KStepsBar` (steps), `KPoints` (short things worth knowing), `KCopyBox`, `KStat` and
+`KDropZone`. A setting has a tile with what it is about (`symbol:`), and a line of explanation only when its
+title is not enough. What someone needs to know before they agree, such as what is deleted or who can read
+something, is never folded.
 
 ## Command palette and shortcuts
 
@@ -128,7 +136,7 @@ capture is off until someone turns it on, and a reader's Knode hides what would 
 
 ## Sources
 
-**Connect your things** shows every connector of this Mac as a big tile: the icon of its app, its
+**Connect your things** shows every connector of this Mac as a big tile: the logo of its app, its
 name, a line of what it brings and its state (**Connect**, **Connected**, **Needs access** or
 **Coming soon**). It opens by itself once, after the first run's Get started, Connect your AIs
 or New Space sheet closes and there is a space; and from the welcome screen, the sidebar's

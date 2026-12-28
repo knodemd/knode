@@ -20,27 +20,27 @@ struct AboutSettingsView: View {
             .padding(.vertical, KSpace.x2)
 
             KSettingsSection(String(localized: "Version")) {
-                KSettingRow(GeneralSettingsView.version, detail: String(localized: "Send it along when you report a problem.")) {
+                KSettingRow(GeneralSettingsView.version, detail: String(localized: "Send it along when you report a problem."), symbol: .glyph(.tag)) {
                     KButton(copied ? String(localized: "Copied") : String(localized: "Copy"), icon: copied ? .done : .copy, size: .small) { copy() }
                 }
                 KHairline()
-                link(String(localized: "What is new"), String(localized: "What changed in each version."), "https://knode.md/changelog/")
+                link(.history, String(localized: "What is new"), String(localized: "What changed in each version."), "https://knode.md/changelog/")
             }
             KSettingsSection(String(localized: "Help")) {
-                link(String(localized: "Learn Knode"), String(localized: "Connect your AIs, decide what each one may read, and the rest."), "https://knode.md/docs/")
+                link(.help, String(localized: "Learn Knode"), String(localized: "Connect your AIs, decide what each one may read, and the rest."), "https://knode.md/docs/")
                 KHairline()
-                link(String(localized: "Report a problem"), String(localized: "On GitHub. Never paste your notes there: anyone can read it."), "https://github.com/knodemd/knode/issues")
+                link(.chat, String(localized: "Report a problem"), String(localized: "On GitHub. Never paste your notes there: anyone can read it."), "https://github.com/knodemd/knode/issues")
             }
             KSettingsSection(String(localized: "Free and open")) {
-                link(String(localized: "The code"), String(localized: "Read it, build it, change it."), "https://github.com/knodemd/knode")
+                link(.code, String(localized: "The code"), String(localized: "Read it, build it, change it."), "https://github.com/knodemd/knode")
                 KHairline()
-                link(String(localized: "The .knode format"), String(localized: "What is inside your file. It is public, so your notes never depend on this app."), "https://github.com/knodemd/format")
+                link(.file, String(localized: "The .knode format"), String(localized: "What is inside your file. It is public, so your notes never depend on this app."), "https://github.com/knodemd/format")
             }
         }
     }
 
-    private func link(_ title: String, _ detail: String, _ address: String) -> some View {
-        KSettingRow(title, detail: detail) {
+    private func link(_ glyph: KGlyph, _ title: String, _ detail: String, _ address: String) -> some View {
+        KSettingRow(title, detail: detail, symbol: .glyph(glyph)) {
             KButton(String(localized: "Open"), icon: .web, size: .small) {
                 if let url = URL(string: address) { NSWorkspace.shared.open(url) }
             }

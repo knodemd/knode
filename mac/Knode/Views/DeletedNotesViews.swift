@@ -27,7 +27,7 @@ struct DeletedNotesSheet: View {
         let notes = deleted.waiting
         KSheetSurface(width: 560) {
             KSheetTitle(kicker: String(localized: "Markdown folder"), title: String(localized: "Deleted from the Markdown folder"),
-                        message: String(localized: "These files were deleted from the live Markdown folder. Their notes are still in Knode, and are not written to the folder until you decide."),
+                        message: String(localized: "Their files are gone from your Markdown folder. The notes are still here until you decide."),
                         close: close)
 
             if notes.isEmpty {

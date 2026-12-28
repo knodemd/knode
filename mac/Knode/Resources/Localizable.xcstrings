@@ -19154,6 +19154,2775 @@
           }
         }
       }
+    },
+    "“What did we decide, and what comes next?”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«¿Qué decidimos y qué viene ahora?»"
+          }
+        }
+      }
+    },
+    "%@ changed how it keeps its data. Update Knode to go on. What came in before stays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha cambiado cómo guarda sus datos. Actualiza Knode para seguir. Lo que ya entró se queda."
+          }
+        }
+      }
+    },
+    "%@ keeps its text. You can undo it in the history until you free the room." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ conserva su texto. Puedes deshacerlo en el historial hasta que liberes el espacio."
+          }
+        }
+      }
+    },
+    "%@ keeps no chats now. Turn it on in its settings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no guarda chats ahora. Actívalo en sus ajustes."
+          }
+        }
+      }
+    },
+    "%@, also the mail and chats you bring in." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, también el correo y los chats que traigas."
+          }
+        }
+      }
+    },
+    "%@, once, from huggingface.co. Until then, Apple’s speech recognition writes them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, una vez, desde huggingface.co. Hasta entonces las escribe el reconocimiento de voz de Apple."
+          }
+        }
+      }
+    },
+    "%lld found" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld found"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld found"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld encontrada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld encontradas"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld in all. The full list is in onboarding.json, in this space." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld in all. The full list is in onboarding.json, in this space."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld in all. The full list is in onboarding.json, in this space."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld en total. La lista completa está en onboarding.json, en este espacio."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld en total. La lista completa está en onboarding.json, en este espacio."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld links point to notes you left out. They stay as written." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld link points to a note you left out. It stays as written."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld links point to notes you left out. They stay as written."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlace lleva a una nota que dejaste fuera. Se queda como está escrito."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld enlaces llevan a notas que dejaste fuera. Se quedan como están escritos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld notes, found on this Mac." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note, found on this Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes, found on this Mac."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota, encontrada en este Mac."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas, encontradas en este Mac."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld things to know" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld thing to know"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld things to know"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cosa que conviene saber"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cosas que conviene saber"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld things to look at" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld thing to look at"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld things to look at"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cosa que revisar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cosas que revisar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "0 for none, empty for the usual size. Larger ones are named in the text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0 para ninguno, vacío para el tamaño habitual. Los más grandes se nombran en el texto."
+          }
+        }
+      }
+    },
+    "A key of its own" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una clave propia"
+          }
+        }
+      }
+    },
+    "A red dot shows in the menu bar while it records." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras graba hay un punto rojo en la barra de menús."
+          }
+        }
+      }
+    },
+    "About 100 languages" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unos 100 idiomas"
+          }
+        }
+      }
+    },
+    "Above it, imports ask first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Por encima, las importaciones preguntan antes."
+          }
+        }
+      }
+    },
+    "Add these lines" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir estas líneas"
+          }
+        }
+      }
+    },
+    "Add your account first: Mail > Add Account > Google." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade antes tu cuenta: Mail > Añadir cuenta > Google."
+          }
+        }
+      }
+    },
+    "Added %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadido el %@"
+          }
+        }
+      }
+    },
+    "All that %@ has. It can take a while." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo que tiene %@. Puede tardar."
+          }
+        }
+      }
+    },
+    "All the notes go to “%@”. New chats keep going where they go today." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todas las notas van a «%@». Los chats nuevos siguen yendo a donde van hoy."
+          }
+        }
+      }
+    },
+    "Also those of the folders inside it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También los de las carpetas que tiene dentro."
+          }
+        }
+      }
+    },
+    "An Obsidian vault or a folder of Markdown." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una bóveda de Obsidian o una carpeta de Markdown."
+          }
+        }
+      }
+    },
+    "Another device has it connected to %@. This Mac can’t run it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro dispositivo la tiene conectada a %@. Este Mac no puede usarla."
+          }
+        }
+      }
+    },
+    "Anywhere else: to the space for agents." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En cualquier otro sitio: al espacio para agentes."
+          }
+        }
+      }
+    },
+    "Archive and start again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivar y empezar de nuevo"
+          }
+        }
+      }
+    },
+    "Archive it and start again?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Archivarla y empezar de nuevo?"
+          }
+        }
+      }
+    },
+    "Ask for it in a new chat" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregúntaselo en un chat nuevo"
+          }
+        }
+      }
+    },
+    "Ask it to save a decision" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pídele que guarde una decisión"
+          }
+        }
+      }
+    },
+    "Ask this in a new chat." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta esto en un chat nuevo."
+          }
+        }
+      }
+    },
+    "At first, each one can read and write only in this space. What it reads goes to its provider." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al principio, cada una solo puede leer y escribir en este espacio. Lo que lee va a su proveedor."
+          }
+        }
+      }
+    },
+    "At first, it can read and write only in the space for agents. What it reads goes to its provider." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al principio solo puede leer y escribir en el espacio para agentes. Lo que lee va a su proveedor."
+          }
+        }
+      }
+    },
+    "Bring them too" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Traerlos también"
+          }
+        }
+      }
+    },
+    "Calls and talks in person, written down and summarised on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llamadas y charlas en persona, transcritas y resumidas en este Mac."
+          }
+        }
+      }
+    },
+    "Change place" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar lugar"
+          }
+        }
+      }
+    },
+    "Change what each may do in Agents and access." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambia lo que puede hacer cada una en Agentes y acceso."
+          }
+        }
+      }
+    },
+    "chat brought in" : {
+      "comment" : "Under the number 1",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chat traído"
+          }
+        }
+      }
+    },
+    "chats brought in" : {
+      "comment" : "Under a number: how many chats",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chats traídos"
+          }
+        }
+      }
+    },
+    "Chats in this folder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats en esta carpeta"
+          }
+        }
+      }
+    },
+    "Check" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisar"
+          }
+        }
+      }
+    },
+    "Check what comes in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa lo que entra"
+          }
+        }
+      }
+    },
+    "Choose Add custom connector" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige Añadir conector personalizado"
+          }
+        }
+      }
+    },
+    "Choose the folders and check every note." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige las carpetas y revisa cada nota."
+          }
+        }
+      }
+    },
+    "Claude Code, Codex and your terminal use it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo usan Claude Code, Codex y tu terminal."
+          }
+        }
+      }
+    },
+    "Come back here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve aquí"
+          }
+        }
+      }
+    },
+    "Connect all" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar todas"
+          }
+        }
+      }
+    },
+    "Connect Codex to it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conéctala a Codex"
+          }
+        }
+      }
+    },
+    "Connect more" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar más"
+          }
+        }
+      }
+    },
+    "Connect one" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta una"
+          }
+        }
+      }
+    },
+    "Create an app" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea una app"
+          }
+        }
+      }
+    },
+    "Create my memory" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear mi memoria"
+          }
+        }
+      }
+    },
+    "Create your space first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crea antes tu espacio."
+          }
+        }
+      }
+    },
+    "Dinner by the river, Friday at nine" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cena junto al río, el viernes a las nueve"
+          }
+        }
+      }
+    },
+    "Documentation in your repositories" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentación de tus repositorios"
+          }
+        }
+      }
+    },
+    "Drop a folder here, or choose one" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta aquí una carpeta o elige una"
+          }
+        }
+      }
+    },
+    "Drop a project folder here, or choose one" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suelta aquí la carpeta de un proyecto o elige una"
+          }
+        }
+      }
+    },
+    "Each one keeps its own chats, folders and files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada uno guarda sus chats, carpetas y archivos."
+          }
+        }
+      }
+    },
+    "Each space has its own sources." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada espacio tiene sus fuentes."
+          }
+        }
+      }
+    },
+    "Encrypted up to this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cifrado hasta este Mac"
+          }
+        }
+      }
+    },
+    "Everyone has to agree" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todos tienen que estar de acuerdo"
+          }
+        }
+      }
+    },
+    "Everything else comes in, also new ones." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo lo demás entra, también lo nuevo."
+          }
+        }
+      }
+    },
+    "Far fewer mistakes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muchos menos errores"
+          }
+        }
+      }
+    },
+    "Far fewer mistakes, and voices apart. It downloads %@, once, from huggingface.co." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muchos menos errores y cada voz por separado. Descarga %@, una vez, desde huggingface.co."
+          }
+        }
+      }
+    },
+    "Find by folder or name" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar por carpeta o nombre"
+          }
+        }
+      }
+    },
+    "Find my project context in Knode. Tell me what is documented, what is unverified and what we should do next." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca el contexto de mi proyecto en Knode. Dime qué está documentado, qué está sin verificar y qué deberíamos hacer ahora."
+          }
+        }
+      }
+    },
+    "First, name your space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero, ponle nombre a tu espacio"
+          }
+        }
+      }
+    },
+    "folder" : {
+      "comment" : "Under the number 1",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "carpeta"
+          }
+        }
+      }
+    },
+    "Folders you and your AIs work in." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carpetas en las que trabajáis tú y tus IA."
+          }
+        }
+      }
+    },
+    "For an export you already have. Run knode import with it, once or again: only what is new comes in." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para una exportación que ya tengas. Usa knode import con ella, una o más veces: solo entra lo nuevo."
+          }
+        }
+      }
+    },
+    "Google makes a password only for Knode. It takes a minute, step by step." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google crea una contraseña solo para Knode. Es un minuto, paso a paso."
+          }
+        }
+      }
+    },
+    "How it works" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo funciona"
+          }
+        }
+      }
+    },
+    "If it was connected before, it gets a new key and the old one stops working." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si ya estaba conectada, recibe una clave nueva y la anterior deja de funcionar."
+          }
+        }
+      }
+    },
+    "In a folder of this space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En una carpeta de este espacio"
+          }
+        }
+      }
+    },
+    "In a folder with capture off: nowhere." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En una carpeta con la captura desactivada: a ningún sitio."
+          }
+        }
+      }
+    },
+    "In a project folder: “Save this decision in Knode.”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la carpeta de un proyecto: «Guarda esta decisión en Knode»."
+          }
+        }
+      }
+    },
+    "In a project folder: to every space that has that folder." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la carpeta de un proyecto: a cada espacio que tenga esa carpeta."
+          }
+        }
+      }
+    },
+    "In Agents and access, give it this space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Agentes y acceso, dale este espacio."
+          }
+        }
+      }
+    },
+    "In Claude Code, Codex or any AI that can run commands on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En Claude Code, Codex o cualquier IA que pueda ejecutar comandos en este Mac."
+          }
+        }
+      }
+    },
+    "In MB. 0 for none, empty for the usual size. Larger ones are named in the text." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En MB. 0 para ninguno, vacío para el tamaño habitual. Los más grandes se nombran en el texto."
+          }
+        }
+      }
+    },
+    "In some places the law requires it. Asking them is up to you." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En algunos sitios lo exige la ley. Preguntarles es cosa tuya."
+          }
+        }
+      }
+    },
+    "Instead of phone numbers. Knode asks for access first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En vez de números de teléfono. Knode pide permiso antes."
+          }
+        }
+      }
+    },
+    "It also saves, and undoes its own changes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También guarda, y deshace sus propios cambios."
+          }
+        }
+      }
+    },
+    "It asks before changing a file" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta antes de cambiar un archivo"
+          }
+        }
+      }
+    },
+    "It brings in nothing more, in any space, until you sign in again. What it brought in stays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No trae nada más, en ningún espacio, hasta que vuelvas a iniciar sesión. Lo que trajo se queda."
+          }
+        }
+      }
+    },
+    "It can read and write in this space. What it reads goes to its provider." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede leer y escribir en este espacio. Lo que lee va a su proveedor."
+          }
+        }
+      }
+    },
+    "It finds your notes and asks you only what it can’t decide." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encuentra tus notas y solo te pregunta lo que no puede decidir."
+          }
+        }
+      }
+    },
+    "It gives the AI a key of its own, kept in your Keychain, and adds Knode to its settings." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le da a la IA una clave propia, guardada en tu llavero, y añade Knode a sus ajustes."
+          }
+        }
+      }
+    },
+    "It is off. Nothing reaches Knode from the internet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está desactivado. Nada llega a Knode desde internet."
+          }
+        }
+      }
+    },
+    "It looks at your folders and asks which notes are yours, which stay with their code and which projects keep their files." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mira tus carpetas y pregunta qué notas son tuyas, cuáles se quedan con su código y qué proyectos conservan sus archivos."
+          }
+        }
+      }
+    },
+    "It looks right. Create a copy, keep my files as they are, and don’t save new chats yet." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Está bien. Crea una copia, deja mis archivos como están y no guardes chats nuevos todavía."
+          }
+        }
+      }
+    },
+    "It loses access to every space at once. What it wrote stays. You can connect it again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pierde el acceso a todos los espacios al momento. Lo que escribió se queda. Puedes volver a conectarla."
+          }
+        }
+      }
+    },
+    "It never knows the space exists." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sabe que el espacio existe."
+          }
+        }
+      }
+    },
+    "It replaces Codex’s connection to Knode and keeps a private copy of the one before. Its other tools stay as they are." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sustituye la conexión de Codex con Knode y guarda una copia privada de la anterior. Sus otras herramientas no cambian."
+          }
+        }
+      }
+    },
+    "It returns to a program on that computer. Go on only if you just started it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vuelve a un programa de ese ordenador. Sigue solo si lo acabas de abrir tú."
+          }
+        }
+      }
+    },
+    "It runs on this Mac. The first time, it downloads 490 MB, once." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Funciona en este Mac. La primera vez descarga 490 MB, solo una vez."
+          }
+        }
+      }
+    },
+    "It searches and reads." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca y lee."
+          }
+        }
+      }
+    },
+    "It stays on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se queda en este Mac"
+          }
+        }
+      }
+    },
+    "It stops and saves in about %lld min. You can start another one." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se detiene y se guarda en unos %lld min. Puedes empezar otra."
+          }
+        }
+      }
+    },
+    "It uses the project “%@”, or makes it. If another folder of that name has it, this one gets its own. Removing the folder keeps the project and its notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa el proyecto «%@» o lo crea. Si lo tiene otra carpeta con ese nombre, esta recibe el suyo. Quitar la carpeta conserva el proyecto y sus notas."
+          }
+        }
+      }
+    },
+    "It works in the background, and waits while on battery." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trabaja en segundo plano y espera mientras uses la batería."
+          }
+        }
+      }
+    },
+    "It works on your phone too." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También funciona en tu móvil."
+          }
+        }
+      }
+    },
+    "Its chats come to this space, in a project of the same name." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus chats llegan a este espacio, en un proyecto con el mismo nombre."
+          }
+        }
+      }
+    },
+    "Its chats go to %@ only" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus chats van solo a %@"
+          }
+        }
+      }
+    },
+    "Its file stays where it is, and you can open it again. Chats keep going into it unless you stop that too." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su archivo se queda donde está y puedes volver a abrirlo. Los chats siguen entrando si no paras eso también."
+          }
+        }
+      }
+    },
+    "Its notes stay in a copy you can open again. Your AIs lose access to this one." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus notas quedan en una copia que puedes volver a abrir. Tus IA pierden el acceso a esta."
+          }
+        }
+      }
+    },
+    "Its settings go back to how they were, unless you changed them since. Instructions you added stay, with their backups beside them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus ajustes vuelven a como estaban, salvo que los hayas cambiado después. Las instrucciones que añadiste se quedan, con sus copias al lado."
+          }
+        }
+      }
+    },
+    "Keep it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservarla"
+          }
+        }
+      }
+    },
+    "Keep my chats with AIs in this space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar mis chats con IA en este espacio"
+          }
+        }
+      }
+    },
+    "Keep smaller copies, or only their text. You can go back for 30 days." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guarda copias más pequeñas o solo su texto. Puedes volver atrás durante 30 días."
+          }
+        }
+      }
+    },
+    "Keep the chats of this folder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardar los chats de esta carpeta"
+          }
+        }
+      }
+    },
+    "Kept in your Keychain, on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se guarda en tu llavero, en este Mac."
+          }
+        }
+      }
+    },
+    "Knode does not move its files or import its notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no mueve sus archivos ni importa sus notas."
+          }
+        }
+      }
+    },
+    "Knode keeps a copy" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode guarda una copia"
+          }
+        }
+      }
+    },
+    "Knode keeps the key in your Keychain and adds itself to the settings of %@, as knode connect %@ does." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Knode keeps the key in your Keychain and adds itself to the settings of %1$@, as knode connect %2$@ does."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode guarda la clave en tu llavero y se añade a los ajustes de %1$@, igual que knode connect %2$@."
+          }
+        }
+      }
+    },
+    "Knode only reads" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode solo lee"
+          }
+        }
+      }
+    },
+    "Knode only reads your apps" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode solo lee tus apps"
+          }
+        }
+      }
+    },
+    "Knode reads a copy. Your files never change." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode lee una copia. Tus archivos no cambian."
+          }
+        }
+      }
+    },
+    "Knode reads the Gmail account you have in Mail." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode lee la cuenta de Gmail que tienes en Mail."
+          }
+        }
+      }
+    },
+    "Left out: it lives with its code. Turn on the ones with notes of yours." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se queda fuera: vive con su código. Activa los que tengan notas tuyas."
+          }
+        }
+      }
+    },
+    "Let it in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dale acceso"
+          }
+        }
+      }
+    },
+    "Let your AI do it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que lo haga tu IA"
+          }
+        }
+      }
+    },
+    "Links to notes you left out" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlaces a notas que dejaste fuera"
+          }
+        }
+      }
+    },
+    "macOS asks for it to read %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS lo pide para leer %@."
+          }
+        }
+      }
+    },
+    "Make room with smaller copies, or keep only the text. Your own files outside Knode never change." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gana espacio con copias más pequeñas o guarda solo el texto. Tus archivos fuera de Knode no cambian."
+          }
+        }
+      }
+    },
+    "Move all to…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover todas a…"
+          }
+        }
+      }
+    },
+    "Names and terms Knode should know, one a line." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombres y términos que Knode debe conocer, uno por línea."
+          }
+        }
+      }
+    },
+    "New files keep coming with their originals." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los archivos nuevos siguen entrando con su original."
+          }
+        }
+      }
+    },
+    "No AI reads this space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ninguna IA lee este espacio"
+          }
+        }
+      }
+    },
+    "None is read until you pick it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se lee ninguno hasta que lo elijas."
+          }
+        }
+      }
+    },
+    "Not found" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No la encuentra"
+          }
+        }
+      }
+    },
+    "Not in the list? Add it with +, from Applications." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿No está en la lista? Añádelo con +, desde Aplicaciones."
+          }
+        }
+      }
+    },
+    "Not in this space or any other. AIs can still save notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ni en este espacio ni en otro. Las IA pueden seguir guardando notas."
+          }
+        }
+      }
+    },
+    "Not what you expected? Start again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿No es lo que esperabas? Empieza de nuevo"
+          }
+        }
+      }
+    },
+    "notes of %lld" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "notas de %lld"
+          }
+        }
+      }
+    },
+    "Nothing is read until you start it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se lee nada hasta que lo inicies"
+          }
+        }
+      }
+    },
+    "Nothing is sent now." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora no se envía nada."
+          }
+        }
+      }
+    },
+    "Nothing new comes from it. What already came in stays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No entra nada nuevo de ella. Lo que ya entró se queda."
+          }
+        }
+      }
+    },
+    "Nothing new comes into %@. What it brought in stays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No entra nada nuevo en %@. Lo que trajo se queda."
+          }
+        }
+      }
+    },
+    "Nothing of yours goes to us" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tuyo nos llega a nosotros"
+          }
+        }
+      }
+    },
+    "Nothing yet" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada todavía"
+          }
+        }
+      }
+    },
+    "Off, because you share this space. On, the others can read your new chats." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado, porque compartes este espacio. Si lo activas, los demás pueden leer tus chats nuevos."
+          }
+        }
+      }
+    },
+    "Off. No chat is saved here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado. Aquí no se guarda ningún chat."
+          }
+        }
+      }
+    },
+    "On your phone or the web" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el móvil o la web"
+          }
+        }
+      }
+    },
+    "One file for what you and your AIs keep. Use another for what should stay apart." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un archivo con lo que guardáis tú y tus IA. Usa otro para lo que deba ir aparte."
+          }
+        }
+      }
+    },
+    "Only from a page you opened yourself." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo de una página que hayas abierto tú."
+          }
+        }
+      }
+    },
+    "Only this, and nothing else changes in Tailscale:" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo esto, y nada más cambia en Tailscale:"
+          }
+        }
+      }
+    },
+    "Only what is new." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo lo nuevo."
+          }
+        }
+      }
+    },
+    "Only when you start it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo cuando tú empiezas"
+          }
+        }
+      }
+    },
+    "Open it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrirla"
+          }
+        }
+      }
+    },
+    "Open my memory" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir mi memoria"
+          }
+        }
+      }
+    },
+    "Open Settings > Connectors" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre Ajustes > Conectores"
+          }
+        }
+      }
+    },
+    "OpenAI decides which plans have it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAI decide qué planes lo tienen."
+          }
+        }
+      }
+    },
+    "Optional. Adds a few lines to the instructions of a folder you work in. You see them first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opcional. Añade unas líneas a las instrucciones de una carpeta en la que trabajas. Las ves antes."
+          }
+        }
+      }
+    },
+    "Optional. Without a folder, your AI asks you." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opcional. Sin carpeta, tu IA te pregunta."
+          }
+        }
+      }
+    },
+    "Past chats with your AIs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats anteriores con tus IA"
+          }
+        }
+      }
+    },
+    "Paste the address and connect" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega la dirección y conecta"
+          }
+        }
+      }
+    },
+    "Paste the address, with OAuth" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega la dirección, con OAuth"
+          }
+        }
+      }
+    },
+    "Paste this in a new chat" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pega esto en un chat nuevo"
+          }
+        }
+      }
+    },
+    "Pick an app. What is new in it comes into your space by itself." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige una app. Lo nuevo entra solo en tu espacio."
+          }
+        }
+      }
+    },
+    "project" : {
+      "comment" : "Under the number 1",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proyecto"
+          }
+        }
+      }
+    },
+    "projects" : {
+      "comment" : "Under a number: how many projects",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "proyectos"
+          }
+        }
+      }
+    },
+    "Read on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se lee en este Mac"
+          }
+        }
+      }
+    },
+    "Ready, %@. For an old recording: Record > Transcribe Again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listos, %@. Para una grabación antigua: Grabar > Transcribir de nuevo."
+          }
+        }
+      }
+    },
+    "Recommended" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recomendado"
+          }
+        }
+      }
+    },
+    "Recordings are transcribed on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones se transcriben en este Mac."
+          }
+        }
+      }
+    },
+    "Same meaning" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo significado"
+          }
+        }
+      }
+    },
+    "Same words" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismas palabras"
+          }
+        }
+      }
+    },
+    "Saved by themselves, on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se guardan solos, en este Mac."
+          }
+        }
+      }
+    },
+    "secret removed" : {
+      "comment" : "Under the number 1",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "secreto quitado"
+          }
+        }
+      }
+    },
+    "secrets removed" : {
+      "comment" : "Under a number: how many passwords and keys were taken out",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "secretos quitados"
+          }
+        }
+      }
+    },
+    "Sources or capture is off in Knode’s config.toml." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las fuentes o la captura están desactivadas en el config.toml de Knode."
+          }
+        }
+      }
+    },
+    "Start it to see your sources and bring in what is new." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inícialo para ver tus fuentes y traer lo nuevo."
+          }
+        }
+      }
+    },
+    "Start with an empty space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza con un espacio vacío."
+          }
+        }
+      }
+    },
+    "Step %lld, %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Step %1$lld, %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paso %1$lld, %2$@"
+          }
+        }
+      }
+    },
+    "Stopped. It starts again when one of your AIs needs it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parado. Se inicia de nuevo cuando una de tus IA lo necesita."
+          }
+        }
+      }
+    },
+    "Switch off the %@ you want to leave out" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactiva lo que quieras dejar fuera (%@)"
+          }
+        }
+      }
+    },
+    "Tell it to use Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dile que use Knode"
+          }
+        }
+      }
+    },
+    "Tells voices apart" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distingue las voces"
+          }
+        }
+      }
+    },
+    "That’s it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ya está"
+          }
+        }
+      }
+    },
+    "The audio, the transcript and the minutes go into the space you choose. If you sync or share it, they go with it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El audio, la transcripción y el acta van al espacio que elijas. Si lo sincronizas o lo compartes, van con él."
+          }
+        }
+      }
+    },
+    "The chat is kept here" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El chat se guarda aquí"
+          }
+        }
+      }
+    },
+    "The chats did not come in" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats no han entrado"
+          }
+        }
+      }
+    },
+    "The file where you and your AIs keep everything. You can add more later." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo donde tú y tus IA lo guardáis todo. Puedes añadir más después."
+          }
+        }
+      }
+    },
+    "The folders you and your AIs work in." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las carpetas en las que trabajáis tú y tus IA."
+          }
+        }
+      }
+    },
+    "The Markdown documentation and the instruction files of your AIs. Code and build rules stay where they are." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La documentación en Markdown y los archivos de instrucciones de tus IA. El código y las reglas de compilación se quedan donde están."
+          }
+        }
+      }
+    },
+    "The names stay on this Mac, never in the space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los nombres se quedan en este Mac, nunca en el espacio."
+          }
+        }
+      }
+    },
+    "The other people in %@ can read them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las demás personas de %@ pueden leerlos."
+          }
+        }
+      }
+    },
+    "The space for agents" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El espacio para agentes"
+          }
+        }
+      }
+    },
+    "Their files are gone from your Markdown folder. The notes are still here until you decide." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus archivos ya no están en tu carpeta de Markdown. Las notas siguen aquí hasta que decidas."
+          }
+        }
+      }
+    },
+    "Then it imports them, connects itself and moves your instruction files to Knode. It shows you each change first." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Después las importa, se conecta y pasa tus archivos de instrucciones a Knode. Te enseña cada cambio antes."
+          }
+        }
+      }
+    },
+    "These permissions cover what an agent asks Knode. A program that can open all your files could open a space too, or run the knode command as you." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estos permisos cubren lo que un agente le pide a Knode. Un programa que pueda abrir todos tus archivos también podría abrir un espacio, o usar el comando knode en tu nombre."
+          }
+        }
+      }
+    },
+    "They stay here until you bring them back or erase them." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan aquí hasta que las recuperes o las borres del todo."
+          }
+        }
+      }
+    },
+    "They stay here until you bring them back or erase them. One erased on another device goes after 30 days." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quedan aquí hasta que las recuperes o las borres del todo. Una borrada del todo en otro dispositivo desaparece a los 30 días."
+          }
+        }
+      }
+    },
+    "They will use" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usarán"
+          }
+        }
+      }
+    },
+    "This sheet goes on by itself." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta ventana sigue sola."
+          }
+        }
+      }
+    },
+    "This space is past its limit. The Photos library waits for room." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este espacio ha pasado su límite. La fototeca espera a que haya sitio."
+          }
+        }
+      }
+    },
+    "This version can’t sign in with Google yet. Read the same mail another way, on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta versión aún no puede iniciar sesión con Google. Lee el mismo correo de otra forma, en este Mac."
+          }
+        }
+      }
+    },
+    "Through Tailscale" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Tailscale"
+          }
+        }
+      }
+    },
+    "To change it later, disconnect and connect again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para cambiarlo después, desconecta y vuelve a conectar."
+          }
+        }
+      }
+    },
+    "Transcript and minutes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcripción y acta"
+          }
+        }
+      }
+    },
+    "Try it" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pruébalo"
+          }
+        }
+      }
+    },
+    "Try it with an AI" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pruébalo con una IA"
+          }
+        }
+      }
+    },
+    "Turn on Developer mode in Settings" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa el modo de desarrollador en Ajustes"
+          }
+        }
+      }
+    },
+    "Turn on Knode" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Knode"
+          }
+        }
+      }
+    },
+    "Two with the same name become one." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dos con el mismo nombre se unen."
+          }
+        }
+      }
+    },
+    "Until it starts, search is by words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta que se inicie, se busca por palabras."
+          }
+        }
+      }
+    },
+    "Up to %lld. They stay on this Mac." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hasta %lld. Se quedan en este Mac."
+          }
+        }
+      }
+    },
+    "Waiting for your first folder or note. Turn it on to start now." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Espera a tu primera carpeta o nota. Actívalo para empezar ya."
+          }
+        }
+      }
+    },
+    "What already came in stays." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que ya entró se queda."
+          }
+        }
+      }
+    },
+    "What an AI you approve reads goes to its company, such as Anthropic or OpenAI." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que lee una IA que apruebas va a su empresa, como Anthropic u OpenAI."
+          }
+        }
+      }
+    },
+    "What changes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué cambia"
+          }
+        }
+      }
+    },
+    "What connecting does" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pasa al conectar"
+          }
+        }
+      }
+    },
+    "What do you have today?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué tienes hoy?"
+          }
+        }
+      }
+    },
+    "What each one may do" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué puede hacer cada una"
+          }
+        }
+      }
+    },
+    "What happens to Codex" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pasa con Codex"
+          }
+        }
+      }
+    },
+    "What happens to the folder" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pasa con la carpeta"
+          }
+        }
+      }
+    },
+    "What is new comes in by itself" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo nuevo entra solo"
+          }
+        }
+      }
+    },
+    "What Knode reads" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué lee Knode"
+          }
+        }
+      }
+    },
+    "What Knode runs" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué ejecuta Knode"
+          }
+        }
+      }
+    },
+    "What others can see" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué pueden ver los demás"
+          }
+        }
+      }
+    },
+    "What this does not stop" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que esto no impide"
+          }
+        }
+      }
+    },
+    "What you talked about in these folders with Claude Code, Codex and others, each in its project." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que hablaste en estas carpetas con Claude Code, Codex y otras, cada cosa en su proyecto."
+          }
+        }
+      }
+    },
+    "What your AI will do" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué hará tu IA"
+          }
+        }
+      }
+    },
+    "When no space uses it, its sign-in leaves your Keychain." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando ningún espacio la use, su inicio de sesión sale de tu llavero."
+          }
+        }
+      }
+    },
+    "where do we eat" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dónde comemos"
+          }
+        }
+      }
+    },
+    "Where each chat goes" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A dónde va cada chat"
+          }
+        }
+      }
+    },
+    "Where we eat in Lisbon" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dónde comemos en Lisboa"
+          }
+        }
+      }
+    },
+    "Where your AIs save, unless a project says another." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Donde guardan tus IA, salvo que un proyecto diga otro."
+          }
+        }
+      }
+    },
+    "Which %@ should it read?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué debe leer? (%@)"
+          }
+        }
+      }
+    },
+    "Which one?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuál?"
+          }
+        }
+      }
+    },
+    "Which projects?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué proyectos?"
+          }
+        }
+      }
+    },
+    "While this Mac is on, awake and connected." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mientras este Mac esté encendido, activo y conectado."
+          }
+        }
+      }
+    },
+    "Whoever has the link can still read it: %@. Ending a link ends all it shows. Links made on your other devices may exist too." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quien tenga el enlace aún puede leerla: %@. Al terminar un enlace deja de verse todo lo que muestra. Puede haber más enlaces hechos en tus otros dispositivos."
+          }
+        }
+      }
+    },
+    "With its summary and transcript. Needs Granola Business or Enterprise." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con su resumen y su transcripción. Necesita Granola Business o Enterprise."
+          }
+        }
+      }
+    },
+    "With your approval" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con tu permiso"
+          }
+        }
+      }
+    },
+    "Written on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se transcribe en este Mac"
+          }
+        }
+      }
+    },
+    "You approve each AI with a code" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apruebas cada IA con un código"
+          }
+        }
+      }
+    },
+    "You can bring it back, with its links, from Recently Deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes recuperarla, con sus enlaces, desde Borradas hace poco."
+          }
+        }
+      }
+    },
+    "You can change what it may do in Settings > Agents and access." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes cambiar lo que puede hacer en Ajustes > Agentes y acceso."
+          }
+        }
+      }
+    },
+    "You can only read this space." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo puedes leer este espacio."
+          }
+        }
+      }
+    },
+    "You can start again" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes empezar de nuevo"
+          }
+        }
+      }
+    },
+    "You can take it back" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes retirarlo"
+          }
+        }
+      }
+    },
+    "You choose its spaces" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tú eliges sus espacios"
+          }
+        }
+      }
+    },
+    "You record" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tú grabas"
+          }
+        }
+      }
+    },
+    "You talk with an AI" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hablas con una IA"
+          }
+        }
+      }
+    },
+    "Your AIs can use Knode without opening the app." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus IA pueden usar Knode sin abrir la app."
+          }
+        }
+      }
+    },
+    "Your AIs save here unless told otherwise." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus IA guardan aquí si no dices otra cosa."
+          }
+        }
+      }
+    },
+    "Your apps" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus apps"
+          }
+        }
+      }
+    },
+    "Your files never change" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus archivos no cambian"
+          }
+        }
+      }
+    },
+    "Your Knode, on this Mac" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Knode, en este Mac"
+          }
+        }
+      }
+    },
+    "Your Mac gets an address on the internet. It shows a sign-in page and nothing about your notes." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu Mac recibe una dirección en internet. Muestra una página para entrar y nada de tus notas."
+          }
+        }
+      }
+    },
+    "Your Markdown notes. Folder names become projects, and you can rename, merge or leave out any of them in the next step." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas en Markdown. Los nombres de las carpetas pasan a ser proyectos, y en el siguiente paso puedes cambiarlos, unirlos o dejarlos fuera."
+          }
+        }
+      }
+    },
+    "Your memory is ready" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu memoria está lista"
+          }
+        }
+      }
+    },
+    "Your new space" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu espacio nuevo"
+          }
+        }
+      }
+    },
+    "Your previous copy is archived" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu copia anterior está archivada"
+          }
+        }
+      }
+    },
+    "Your recordings wait until you resume." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus grabaciones esperan a que sigas."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

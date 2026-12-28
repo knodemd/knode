@@ -60,7 +60,7 @@ struct RemoteAccessSections: View {
 
     private var connections: some View {
         KSettingsSection(String(localized: "Connected from elsewhere")) {
-            KExplanation(String(localized: "Change what each one may do in Agents and access, under its name."))
+            KExplanation(String(localized: "Change what each may do in Agents and access."))
             ForEach(remote.connections) { connection in
                 KHairline()
                 KSettingRow(connection.agent, detail: String(localized: "\(connection.claim) \(connection.access). \(connection.lastUse). Signed in from \(connection.returnsTo).")) {
@@ -74,7 +74,7 @@ struct RemoteAccessSections: View {
     private func confirmRevoke(_ connection: RemoteConnection) {
         overlays?.confirmation = KConfirmation(
             title: String(localized: "Revoke \(connection.agent)?"),
-            message: String(localized: "It is out at once and loses access to every space. Its past changes keep its name. To use it again, connect it again from there."),
+            message: String(localized: "It loses access to every space at once. What it wrote stays. You can connect it again."),
             confirmTitle: String(localized: "Revoke"),
             isDestructive: true
         ) { [remote] in Task { await remote.revoke(connection) } }
@@ -91,7 +91,13 @@ private struct RemoteSwitchSection: View {
 
     var body: some View {
         KSettingsSection(String(localized: "Remote access")) {
-            KSettingRow(title, detail: detail) {
+            KFlow([
+                .init([.agent("claude"), .agent("chatgpt")], String(localized: "On your phone or the web")),
+                .init(.private, String(localized: "With your approval")),
+                .init(.knode, String(localized: "Your Knode, on this Mac"), isFilled: status.enabled && isWorking),
+            ])
+            KHairline()
+            KSettingRow(title, detail: detail, symbol: .glyph(.web)) {
                 if status.enabled {
                     KChip(isWorking ? String(localized: "On") : String(localized: "Not working"), icon: isWorking ? .done : .warning, kind: .accent)
                     KButton(String(localized: "Turn off"), icon: .stop, size: .small) { Task { await remote.turnOff() } }
@@ -129,17 +135,23 @@ private struct RemoteSwitchSection: View {
 
     private var detail: String {
         status.enabled
-            ? String(localized: "It works while this Mac is on, awake and connected.")
-            : String(localized: "For claude.ai, Claude on your phone and ChatGPT. It is off: nothing can reach Knode from the internet.")
+            ? String(localized: "While this Mac is on, awake and connected.")
+            : String(localized: "It is off. Nothing reaches Knode from the internet.")
     }
 
     @ViewBuilder private func setup(_ plan: RemotePlan) -> some View {
         KHairline()
         VStack(alignment: .leading, spacing: KSpace.x2) {
-            KSectionLabel(String(localized: "What becomes reachable"))
-            KExplanation(String(localized: "One address, from anywhere on the internet. It shows a sign-in page and nothing about your notes until you approve an agent here."))
-            KExplanation(String(localized: "You approve each agent by typing a code in Knode. You choose its spaces and whether it may write, and you can revoke it at any time."))
-            KExplanation(String(localized: "The connection is encrypted up to this Mac, with no server of Knode in the middle. What an approved agent reads goes to its provider, such as Anthropic or OpenAI."))
+            KPoints([
+                .init(.key, String(localized: "You approve each AI with a code")),
+                .init(.knode, String(localized: "You choose its spaces")),
+                .init(.private, String(localized: "Encrypted up to this Mac")),
+                .init(.stop, String(localized: "You can take it back")),
+            ])
+            KExplanation(String(localized: "What an AI you approve reads goes to its company, such as Anthropic or OpenAI."))
+            KMore(String(localized: "What others can see")) {
+                KExplanation(String(localized: "Your Mac gets an address on the internet. It shows a sign-in page and nothing about your notes."))
+            }
         }
         KHairline()
         if usesOwnProxy {
@@ -148,7 +160,11 @@ private struct RemoteSwitchSection: View {
                     .frame(width: 230)
             }
         } else if plan.isReady, let url = plan.publicUrl, let command = plan.command {
-            KSettingRow(String(localized: "With Tailscale, at \(url)"), detail: String(localized: "Knode runs this, and changes nothing else in Tailscale: \(command)")) { EmptyView() }
+            KSettingRow(String(localized: "Through Tailscale"), detail: url, symbol: .glyph(.done)) { EmptyView() }
+            KMore(String(localized: "What Knode runs")) {
+                KExplanation(String(localized: "Only this, and nothing else changes in Tailscale:"))
+                Text(command).font(KFont.mono(11)).textSelection(.enabled)
+            }
         } else {
             KWarningText(plan.adviceText ?? String(localized: "Tailscale cannot be used now."))
         }
@@ -185,7 +201,7 @@ private struct RemoteRequestSection: View {
             if let request = remote.found {
                 choose(for: request)
             } else {
-                KSettingRow(String(localized: "Code in your browser"), detail: String(localized: "When you connect an agent, a page shows a code. Type only a code from a page you opened yourself.")) {
+                KSettingRow(String(localized: "Code in your browser"), detail: String(localized: "Only from a page you opened yourself."), symbol: .glyph(.key)) {
                     KTextField(String(localized: "K7F-3QX"), text: $remote.code, mono: true, size: .small) { Task { await remote.find() } }
                         .frame(width: 110)
                     KButton(String(localized: "Continue"), kind: .primary, size: .small) { Task { await remote.find() } }
@@ -219,7 +235,7 @@ private struct RemoteRequestSection: View {
     @ViewBuilder private func choose(for request: RemoteRequest) -> some View {
         KSettingRow(String(localized: "An agent from elsewhere asks to use your Knode"), detail: request.who) { EmptyView() }
         if request.returnsToThisComputer {
-            KWarningText(String(localized: "It goes back to a program on the computer where the browser is. Go on only if you have just started that program."))
+            KWarningText(String(localized: "It returns to a program on that computer. Go on only if you just started it."))
         }
         ForEach(spaces) { space in
             KHairline()
@@ -247,9 +263,35 @@ private struct RemoteRequestSection: View {
 private struct RemoteInstructions: View {
     var body: some View {
         KSettingsSection(String(localized: "Connect claude.ai or ChatGPT")) {
-            KSettingRow(String(localized: "Claude"), detail: String(localized: "On claude.ai, open Settings, then Connectors, and choose Add custom connector. Paste the address and connect. It then works in Claude on your phone too.")) { EmptyView() }
-            KHairline()
-            KSettingRow(String(localized: "ChatGPT"), detail: String(localized: "On chatgpt.com, turn on Developer mode in Settings, create an app and paste the address, with OAuth to sign in. Which plans have it is up to OpenAI.")) { EmptyView() }
+            HStack(alignment: .top, spacing: KSpace.x5) {
+                guide("claude", "Claude", "https://claude.ai/settings/connectors", [
+                    String(localized: "Open Settings > Connectors"), String(localized: "Choose Add custom connector"), String(localized: "Paste the address and connect"),
+                ], note: String(localized: "It works on your phone too."))
+                guide("chatgpt", "ChatGPT", "https://chatgpt.com", [
+                    String(localized: "Turn on Developer mode in Settings"), String(localized: "Create an app"), String(localized: "Paste the address, with OAuth"),
+                ], note: String(localized: "OpenAI decides which plans have it."))
+            }
         }
+    }
+
+    private func guide(_ agent: String, _ name: String, _ address: String, _ steps: [String], note: String) -> some View {
+        VStack(alignment: .leading, spacing: KSpace.x3) {
+            HStack(spacing: KSpace.x3) {
+                KTile(.agent(agent), size: 32)
+                Text(name).font(KFont.ui(14, .semibold))
+                Spacer(minLength: 0)
+                KIconButton(.web, title: String(localized: "Open \(name)"), size: .small) {
+                    if let url = URL(string: address) { NSWorkspace.shared.open(url) }
+                }
+            }
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(spacing: KSpace.x2) {
+                    KStepNumber(number: index + 1, size: 20)
+                    Text(step).font(KFont.ui(12.5)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            KExplanation(note)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }

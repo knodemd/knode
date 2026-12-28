@@ -14,7 +14,13 @@ struct TranscriptionSettingsView: View {
     var body: some View {
         KSettingsPane {
             KSettingsSection(String(localized: "Transcription")) {
-                KSettingRow(processor.isPaused ? String(localized: "Paused") : processor.current == nil ? String(localized: "Nothing to transcribe now") : String(localized: "Working"), detail: workDetail) {
+                KFlow([
+                    .init(.record, String(localized: "You record")),
+                    .init(.private, String(localized: "Written on this Mac")),
+                    .init(.note, String(localized: "Transcript and minutes"), isFilled: true),
+                ])
+                KHairline()
+                KSettingRow(processor.isPaused ? String(localized: "Paused") : processor.current == nil ? String(localized: "Nothing to transcribe now") : String(localized: "Working"), detail: workDetail, symbol: .glyph(processor.isPaused ? .pause : .play)) {
                     KButton(processor.isPaused ? String(localized: "Resume") : String(localized: "Pause"), icon: processor.isPaused ? .play : .pause, size: .small) {
                         processor.isPaused ? processor.resume() : processor.pause()
                     }
@@ -27,7 +33,7 @@ struct TranscriptionSettingsView: View {
             }
 
             KSettingsSection(String(localized: "Your words")) {
-                KExplanation(String(localized: "Names, companies and jargon that come up in your recordings, one a line. Speech recognition listens for them from the next recording on."))
+                KExplanation(String(localized: "Names and terms Knode should know, one a line."))
                 TextEditor(text: $words)
                     .font(KFont.ui(13))
                     .foregroundStyle(theme.fg)
@@ -40,11 +46,12 @@ struct TranscriptionSettingsView: View {
                     .overlay(RoundedRectangle(cornerRadius: KRadius.row, style: .continuous)
                         .strokeBorder(editing ? theme.indigo : theme.line, lineWidth: editing ? 1.5 : 1))
                     .accessibilityLabel("Your words")
-                KExplanation(String(localized: "They stay on this Mac. The first \(Vocabulary.limit) are used."))
+                KExplanation(String(localized: "Up to \(Vocabulary.limit). They stay on this Mac."))
             }
 
             KSettingsSection(String(localized: "Better transcripts")) {
-                KSettingRow(String(localized: "Transcription models"), detail: modelDetail) { modelActions }
+                KSettingRow(String(localized: "Transcription models"), detail: modelDetail, symbol: .glyph(models.state == .ready ? .done : .down)) { modelActions }
+                KPoints([.init(.done, String(localized: "Far fewer mistakes")), .init(.people, String(localized: "Tells voices apart")), .init(.web, String(localized: "About 100 languages"))])
                 if case .downloading(let value) = models.state { KProgress(value: value) }
                 if case .failed(let message) = models.state { KErrorText(message) }
                 if let error { KErrorText(error) }
@@ -55,18 +62,18 @@ struct TranscriptionSettingsView: View {
     }
 
     private var workDetail: String {
-        if processor.isPaused { return String(localized: "Recordings wait. What was under way starts again when you resume.") }
+        if processor.isPaused { return String(localized: "Your recordings wait until you resume.") }
         if let job = processor.current { return RecordingStatusText.job(job) }
-        return String(localized: "Recordings are transcribed on this Mac, one at a time. Nothing is sent anywhere.")
+        return String(localized: "Recordings are transcribed on this Mac.")
     }
 
     private var size: String { models.model.size.formatted(.byteCount(style: .file)) }
 
     private var modelDetail: String {
         switch models.state {
-        case .ready: String(localized: "On this Mac, \(size). They write your recordings and tell the voices apart. To write an old one again, open it and choose Record > Transcribe Again.")
+        case .ready: String(localized: "Ready, \(size). For an old recording: Record > Transcribe Again.")
         case .downloading(let value): String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%")
-        default: String(localized: "They write what is said with far fewer mistakes, tell the voices apart and know about 100 languages. \(size), once, from huggingface.co. Your audio never leaves this Mac. Without them, Apple's speech recognition is used.")
+        default: String(localized: "\(size), once, from huggingface.co. Until then, Apple’s speech recognition writes them.")
         }
     }
 

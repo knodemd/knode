@@ -51,7 +51,7 @@ struct NewSpaceSheet: View {
     var body: some View {
         let folder = folder ?? model.settings.spacesFolder
         VStack(alignment: .leading, spacing: KSpace.x5) {
-            KSheetHeader(kicker: String(localized: "New space"), title: String(localized: "Name the space"), message: String(localized: "A space is a folder of notes that you and your agents read and write."))
+            KSheetHeader(kicker: String(localized: "New space"), title: String(localized: "Name the space"), message: String(localized: "One file for what you and your AIs keep. Use another for what should stay apart."))
             VStack(alignment: .leading, spacing: KSpace.x2) {
                 FieldLabel(title: String(localized: "Name"))
                 KTextField(String(localized: "Work"), text: $name) { create(in: folder) }
@@ -71,16 +71,10 @@ struct NewSpaceSheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: KSpace.x1) {
-                KToggle(String(localized: "Use for agents and capture"), isOn: $makeDefault)
-                Text("Used when no space is specified. An agent configured for a particular space keeps using it.")
-                    .font(KFont.ui(12))
-                    .foregroundStyle(theme.muted)
+                KSettingToggle(String(localized: "Use for agents and capture"), detail: String(localized: "Your AIs save here unless told otherwise."), symbol: .glyph(.pin), isOn: $makeDefault)
             }
             VStack(alignment: .leading, spacing: KSpace.x1) {
-                KToggle(String(localized: "Add project folders next"), isOn: $setupProjects)
-                Text("Choose the folders where your projects' files live. Several projects can share a space; use separate spaces when agents need different access.")
-                    .font(KFont.ui(12))
-                    .foregroundStyle(theme.muted)
+                KSettingToggle(String(localized: "Add project folders next"), detail: String(localized: "The folders you and your AIs work in."), symbol: .glyph(.folder), isOn: $setupProjects)
             }
             SheetActions(confirmTitle: String(localized: "Create"), confirmIcon: .add, canConfirm: isValid, cancel: { model.sheet = nil },
                          confirm: { create(in: folder) }) { EmptyView() }
