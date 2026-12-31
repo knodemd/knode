@@ -381,9 +381,24 @@ impl Docs {
         self.guard(space, node, |docs, space| {
             docs.prepare(space, node)?;
             let current = docs.loaded(space, node).version();
-            let base = edit.base.clone().unwrap_or_else(|| current.clone());
+            let mut base = edit.base.clone().unwrap_or_else(|| current.clone());
             if !current.includes(&base) {
                 return Err(Error::UnknownVersion(base.to_json()));
+            }
+            // Merged letter by letter, a link that followed a rename mixes with what the writer
+            // put in its place. So their text goes over the current one, and then follows it too.
+            let mut follows = None;
+            if let BodyChange::Text(text) = &edit.change
+                && base != current
+            {
+                let doc = &docs.loaded(space, node).doc;
+                let before = doc.fork_at(&doc.vv_to_frontiers(&base.to_loro()))?;
+                let before = before.get_text(BODY).to_string();
+                let now = doc.get_text(BODY).to_string();
+                follows = knode_md::follow_renames(&before, &now, text).map(BodyChange::Text);
+                if follows.is_some() {
+                    base = current.clone();
+                }
             }
             let before = docs.loaded(space, node).doc.oplog_vv();
             let seen = if base == current {
@@ -392,7 +407,13 @@ impl Docs {
                 loaded.doc.set_peer_id(peer)?;
                 apply_change(&loaded.text(), &edit.change)?;
                 loaded.doc.commit();
-                loaded.version()
+                // What the writer wrote: their next edit starts from it.
+                let seen = loaded.version();
+                if let Some(followed) = &follows {
+                    apply_change(&loaded.text(), followed)?;
+                    loaded.doc.commit();
+                }
+                seen
             } else {
                 // The writer saw an older version: edit a fork at it and merge. The fork may go
                 // on with this program's peer only if it has every operation made as it.

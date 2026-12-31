@@ -259,6 +259,61 @@ fn an_agent_writing_from_an_old_version_keeps_what_the_person_typed() {
     assert_eq!(edited.text.as_deref(), Some("Soon: Ship v0.3 on Friday."));
 }
 
+/// An agent reads two notes, renames one and rewrites the other from what it read (#499).
+#[test]
+fn a_rewrite_from_before_a_rename_keeps_its_words_and_follows_the_link() {
+    let f = Fixture::new();
+    let space = f.space();
+    let claude = f.agent("claude-code", GrantLevel::Write);
+    let by = Provenance::agent("claude-code");
+    let rename = |id: &NodeId, title: &str| {
+        let update = NodeUpdate {
+            title: Some(title.into()),
+            ..NodeUpdate::default()
+        };
+        claude.update_node(&space, id, update, &by).unwrap();
+    };
+    let write = |id: &NodeId, body: &str, version: &str| {
+        let update = NodeUpdate {
+            body: Some(body.into()),
+            ..NodeUpdate::default()
+        };
+        let written = claude.update_node_from(&space, id, update, Some(version), &by);
+        let edited = written.unwrap().1.unwrap();
+        (edited.seen, edited.version)
+    };
+
+    let old = f.note("It runs locally.");
+    rename(&old, "Data goes in SQLite");
+    let context = f.note("Decision: [[Data goes in SQLite]]. Next: deploy.");
+    let read = claude.open_doc(&space, &context).unwrap().version;
+
+    rename(&old, "Data went in SQLite (superseded by DuckDB)");
+    let (seen, version) = write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data goes in SQLite]]. Next: deploy.",
+        &read,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not \
+         [[Data went in SQLite (superseded by DuckDB)]]. Next: deploy."
+    );
+    assert_ne!(seen, version, "the agent is told that its text changed");
+
+    // Its next rewrite, from the words it wrote, does not bring the old title back.
+    write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data goes in SQLite]]. Next: test.",
+        &seen,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not \
+         [[Data went in SQLite (superseded by DuckDB)]]. Next: test."
+    );
+}
+
 #[test]
 fn a_body_written_over_an_old_one_keeps_what_others_wrote() {
     let f = Fixture::new();

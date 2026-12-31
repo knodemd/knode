@@ -209,6 +209,53 @@ pub fn wiki_links(markdown: &str) -> Vec<WikiLink> {
     extract(markdown).links
 }
 
+/// `text`, written from `before`, with the links of `now`, when renaming notes is all that made
+/// `now` from `before`: the same text with some `[[links]]` pointing at another title. `None` when
+/// anything else changed, or nothing did.
+///
+/// A link that follows a rename is nobody's edit, so whoever rewrote `before` meanwhile keeps their
+/// text as they wrote it, and its links follow too.
+///
+/// ```
+/// let text = knode_md::follow_renames("See [[Old]].", "See [[New]].", "Now see [[Old]] and [[Other]].");
+/// assert_eq!(text.as_deref(), Some("Now see [[New]] and [[Other]]."));
+/// ```
+pub fn follow_renames(before: &str, now: &str, text: &str) -> Option<String> {
+    let (old, new) = (wiki_links(before), wiki_links(now));
+    if before == now || old.len() != new.len() {
+        return None;
+    }
+    let mut renames: Vec<(&str, &str)> = Vec::new();
+    for (old, new) in old.iter().zip(&new) {
+        // The same heading in both means that only the title changed. Otherwise the title may
+        // hold the `#`.
+        let (from, to) = match old.heading == new.heading {
+            true => (&old.target, &new.target),
+            false => (&old.destination, &new.destination),
+        };
+        if from != to && !renames.contains(&(from, to)) {
+            renames.push((from, to));
+        }
+    }
+    // One at a time, none may take the links another made: two notes that swapped their titles.
+    let chained = renames.iter().any(|(_, to)| {
+        renames
+            .iter()
+            .any(|(from, _)| title_key(from) == title_key(to))
+    });
+    if chained {
+        return None;
+    }
+    let follow = |markdown: &str| {
+        renames
+            .iter()
+            .fold(markdown.to_string(), |text, (from, to)| {
+                rename_links(&text, from, to)
+            })
+    };
+    (follow(before) == now).then(|| follow(text))
+}
+
 /// Rewrites every `[[old]]` link in `markdown` to point at `new`, keeping labels, `#heading`
 /// parts and embeds: `[[Old]]` becomes `[[New]]` and `[[Old#Plan|see]]` becomes
 /// `[[New#Plan|see]]`. Titles are compared by [`title_key`]. When `old` itself contains `#`,
@@ -443,6 +490,36 @@ mod tests {
         assert_eq!(link.target, "Issue");
         assert_eq!(link.heading.as_deref(), Some("3"));
         assert_eq!(link.destination, "Issue #3");
+    }
+
+    #[test]
+    fn a_text_written_before_a_rename_follows_it() {
+        let before = "Key: [[Uses SQLite]] and [[Uses SQLite#Why|why]].";
+        let now = "Key: [[Used SQLite (superseded)]] and [[Used SQLite (superseded)#Why|why]].";
+        assert_eq!(
+            follow_renames(before, now, "Key: [[Uses DuckDB]], before [[uses sqlite]].").as_deref(),
+            Some("Key: [[Uses DuckDB]], before [[Used SQLite (superseded)]].")
+        );
+        // A title with a `#`.
+        assert_eq!(
+            follow_renames("[[Issue #3]]", "[[Spec]]", "See [[Issue #3]].").as_deref(),
+            Some("See [[Spec]].")
+        );
+    }
+
+    #[test]
+    fn what_is_more_than_a_rename_is_not_followed() {
+        for (before, now) in [
+            ("See [[A]].", "See [[A]]."),
+            ("See [[A]].", "See [[B]] too."),
+            ("See [[A]].", "See [[B]] and [[C]]."),
+            // Only one of the two links to the same note changed: somebody did it.
+            ("[[A]] and [[A]]", "[[B]] and [[A]]"),
+            // Two notes swapped their titles.
+            ("[[A]] and [[B]]", "[[B]] and [[A]]"),
+        ] {
+            assert_eq!(follow_renames(before, now, "Mine, [[A]]."), None, "{now}");
+        }
     }
 
     #[test]
