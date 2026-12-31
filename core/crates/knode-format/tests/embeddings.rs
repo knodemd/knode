@@ -551,6 +551,7 @@ fn hybrid_search_fuses_words_and_meaning() {
         .unwrap();
     assert_eq!(words.mode, SearchMode::Words);
     assert_eq!(words.hits.len(), 1);
+    assert_eq!(words.hits[0].distance, None);
     assert!((words.hits[0].score - 1.0 / 61.0).abs() < 1e-12);
     let meaning = space
         .hybrid_search(
@@ -620,6 +621,9 @@ fn hybrid_search_follows_the_ranks_of_the_specification() {
     let score = |hit: &knode_format::HybridHit| (hit.score * 1e5).round() / 1e5;
     assert_eq!(score(&results.hits[0]), 0.03252);
     assert_eq!(score(&results.hits[1]), 0.03227);
+    // Each hit found by meaning says how far it is: C is the query itself.
+    assert!(results.hits[1].distance.unwrap() < 1e-6);
+    assert!(results.hits[0].distance.unwrap() > 0.05);
     // B is in both lists here (4th by meaning), unlike the example, so it scores a little more.
     assert_eq!(results.hits[2].meaning_rank, Some(4));
 }

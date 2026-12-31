@@ -155,12 +155,18 @@ pub struct HybridHit {
     /// The snippet of the full-text search when the node was found by words, with matches in
     /// `**bold**`; otherwise about 16 words of its nearest chunk.
     pub snippet: String,
-    /// Its reciprocal rank fusion score; higher is better. Comparable across spaces.
+    /// Its reciprocal rank fusion score; higher is better. It says how the hit ranks in its own
+    /// space, so it does not compare with the score of another: see [`merge_spaces`].
     pub score: f64,
     /// Its place in the words list, from 1, when it is in it.
     pub word_rank: Option<u32>,
     /// Its place in the meaning list, from 1, when it is in it.
     pub meaning_rank: Option<u32>,
+    /// The cosine distance of its nearest chunk to the query, 0 to 2, lower is closer, when it is
+    /// in the meaning list. Comparable across spaces indexed with the same model. `None` too from
+    /// a Knode Service older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
 }
 
 /// What [`Space::hybrid_search`] returns.
@@ -710,29 +716,30 @@ impl Space {
                 score: 0.0,
                 word_rank: Some(index as u32 + 1),
                 meaning_rank: None,
+                distance: None,
             });
         }
         for (index, hit) in nearest.into_iter().enumerate() {
             let rank = Some(index as u32 + 1);
             fused
                 .entry(hit.node.id)
-                .and_modify(|entry| entry.meaning_rank = rank)
+                .and_modify(|entry| {
+                    entry.meaning_rank = rank;
+                    entry.distance = Some(hit.distance);
+                })
                 .or_insert(HybridHit {
                     node: hit.node,
                     snippet: hit.snippet,
                     score: 0.0,
                     word_rank: None,
                     meaning_rank: rank,
+                    distance: Some(hit.distance),
                 });
         }
         let mut hits: Vec<HybridHit> = fused
             .into_values()
             .map(|mut hit| {
-                hit.score = rrf_score(hit.word_rank, hit.meaning_rank);
-                if mode == SearchMode::Hybrid && TRANSCRIPT_KINDS.contains(&hit.node.kind.as_str())
-                {
-                    hit.score *= TRANSCRIPT_WEIGHT;
-                }
+                hit.score = fused_score(&hit, mode);
                 hit
             })
             .collect();
@@ -754,6 +761,81 @@ pub fn rrf_score(word_rank: Option<u32>, meaning_rank: Option<u32>) -> f64 {
         .flatten()
         .map(|rank| 1.0 / (RRF_K + f64::from(rank)))
         .sum()
+}
+
+/// The score of a hit by its ranks, in a search that ran in `mode`.
+fn fused_score(hit: &HybridHit, mode: SearchMode) -> f64 {
+    let score = rrf_score(hit.word_rank, hit.meaning_rank);
+    if mode == SearchMode::Hybrid && TRANSCRIPT_KINDS.contains(&hit.node.kind.as_str()) {
+        score * TRANSCRIPT_WEIGHT
+    } else {
+        score
+    }
+}
+
+/// Merges the results of one query in several spaces, best first: each hit with the index of its
+/// space in `spaces`, its `meaning_rank` and `score` now those of the merged search.
+///
+/// The score of a hit comes from its ranks alone, so the best hit of a space of three notes
+/// scores as the best of a space of five hundred, however far from the query it is. Merged by
+/// that score, small spaces about something else fill the top. Instead:
+///
+/// - **Meaning.** Distances of one model compare across spaces, so the hits of every space are
+///   ranked by distance in one list. The caller must have embedded the query with one model.
+///   Knode Service does: a space indexed with another is searched by words, so its hits have no
+///   distance and no meaning rank.
+/// - **Words.** BM25 depends on how rare each word is in its space and on the length of its
+///   notes, so it does not compare, and each hit keeps the word rank of its space. That is safe
+///   where the meaning rank was not: a note is in the words list only when it has every word of
+///   the query, while the meaning list always has something. Equal scores go to the nearer hit.
+/// - A hit with a meaning rank and no distance, from an older service, keeps its rank.
+/// - Transcripts weigh [`TRANSCRIPT_WEIGHT`] in every space when any was searched in
+///   [`SearchMode::Hybrid`], or those of a space searched by words would count double.
+///
+/// Ties go to the better rank, then the nearer hit, then the order of `spaces`. The results of
+/// one space are returned as they are. Pass whole lists (up to twice [`HYBRID_LIST_SIZE`]) and
+/// cut the merged one: a hit low in its space can be high among all.
+pub fn merge_spaces(mut spaces: Vec<HybridResults>) -> Vec<(usize, HybridHit)> {
+    if spaces.len() == 1 {
+        let only = spaces.remove(0);
+        return only.hits.into_iter().map(|hit| (0, hit)).collect();
+    }
+    let mode = if spaces.iter().any(|s| s.mode == SearchMode::Hybrid) {
+        SearchMode::Hybrid
+    } else {
+        SearchMode::Words
+    };
+    let mut hits: Vec<(usize, HybridHit)> = spaces
+        .into_iter()
+        .enumerate()
+        .flat_map(|(space, found)| found.hits.into_iter().map(move |hit| (space, hit)))
+        .collect();
+
+    let far = |hit: &HybridHit| hit.distance.unwrap_or(f64::INFINITY);
+    let mut nearest: Vec<&mut HybridHit> = hits
+        .iter_mut()
+        .map(|(_, hit)| hit)
+        .filter(|hit| hit.distance.is_some())
+        .collect();
+    // Stable, so hits as near as each other stay in the order of their spaces.
+    nearest.sort_by(|a, b| {
+        far(a)
+            .total_cmp(&far(b))
+            .then(a.meaning_rank.cmp(&b.meaning_rank))
+    });
+    for (index, hit) in nearest.into_iter().enumerate() {
+        hit.meaning_rank = Some(index as u32 + 1);
+    }
+    for (_, hit) in &mut hits {
+        hit.score = fused_score(hit, mode);
+    }
+    hits.sort_by(|(_, a), (_, b)| {
+        b.score
+            .total_cmp(&a.score)
+            .then(best_rank(a).cmp(&best_rank(b)))
+            .then(far(a).total_cmp(&far(b)))
+    });
+    hits
 }
 
 fn best_rank(hit: &HybridHit) -> u32 {
@@ -827,6 +909,154 @@ mod tests {
         assert!((b - 0.01613).abs() < 1e-5, "{b}");
         assert!((d - 0.01587).abs() < 1e-5, "{d}");
         assert!(a > c && c > b && b > d);
+    }
+
+    /// A note with these ranks and distance, scored as its space does.
+    fn hit(title: &str, word_rank: Option<u32>, meaning: Option<(u32, f64)>) -> HybridHit {
+        hit_of("note", title, word_rank, meaning)
+    }
+
+    fn hit_of(
+        kind: &str,
+        title: &str,
+        word_rank: Option<u32>,
+        meaning: Option<(u32, f64)>,
+    ) -> HybridHit {
+        let now = Timestamp::now();
+        let mut hit = HybridHit {
+            node: NodeSummary {
+                id: NodeId::parse("01K83N6V4W5D2XQJ0Y7RZ9T1AB").unwrap(),
+                kind: kind.into(),
+                title: title.into(),
+                created_at: now,
+                updated_at: now,
+                updated_by: Provenance::new(crate::ActorKind::Person, "test"),
+                path: None,
+            },
+            snippet: String::new(),
+            score: 0.0,
+            word_rank,
+            meaning_rank: meaning.map(|(rank, _)| rank),
+            distance: meaning.map(|(_, distance)| distance),
+        };
+        hit.score = fused_score(&hit, SearchMode::Hybrid);
+        hit
+    }
+
+    fn found(mode: SearchMode, hits: Vec<HybridHit>) -> HybridResults {
+        HybridResults { mode, hits }
+    }
+
+    fn titles(merged: &[(usize, HybridHit)]) -> Vec<&str> {
+        merged.iter().map(|(_, h)| h.node.title.as_str()).collect()
+    }
+
+    #[test]
+    fn a_small_space_about_something_else_does_not_fill_the_top() {
+        let tiny = (1..=3).map(|i| hit(&format!("tiny {i}"), None, Some((i, 0.5 + f64::from(i)))));
+        let large =
+            (1..=50).map(|i| hit(&format!("large {i}"), None, Some((i, f64::from(i) / 200.0))));
+        let merged = merge_spaces(vec![
+            found(SearchMode::Hybrid, tiny.collect()),
+            found(SearchMode::Hybrid, large.collect()),
+        ]);
+        let order = titles(&merged);
+        assert_eq!(order[..3], ["large 1", "large 2", "large 3"]);
+        assert_eq!(order[50..], ["tiny 1", "tiny 2", "tiny 3"]);
+        assert_eq!(merged[50].0, 0, "the space it came from");
+        assert_eq!(merged[50].1.meaning_rank, Some(51));
+        assert_eq!(merged[50].1.score, rrf_score(None, Some(51)));
+    }
+
+    #[test]
+    fn one_space_merges_as_it_was() {
+        let hits = vec![
+            hit("both", Some(1), Some((4, 0.3))),
+            hit("near", None, Some((1, 0.1))),
+            hit_of("chat", "talk", Some(2), Some((2, 0.2))),
+        ];
+        let merged = merge_spaces(vec![found(SearchMode::Hybrid, hits.clone())]);
+        assert_eq!(
+            merged,
+            hits.iter().cloned().map(|h| (0, h)).collect::<Vec<_>>()
+        );
+        // A second space where nothing was found changes nothing either.
+        let mut hits = hits;
+        hits[0].meaning_rank = Some(3);
+        hits[0].score = fused_score(&hits[0], SearchMode::Hybrid);
+        let merged = merge_spaces(vec![
+            found(SearchMode::Hybrid, hits.clone()),
+            found(SearchMode::Hybrid, Vec::new()),
+        ]);
+        assert_eq!(merged, hits.into_iter().map(|h| (0, h)).collect::<Vec<_>>());
+        assert!(merge_spaces(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn a_space_searched_by_words_merges_by_its_word_ranks() {
+        let merged = merge_spaces(vec![
+            found(
+                SearchMode::Words,
+                vec![
+                    hit("words 1", Some(1), None),
+                    hit_of("conversation", "talk", Some(2), None),
+                ],
+            ),
+            found(
+                SearchMode::Hybrid,
+                vec![
+                    hit("both", Some(1), Some((1, 0.1))),
+                    hit("meaning 2", None, Some((2, 0.2))),
+                    hit("meaning 3", None, Some((3, 0.3))),
+                ],
+            ),
+        ]);
+        // The transcript of the space searched by words counts half, as in the other.
+        assert_eq!(
+            titles(&merged),
+            ["both", "words 1", "meaning 2", "meaning 3", "talk"]
+        );
+        assert_eq!(merged[4].1.score, rrf_score(Some(2), None) / 2.0);
+        // Both by words: the scores stay, and ties keep the order of the spaces.
+        let merged = merge_spaces(vec![
+            found(SearchMode::Words, vec![hit("a", Some(1), None)]),
+            found(SearchMode::Words, vec![hit("b", Some(1), None)]),
+        ]);
+        assert_eq!(titles(&merged), ["a", "b"]);
+    }
+
+    #[test]
+    fn equal_word_ranks_go_to_the_nearer_hit() {
+        // Both are first by words in their space; the second is the nearer.
+        let merged = merge_spaces(vec![
+            found(
+                SearchMode::Hybrid,
+                vec![hit("far", Some(1), Some((1, 0.9)))],
+            ),
+            found(
+                SearchMode::Hybrid,
+                vec![hit("near", Some(1), Some((1, 0.1)))],
+            ),
+        ]);
+        assert_eq!(titles(&merged), ["near", "far"]);
+    }
+
+    #[test]
+    fn hits_without_a_distance_keep_their_ranks() {
+        // What a Knode Service older than the field sends.
+        let mut old = hit("old", None, Some((2, 0.0)));
+        old.distance = None;
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("distance").is_none());
+        assert_eq!(serde_json::from_value::<HybridHit>(json).unwrap(), old);
+        let score = old.score;
+        let merged = merge_spaces(vec![
+            found(SearchMode::Hybrid, vec![old]),
+            found(SearchMode::Hybrid, vec![hit("new", None, Some((1, 0.4)))]),
+        ]);
+        assert_eq!(titles(&merged), ["new", "old"]);
+        assert_eq!(merged[1].1.meaning_rank, Some(2));
+        assert_eq!(merged[1].1.score, score);
     }
 
     #[test]

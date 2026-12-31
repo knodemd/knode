@@ -83,7 +83,7 @@ pub use discard::{Discarded, FileRename, KEEP_DAYS, Rename};
 pub use embeddings::{
     ChunkVector, DEFAULT_HYBRID_RESULTS, EmbeddingModel, EmbeddingModelSpec, HYBRID_LIST_SIZE,
     HybridHit, HybridResults, NEAREST_CHUNKS, RRF_K, SearchMode, StaleNode, TRANSCRIPT_KINDS,
-    TRANSCRIPT_WEIGHT, VectorHit, rrf_score,
+    TRANSCRIPT_WEIGHT, VectorHit, merge_spaces, rrf_score,
 };
 pub use error::{Error, Result};
 pub use graph::{CanvasBoard, CanvasItem, Graph, GraphEdge, GraphFilter, GraphNode};

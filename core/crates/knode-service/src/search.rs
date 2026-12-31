@@ -345,6 +345,7 @@ fn by_words(space: &Space, query: &str, limit: usize) -> knode_format::Result<Ve
                 score: rrf_score(rank, None),
                 word_rank: rank,
                 meaning_rank: None,
+                distance: None,
             }
         })
         .collect())

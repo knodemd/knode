@@ -1292,7 +1292,10 @@ reciprocal rank fusion, as section 19 of the
 `{ "node", "snippet", "score", "word_rank", "meaning_rank" }`: the node summary, the text around
 the words found (matches in `**bold**`) or the start of its nearest passage, the fusion score
 (higher is better) and its place in the words and meaning lists, from 1, or `null` when it is
-not in one. In `hybrid`, the score of a transcript (a node of kind `conversation`, `chat` or
+not in one. A hit in the meaning list also has `distance`, the cosine distance of its nearest
+passage to the query (0 to 2, lower is closer). Scores come from the ranks in one space: to merge
+the results of several, rank their hits by `distance` first (`knode_format::merge_spaces`), as
+the MCP server does. In `hybrid`, the score of a transcript (a node of kind `conversation`, `chat` or
 `email`) is halved, so a long transcript that matches in passing comes after the short note that
 answers the query.
 

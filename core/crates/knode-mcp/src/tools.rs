@@ -9,8 +9,9 @@
 use std::fmt::Write as _;
 
 use knode_format::{
-    ActorKind, Change, ChangeId, HybridHit, Link, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
-    Project, Provenance, SearchMode, actions, kinds, link_kinds,
+    ActorKind, Change, ChangeId, HYBRID_LIST_SIZE, HybridHit, HybridResults, Link, Node, NodeId,
+    NodeLink, NodeSummary, NodeUpdate, Project, Provenance, SearchMode, actions, kinds, link_kinds,
+    merge_spaces,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -20,6 +21,7 @@ use crate::reach::{Reach, Reached};
 
 mod excerpt;
 mod maps;
+mod similar;
 
 pub use maps::{MAX_ATTACH_BYTES, MAX_TEXT_BYTES};
 
@@ -255,8 +257,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                                 "node": summary,
                                 "snippet": { "type": "string", "description": "Text around the words found, matches in **bold**, or the start of the passage found by meaning." },
                                 "score": { "type": "number", "description": "Higher is better." },
-                                "word_rank": { "type": ["integer", "null"], "description": "Its place among the matches by words, from 1." },
-                                "meaning_rank": { "type": ["integer", "null"], "description": "Its place among the matches by meaning, from 1." }
+                                "word_rank": { "type": ["integer", "null"], "description": "Its place among the matches by words in its space, from 1." },
+                                "meaning_rank": { "type": ["integer", "null"], "description": "Its place among the matches by meaning, from 1, in all the spaces searched." }
                             },
                             "required": ["node", "snippet", "score"]
                         }
@@ -372,6 +374,11 @@ pub fn definitions() -> Vec<ToolDefinition> {
                             },
                             "required": ["link", "linked", "others"]
                         }
+                    },
+                    "similar": {
+                        "type": "array",
+                        "description": "Only when a note was created: older notes that seem to be about the same topic, at most 3. If one is, read it, add what is new and delete the new one.",
+                        "items": summary
                     }
                 },
                 "required": ["result", "node"]
@@ -755,14 +762,17 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
     }
     let limit = clamp_limit(args.limit);
     let several = reach.is_several();
-    let mut hits: Vec<(&Reached<'_>, HybridHit)> = Vec::new();
+    // Of several spaces, their whole lists: a hit low in its own can be high in the merged one.
+    let asked = if several { 2 * HYBRID_LIST_SIZE } else { limit };
+    let mut searched: Vec<&Reached<'_>> = Vec::new();
+    let mut lists: Vec<HybridResults> = Vec::new();
     let mut modes: Vec<SearchMode> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut failed = None;
     for space in reach.readable() {
         match space
             .backend
-            .search(query, args.mode.unwrap_or_default(), limit)
+            .search(query, args.mode.unwrap_or_default(), asked)
         {
             Ok(found) => {
                 modes.push(found.mode);
@@ -772,7 +782,11 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
                         None => note,
                     });
                 }
-                hits.extend(found.hits.into_iter().map(|hit| (space, hit)));
+                searched.push(space);
+                lists.push(HybridResults {
+                    mode: found.mode,
+                    hits: found.hits,
+                });
             }
             Err(error) if several => {
                 notes.push(format!(
@@ -789,9 +803,11 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
             .map(ToolOutput::from)
             .unwrap_or_else(|| ToolOutput::error("No space can be searched.")));
     }
-    // Each space ranks its own results; their scores are comparable, so they merge by score
-    // (section 19.6 of the .knode specification). Ties keep the space the agent saves to first.
-    hits.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
+    // The space the agent saves to comes first, so it wins ties.
+    let mut hits: Vec<(&Reached<'_>, HybridHit)> = merge_spaces(lists)
+        .into_iter()
+        .map(|(space, hit)| (searched[space], hit))
+        .collect();
     hits.truncate(limit);
     // When one space could only search by words, say so for all.
     let mode = if modes.contains(&SearchMode::Words) {
@@ -1467,6 +1483,23 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
             link.written,
         ));
     }
+    let similar = if is_new {
+        similar::similar_notes(home, &node)
+    } else {
+        Vec::new()
+    };
+    if !similar.is_empty() {
+        let named: Vec<String> = similar
+            .iter()
+            .map(|n| format!("[[{}]] (id `{}`)", n.title, n.id))
+            .collect();
+        let _ = writeln!(
+            text,
+            "Similar notes were already here: {}. If one is about the same topic, read it, add \
+             to it what is new and delete this one.",
+            named.join(", ")
+        );
+    }
     let mut structured = json!({
         "result": result,
         "node": with_space(summary_json(&summary_of(&node)), home),
@@ -1483,6 +1516,9 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
                 })
             })
             .collect();
+    }
+    if !similar.is_empty() {
+        structured["similar"] = similar.iter().map(summary_json).collect();
     }
     if let Some(project) = project {
         structured["project"] = json!(project);
@@ -2562,7 +2598,7 @@ fn link_json(link: &Link) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::DirectBackend;
+    use crate::backend::{DirectBackend, Reachable, SearchResults};
     use knode_format::{ActorKind, Space};
 
     fn backend() -> (tempfile::TempDir, DirectBackend) {
@@ -2616,6 +2652,209 @@ mod tests {
             conforms(&def.output_schema, structured),
             "{name} output does not follow its schema: {structured:#}"
         );
+    }
+
+    /// Makes the next search of `backend` find the notes with these titles by meaning, at these
+    /// distances, ranked as one space ranks its own.
+    fn finds_by_meaning(backend: &DirectBackend, near: &[(String, f64)]) {
+        let hits = near.iter().enumerate().map(|(index, (title, distance))| {
+            let rank = Some(index as u32 + 1);
+            HybridHit {
+                node: backend.find_by_title(title).unwrap().remove(0),
+                snippet: String::new(),
+                score: knode_format::rrf_score(None, rank),
+                word_rank: None,
+                meaning_rank: rank,
+                distance: Some(*distance),
+            }
+        });
+        *backend.next_search.lock().unwrap() = Some(Ok(SearchResults {
+            mode: SearchMode::Hybrid,
+            hits: hits.collect(),
+            note: None,
+        }));
+    }
+
+    #[test]
+    fn search_ranks_the_notes_of_several_spaces_by_how_near_they_are() {
+        let (dir, tiny) = backend();
+        let path = dir.path().join("Large.knode");
+        let large = DirectBackend::from_space(Space::create(&path, "Large").unwrap());
+        let fill = |backend: &DirectBackend, name: &str, notes: u32, from: f64| {
+            let near: Vec<(String, f64)> = (1..=notes)
+                .map(|i| (format!("{name} {i}"), from + f64::from(i) / 100.0))
+                .collect();
+            for (title, _) in &near {
+                run(backend, "write_node", json!({ "title": title }));
+            }
+            finds_by_meaning(backend, &near);
+        };
+        fill(&tiny, "Recipe", 3, 0.6);
+        fill(&large, "Search", 20, 0.1);
+        let own = Reachable {
+            path: tiny.space_path().unwrap(),
+            name: "Tiny".into(),
+            writable: true,
+            folders: Ok(Vec::new()),
+            backend: Box::new(DirectBackend::unavailable("the space it is started on")),
+        };
+        let other = Reachable {
+            path,
+            name: "Large".into(),
+            writable: true,
+            folders: Ok(Vec::new()),
+            backend: Box::new(large),
+        };
+        let spaces = [own, other];
+        let reach = Reach::new(&tiny, &spaces, false, None);
+        let out = call_in(
+            &reach,
+            "test-agent",
+            "search",
+            args(json!({ "query": "how results are ranked", "limit": 5 })),
+        )
+        .unwrap();
+        check_schema("search", &out);
+        let hits = out.structured.unwrap()["hits"].clone();
+        let found: Vec<&str> = hits
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["node"]["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            found,
+            ["Search 1", "Search 2", "Search 3", "Search 4", "Search 5"]
+        );
+        assert_eq!(hits[0]["node"]["space"], "Large");
+    }
+
+    fn similar_titles(out: &ToolOutput) -> Vec<String> {
+        assert!(!out.is_error, "{}", out.text);
+        check_schema("write_node", out);
+        out.structured.as_ref().unwrap()["similar"]
+            .as_array()
+            .map(|notes| {
+                notes
+                    .iter()
+                    .map(|n| n["title"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn creating_a_note_names_the_ones_on_the_same_topic() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Postgres backup plan" }));
+        write(json!({ "title": "Postgres backup plan talk", "kind": "conversation" }));
+        write(json!({ "title": "Postgres backup plan day", "kind": "event" }));
+        write(json!({ "title": "Postgres backups", "kind": "project" }));
+        write(json!({ "title": "Tomato soup recipe" }));
+
+        // Found by meaning, close by its title. The nearest note is about something else.
+        let near = [
+            "Tomato soup recipe",
+            "Postgres backup plan talk",
+            "Postgres backup plan day",
+            "Postgres backups",
+            "Postgres backup plan",
+        ];
+        finds_by_meaning(&backend, &near.map(|title| (title.to_string(), 0.1)));
+        let out = write(json!({ "title": "Backup plan for Postgres" }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "created");
+        assert_eq!(similar_titles(&out), ["Postgres backup plan"]);
+        assert!(
+            out.text
+                .contains("Similar notes were already here: [[Postgres backup plan]]"),
+            "{}",
+            out.text
+        );
+
+        // By words alone, and never the note itself.
+        let out = write(json!({ "title": "Tomato soup" }));
+        assert_eq!(similar_titles(&out), ["Tomato soup recipe"]);
+    }
+
+    #[test]
+    fn at_most_three_similar_notes_are_named() {
+        let (_dir, backend) = backend();
+        for word in ["draft", "ideas", "costs", "dates"] {
+            let title = format!("Office move plan {word}");
+            run(&backend, "write_node", json!({ "title": title }));
+        }
+        let out = run(
+            &backend,
+            "write_node",
+            json!({ "title": "Office move plan" }),
+        );
+        assert_eq!(similar_titles(&out).len(), 3);
+    }
+
+    #[test]
+    fn a_note_near_nothing_is_created_quietly() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Tomato soup recipe", "body": "The postgres backup plan." }));
+        finds_by_meaning(&backend, &[("Tomato soup recipe".to_string(), 0.01)]);
+        let out = write(json!({ "title": "Postgres backup plan" }));
+        assert!(similar_titles(&out).is_empty());
+        assert!(!out.text.contains("Similar"), "{}", out.text);
+        // Not even when the words are in its body.
+        let out = write(json!({ "title": "Postgres backup" }));
+        assert_eq!(similar_titles(&out), ["Postgres backup plan"]);
+    }
+
+    #[test]
+    fn notes_of_the_same_name_in_two_projects_are_not_similar() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "web", "kind": "project" }));
+        write(json!({ "title": "mac", "kind": "project" }));
+        write(json!({ "title": "Release checklist", "project": "web" }));
+        let out = write(json!({ "title": "Release checklist", "project": "mac" }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "created");
+        assert!(similar_titles(&out).is_empty());
+        finds_by_meaning(&backend, &[("Release checklist".to_string(), 0.1)]);
+        let out = write(json!({ "title": "The release checklist", "project": "web" }));
+        assert_eq!(similar_titles(&out), ["Release checklist"]);
+    }
+
+    #[test]
+    fn updating_a_note_does_not_look_for_similar_ones() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Office move plan" }));
+        write(json!({ "title": "Plan of the office move" }));
+        finds_by_meaning(&backend, &[("Office move plan".to_string(), 0.1)]);
+        let out = write(json!({ "title": "Plan of the office move", "body": "In May." }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "updated");
+        assert!(similar_titles(&out).is_empty());
+        assert!(backend.next_search.lock().unwrap().is_some(), "no search");
+    }
+
+    #[test]
+    fn a_failed_search_for_similar_notes_does_not_fail_the_write() {
+        let (_dir, backend) = backend();
+        run(
+            &backend,
+            "write_node",
+            json!({ "title": "Office move plan" }),
+        );
+        *backend.next_search.lock().unwrap() = Some(Err(BackendError::Failed("broken".into())));
+        let out = run(
+            &backend,
+            "write_node",
+            json!({ "title": "The office move plan" }),
+        );
+        assert!(similar_titles(&out).is_empty());
+        assert!(!out.text.contains("broken"), "{}", out.text);
+        assert_eq!(
+            backend.find_by_title("The office move plan").unwrap().len(),
+            1
+        );
+        assert!(backend.next_search.lock().unwrap().is_none(), "it searched");
     }
 
     #[test]
