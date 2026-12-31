@@ -23,8 +23,8 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
-use knode_format::{NewNode, NodeId, NodeUpdate, Provenance, Space, kinds};
-use knode_ingest::{Agent, ChatFormat, SessionReader, media, to_markdown};
+use knode_format::{NodeId, Provenance, Space, kinds};
+use knode_ingest::{Agent, ChatFormat, SessionReader, Upserted, media, write_session};
 use knode_vault::apps::{self, NoteApp};
 use knode_vault::claude_memory::{self, MemoryOutcome};
 use knode_vault::mail::{self, MailOptions, MailSource};
@@ -32,6 +32,7 @@ use knode_vault::reading::{self, Outcome, ReadingReport};
 use serde::{Deserialize, Serialize};
 
 use crate::maps::SkippedItem;
+use crate::spaces::link_conversation;
 
 /// The kinds of source `import.run` reads, as `from` names them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1627,15 +1628,6 @@ fn session_id(agent: Agent, path: &Path) -> String {
     }
 }
 
-/// The Markdown of a conversation without its first line, the `# title` heading, since the
-/// title is the node's own.
-fn conversation_body(markdown: &str) -> String {
-    match markdown.split_once('\n') {
-        Some((first, rest)) if first.starts_with("# ") => rest.trim_start_matches('\n').to_string(),
-        _ => markdown.to_string(),
-    }
-}
-
 /// Imports a session as a `conversation` written by its agent, or updates the node of the same
 /// session.
 fn session(space: &mut Space, path: &Path, result: &mut ImportResult) -> Result<(), ImportError> {
@@ -1652,41 +1644,24 @@ fn session(space: &mut Space, path: &Path, result: &mut ImportResult) -> Result<
             path.display()
         )));
     }
-    let title = conversation.title();
-    let body = conversation_body(&to_markdown(&conversation));
-    let mut by = Provenance::agent(agent.id()).with_session(conversation.session_id.clone());
-    if let Some(project) = &conversation.project {
-        by = by.with_source(project.display().to_string());
+    // Imported before sessions kept their properties: known by its title and who wrote it.
+    let mut known = None;
+    for found in space.find_by_title(&conversation.title())? {
+        let node = space.get_node(&found.id)?;
+        known = known.or(node.filter(|node| {
+            node.kind == kinds::CONVERSATION
+                && node.created_by.session.as_deref() == Some(conversation.session_id.as_str())
+        }));
     }
-
-    // The same session imported again updates its node instead of making a copy.
-    for found in space.find_by_title(&title)? {
-        let Some(node) = space.get_node(&found.id)? else {
-            continue;
-        };
-        if node.kind == kinds::CONVERSATION
-            && node.created_by.session.as_deref() == Some(conversation.session_id.as_str())
-        {
-            let update = NodeUpdate {
-                body: Some(body),
-                ..Default::default()
-            };
-            let before = node.updated_at;
-            let node = space.update_node(&node.id, update, &by)?;
-            let outcome = if node.updated_at == before {
-                ImportOutcome::Unchanged
-            } else {
-                ImportOutcome::Updated
-            };
-            result.node(Some(node.id), title, outcome);
-            return Ok(());
-        }
-    }
-    let node = space.create_node(
-        NewNode::note(title.clone(), body).with_kind(kinds::CONVERSATION),
-        &by,
-    )?;
-    result.node(Some(node.id), title, ImportOutcome::Created);
+    let written = write_session(space, &conversation, known.map(|node| node.id))?;
+    let (id, outcome) = match written {
+        Upserted::Created(id) => (id, ImportOutcome::Created),
+        Upserted::Updated(id) => (id, ImportOutcome::Updated),
+        Upserted::Unchanged(id) => (id, ImportOutcome::Unchanged),
+    };
+    link_conversation(space, &id, &Provenance::system())?;
+    let title = space.get_node(&id)?.map(|node| node.title);
+    result.node(Some(id), title.unwrap_or_default(), outcome);
     Ok(())
 }
 
@@ -1722,12 +1697,6 @@ mod tests {
             session_id(Agent::ClaudeCode, Path::new("/p/abc.jsonl")),
             "abc"
         );
-    }
-
-    #[test]
-    fn conversation_body_drops_the_title() {
-        assert_eq!(conversation_body("# T\n\n## User\nhi\n"), "## User\nhi\n");
-        assert_eq!(conversation_body("no title"), "no title");
     }
 
     #[test]

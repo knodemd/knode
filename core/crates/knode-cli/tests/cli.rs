@@ -178,6 +178,58 @@ fn imports_a_folder_of_markdown_and_searches_it() {
 }
 
 #[test]
+fn an_imported_session_is_kept_as_capture_keeps_it() {
+    let sb = Sandbox::new();
+    let project = sb.path("shop");
+    fs::create_dir_all(&project).unwrap();
+    sb.ok(&["init", "Notes"]);
+    sb.ok(&["folders", "add", project.to_str().unwrap()]);
+    let file = sb.path("0f8e2c1a-9999-4222-8333-444455556666.jsonl");
+    // Made up for the test, not a real credential.
+    let token = format!("ghp_{}", "a1B2".repeat(9));
+    let line = |text: &str| {
+        serde_json::json!({"type": "user", "sessionId": "0f8e2c1a-9999-4222-8333-444455556666", "cwd": project, "timestamp": "2026-01-02T10:00:00Z",
+            "message": {"role": "user", "content": text}})
+        .to_string()
+            + "\n"
+    };
+    let first = line(&format!("Deploy with {token}"));
+    fs::write(&file, &first).unwrap();
+    let out = sb.ok(&["import", file.to_str().unwrap()]);
+    assert!(out.contains("1 new"), "{out}");
+    fs::write(&file, first + &line("And then tell me")).unwrap();
+    let out = sb.ok(&["import", file.to_str().unwrap()]);
+    assert!(out.contains("1 updated"), "{out}");
+
+    let space = knode_format::Space::open(sb.space("Notes")).unwrap();
+    let nodes: Vec<_> = space
+        .recent(50)
+        .unwrap()
+        .into_iter()
+        .filter(|node| node.kind == "conversation")
+        .collect();
+    let [node] = nodes.as_slice() else {
+        panic!("one conversation, not {nodes:?}");
+    };
+    let node = space.get_node(&node.id).unwrap().unwrap();
+    assert_eq!(node.title, "Deploy with (redacted)");
+    assert!(node.body.contains("And then tell me") && !node.body.contains(&token));
+    // It is in the project of the folder it was held in, and capture knows it by its session.
+    let links = space.links_from(&node.id).unwrap();
+    assert!(
+        links
+            .iter()
+            .any(|l| l.kind == "part-of" && l.to_title == "shop"),
+        "{links:?}"
+    );
+    let session = space.property(&node.id, "conversation.session").unwrap();
+    assert_eq!(
+        session.as_deref(),
+        Some("0f8e2c1a-9999-4222-8333-444455556666")
+    );
+}
+
+#[test]
 fn imports_agent_sessions_as_conversations() {
     let sb = Sandbox::new();
     sb.ok(&["init", "work"]);
@@ -207,7 +259,8 @@ fn imports_agent_sessions_as_conversations() {
     assert!(actors.contains(&"claude-code") && actors.contains(&"codex"));
     let node = space.get_node(&recent[0].id).unwrap().unwrap();
     assert!(node.updated_by.session.is_some());
-    assert!(!node.body.starts_with("# "), "{}", node.body);
+    // As capture writes it, so capture finds nothing to change.
+    assert!(node.body.starts_with(&format!("# {}\n", node.title)));
 
     fs::write(sb.path("other.jsonl"), "{\"hello\": 1}\n").unwrap();
     let err = sb.fails(&["import", sb.path("other.jsonl").to_str().unwrap()]);

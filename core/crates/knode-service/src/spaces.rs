@@ -898,6 +898,28 @@ pub(crate) fn link_conversations(
     taken_out: &BTreeSet<String>,
     by: &Provenance,
 ) -> knode_format::Result<Vec<NodeId>> {
+    let waiting = space.conversations_without_project()?;
+    link_each(space, waiting, taken_out, by)
+}
+
+/// [`link_conversations`] for one conversation, which the person brought in: the others stay as
+/// they are.
+pub(crate) fn link_conversation(
+    space: &mut Space,
+    id: &NodeId,
+    by: &Provenance,
+) -> knode_format::Result<()> {
+    let mut waiting = space.conversations_without_project()?;
+    waiting.retain(|(other, _)| other == id);
+    link_each(space, waiting, &BTreeSet::new(), by).map(|_| ())
+}
+
+fn link_each(
+    space: &mut Space,
+    waiting: Vec<(NodeId, String)>,
+    taken_out: &BTreeSet<String>,
+    by: &Provenance,
+) -> knode_format::Result<Vec<NodeId>> {
     let folders: Vec<(String, Option<NodeId>)> = space
         .folders_with_projects()?
         .into_iter()
@@ -908,7 +930,7 @@ pub(crate) fn link_conversations(
         return Ok(Vec::new());
     }
     let mut linked = Vec::new();
-    for (id, held_in) in space.conversations_without_project()? {
+    for (id, held_in) in waiting {
         let recorded = record_path(Path::new(&held_in));
         let nearest = nearest(&folders, |(path, _)| path, &recorded);
         let Some(project) = nearest.iter().find_map(|(_, project)| project.as_ref()) else {

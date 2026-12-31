@@ -873,11 +873,35 @@ fn write_conversation(
     )
 }
 
-/// What [`upsert_conversation`] did.
-pub(crate) enum Upserted {
+/// What writing a conversation into its node did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Upserted {
+    /// It had no node, and has this one now.
     Created(NodeId),
+    /// Its node changed.
     Updated(NodeId),
+    /// Its node had it all already.
     Unchanged(NodeId),
+}
+
+/// Writes one conversation the person chose, as capture writes the ones it follows: its obvious
+/// secrets replaced, and into the node of its session when there is one, so capture goes on with
+/// that node instead of making another. `known` is its node when the space has it without the
+/// properties that tell.
+pub fn write_session(
+    space: &mut Space,
+    conversation: &Conversation,
+    known: Option<NodeId>,
+) -> Result<Upserted, knode_format::Error> {
+    let mut conversation = conversation.clone();
+    crate::redact::redact_conversation(&mut conversation);
+    let mut by = Provenance::agent(conversation.agent.id()).with_session(&conversation.session_id);
+    if let Some(project) = &conversation.project {
+        by = by.with_source(project.display().to_string());
+    }
+    let existing =
+        find_conversation(space, conversation.agent, &conversation.session_id)?.or(known);
+    upsert_conversation(space, &conversation, existing, &by, false)
 }
 
 /// Writes a conversation into its node `existing`, or into a new `conversation` node when there
