@@ -5,9 +5,35 @@ import UniformTypeIdentifiers
 /// Knode in the share sheet. It shows a small form of its own and writes into the space with the
 /// same core as the app, which does not have to be open.
 final class ShareViewController: UIViewController {
+    private let waiting = UIActivityIndicatorView(style: .large)
+    private var hasForm = false
+
+    /// The first time, iOS takes seconds to have the form ready: its colour and a wheel show at once.
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
+        view.backgroundColor = UIColor(Color.kBackground)
+        waiting.color = UIColor(Color.kMuted)
+        waiting.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(waiting)
+        NSLayoutConstraint.activate([
+            waiting.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            waiting.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+        ])
+        waiting.startAnimating()
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        guard !hasForm else { return }
+        hasForm = true
+        Task {
+            // On screen before the form, which keeps the main thread while it is made.
+            CATransaction.flush()
+            showForm()
+        }
+    }
+
+    private func showForm() {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
         let form = UIHostingController(rootView: ShareForm(
             loader: SharedItems(items),
@@ -19,6 +45,7 @@ final class ShareViewController: UIViewController {
         form.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(form.view)
         form.didMove(toParent: self)
+        waiting.removeFromSuperview()
     }
 }
 
