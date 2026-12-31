@@ -903,7 +903,7 @@ pub(crate) fn link_conversations(
 }
 
 /// [`link_conversations`] for one conversation, which the person brought in: the others stay as
-/// they are.
+/// they are. Bringing it into this space is newer than taking it out of a project in another one.
 pub(crate) fn link_conversation(
     space: &mut Space,
     id: &NodeId,

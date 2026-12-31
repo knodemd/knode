@@ -8,7 +8,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use knode_format::{
-    ChangeOp, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space, kinds, property_keys,
+    ActorKind, ChangeOp, NewNode, NodeId, NodeUpdate, Properties, Provenance, Space, kinds,
+    property_keys,
 };
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +21,7 @@ use crate::render::to_markdown;
 
 /// The version of the state file this library writes. Version 1, with one node per file, is
 /// still read.
-const STATE_VERSION: u32 = 2;
+const STATE_VERSION: u32 = 3;
 
 /// Why capture failed.
 #[derive(Debug)]
@@ -206,6 +207,10 @@ pub struct Capture {
 
 impl State {
     /// Reads a state file, moving the nodes of version 1 to the space it was written for.
+    ///
+    /// Versions 1 and 2 were written by a reader that left out some of what the person says to
+    /// Claude Code, so its sessions are read again from the start. Their nodes stay known: one the
+    /// person deleted is not made again.
     fn parse(bytes: &[u8]) -> Option<State> {
         let mut state = serde_json::from_slice::<State>(bytes).ok()?;
         match state.version {
@@ -217,9 +222,17 @@ impl State {
                         file.nodes.insert(space.clone(), node);
                     }
                 }
-                state.version = STATE_VERSION;
             }
+            2 => {}
             _ => return None,
+        }
+        if state.version < STATE_VERSION {
+            for file in state.files.values_mut() {
+                if file.agent == Agent::ClaudeCode && file.conversation.take().is_some() {
+                    file.offset = 0;
+                }
+            }
+            state.version = STATE_VERSION;
         }
         Some(state)
     }
@@ -566,6 +579,10 @@ impl Capture {
                 }
             }
         }
+        // Read again after an upgrade: what a person wrote in the node since is not undone for it.
+        let again = previous
+            .as_ref()
+            .is_some_and(|state| state.conversation.is_none() && !state.nodes.is_empty());
         let previous_session = previous
             .as_ref()
             .and_then(|state| state.conversation.as_ref())
@@ -609,6 +626,7 @@ impl Capture {
                     &finished,
                     &file.path,
                     known,
+                    again,
                     self.redact,
                 )?;
                 match written {
@@ -653,6 +671,7 @@ impl Capture {
                     conversation,
                     &file.path,
                     known,
+                    again,
                     self.redact,
                 );
                 let (written, redacted) = match done {
@@ -728,6 +747,7 @@ fn write_to(
     conversation: &Conversation,
     path: &Path,
     known: Option<NodeId>,
+    again: bool,
     redact: bool,
 ) -> Result<(Written, usize), CaptureError> {
     let mut redacted = 0;
@@ -749,7 +769,14 @@ fn write_to(
             written = Some(Written::Rerouted);
             return Ok(());
         }
-        written = Some(write_conversation(space, key, conversation, path, known)?);
+        written = Some(write_conversation(
+            space,
+            key,
+            conversation,
+            path,
+            known,
+            again,
+        )?);
         Ok(())
     })?;
     let written = written.ok_or_else(|| {
@@ -845,6 +872,7 @@ fn write_conversation(
     conversation: &Conversation,
     path: &Path,
     known: Option<NodeId>,
+    again: bool,
 ) -> Result<Written, CaptureError> {
     let by = Provenance::agent(conversation.agent.id())
         .with_session(&conversation.session_id)
@@ -861,6 +889,13 @@ fn write_conversation(
     if existing.is_none() && known.is_some() {
         // Written before and deleted since: the person removed it on purpose.
         return Ok(Written::Deleted);
+    }
+    if let Some(id) = existing.filter(|_| again)
+        && space
+            .get_node(&id)?
+            .is_some_and(|node| node.updated_by.kind == ActorKind::Person)
+    {
+        return Ok(Written::Unchanged(id));
     }
     // One history row per run of updates from the session: the transcript only grows, so the
     // newest version holds every earlier one.

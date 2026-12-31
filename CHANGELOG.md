@@ -14,6 +14,11 @@ belongs to, newest first.
 
 #### Added
 
+- **A conversation with Claude Code keeps all you say in it**: also your answers to its questions, with the options
+  there were, what you send while it works, why you turned an action down, and the plans it showed you. Sessions
+  already captured are read again once to add what they missed; one you edited stays as you left it.
+- **`knode import <session file>` keeps a conversation as capture does**: with its secrets replaced, in its project,
+  and once, however many times it comes in.
 - **A memory with only an MCP server**: `knode mcp --standalone`, for people who want nothing else. The first call
   makes the space Memory and gives the agent access to it, and other agents started this way join it. It never
   gives access to a space you made yourself, and once you take access away from an agent, you decide who comes in.

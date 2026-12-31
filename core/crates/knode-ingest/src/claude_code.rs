@@ -222,7 +222,7 @@ fn shown(call: &Value) -> Option<String> {
                     };
                     lines.push(match first_str(option, &["description"]) {
                         Some(description) => {
-                            format!("- {}: {}", joined(label), joined(description))
+                            format!("- {} — {}", joined(label), joined(description))
                         }
                         None => format!("- {}", joined(label)),
                     });
@@ -236,7 +236,8 @@ fn shown(call: &Value) -> Option<String> {
 }
 
 /// The person's answers to the questions of a call, each under its question, with the notes
-/// they added. A version that does not record them apart leaves them in the result's text.
+/// they added. A version that does not record them apart leaves them in the result's text. A
+/// credential they typed for a question that asks for one is replaced.
 fn answers(record: &Value, result: &Value) -> Option<String> {
     let recorded = record.get("toolUseResult");
     let Some(answers) = recorded
@@ -244,11 +245,21 @@ fn answers(record: &Value, result: &Value) -> Option<String> {
         .and_then(Value::as_object)
         .filter(|answers| !answers.is_empty())
     else {
-        return result_text(result).filter(|text| !text.trim().is_empty());
+        return result_text(result).filter(|text| {
+            [
+                "Your questions have been answered",
+                "User has answered your questions",
+            ]
+            .iter()
+            .any(|start| text.starts_with(start))
+        });
     };
     let mut out = Vec::new();
     for (question, answer) in answers {
         let answer = match answer {
+            Value::String(text) if asks_secret(question) && !is_option(recorded, text) => {
+                without_secret(text)
+            }
             Value::String(text) => text.trim().to_string(),
             Value::Array(several) => several
                 .iter()
@@ -264,11 +275,71 @@ fn answers(record: &Value, result: &Value) -> Option<String> {
             .and_then(|a| first_str(a, &["notes"]));
         if let Some(notes) = notes {
             text.push_str("\n\n");
-            text.push_str(notes.trim());
+            text.push_str(&if asks_secret(question) {
+                without_secret(notes)
+            } else {
+                notes.trim().to_string()
+            });
         }
         out.push(text);
     }
     (!out.is_empty()).then(|| out.join("\n\n"))
+}
+
+/// Whether a question asks for a credential, in English or Spanish. The answer alone does not say
+/// that it is one, as `password = ...` does.
+fn asks_secret(question: &str) -> bool {
+    let question = question.to_lowercase();
+    [
+        "password",
+        "passphrase",
+        "passwd",
+        "token",
+        "secret",
+        "api key",
+        "api-key",
+        "apikey",
+        "access key",
+        "private key",
+        "credential",
+        "contraseña",
+        "clave",
+        "secreto",
+        "credencial",
+    ]
+    .iter()
+    .any(|word| question.contains(word))
+}
+
+/// Whether the text is one of the options the question offered, which the agent wrote.
+fn is_option(recorded: Option<&Value>, text: &str) -> bool {
+    recorded
+        .and_then(|r| r.get("questions"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|question| question.get("options")?.as_array())
+        .flatten()
+        .any(|option| str_field(option, "label") == Some(text))
+}
+
+/// The text with the words that can be a credential replaced: 8 characters or more, and not only
+/// letters unless the answer is that one word.
+fn without_secret(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words
+        .iter()
+        .map(|word| {
+            let long = word.chars().count() >= 8;
+            let mixed = !word.chars().all(char::is_alphabetic);
+            if long && (mixed || words.len() == 1) {
+                crate::redact::REDACTED
+            } else {
+                word
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// What the person wrote when they turned a call down, if anything.
