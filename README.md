@@ -6,8 +6,15 @@ One shared memory for all your AI agents. Claude Code, Codex, Cursor, Gemini CLI
 MCP read and write the same notes, in a file on your computer, and you see and correct them in a native
 Mac app. Free, open source and with no account. [knode.md](https://knode.md)
 
-> **There is no packaged release yet.** You can [build it from source](#try-it-from-source) today, or
-> follow the first version in the [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
+To set it up, tell an agent that can run commands on your computer, such as Claude Code or Codex:
+
+```text
+I want to use Knode. Read https://knode.md/agents.md and set it up for me.
+```
+
+> **There is no packaged release yet.** Your agent builds it from source, or you can
+> [do it yourself](#try-it-from-source). The first version is in the
+> [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
 
 | | |
 |---|---|
@@ -24,6 +31,8 @@ Mac app. Free, open source and with no account. [knode.md](https://knode.md)
 
 Questions people ask: [one memory for several agents](https://github.com/knodemd/docs/blob/main/14-shared-memory.md),
 [Knode compared with Basic Memory, claude-mem, Mem0 and Supermemory](https://github.com/knodemd/docs/blob/main/15-compare.md),
+[searching past AI chats](https://github.com/knodemd/docs/blob/main/18-search-past-ai-chats.md),
+[moving from ChatGPT to Claude](https://github.com/knodemd/docs/blob/main/19-move-from-chatgpt-to-claude.md),
 [searching mail and messages](https://github.com/knodemd/docs/blob/main/16-search-mail-and-messages.md) and
 [what each agent can read](https://github.com/knodemd/docs/blob/main/17-what-each-agent-can-read.md).
 
