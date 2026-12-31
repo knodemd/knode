@@ -1271,7 +1271,7 @@ pub(crate) fn call(state: &State, method: &str, raw: Value) -> Result<Value, Rpc
             let p: SpaceParams = params(method, raw)?;
             let space = state.space(&p.space)?;
             let space = lock_ignoring_poison(&space);
-            let set_up = knode_vault::onboarding::is_set_up(&space)?;
+            let set_up = knode_vault::onboarding::setup_was_answered(&space)?;
             Ok(json!({ "set_up": set_up }))
         }
         methods::ONBOARDING_APPLY_INTO => {
