@@ -320,6 +320,25 @@ import Testing
         #expect(flow.step == .history)
     }
 
+    @Test(arguments: [true, false])
+    func aConnectedSourceIsGivenTheAccessOfTheAppByRestarting(appHasAccess: Bool) async throws {
+        let access = FakeAccess()
+        access.state.withLock { $0.app = appHasAccess }
+        var blocked = SourcesModelTests.whatsapp(connected: true, state: .needsAttention)
+        blocked.lastError = SourceStatus.LastError(kind: "permission", message: "Full Disk Access is needed", at: 1)
+        let client = FakeSourcesClient([blocked])
+        let model = SourcesModel(client: client, accessCheck: access.check)
+        await model.select(space)
+        let source = try #require(model.connectors.first)
+        #expect(model.restartGivesAccess(to: source) == appHasAccess)
+        guard appHasAccess else { return }
+
+        await model.restartForAccess(source)
+        #expect(access.state.withLock { $0.restarts } == 1)
+        #expect(client.actions.contains { $0.hasPrefix("run whatsapp") }, "\(client.actions)")
+        #expect(!model.isBusy)
+    }
+
     @Test func decisionsOfOneCheck() {
         typealias C = SourceAccessCheck
         #expect(C.decide(service: .ready, appHasAccess: false, restarted: false) == .granted)

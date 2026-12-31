@@ -9853,6 +9853,16 @@
     "Knode" : {
       "shouldTranslate" : false
     },
+    "Knode has Full Disk Access, but another program started Knode Service, and macOS looks at the access of that one. Restart it from here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode tiene Acceso total al disco, pero otro programa inició Knode Service y macOS mira el permiso de ese programa. Reinícialo desde aquí."
+          }
+        }
+      }
+    },
     "Knode Service" : {
       "shouldTranslate" : false
     },

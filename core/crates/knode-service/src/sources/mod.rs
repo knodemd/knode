@@ -473,7 +473,7 @@ impl SourceReadiness {
             Readiness::Unsupported(message) => Some(SourceReadiness::Unsupported { message }),
             Readiness::Blocked(error) => Some(SourceReadiness::Blocked {
                 kind: error.kind().to_string(),
-                message: error.to_string(),
+                message: crate::responsible::explain(&error),
             }),
         }
     }

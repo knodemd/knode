@@ -61,6 +61,7 @@ pub mod readwise;
 pub mod recordings;
 mod references;
 mod remote;
+mod responsible;
 pub mod search;
 mod server;
 pub mod sources;

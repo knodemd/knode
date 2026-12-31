@@ -536,7 +536,7 @@ impl Runtime {
                     _ => Duration::ZERO,
                 });
                 state.next_run = Some(later(now, wait));
-                let message = error.to_string();
+                let message = crate::responsible::explain(&error);
                 if state
                     .last_error
                     .as_ref()
