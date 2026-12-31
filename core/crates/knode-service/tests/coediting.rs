@@ -375,6 +375,19 @@ fn a_rename_that_is_followed_takes_no_link_to_another_note() {
     );
     assert_eq!(f.body(&list), "[[Bug #3]], like [[Issue #4]] and [[Issue]]");
 
+    // The shorter title of the two, and then the longer one (#502).
+    let (short, long) = (agent.create("Task", ""), agent.create("Task #4", ""));
+    let list = f.note("[[Task]], [[Task #4]]");
+    let read = agent.read(&list);
+    agent.rename(&short, "Ticket");
+    agent.write(&list, "[[Task]] and [[Task #4]]", &read);
+    assert_eq!(f.body(&list), "[[Ticket]] and [[Task #4]]");
+    let read = agent.read(&list);
+    agent.rename(&short, "Job");
+    agent.rename(&long, "Job four");
+    agent.write(&list, "[[Task #4]], [[Ticket]]", &read);
+    assert_eq!(f.body(&list), "[[Job four]], [[Job]]");
+
     // Only the case of the title changes, twice, and then all of it.
     let plan = agent.create("sqlite plan", "");
     let context = f.note("See [[sqlite plan]].");

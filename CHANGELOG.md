@@ -200,6 +200,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- **Renaming a note no longer breaks links to another whose title starts the same and has a `#`**: renaming `Issue`
+  leaves `[[Issue #4]]` as it is when there is a note `Issue #4`. `[[Issue#Plan]]` still follows.
 - **An agent that renames a note and rewrites another that links to it no longer mixes both texts.** The link ended
   up pointing at a title that did not exist. Now the agent's words stay as written, and the link follows the new title.
 - **What you record on the iPhone gets its text on the Mac too.** The note comes by sync before its audio, and the

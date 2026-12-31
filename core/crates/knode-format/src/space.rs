@@ -986,9 +986,22 @@ impl Space {
         // Through a name nobody writes, so that no rename takes the links that another made, as
         // when two nodes swap their titles.
         let through = |title: &Renamed| format!("\u{E000}{}", title.node);
-        let text = follow.iter().fold(text.to_string(), |text, title| {
-            knode_md::rename_links(&text, &title.old, &through(title))
-        });
+        let mut text = text.to_string();
+        for title in &follow {
+            // Also the titles that the other nodes had, which are followed on their own.
+            let had = |whole: &str| {
+                let key = knode_md::title_key(whole);
+                follow.iter().any(|t| knode_md::title_key(&t.old) == key)
+            };
+            text = rename_in(
+                &self.conn,
+                &title.node,
+                &text,
+                &title.old,
+                &through(title),
+                had,
+            )?;
+        }
         Ok(follow.iter().fold(text, |text, title| {
             knode_md::rename_links(&text, &through(title), &title.new)
         }))
@@ -2330,9 +2343,43 @@ fn renamed_between(
         })
     })?;
     let mut renamed = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    // A link that the rename left because it had the title of another node is still there. The
+    // node may be gone since, so the body says it.
+    let left = knode_md::wiki_links(&after.body);
+    let left = |whole: &str| left.iter().any(|l| l.destination == whole);
     Ok(renamed.pop().filter(|r| {
-        renamed.is_empty() && knode_md::rename_links(&before.body, &r.old, &r.new) == after.body
+        renamed.is_empty()
+            && knode_md::rename_links_but(&before.body, &r.old, &r.new, left) == after.body
     }))
+}
+
+/// `body` with its links to `old`, a title that `node` had, going to `new`. A link whose whole
+/// destination is the title of another node, such as `[[Issue #4]]` when `Issue` is renamed, is
+/// to that node and stays, and so does one that `is_title` knows.
+fn rename_in(
+    conn: &Connection,
+    node: &str,
+    body: &str,
+    old: &str,
+    new: &str,
+    is_title: impl Fn(&str) -> bool,
+) -> Result<String> {
+    let mut stmt = conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM nodes WHERE title_key = ?1 AND id <> ?2)")?;
+    let mut failed = None;
+    let renamed = knode_md::rename_links_but(body, old, new, |whole| {
+        is_title(whole)
+            || stmt
+                .query_row(params![knode_md::title_key(whole), node], |row| row.get(0))
+                .unwrap_or_else(|e| {
+                    failed = Some(e);
+                    false
+                })
+    });
+    match failed {
+        Some(e) => Err(e.into()),
+        None => Ok(renamed),
+    }
 }
 
 /// Rewrites `[[old]]` to `[[new]]` in every node that mentions `id`, recording each node's new
@@ -2355,7 +2402,7 @@ fn rewrite_backlinks(
         rows.collect::<rusqlite::Result<_>>()?
     };
     for (source, body) in sources {
-        let rewritten = knode_md::rename_links(&body, old, new);
+        let rewritten = rename_in(tx, &id.to_string(), &body, old, new, |_| false)?;
         if rewritten == body {
             continue;
         }

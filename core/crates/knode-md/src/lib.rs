@@ -218,7 +218,26 @@ pub fn wiki_links(markdown: &str) -> Vec<WikiLink> {
 /// let md = "See [[Old]] and `[[Old]]`.";
 /// assert_eq!(knode_md::rename_links(md, "old", "New"), "See [[New]] and `[[Old]]`.");
 /// ```
+///
+/// [`rename_links_but`] also knows of titles that hold a `#`.
 pub fn rename_links(markdown: &str, old: &str, new: &str) -> String {
+    rename_links_but(markdown, old, new, |_| false)
+}
+
+/// Like [`rename_links`], leaving the links whose whole destination is the title of another node, as
+/// `is_title` says: `[[Issue #4]]` is not a part of `Issue` when there is a node `Issue #4`.
+///
+/// ```
+/// let md = "[[Issue#Plan]] and [[Issue #4]]";
+/// let renamed = knode_md::rename_links_but(md, "Issue", "Ticket", |title| title == "Issue #4");
+/// assert_eq!(renamed, "[[Ticket#Plan]] and [[Issue #4]]");
+/// ```
+pub fn rename_links_but(
+    markdown: &str,
+    old: &str,
+    new: &str,
+    mut is_title: impl FnMut(&str) -> bool,
+) -> String {
     let mut edits: Vec<(usize, usize)> = Vec::new();
     for (event, range) in Parser::new_ext(markdown, options()).into_offset_iter() {
         let dest = match &event {
@@ -249,6 +268,9 @@ pub fn rename_links(markdown: &str, old: &str, new: &str) -> String {
         let candidates = [Some(whole), whole.split_once('#').map(|(t, _)| t)];
         for part in candidates.into_iter().flatten() {
             if title_key(part) == title_key(old) {
+                if part.len() < whole.len() && is_title(whole.trim()) {
+                    break;
+                }
                 let leading = part.len() - part.trim_start().len();
                 edits.push((start + leading, start + leading + part.trim().len()));
                 break;
