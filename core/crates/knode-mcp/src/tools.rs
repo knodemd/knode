@@ -9,8 +9,9 @@
 use std::fmt::Write as _;
 
 use knode_format::{
-    ActorKind, Change, ChangeId, HybridHit, Link, Node, NodeId, NodeLink, NodeSummary, NodeUpdate,
-    Project, Provenance, SearchMode, actions, kinds, link_kinds,
+    ActorKind, Change, ChangeId, HYBRID_LIST_SIZE, HybridHit, HybridResults, Link, Node, NodeId,
+    NodeLink, NodeSummary, NodeUpdate, Project, Provenance, SearchMode, actions, kinds, link_kinds,
+    merge_spaces,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -255,8 +256,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                                 "node": summary,
                                 "snippet": { "type": "string", "description": "Text around the words found, matches in **bold**, or the start of the passage found by meaning." },
                                 "score": { "type": "number", "description": "Higher is better." },
-                                "word_rank": { "type": ["integer", "null"], "description": "Its place among the matches by words, from 1." },
-                                "meaning_rank": { "type": ["integer", "null"], "description": "Its place among the matches by meaning, from 1." }
+                                "word_rank": { "type": ["integer", "null"], "description": "Its place among the matches by words in its space, from 1." },
+                                "meaning_rank": { "type": ["integer", "null"], "description": "Its place among the matches by meaning, from 1, in all the spaces searched." }
                             },
                             "required": ["node", "snippet", "score"]
                         }
@@ -755,14 +756,17 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
     }
     let limit = clamp_limit(args.limit);
     let several = reach.is_several();
-    let mut hits: Vec<(&Reached<'_>, HybridHit)> = Vec::new();
+    // Of several spaces, their whole lists: a hit low in its own can be high in the merged one.
+    let asked = if several { 2 * HYBRID_LIST_SIZE } else { limit };
+    let mut searched: Vec<&Reached<'_>> = Vec::new();
+    let mut lists: Vec<HybridResults> = Vec::new();
     let mut modes: Vec<SearchMode> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     let mut failed = None;
     for space in reach.readable() {
         match space
             .backend
-            .search(query, args.mode.unwrap_or_default(), limit)
+            .search(query, args.mode.unwrap_or_default(), asked)
         {
             Ok(found) => {
                 modes.push(found.mode);
@@ -772,7 +776,11 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
                         None => note,
                     });
                 }
-                hits.extend(found.hits.into_iter().map(|hit| (space, hit)));
+                searched.push(space);
+                lists.push(HybridResults {
+                    mode: found.mode,
+                    hits: found.hits,
+                });
             }
             Err(error) if several => {
                 notes.push(format!(
@@ -789,9 +797,11 @@ fn search(reach: &Reach<'_>, args: SearchArgs) -> Outcome {
             .map(ToolOutput::from)
             .unwrap_or_else(|| ToolOutput::error("No space can be searched.")));
     }
-    // Each space ranks its own results; their scores are comparable, so they merge by score
-    // (section 19.6 of the .knode specification). Ties keep the space the agent saves to first.
-    hits.sort_by(|a, b| b.1.score.total_cmp(&a.1.score));
+    // The space the agent saves to comes first, so it wins ties.
+    let mut hits: Vec<(&Reached<'_>, HybridHit)> = merge_spaces(lists)
+        .into_iter()
+        .map(|(space, hit)| (searched[space], hit))
+        .collect();
     hits.truncate(limit);
     // When one space could only search by words, say so for all.
     let mode = if modes.contains(&SearchMode::Words) {
@@ -2562,7 +2572,7 @@ fn link_json(link: &Link) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::backend::DirectBackend;
+    use crate::backend::{DirectBackend, Reachable, SearchResults};
     use knode_format::{ActorKind, Space};
 
     fn backend() -> (tempfile::TempDir, DirectBackend) {
@@ -2616,6 +2626,81 @@ mod tests {
             conforms(&def.output_schema, structured),
             "{name} output does not follow its schema: {structured:#}"
         );
+    }
+
+    /// Makes the next search of `backend` find the notes with these titles by meaning, at these
+    /// distances, ranked as one space ranks its own.
+    fn finds_by_meaning(backend: &DirectBackend, near: &[(String, f64)]) {
+        let hits = near.iter().enumerate().map(|(index, (title, distance))| {
+            let rank = Some(index as u32 + 1);
+            HybridHit {
+                node: backend.find_by_title(title).unwrap().remove(0),
+                snippet: String::new(),
+                score: knode_format::rrf_score(None, rank),
+                word_rank: None,
+                meaning_rank: rank,
+                distance: Some(*distance),
+            }
+        });
+        *backend.next_search.lock().unwrap() = Some(Ok(SearchResults {
+            mode: SearchMode::Hybrid,
+            hits: hits.collect(),
+            note: None,
+        }));
+    }
+
+    #[test]
+    fn search_ranks_the_notes_of_several_spaces_by_how_near_they_are() {
+        let (dir, tiny) = backend();
+        let path = dir.path().join("Large.knode");
+        let large = DirectBackend::from_space(Space::create(&path, "Large").unwrap());
+        let fill = |backend: &DirectBackend, name: &str, notes: u32, from: f64| {
+            let near: Vec<(String, f64)> = (1..=notes)
+                .map(|i| (format!("{name} {i}"), from + f64::from(i) / 100.0))
+                .collect();
+            for (title, _) in &near {
+                run(backend, "write_node", json!({ "title": title }));
+            }
+            finds_by_meaning(backend, &near);
+        };
+        fill(&tiny, "Recipe", 3, 0.6);
+        fill(&large, "Search", 20, 0.1);
+        let own = Reachable {
+            path: tiny.space_path().unwrap(),
+            name: "Tiny".into(),
+            writable: true,
+            folders: Ok(Vec::new()),
+            backend: Box::new(DirectBackend::unavailable("the space it is started on")),
+        };
+        let other = Reachable {
+            path,
+            name: "Large".into(),
+            writable: true,
+            folders: Ok(Vec::new()),
+            backend: Box::new(large),
+        };
+        let spaces = [own, other];
+        let reach = Reach::new(&tiny, &spaces, false, None);
+        let out = call_in(
+            &reach,
+            "test-agent",
+            "search",
+            args(json!({ "query": "how results are ranked", "limit": 5 })),
+        )
+        .unwrap();
+        check_schema("search", &out);
+        let hits = out.structured.unwrap()["hits"].clone();
+        let found: Vec<&str> = hits
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["node"]["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            found,
+            ["Search 1", "Search 2", "Search 3", "Search 4", "Search 5"]
+        );
+        assert_eq!(hits[0]["node"]["space"], "Large");
     }
 
     #[test]

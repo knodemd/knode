@@ -165,6 +165,7 @@ impl SearchResults {
                     score: rrf_score(rank, None),
                     word_rank: rank,
                     meaning_rank: None,
+                    distance: None,
                 }
             })
             .collect();
@@ -407,6 +408,9 @@ pub struct DirectBackend {
     /// The Loro documents of the bodies this agent edits; locked after the space.
     docs: Mutex<Docs>,
     read: ReadVersions,
+    /// What the next search answers, for tests of a search by meaning without a model.
+    #[cfg(test)]
+    pub(crate) next_search: Mutex<Option<BackendResult<SearchResults>>>,
 }
 
 #[derive(Debug)]
@@ -423,6 +427,8 @@ impl DirectBackend {
             space: Mutex::new(None),
             docs: Mutex::default(),
             read: ReadVersions::default(),
+            #[cfg(test)]
+            next_search: Mutex::default(),
         }
     }
 
@@ -434,6 +440,8 @@ impl DirectBackend {
             space: Mutex::new(None),
             docs: Mutex::default(),
             read: ReadVersions::default(),
+            #[cfg(test)]
+            next_search: Mutex::default(),
         }
     }
 
@@ -444,6 +452,8 @@ impl DirectBackend {
             space: Mutex::new(Some(space)),
             docs: Mutex::default(),
             read: ReadVersions::default(),
+            #[cfg(test)]
+            next_search: Mutex::default(),
         }
     }
 
@@ -498,6 +508,10 @@ impl DirectBackend {
 
 impl Backend for DirectBackend {
     fn search(&self, query: &str, mode: SearchMode, limit: usize) -> BackendResult<SearchResults> {
+        #[cfg(test)]
+        if let Some(answer) = self.next_search.lock().unwrap().take() {
+            return answer;
+        }
         let hits = self.with(|s| s.search(query, limit))?;
         let note = (mode != SearchMode::Words)
             .then(|| "Knode Service is not running, so this search was by words only.".to_string());
