@@ -14,8 +14,9 @@ enum ListSection: Hashable, Codable {
 /// What the reading column shows.
 enum NoteRoute: Hashable {
     case note(Node.ID)
-    /// A note being started: it is written to the space once it has a title or text.
-    case draft(UUID, title: String, section: ListSection)
+    /// A note being started: it is written to the space once it has a title or text. A title it was
+    /// opened with is not enough, unless the person asked for that note (`isWanted`).
+    case draft(UUID, title: String, section: ListSection, isWanted: Bool = false)
 }
 
 /// A message at the bottom of the screen, with the way to take back what it says.
@@ -23,6 +24,12 @@ struct Toast: Identifiable {
     let id = UUID()
     var message: LocalizedStringResource
     var undo: (@MainActor () async -> Void)?
+}
+
+/// A note to put in a project, or to take out of one.
+struct NoteToMove: Identifiable {
+    var id: Node.ID
+    var title: String
 }
 
 /// The state of the app: the spaces, the one that is open and what is on screen.
@@ -51,12 +58,18 @@ final class AppModel {
     private(set) var store: SpaceStore
 
     var section: ListSection? = .recent
+    /// The section took the place of one that was renamed or deleted: whoever is in the sidebar stays there.
+    @ObservationIgnored var sectionIsReplaced = false
     var route: NoteRoute? { didSet { if route != oldValue { path = [] } } }
     /// Notes opened from links, over `route`.
     var path: [NoteRoute] = []
     var query = ""
     var isSearching = false
+    /// Counts the searches started from outside the app: on an iPhone the list comes to the front.
+    private(set) var searchesAsked = 0
     var sheet: Sheet?
+    /// A note whose project is being chosen.
+    var moving: NoteToMove?
     /// A note just deleted that some links still show.
     var linksLeft: LinksLeft?
     var toast: Toast?
@@ -250,13 +263,14 @@ final class AppModel {
     /// Calmly, for whoever tries: it is not an error.
     func sayReadOnly() { toast = Toast(message: "You can only read this space.") }
 
+    /// With a title, a note the person asked for by its name.
     func newNote(title: String = "") {
         guard canWrite else { return sayReadOnly() }
         let into: ListSection = switch section {
         case .project, .tag: section ?? .recent
         default: .recent
         }
-        route = .draft(UUID(), title: title, section: into)
+        route = .draft(UUID(), title: title, section: into, isWanted: !title.isEmpty)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -324,7 +338,25 @@ final class AppModel {
         meaning.wake()
     }
 
-    /// Deletes a note and offers to take it back.
+    private func replaceSection(_ section: ListSection) {
+        guard section != self.section else { return }
+        sectionIsReplaced = true
+        self.section = section
+    }
+
+    func renameProject(_ project: Project, to name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != project.node.title else { return }
+        do {
+            // What was being written in its note goes first, or its title would come back.
+            if openNote?.node?.id == project.id { await saveOpenNote?() }
+            let renamed = try await store.update(project.id, title: name)
+            if case .project(project.id, _) = section { replaceSection(.project(id: project.id, title: renamed.title)) }
+            changed()
+        } catch { show(error) }
+    }
+
+    /// Deletes a note and offers to take it back. The notes of a project stay, outside it.
     func delete(_ id: Node.ID, title: String) async {
         do {
             let (store, here) = (store, space.id)
@@ -334,6 +366,7 @@ final class AppModel {
             path.removeAll { $0 == .note(id) }
             // One just written is still under the route of its draft.
             if route == .note(id) || (isOpen && path.isEmpty) { route = nil } else if isOpen, case .draft = path.last { path.removeLast() }
+            if case .project(id, _) = section { replaceSection(.recent) }
             changed()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             var takeBack: (@MainActor () async -> Void)?
@@ -349,6 +382,30 @@ final class AppModel {
             try await store.undo(change)
             changed()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } catch { show(error) }
+    }
+
+    /// Puts a note in a project and takes it out of any other, or out of all with nil, and offers to
+    /// take it back.
+    func move(_ note: NoteToMove, to project: (id: Node.ID, title: String)?) async {
+        do {
+            let store = store
+            let wanted = project.map { [$0.id] } ?? []
+            let before = try await store.move(note.id, to: wanted)
+            guard before != wanted else { return }
+            changed()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let undo: @MainActor () async -> Void = { [weak self] in
+                do {
+                    // One deleted meanwhile takes nothing back.
+                    let projects = Set(try await store.projects().map(\.id))
+                    try await store.move(note.id, to: before.filter(projects.contains))
+                    self?.changed()
+                } catch { self?.show(error) }
+            }
+            let message: LocalizedStringResource = if let project { "Moved to “\(project.title)”" } else { "“\(note.title)” is in no project now" }
+            toast = Toast(message: message, undo: undo)
+            AccessibilityNotification.Announcement(String(localized: message)).post()
         } catch { show(error) }
     }
 
@@ -446,11 +503,54 @@ final class AppModel {
 
     // MARK: Life of the app
 
+    /// Where the person is, for a start after iOS ended the app.
+    struct Place: Codable, Equatable {
+        var space: SpaceRef.ID
+        var section: ListSection
+        /// The note that is open and those opened from its links, over it.
+        var notes: [Node.ID]
+    }
+
+    private func rememberPlace() {
+        var notes: [Node.ID] = []
+        for route in [route].compactMap(\.self) + path {
+            switch route {
+            case .note(let id): notes.append(id)
+            // One not written yet has nothing to go back to.
+            case .draft(let id, _, _, _): if let made = unsaved.made[id] { notes.append(made) }
+            }
+        }
+        library.settings.place = try? JSONEncoder().encode(Place(space: space.id, section: section ?? .recent, notes: notes))
+    }
+
+    /// Goes back to where the person was, unless something else is asked for already. What is gone
+    /// since is left out.
+    func restorePlace() async {
+        guard let data = library.settings.place, let place = try? JSONDecoder().decode(Place.self, from: data) else { return }
+        guard place.space == space.id, sheet == nil, section == .recent, route == nil, query.isEmpty else { return }
+        switch place.section {
+        case .project(let id, _):
+            // It may have another name now.
+            if let project = try? await store.projects().first(where: { $0.id == id }) { section = .project(id: id, title: project.node.title) }
+        case .tag(let tag):
+            if (try? await store.tags())?.contains(where: { $0.tag == tag }) == true { section = place.section }
+        default: section = place.section
+        }
+        var notes: [NoteRoute] = []
+        for id in place.notes {
+            guard (try? await store.node(id)) != nil else { break }
+            notes.append(.note(id))
+        }
+        route = notes.first
+        path = Array(notes.dropFirst())
+    }
+
     /// The app left the screen: what is written is saved, and every space is closed and stays closed
     /// until the app is back, so iOS can suspend it.
     func enterBackground() {
         isInBackground = true
         openNote?.keep()
+        rememberPlace()
         let application = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor in
@@ -475,6 +575,8 @@ final class AppModel {
             // First, since iOS takes the graphics chip away at once.
             async let paused: Void = recorder.pauseProcessing()
             await saveOpenNote?()
+            // A note just started is one of the space now.
+            if isInBackground { rememberPlace() }
             await paused
             if isInBackground { await meaning.leave() }
             if isInBackground, continued?.isGranted != true { await sync.leave() }
@@ -661,8 +763,21 @@ final class AppModel {
         if !isInBackground { library.gate.open() }
     }
 
+    /// Pulling a list: as when the app comes back, and it ends when the round of sync does or after
+    /// `limit`. The round goes on then, and what it brings shows when it comes.
+    func refresh(limit: Duration = .seconds(10)) async {
+        let round = Task { await sync.becomeActive() }
+        // Beside it: a recording takes minutes to write down.
+        Task { await becomeActive(syncs: false) }
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        let time = Task { try? await Task.sleep(for: limit); end.finish() }
+        Task { await round.value; end.finish() }
+        for await _ in ended {}
+        time.cancel()
+    }
+
     /// The app is in front again: what the share sheet saved meanwhile shows.
-    func becomeActive() async {
+    func becomeActive(syncs: Bool = true) async {
         isInBackground = false
         library.gate.open()
         let outside = library.settings.outsideChanges
@@ -675,11 +790,28 @@ final class AppModel {
         await retryUnsaved()
         meaning.becomeActive()
         // Beside the rest: a slow server keeps nobody waiting.
-        Task { await sync.becomeActive() }
+        if syncs { Task { await sync.becomeActive() } }
         recorder.resumeSpeechModels()
         Task { await tellWatch() }
         await recorder.recoverInterrupted()
         await recorder.processPending()
+    }
+
+    /// From a long press on the icon: over whatever was open, except what must be finished first.
+    func run(_ action: QuickAction) async {
+        guard sheet != .welcome, sheet != .connect else { return }
+        moving = nil
+        switch action {
+        case .newNote:
+            sheet = nil
+            newNote()
+        case .search:
+            sheet = nil
+            query = ""
+            isSearching = true
+            searchesAsked += 1
+        case .voiceNote: await startVoiceNoteInApp()
+        }
     }
 
     /// `knode://node/<title>`, `knode://new`, `knode://record`, and `knode://pair#…`, the code of

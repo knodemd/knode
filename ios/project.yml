@@ -153,6 +153,17 @@ targets:
         NSSupportsLiveActivities: true
         UILaunchScreen:
           UIColorName: Launch
+        # A long press on the icon: `QuickAction`. InfoPlist.xcstrings has the titles in Spanish.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: new-note
+            UIApplicationShortcutItemTitle: New Note
+            UIApplicationShortcutItemIconFile: quick-new-note
+          - UIApplicationShortcutItemType: search
+            UIApplicationShortcutItemTitle: Search
+            UIApplicationShortcutItemIconFile: quick-search
+          - UIApplicationShortcutItemType: voice-note
+            UIApplicationShortcutItemTitle: Record a Voice Note
+            UIApplicationShortcutItemIconFile: quick-voice-note
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

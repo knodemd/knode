@@ -1,57 +1,111 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "NSMicrophoneUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere."
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode graba con el micrófono solo cuando empiezas una nota de voz o una reunión. El audio se pasa a texto en este dispositivo y nunca se envía a ningún sitio."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode graba con el micrófono solo cuando empiezas una nota de voz o una reunión. El audio se pasa a texto en este dispositivo y nunca se envía a ningún sitio."
           }
         }
       }
     },
-    "NSSpeechRecognitionUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode turns your recordings into text on this device. The audio is never sent anywhere."
+    "NSSpeechRecognitionUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode turns your recordings into text on this device. The audio is never sent anywhere."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode pasa tus grabaciones a texto en este dispositivo. El audio nunca se envía a ningún sitio."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode pasa tus grabaciones a texto en este dispositivo. El audio nunca se envía a ningún sitio."
           }
         }
       }
     },
-    "NSCameraUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode uses the camera only when you take a photo for a note, which stays in your space, or scan the code of your Mac to connect it. No picture is kept of the code."
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode uses the camera only when you take a photo for a note, which stays in your space, or scan the code of your Mac to connect it. No picture is kept of the code."
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Knode usa la cámara solo cuando haces una foto para una nota, que se queda en tu espacio, o escaneas el código de tu Mac para conectarlo. Del código no se guarda ninguna imagen."
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode usa la cámara solo cuando haces una foto para una nota, que se queda en tu espacio, o escaneas el código de tu Mac para conectarlo. Del código no se guarda ninguna imagen."
+          }
+        }
+      }
+    },
+    "New Note" : {
+      "comment" : "A quick action of the icon",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Note"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nueva nota"
+          }
+        }
+      }
+    },
+    "Record a Voice Note" : {
+      "comment" : "A quick action of the icon",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record a Voice Note"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar una nota de voz"
+          }
+        }
+      }
+    },
+    "Search" : {
+      "comment" : "A quick action of the icon",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

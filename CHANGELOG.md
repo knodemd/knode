@@ -14,13 +14,17 @@ belongs to, newest first.
 
 #### Added
 
-- **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how
-  long and in what state, with buttons to pause, go on, and stop and save without opening Knode. A control starts a
-  voice note, and a notice says when a recording stopped by itself or its text is ready.
 - **A memory with only an MCP server**: `knode mcp --standalone`, for people who want nothing else. The first call
   makes the space Memory and gives the agent access to it, and other agents started this way join it. It never
   gives access to a space you made yourself, and once you take access away from an agent, you decide who comes in.
   Search is by words until you run `knode index run`, and conversations are not captured.
+- **Move a note to another project on the iPhone**, or out of all, from its menu, with Undo. Hold a project to rename
+  or delete it: its notes stay.
+- **Hold the Knode icon on the iPhone** to start a note, a search or a voice note. A search that finds nothing offers to
+  create the note.
+- **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how
+  long and in what state, with buttons to pause, go on, and stop and save without opening Knode. A control starts a
+  voice note, and a notice says when a recording stopped by itself or its text is ready.
 - **Connect a device with a QR**, in the core and the terminal: `knode devices connect` shows it, both devices
   show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
@@ -164,13 +168,15 @@ belongs to, newest first.
 
 #### Changed
 
+- **You are asked to set Knode up once.** If you chose to start empty and said whether to keep your conversations with
+  your agents, new sessions no longer offer the setup again. You can still bring your notes at any time.
+- **The iPhone app opens where you left it**, on the same note. It shows that a file is being added and says which one
+  could not be, and pulling a list waits for sync.
 - **Writing on the iPhone has more room.** The title scrolls with the text, so a long one no longer takes half the
   screen, nor the whole of it with the iPhone on its side.
 - **Take a file out of a note on the iPhone**: hold it and choose Remove. Undo puts it back.
 - On the iPhone, a search says when it is still looking and when it failed, a deleted note reads as it looked, a note
   says who changed it in a sentence, and the largest text sizes no longer cut words or cover them.
-- **You are asked to set Knode up once.** If you chose to start empty and said whether to keep your conversations with
-  your agents, new sessions no longer offer the setup again. You can still bring your notes at any time.
 - **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were

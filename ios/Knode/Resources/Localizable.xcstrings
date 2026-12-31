@@ -729,6 +729,56 @@
         }
       }
     },
+    "“%@” is in no project now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ya no está en ningún proyecto"
+          }
+        }
+      }
+    },
+    "%lld photos or videos" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo or video"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos or videos"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld foto o vídeo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fotos o vídeos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "A call or another app has the microphone. What you recorded is safe." : {
       "localizations" : {
         "es" : {
@@ -905,6 +955,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Añade una etiqueta"
+          }
+        }
+      }
+    },
+    "Adding %lld files…" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adding %lld file…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Adding %lld files…"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Añadiendo %lld archivo…"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Añadiendo %lld archivos…"
+                }
+              }
+            }
           }
         }
       }
@@ -1224,7 +1314,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mejores transcrip­ciones"
+            "value" : "Transcribir mejor"
           }
         }
       }
@@ -1425,6 +1515,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Comprueba que tu Mac muestra el mismo número y confírmalo allí."
+          }
+        }
+      }
+    },
+    "Check the spelling or try other words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa la ortografía o prueba con otras palabras."
           }
         }
       }
@@ -1689,6 +1789,16 @@
         }
       }
     },
+    "Create note “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear la nota «%@»"
+          }
+        }
+      }
+    },
     "Delete" : {
       "localizations" : {
         "es" : {
@@ -1799,6 +1909,16 @@
         }
       }
     },
+    "Delete Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar proyecto"
+          }
+        }
+      }
+    },
     "Delete Space" : {
       "localizations" : {
         "es" : {
@@ -1815,6 +1935,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Borrar espacio…"
+          }
+        }
+      }
+    },
+    "Delete the project “%@”?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Borrar el proyecto «%@»?"
           }
         }
       }
@@ -2602,6 +2732,16 @@
         }
       }
     },
+    "It couldn't be read. If it is in iCloud, check the connection and try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido leer. Si está en iCloud, comprueba la conexión y vuelve a intentarlo."
+          }
+        }
+      }
+    },
     "It couldn't connect. Make a new code on your Mac and try again." : {
       "localizations" : {
         "es" : {
@@ -2858,6 +2998,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se ha borrado. Puedes recuperarla en Borradas hace poco."
+          }
+        }
+      }
+    },
+    "Its %lld notes are not deleted: they stay in the space, outside this project." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Its note is not deleted: it stays in the space, outside this project."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Its %lld notes are not deleted: they stay in the space, outside this project."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Su nota no se borra: se queda en el espacio, fuera de este proyecto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sus %lld notas no se borran: se quedan en el espacio, fuera de este proyecto."
+                }
+              }
+            }
           }
         }
       }
@@ -3363,6 +3543,36 @@
         }
       }
     },
+    "Move to Project…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a un proyecto…"
+          }
+        }
+      }
+    },
+    "Move to Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a un proyecto"
+          }
+        }
+      }
+    },
+    "Moved to “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Movida a «%@»"
+          }
+        }
+      }
+    },
     "My notes are on a Knode server…" : {
       "localizations" : {
         "es" : {
@@ -3493,6 +3703,26 @@
         }
       }
     },
+    "No project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin proyecto"
+          }
+        }
+      }
+    },
+    "No results for “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay resultados para «%@»"
+          }
+        }
+      }
+    },
     "No space was chosen on your Mac. You can bring them later, in Settings > Devices." : {
       "localizations" : {
         "es" : {
@@ -3529,6 +3759,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ninguno"
+          }
+        }
+      }
+    },
+    "Not added to the note: %@." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha añadido a la nota: %@."
           }
         }
       }
@@ -4373,6 +4613,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cambiar nombre"
+          }
+        }
+      }
+    },
+    "Rename Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar el nombre del proyecto"
           }
         }
       }
@@ -5478,6 +5728,16 @@
         }
       }
     },
+    "The projects inside it stay too, on their own." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los proyectos que contiene también se quedan, por su cuenta."
+          }
+        }
+      }
+    },
     "The recording stopped by itself. What was recorded until then is saved." : {
       "localizations" : {
         "es" : {
@@ -6334,6 +6594,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deshacer"
+          }
+        }
+      }
+    },
+    "Undo puts everything back as it was, and so does Bring Back in Recently Deleted." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deshacer lo deja todo como estaba, y también Recuperar en Borradas hace poco."
           }
         }
       }

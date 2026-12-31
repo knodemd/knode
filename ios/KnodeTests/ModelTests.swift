@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import KnodeCore
 import Testing
+import UIKit
 @testable import Knode
 
 @MainActor
@@ -50,6 +51,170 @@ struct ModelTests {
         #expect(app.error == nil)
         #expect(try await app.store.deleted().isEmpty)
         #expect(try await app.store.recent().isEmpty)
+    }
+
+    @Test func aNoteMovesBetweenProjectsAndBack() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let (garden, studio) = (try await app.store.createProject(named: "Garden"), try await app.store.createProject(named: "Studio"))
+        let note = try await app.store.create(title: "Plums", body: "")
+        let moved = NoteToMove(id: note.id, title: note.title)
+
+        await app.move(moved, to: (garden.id, garden.title))
+        #expect(app.error == nil)
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+
+        // To another one: it leaves the first, and Undo puts it back there.
+        await app.move(moved, to: (studio.id, studio.title))
+        #expect(try await app.store.projects(of: note.id) == [studio.id])
+        await app.toast?.undo?()
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+
+        await app.move(moved, to: nil)
+        #expect(try await app.store.projects(of: note.id).isEmpty)
+        await app.toast?.undo?()
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+
+        // Where it is already, nothing happens.
+        app.toast = nil
+        await app.move(moved, to: (garden.id, garden.title))
+        #expect(app.toast == nil && app.error == nil)
+    }
+
+    @Test func aProjectIsRenamedAndDeletedAndItsNotesStay() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let garden = try await app.store.createProject(named: "Garden")
+        let note = try await app.store.create(title: "Plums", body: "")
+        try await app.store.addToProject(note.id, project: garden.id)
+        app.section = .project(id: garden.id, title: "Garden")
+
+        await app.renameProject(try #require(try await app.store.projects().first), to: "  ")
+        #expect(try await app.store.projects().map(\.node.title) == ["Garden"])
+        await app.renameProject(try #require(try await app.store.projects().first), to: " Orchard ")
+        #expect(app.error == nil)
+        #expect(try await app.store.projects().map(\.node.title) == ["Orchard"])
+        #expect(app.section == .project(id: garden.id, title: "Orchard"))
+
+        await app.delete(garden.id, title: "Orchard")
+        #expect(app.section == .recent)
+        #expect(try await app.store.projects().isEmpty)
+        #expect(try await app.store.recent().map(\.id) == [note.id])
+        // Undo brings it back with its notes in it, and so does Recently Deleted.
+        await app.toast?.undo?()
+        #expect(app.error == nil)
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+        await app.delete(garden.id, title: "Orchard")
+        await app.bringBack(try #require(try await app.store.deleted().first))
+        #expect(try await app.store.projects().map(\.notes) == [1])
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+    }
+
+    @Test func aNewStartGoesBackToWhereThePersonWas() async throws {
+        let test = try TestLibrary()
+        let first = try await app(test)
+        let garden = try await first.store.createProject(named: "Garden")
+        let (plums, pears) = (try await first.store.create(title: "Plums", body: ""), try await first.store.create(title: "Pears", body: ""))
+        first.section = .project(id: garden.id, title: "Garden")
+        first.route = .note(plums.id)
+        first.path = [.note(pears.id)]
+        first.enterBackground()
+        // The spaces open again for what comes after, as in a new start.
+        await first.becomeActive()
+        try await first.store.update(garden.id, title: "Orchard")
+
+        func again() async throws -> AppModel {
+            let app = try await app(test)
+            await app.restorePlace()
+            return app
+        }
+        var next = try await again()
+        #expect(next.section == .project(id: garden.id, title: "Orchard"))
+        #expect(next.route == .note(plums.id) && next.path == [.note(pears.id)])
+
+        // Something else was asked for already.
+        let asked = try await app(test)
+        asked.newNote()
+        let draft = asked.route
+        await asked.restorePlace()
+        #expect(asked.route == draft && asked.section == .recent)
+
+        // What is gone is left out.
+        _ = try await next.store.delete(pears.id)
+        next = try await again()
+        #expect(next.route == .note(plums.id) && next.path.isEmpty)
+        _ = try await next.store.delete(plums.id)
+        _ = try await next.store.delete(garden.id)
+        next = try await again()
+        #expect(next.route == nil && next.section == .recent && next.error == nil)
+    }
+
+    @Test func aNoteJustStartedIsWhereTheAppOpensAgain() async throws {
+        let test = try TestLibrary()
+        let first = try await app(test)
+        first.newNote()
+        let note = NoteModel(route: try #require(first.route), app: first)
+        first.saveOpenNote = { await note.finish() }
+        note.body = "Plums"
+        first.enterBackground()
+        await eventually { first.library.settings.place.flatMap { try? JSONDecoder().decode(AppModel.Place.self, from: $0) }?.notes.isEmpty == false }
+        await first.becomeActive()
+        let next = try await app(test)
+        await next.restorePlace()
+        #expect(next.route == .note(try #require(note.node?.id)))
+    }
+
+    @Test func theQuickActionsOfTheIcon() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        // The names in the Info.plist are those the app knows.
+        let items = try #require(Bundle.main.infoDictionary?["UIApplicationShortcutItems"] as? [[String: Any]])
+        #expect(items.compactMap { ($0["UIApplicationShortcutItemType"] as? String).flatMap(QuickAction.init) } == [.newNote, .search, .voiceNote])
+        for item in items { #expect(UIImage(named: try #require(item["UIApplicationShortcutItemIconFile"] as? String)) != nil) }
+
+        app.sheet = .settings
+        await app.run(.newNote)
+        guard case .draft(_, "", .recent, false)? = app.route, app.sheet == nil else { Issue.record("no note was started"); return }
+
+        app.query = "old"
+        await app.run(.search)
+        #expect(app.isSearching && app.query.isEmpty)
+
+        // Without consent nothing records: its screen asks first.
+        #expect(!app.library.settings.recordingConsent)
+        await app.run(.voiceNote)
+        #expect(app.sheet == .record && !app.recorder.isRecording && app.recorder.phase == .idle)
+
+        // The first run comes first.
+        app.sheet = .welcome
+        app.route = nil
+        await app.run(.newNote)
+        #expect(app.sheet == .welcome && app.route == nil)
+    }
+
+    @Test func aSearchWithoutResultsStartsItsNote() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        app.newNote(title: "Quinces [2027]")
+        let note = NoteModel(route: try #require(app.route), app: app)
+        #expect(note.title == "Quinces [2027]" && note.isEditing)
+        // They asked for it by name: it is there with nothing else written.
+        await note.finish()
+        #expect(app.error == nil)
+        #expect(try await app.store.search("quinces").map(\.node.title) == ["Quinces (2027)"])
+    }
+
+    @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let (house, garden, trees) = (try await app.store.createProject(named: "House"), try await app.store.createProject(named: "Garden"), try await app.store.createProject(named: "Trees"))
+        try await app.store.move(garden.id, to: [house.id])
+        try await app.store.move(trees.id, to: [garden.id])
+        let projects = try await app.store.projects()
+        #expect(projects.tree.map(\.project.node.title) == ["House", "Garden", "Trees"] && projects.tree.map(\.depth) == [0, 1, 2])
+        #expect(projects.holding(garden.id).map(\.id) == [house.id])
+        #expect(projects.holding("a note").count == 3)
     }
 
     @Test func aFileIsTakenOutOfANoteAndPutBack() async throws {
@@ -200,7 +365,7 @@ struct ModelTests {
         await app.follow(title: "there")
         #expect(app.route == .note(made.id))
         await app.follow(title: "Not yet")
-        guard case .draft(_, "Not yet", _)? = app.path.last else { Issue.record("no draft was started"); return }
+        guard case .draft(_, "Not yet", _, false)? = app.path.last else { Issue.record("no draft was started"); return }
     }
 
     @Test func lookingAtANoteThatIsNotThereLeavesNone() async throws {
@@ -214,7 +379,7 @@ struct ModelTests {
         #expect(try await app.store.recent().map(\.node.title) == ["Not yet"])
         // A file put in it is something of the person's too.
         let filled = NoteModel(route: .draft(UUID(), title: "Bridge", section: .recent), app: app)
-        #expect(await filled.attach([try test.file("plan.txt", Data("a".utf8))]) == "![[plan.txt]]")
+        #expect(await filled.attach([FileToAdd(try test.file("plan.txt", Data("a".utf8)))]) == "![[plan.txt]]")
     }
 
     @Test func typingWithoutAPauseIsSavedNowAndThen() async throws {
@@ -259,8 +424,31 @@ struct ModelTests {
         try handle.truncate(atOffset: UInt64(Saver.maxFileSize) + 1)
         try handle.close()
         let note = NoteModel(route: .draft(UUID(), title: "", section: .recent), app: app)
-        #expect(await note.attach([big]).isEmpty)
+        #expect(await note.attach([FileToAdd(big)]).isEmpty)
         #expect(try await app.store.recent().isEmpty)
+    }
+
+    @Test func filesOnTheirWayAreShownAndThoseThatFailAreNamed() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plums", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        let good = try test.file("tree.txt", Data("leaves".utf8))
+        var during: [Int] = []
+        let lines = await note.attach([
+            FileToAdd(name: "far.mov") { during.append(note.adding); throw FileProblem.unread },
+            FileToAdd(name: nil) { during.append(note.adding); throw FileProblem.unread },
+            FileToAdd(name: "gone.txt") { during.append(note.adding); return URL(filePath: "/nowhere/gone.txt") },
+            FileToAdd(name: "tree.txt") { during.append(note.adding); return good },
+        ])
+        #expect(during == [4, 3, 2, 1] && note.adding == 0)
+        // What could be read is in all the same.
+        #expect(lines == "![[tree.txt]]")
+        #expect(try await app.store.attachments(of: made.id).map(\.name) == ["tree.txt"])
+        let error = try #require(app.error)
+        #expect(error.contains("“far.mov”") && error.contains("“gone.txt”") && !error.contains("tree.txt"))
+        #expect(error.components(separatedBy: FileProblem.unread.localizedDescription).count == 2)
     }
 
     @Test func aFileTooLargeToAttachSaysOnlyThat() async throws {

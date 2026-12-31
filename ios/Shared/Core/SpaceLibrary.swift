@@ -146,6 +146,12 @@ struct SharedSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: "currentSpace") }
     }
 
+    /// Where the person was when the app last left the screen, as `AppModel.Place` writes it.
+    var place: Data? {
+        get { defaults.data(forKey: "place") }
+        nonmutating set { defaults.set(newValue, forKey: "place") }
+    }
+
     /// The icons of the spaces, to show them without opening each. The space holds the real one.
     var icons: [String: String] {
         get { defaults.dictionary(forKey: "icons") as? [String: String] ?? [:] }

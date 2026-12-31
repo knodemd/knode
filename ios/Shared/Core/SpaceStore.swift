@@ -229,6 +229,27 @@ final class SpaceStore: Sendable {
         _ = try await run { try $0.link(from: id, to: project, kind: "part-of", by: author) }
     }
 
+    /// The projects a note is part of, in the order it was put in them.
+    func projects(of id: Node.ID) async throws -> [Node.ID] {
+        try await run { core in
+            let projects = Set(try core.projects().map(\.node.id))
+            return try core.linksFrom(id: id).filter { $0.kind == "part-of" && projects.contains($0.to) }.map(\.to)
+        }
+    }
+
+    /// Makes a note part of these projects and of no other, and returns those it was part of.
+    @discardableResult
+    func move(_ id: Node.ID, to projects: [Node.ID]) async throws -> [Node.ID] {
+        let before = try await self.projects(of: id)
+        let author = author
+        try await run { core in
+            // The new ones first: a failure half way leaves the note in a project, never in none.
+            for project in projects where !before.contains(project) { _ = try core.link(from: id, to: project, kind: "part-of", by: author) }
+            for project in before where !projects.contains(project) { _ = try core.unlink(from: id, to: project, kind: "part-of", by: author) }
+        }
+        return before
+    }
+
     // MARK: Attachments
 
     func attachments(of id: Node.ID) async throws -> [Attachment] {

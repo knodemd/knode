@@ -8,6 +8,8 @@ struct SidebarView: View {
     @State private var tags: [TagCount] = []
     @State private var namingProject = false
     @State private var projectName = ""
+    @State private var renaming: Project?
+    @State private var deleting: Project?
 
     var body: some View {
         @Bindable var model = model
@@ -18,12 +20,19 @@ struct SidebarView: View {
                 row("Recently Deleted", .delete, .deleted)
             }
             Section {
-                ForEach(tree, id: \.project.id) { item in
+                ForEach(projects.tree, id: \.project.id) { item in
                     NavigationLink(value: ListSection.project(id: item.project.id, title: item.project.node.title)) {
                         SideLabel(title: Text(item.project.node.title), glyph: .folder)
                             .badge(Int(item.project.notes))
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
+                    .contextMenu {
+                        if model.canWrite {
+                            Button { projectName = item.project.node.title; renaming = item.project } label: { KLabel("Rename", glyph: .edit) }
+                            Divider()
+                            Button(role: .destructive) { deleting = item.project } label: { KLabel("Delete", glyph: .delete) }.tint(.red)
+                        }
+                    }
                     .marked(model.section == .project(id: item.project.id, title: item.project.node.title))
                 }
                 if model.canWrite {
@@ -53,12 +62,29 @@ struct SidebarView: View {
         }
         .safeAreaInset(edge: .bottom) { SyncFootnote().padding(.bottom, 8).frame(maxWidth: .infinity).background(Color.kBackground) }
         .task(id: model.revision) { await load() }
-        .refreshable { await load() }
+        .refreshable { await load(); await model.refresh() }
         .alert("New Project", isPresented: $namingProject) {
             TextField("Name", text: $projectName)
             Button("Cancel", role: .cancel) {}
             Button("Create") { Task { await createProject() } }
         }
+        .alert("Rename Project", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }, presenting: renaming) { project in
+            TextField("Name", text: $projectName)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { let name = projectName; Task { await model.renameProject(project, to: name) } }
+        }
+        .confirmationDialog("Delete the project “\(deleting?.node.title ?? "")”?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible, presenting: deleting) { project in
+            Button("Delete Project", role: .destructive) { Task { await model.delete(project.id, title: project.node.title) } }
+        } message: { Text(verbatim: Self.whatDeletingDoes(to: $0)) }
+    }
+
+    /// What becomes of the notes of a project that is deleted, and of the projects in it.
+    static func whatDeletingDoes(to project: Project) -> String {
+        var says: [String] = []
+        if project.notes > 0 { says.append(String(localized: "Its \(Int(project.notes)) notes are not deleted: they stay in the space, outside this project.")) }
+        if project.projects > 0 { says.append(String(localized: "The projects inside it stay too, on their own.")) }
+        says.append(String(localized: "Undo puts everything back as it was, and so does Bring Back in Recently Deleted."))
+        return says.joined(separator: " ")
     }
 
     private func row(_ title: LocalizedStringKey, _ glyph: KGlyph, _ section: ListSection) -> some View {
@@ -68,24 +94,6 @@ struct SidebarView: View {
 
     private func header(_ title: LocalizedStringKey) -> some View {
         Text(title).kLabel().foregroundStyle(Color.kMuted)
-    }
-
-    /// The projects in order, each followed by those that are part of it.
-    private var tree: [(project: Project, depth: Int)] {
-        let ids = Set(projects.map(\.id))
-        let children = Dictionary(grouping: projects) { $0.parent.flatMap { ids.contains($0) ? $0 : nil } }
-        var out: [(Project, Int)] = []
-        var seen: Set<String> = []
-        func add(_ parent: String?, _ depth: Int) {
-            for project in children[parent] ?? [] where seen.insert(project.id).inserted {
-                out.append((project, min(depth, 3)))
-                add(project.id, depth + 1)
-            }
-        }
-        add(nil, 0)
-        // Projects that are part of each other have no top: they are listed all the same.
-        for project in projects where seen.insert(project.id).inserted { out.append((project, 0)) }
-        return out
     }
 
     private func load() async {

@@ -42,8 +42,46 @@ struct ShotTests {
         test.library.settings.recordingConsent = true
         let app = try await AppModel.start(library: test.library)
         try await shoot("40-transcripts", app, NavigationStack { TranscriptsView() })
+        try await shoot("40-transcripts-large-text", app, styles: [.light], size: .accessibility5, NavigationStack { TranscriptsView() })
         try await shoot("41-record", app, RecordView())
         try await shoot("41-record-large-text", app, styles: [.light], size: .accessibility2, RecordView())
+    }
+
+    /// Where a note goes, with projects in projects.
+    @Test func movingANote() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library)
+        let (house, garden) = (try await app.store.createProject(named: "House"), try await app.store.createProject(named: "Garden"))
+        try await app.store.move(garden.id, to: [house.id])
+        let note = try await app.store.create(title: "Plums", body: "")
+        try await app.store.move(note.id, to: [garden.id])
+        try await shoot("10-choose", app, MoveToProjectView(note: NoteToMove(id: note.id, title: note.title)))
+        try await shoot("10-choose-large-text", app, styles: [.light], size: .accessibility5, MoveToProjectView(note: NoteToMove(id: note.id, title: note.title)))
+    }
+
+    /// A note while a file comes, and what is said of one that does not.
+    @Test func addingFiles() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        let app = try await AppModel.start(library: test.library)
+        let made = try await app.store.create(title: "Weekend in Lisbon", body: "- [ ] Miradouro da Graça at sunset")
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let note = NoteModel(route: .note(made.id), app: app)
+            await note.load()
+            note.isEditing = true
+            let (wait, come) = AsyncStream.makeStream(of: Void.self)
+            let adding = Task {
+                await note.attach([FileToAdd(name: "sunset.mov") { for await _ in wait {}; throw FileProblem.unread }, FileToAdd(name: nil) { throw FileProblem.unread }])
+            }
+            let name = size == .large ? "14-adding" : "14-adding-large-text"
+            try await shoot(name, app, size: size, NavigationStack { NoteEditor(note: note, editor: EditorController()).background { Color.kBackground.ignoresSafeArea() } })
+            come.finish()
+            _ = await adding.value
+            let failed = size == .large ? "14-failed" : "14-failed-large-text"
+            try await shoot(failed, app, styles: [.light], size: size, Color.kBackground.errorAlert(app))
+            app.error = nil
+        }
     }
 
     /// While it records, with the microphone of the Mac.

@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct KnodeApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var launch = Launch.shared
     @Environment(\.scenePhase) private var phase
 
@@ -90,6 +91,14 @@ struct KnodeApp: App {
         /// The link that started the app, opened once the library is.
         @ObservationIgnored private var link: URL?
     
+        /// The quick action that started the app.
+        @ObservationIgnored private var action: QuickAction?
+
+        func run(_ action: QuickAction) {
+            guard let model else { self.action = action; return }
+            Task { await model.run(action) }
+        }
+
         func open(_ url: URL) {
             guard let model else { link = url; return }
             Task { await model.open(url) }
@@ -134,9 +143,11 @@ struct KnodeApp: App {
                 await DebugLibrary.arrange(model)
                 #endif
                 model.watch = watch
+                if link == nil, action == nil { await model.restorePlace() }
                 let leftSound = model.recorder.reconcile()
                 self.model = model
                 if let link { self.link = nil; await model.open(link) }
+                if let action { self.action = nil; await model.run(action) }
                 if UIApplication.shared.applicationState == .background {
                     model.enterBackground()
                     if leftSound { await model.saveLeftSound() }
