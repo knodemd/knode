@@ -148,7 +148,9 @@ struct NoteReader: View {
                 if !note.looseAttachments.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Attachments").kLabel().foregroundStyle(Color.kMuted)
-                        ForEach(note.looseAttachments) { AttachmentView(attachment: $0, store: note.store) }
+                        ForEach(note.looseAttachments) { file in
+                            AttachmentView(attachment: file, store: note.store, remove: note.canWrite ? { Task { await note.remove(file) } } : nil)
+                        }
                     }
                     .padding(.top, 32)
                 }

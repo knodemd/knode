@@ -119,7 +119,7 @@ struct MarkdownView: View {
     @ViewBuilder private func embed(_ name: String) -> some View {
         let name = name.split(separator: "|").first.map(String.init) ?? name
         if let note, let attachment = note.attachments.first(where: { $0.name == name }) {
-            AttachmentView(attachment: attachment, store: note.store)
+            AttachmentView(attachment: attachment, store: note.store, remove: note.canWrite ? { Task { await note.remove(attachment) } } : nil)
         } else {
             HStack(spacing: 10) {
                 Glyph(.attach, points: 17.5).accessibilityHidden(true)

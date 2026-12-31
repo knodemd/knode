@@ -115,6 +115,19 @@ final class MainPathTests: XCTestCase {
         XCTAssertTrue(app.buttons["start-recording"].waitForExistence(timeout: 5))
     }
 
+    /// A file goes from the note with a long press, and comes back with Undo.
+    @MainActor func testAFileIsRemovedAndPutBack() {
+        let app = launch("-knode-welcomed", "-knode-demo", "-knode-open", "Note G")
+        let picture = app.buttons.matching(NSPredicate(format: "label ENDSWITH '.png' OR label ENDSWITH '.jpg'")).firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        picture.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Remove"].waitForExistence(timeout: 5))
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(picture.waitForNonExistence(timeout: 5))
+        app.buttons["toast-undo"].tap()
+        XCTAssertTrue(picture.waitForExistence(timeout: 5))
+    }
+
     /// On an iPad, held the wide way, the three columns show together.
     @MainActor func testTheColumnsOfAnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)

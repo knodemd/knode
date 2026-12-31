@@ -4257,6 +4257,16 @@
           }
         }
       }
+    "Remove “%@” from the note?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar «%@» de la nota?"
+          }
+        }
+      }
+    },
     },
     "Remove “%@”?" : {
       "localizations" : {
@@ -4277,6 +4287,16 @@
           }
         }
       }
+    "Removed “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» se ha quitado"
+          }
+        }
+      }
+    },
     },
     "Rename" : {
       "localizations" : {
@@ -5238,6 +5258,16 @@
           }
         }
       }
+    "The file is not on this device, so this can't be undone here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo no está en este dispositivo, así que aquí no se puede deshacer."
+          }
+        }
+      }
+    },
     },
     "The invitation is on this server, and you don't use it yet. Accepting opens an account there for you. The server carries notes and can't read them. Go on only if you trust who sent you the link." : {
       "localizations" : {
