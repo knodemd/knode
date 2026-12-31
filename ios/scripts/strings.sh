@@ -9,7 +9,7 @@ set -eu
 ios_dir="$(cd "$(dirname "$0")/.." && pwd -P)"
 derived="${1:-$ios_dir/build/DerivedData}"
 
-for target in Knode KnodeShare; do
+for target in Knode KnodeShare KnodeWidgets; do
     catalog="$ios_dir/$target/Resources/Localizable.xcstrings"
     set --
     while IFS= read -r file; do
@@ -24,7 +24,7 @@ done
 /usr/bin/python3 - "$ios_dir" <<'EOF'
 import json, sys
 missing = 0
-for target in ("Knode", "KnodeShare"):
+for target in ("Knode", "KnodeShare", "KnodeWidgets"):
     path = f"{sys.argv[1]}/{target}/Resources/Localizable.xcstrings"
     for key, entry in sorted(json.load(open(path))["strings"].items()):
         if entry.get("shouldTranslate", True) and "es" not in entry.get("localizations", {}):

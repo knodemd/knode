@@ -64,7 +64,15 @@ final class RecordingModel: NSObject {
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let transcriber: any Transcriber
     /// None in the tests, which must not ask for permissions.
-    @ObservationIgnored private let notices: RecordingNotices?
+    @ObservationIgnored private let notices: (any RecordingTelling)?
+    /// What shows outside the app: on the Lock Screen and in the Dynamic Island.
+    @ObservationIgnored private let live: RecordingLive?
+    /// Whether the person has the app in front, and so sees what it says.
+    @ObservationIgnored private let isInFront: @MainActor () -> Bool
+    /// A start waits for the person to allow the microphone.
+    @ObservationIgnored private var starting = false
+    /// The recording that was just stopped, until it is known what became of its text.
+    @ObservationIgnored private var following: (id: Node.ID, hasText: Bool?)?
     @ObservationIgnored private var recorder: AVAudioRecorder?
     /// The size of the file when it last grew, and when that was.
     @ObservationIgnored private var growth: (bytes: Int, at: ContinuousClock.Instant) = (0, .now)
@@ -82,8 +90,11 @@ final class RecordingModel: NSObject {
     @ObservationIgnored private var looksAgain = false
     @ObservationIgnored private var waiting: Task<Void, Never>?
 
-    init(settings: SharedSettings, folder: URL? = nil, speech: SpeechModelStore? = nil, transcriber: (any Transcriber)? = nil) {
+    init(settings: SharedSettings, folder: URL? = nil, speech: SpeechModelStore? = nil, transcriber: (any Transcriber)? = nil,
+         notices: (any RecordingTelling)? = nil, live: RecordingLive? = nil,
+         isInFront: @escaping @MainActor () -> Bool = { UIApplication.shared.applicationState == .active }) {
         self.settings = settings
+        self.isInFront = isInFront
         // The system goes on with the download while the app sleeps.
         let speech = speech ?? SpeechModelStore(
             folder: .applicationSupportDirectory.appending(path: "Speech Models", directoryHint: .isDirectory),
@@ -96,10 +107,12 @@ final class RecordingModel: NSObject {
             models: { await speech.state == .ready ? speech.folder : nil },
             mayUseGPU: { await UIApplication.shared.applicationState != .background }
         )
-        notices = folder == nil ? RecordingNotices() : nil
+        self.notices = notices ?? (folder == nil ? RecordingNotices() : nil)
+        self.live = live ?? (folder == nil ? RecordingLive() : nil)
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: AVAudioSession.interruptionNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(routeChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(closing), name: UIApplication.willTerminateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(servicesReset), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     }
 
@@ -110,9 +123,17 @@ final class RecordingModel: NSObject {
 
     // MARK: Recording
 
+    /// Whether it can start with the app away: nothing is left to ask the person, and it shows
+    /// outside the app that it records, without which iOS stops it.
+    var canStartOutside: Bool {
+        phase == .idle && settings.recordingConsent && AVAudioApplication.shared.recordPermission == .granted && live?.isAllowed == true
+    }
+
     /// Starts recording into a space. The person has read the consent explanation before.
     func start(_ kind: Kind, title: String, in space: SpaceRef, project: Node.ID?) async throws {
-        guard phase == .idle, settings.recordingConsent else { return }
+        guard phase == .idle, !starting, settings.recordingConsent else { return }
+        starting = true
+        defer { starting = false }
         guard await AVAudioApplication.requestRecordPermission() else { throw RecordingError.noPermission }
         try Self.takeMicrophone()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -127,6 +148,8 @@ final class RecordingModel: NSObject {
         ])
         recorder.isMeteringEnabled = true
         recorder.delegate = self
+        // Before it records: iOS holds the haptics while something does.
+        if isInFront() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
         guard recorder.record() else {
             remove(recorder.url)
             throw RecordingError.cannotRecord
@@ -134,18 +157,21 @@ final class RecordingModel: NSObject {
         self.recorder = recorder
         target = space.id
         growth = (0, .now)
-        notices?.ask()
         self.slip = slip
+        following = nil
         self.kind = kind
         spaceName = space.name
         elapsed = 0
         wasInterrupted = false
         phase = .recording
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        // Where nothing else shows outside the app, the notice of a pause is needed from now on.
+        if live?.start(name, kind == .meeting ? .meeting : .voiceNote, title: title) != true, isInFront() { notices?.ask() }
         meter = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
-                try? await Task.sleep(for: .milliseconds(80))
+                // With the screen off nobody sees the meter.
+                let isSeen = self?.isInFront() == true
+                try? await Task.sleep(for: isSeen ? .milliseconds(80) : .seconds(1))
             }
         }
     }
@@ -157,6 +183,7 @@ final class RecordingModel: NSObject {
         let level = max(0, min(1, (recorder.averagePower(forChannel: 0) + 50) / 50))
         levels.removeFirst()
         levels.append(level)
+        live?.stillRecording(elapsed)
         watch(recorder)
     }
 
@@ -179,7 +206,7 @@ final class RecordingModel: NSObject {
 
     /// Something in the app or out of it changed the audio session under the recorder.
     private func reclaim() {
-        guard phase == .recording, let recorder, AVAudioSession.sharedInstance().category != .playAndRecord else { return }
+        guard phase == .recording, let recorder, AVAudioSession.sharedInstance().category != .playAndRecord || !recorder.isRecording else { return }
         // The recorder takes the new session only from a new start; the file goes on.
         recorder.pause()
         try? Self.takeMicrophone()
@@ -190,8 +217,20 @@ final class RecordingModel: NSObject {
     private func fail() {
         guard isRecording else { return }
         app?.error = String(localized: "The recording stopped, because the microphone or the storage failed. What was recorded until then is saved.")
-        notices?.paused()
+        if !isInFront(), let title = slip?.title { notices?.stopped(title) }
         Task { await stop() }
+    }
+
+    /// The person closes the app while it records. The sound is saved at the next start.
+    @objc nonisolated private func closing(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            guard isRecording, let recorder, let title = slip?.title else { return }
+            let isShown = live?.isShown == true
+            recorder.delegate = nil
+            recorder.stop()
+            live?.cut()
+            if !isShown { notices?.stopped(title) }
+        }
     }
 
     @objc nonisolated private func routeChanged(_ notification: Notification) {
@@ -206,17 +245,29 @@ final class RecordingModel: NSObject {
         guard phase == .recording else { return }
         recorder?.pause()
         phase = .paused
+        live?.paused(elapsed)
+        if isInFront() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
     }
 
-    func resume() {
-        guard phase == .paused else { return }
-        try? Self.takeMicrophone()
-        if recorder?.record() == true {
-            growth.at = .now
-            phase = .recording
-            wasInterrupted = false
-            notices?.resumed()
-        }
+    /// Goes on. False when something still has the microphone, such as a call.
+    @discardableResult
+    func resume() -> Bool {
+        guard phase == .paused, let recorder else { return false }
+        if isInFront() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+        do { try Self.takeMicrophone() } catch { return stayPaused() }
+        guard recorder.record() else { return stayPaused() }
+        growth.at = .now
+        phase = .recording
+        wasInterrupted = false
+        notices?.forgetPause()
+        live?.recording(elapsed)
+        return true
+    }
+
+    private func stayPaused() -> Bool {
+        wasInterrupted = true
+        live?.interrupted(elapsed, alerts: false)
+        return false
     }
 
     /// A call or Siri takes the microphone: what is recorded stays, and it goes on afterwards when
@@ -231,8 +282,11 @@ final class RecordingModel: NSObject {
                 if phase == .recording {
                     pause()
                     wasInterrupted = true
-                    // In front, the screen says it. Going on by itself takes the notice away.
-                    if UIApplication.shared.applicationState != .active { notices?.paused() }
+                    // In front, the screen says it. The Live Activity stays until it goes on; where
+                    // there is none, a notice says it once.
+                    let isShown = live?.isShown == true
+                    live?.interrupted(elapsed, alerts: !isInFront())
+                    if !isInFront(), !isShown, let title = slip?.title { notices?.paused(title) }
                 }
             case .ended:
                 if wasInterrupted, options.contains(.shouldResume) { resume() }
@@ -241,29 +295,84 @@ final class RecordingModel: NSObject {
         }
     }
 
-    /// Stops and saves it. Returns its note.
+    /// Stops and saves it. Returns its note. With the app away, such as from the Lock Screen, iOS
+    /// gives it a moment to save it and to start with its text.
     @discardableResult
     func stop() async -> Node.ID? {
         guard isRecording, let recorder, let slip else { return nil }
         let file = recorder.url
-        close(recorder)
         phase = .saving
+        live?.saving()
+        notices?.forgetPause()
+        let errand = app?.beginErrand()
+        close(recorder)
         defer { phase = .idle }
         do {
             let id = try await store(file, slip: slip)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            if isInFront() {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                // Now there is something to tell them later, when its text is ready.
+                notices?.ask()
+            }
+            following = (id, nil)
+            live?.writing(RecordingAttributes.Note(space: landedSpace(slip), id: id))
             app?.changed()
             Task {
                 // One of the watch may have come meanwhile.
                 await recoverInterrupted()
                 await processPending()
+                // Told to stop because the app left the screen, and there is still time.
+                if let errand, following?.id == id, following?.hasText == nil, app?.hasTime(errand) == true { await processPending() }
+                if following?.id == id {
+                    live?.saved(hasText: following?.hasText == true)
+                    following = nil
+                }
+                await live?.settled()
+                if let errand { await app?.endErrand(errand) }
             }
             return id
         } catch {
             // The sound stays in the folder, and is tried again when the app is opened.
             keepStuck(file, slip, error)
+            live?.kept()
+            if !isInFront() { notices?.kept(slip.title) }
+            Task {
+                await live?.settled()
+                if let errand { await app?.endErrand(errand) }
+            }
             return nil
         }
+    }
+
+    /// The space `store` puts it in.
+    private func landedSpace(_ slip: Slip) -> String { destination(slip)?.id ?? slip.space }
+
+    private func destination(_ slip: Slip) -> SpaceRef? {
+        guard let app else { return nil }
+        // Its space may have been deleted since: then it goes to the one that is open.
+        return app.spaces.first { $0.id == slip.space } ?? (slip.isFromWatch == true ? app.watchSpace : app.space)
+    }
+
+    /// Nothing records when the app starts: what the last one left on the Lock Screen is put right.
+    /// True when it also left sound to save.
+    func reconcile() -> Bool {
+        guard phase == .idle else { return false }
+        let waiting = Set(((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "aac" }.map { $0.deletingPathExtension().lastPathComponent })
+        live?.reconcile(waiting: waiting)
+        return !waiting.isEmpty
+    }
+
+    /// What it said last is on the Lock Screen: for a button there, which waits for it.
+    func shownOutside() async { await live?.told() }
+
+    /// The person sees the app: what a notice said of a pause is on the screen.
+    func cameToFront() { notices?.forgetPause() }
+
+    /// The title of one the person gave no name.
+    static func title(for kind: Kind) -> String {
+        let when = Date.now.formatted(.dateTime.day().month().hour().minute())
+        return kind == .meeting ? String(localized: "Meeting, \(when)") : String(localized: "Voice note, \(when)")
     }
 
     /// Stops and throws away what was recorded.
@@ -272,6 +381,8 @@ final class RecordingModel: NSObject {
         let file = recorder.url
         close(recorder)
         phase = .idle
+        live?.remove()
+        notices?.forgetPause()
         remove(file)
         Task {
             // One of the watch may have come meanwhile.
@@ -298,9 +409,7 @@ final class RecordingModel: NSObject {
 
     /// Writes a recording into its space as a node with its sound, still to be turned into text.
     func store(_ file: URL, slip: Slip) async throws -> Node.ID {
-        guard let app else { throw StoreError.noContainer }
-        // Its space may have been deleted since: then it goes to the one that is open.
-        let space = app.spaces.first { $0.id == slip.space } ?? (slip.isFromWatch == true ? app.watchSpace : app.space)
+        guard let app, let space = destination(slip) else { throw StoreError.noContainer }
         let isOpen = space.id == app.space.id
         let store = isOpen ? app.store : app.library.store(for: space)
         let sound = (try? await AudioFiles.compact(file, under: Saver.maxFileSize)) ?? file
@@ -350,12 +459,17 @@ final class RecordingModel: NSObject {
             guard phase == .idle else { return }
             let note = file.deletingPathExtension().appendingPathExtension("json")
             guard let data = try? Data(contentsOf: note), let slip = try? JSONDecoder().decode(Slip.self, from: data) else { continue }
+            let name = file.deletingPathExtension().lastPathComponent
             do {
-                _ = try await store(file, slip: slip)
+                let id = try await store(file, slip: slip)
+                live?.recovered(name, RecordingAttributes.Note(space: landedSpace(slip), id: id))
                 app?.changed()
                 app?.toast = slip.isFromWatch == true
                     ? Toast(message: "Saved a recording from your Apple Watch") : Toast(message: "Saved the recording that was cut short")
-            } catch { keepStuck(file, slip, error) }
+            } catch {
+                keepStuck(file, slip, error)
+                live?.recovered(name, nil)
+            }
         }
     }
 
@@ -506,7 +620,8 @@ final class RecordingModel: NSObject {
             transcribing = (recording.id, 0)
             defer { transcribing = nil }
             let transcript = try await transcriber.transcribe(tracks, locale: recording.language.map(Locale.init(identifier:))) { value in
-                Task { @MainActor in if self.transcribing?.id == recording.id { self.transcribing?.progress = value } }
+                Task { @MainActor in if self.transcribing?.id == recording.id { self.transcribing?.progress = value }
+                    if self.following?.id == recording.id { self.live?.wrote(value) } }
             }
             let spoken = RecordingTranscript(
                 language: transcript.locale, engine: transcript.engine.name,
@@ -516,6 +631,7 @@ final class RecordingModel: NSObject {
             )
             let done = try await store.run { try $0.setRecordingTranscript(id: recording.id, transcript: spoken, by: Self.writer(transcript.engine)) }
             app.changed()
+            tell(recording, store, hasText: true)
             if done.summary == .pending { await summarise(done.id, transcript, store, app) }
         } catch is CancellationError {
         } catch TranscriptionError.unavailable, TranscriptionError.assetsUnavailable, TranscriptionError.unsupportedLocale, TranscriptionError.needsModel {
@@ -526,7 +642,15 @@ final class RecordingModel: NSObject {
                 try $0.failRecording(id: recording.id, stage: .transcript, state: .failed, error: message, by: Self.writer(.speech))
             }
             app.changed()
+            tell(recording, store, hasText: false)
         }
+    }
+
+    /// What became of the text of a recording, for someone who is not looking at the app.
+    private func tell(_ recording: Recording, _ store: SpaceStore, hasText: Bool) {
+        if following?.id == recording.id { following?.hasText = hasText }
+        guard !isInFront(), let space = app?.spaces.first(where: { $0.url == store.url }) else { return }
+        notices?.text(of: recording.title, in: RecordingAttributes.Note(space: space.id, id: recording.id), isReady: hasText)
     }
 
     /// The minutes of a meeting, by Apple's on-device model. Where there is none they stay pending,

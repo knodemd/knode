@@ -58,6 +58,8 @@
 	<string>Knode records your microphone only when you start a voice note or a meeting. The audio is transcribed on this device and is never sent anywhere.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Knode turns your recordings into text on this device. The audio is never sent anywhere.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Geist-Regular.ttf</string>

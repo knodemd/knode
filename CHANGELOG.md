@@ -14,6 +14,9 @@ belongs to, newest first.
 
 #### Added
 
+- **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how
+  long and in what state, with buttons to pause, go on, and stop and save without opening Knode. A control starts a
+  voice note, and a notice says when a recording stopped by itself or its text is ready.
 - **A memory with only an MCP server**: `knode mcp --standalone`, for people who want nothing else. The first call
   makes the space Memory and gives the agent access to it, and other agents started this way join it. It never
   gives access to a space you made yourself, and once you take access away from an agent, you decide who comes in.

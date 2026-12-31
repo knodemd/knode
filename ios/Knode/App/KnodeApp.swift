@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct KnodeApp: App {
-    @State private var launch = Launch()
+    @State private var launch = Launch.shared
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -21,6 +21,20 @@ struct KnodeApp: App {
         launch.watch.outOfTime = { await launch.model?.outOfTimeForWatch() }
         launch.watch.asked = { await launch.model?.tellWatch() }
         launch.watch.listen()
+        launch.notices = RecordingNotices.listen { launch.open($0) }
+        // The buttons of the Live Activity and the control, which may start the app without a window.
+        RecordingCommands.run = { command in
+            guard let model = await launch.ready() else { return }
+            switch command {
+            case .pause: model.recorder.pause()
+            case .resume: model.recorder.resume()
+            // With the app ended meanwhile, what it recorded is being saved since it started.
+            case .stop: await model.recorder.stop()
+            }
+            await model.recorder.shownOutside()
+        }
+        RecordingCommands.start = { await launch.ready()?.startVoiceNote() ?? false }
+        RecordingCommands.startInApp = { await launch.ready()?.startVoiceNoteInApp() }
     }
 
     var body: some Scene {
@@ -66,9 +80,13 @@ struct KnodeApp: App {
     @MainActor
     @Observable
     final class Launch {
+        /// One for the window and for what iOS starts without one: made in place, `@State` keeps
+        /// another than the one read in `init`, and two of them open the same spaces.
+        static let shared = Launch()
         var model: AppModel?
         var error: String?
         let watch = WatchReceiver()
+        @ObservationIgnored var notices: RecordingNotices.Listener?
         /// The link that started the app, opened once the library is.
         @ObservationIgnored private var link: URL?
     
@@ -82,6 +100,16 @@ struct KnodeApp: App {
             for name in ["Picked", "Attachments"] {
                 try? FileManager.default.removeItem(at: .temporaryDirectory.appending(path: name, directoryHint: .isDirectory))
             }
+        }
+    
+        /// The app as soon as it can be used, for what comes from outside it.
+        func ready() async -> AppModel? {
+            if model == nil {
+                error = nil
+                Task { await start() }
+                while model == nil, error == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            }
+            return model
         }
     
         @ObservationIgnored private var starting = false
@@ -106,9 +134,13 @@ struct KnodeApp: App {
                 await DebugLibrary.arrange(model)
                 #endif
                 model.watch = watch
+                let leftSound = model.recorder.reconcile()
                 self.model = model
                 if let link { self.link = nil; await model.open(link) }
-                if UIApplication.shared.applicationState == .background { model.enterBackground() } else { await model.becomeActive() }
+                if UIApplication.shared.applicationState == .background {
+                    model.enterBackground()
+                    if leftSound { await model.saveLeftSound() }
+                } else { await model.becomeActive() }
             } catch {
                 self.error = error.localizedDescription
             }

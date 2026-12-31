@@ -1,3 +1,4 @@
+import AVFoundation
 import KnodeCloudMirrorTesting
 import KnodeCore
 import SwiftUI
@@ -43,6 +44,23 @@ struct ShotTests {
         try await shoot("40-transcripts", app, NavigationStack { TranscriptsView() })
         try await shoot("41-record", app, RecordView())
         try await shoot("41-record-large-text", app, styles: [.light], size: .accessibility2, RecordView())
+    }
+
+    /// While it records, with the microphone of the Mac.
+    @Test func recording() async throws {
+        let test = try TestLibrary()
+        test.library.settings.welcomed = true
+        test.library.settings.recordingConsent = true
+        let app = try await AppModel.start(library: test.library)
+        try await app.recorder.start(.meeting, title: "Weekly", in: app.space, project: nil)
+        try await shoot("42-recording", app, RecordView())
+        try await shoot("42-recording-large-text", app, styles: [.light], size: .accessibility3, RecordView())
+        try await shoot("43-recording-bar", app, RootView())
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        try await Task.sleep(for: .milliseconds(200))
+        try await shoot("44-interrupted", app, RecordView())
+        try await shoot("45-interrupted-bar", app, styles: [.light], size: .accessibility2, RootView())
+        app.recorder.discard()
     }
 
     @Test func screens() async throws {

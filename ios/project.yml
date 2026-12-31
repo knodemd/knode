@@ -123,6 +123,7 @@ targets:
       - path: ../mac/Knode/Recordings/FoundationModelsSummarizer.swift
         group: FromMac
       - path: WatchShared
+      - path: LiveShared
       - path: Theme/Theme.xcassets
       # The icon of the app, from the brand. The only place that names it.
       - path: "../brand/07 App Icon/macOS/AppIcon.icon"
@@ -131,6 +132,7 @@ targets:
         group: Theme
     dependencies:
       - target: KnodeShare
+      - target: KnodeWidgets
       - target: KnodeWatch
       - package: KnodeCloudMirror
       - package: Whisper
@@ -147,6 +149,8 @@ targets:
         KnodeKeychainGroup: $(KNODE_KEYCHAIN_GROUP)
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
+        # A recording shows on the Lock Screen and in the Dynamic Island.
+        NSSupportsLiveActivities: true
         UILaunchScreen:
           UIColorName: Launch
         UIApplicationSceneManifest:
@@ -220,6 +224,42 @@ targets:
       base:
         PRODUCT_NAME: KnodeShare
         PRODUCT_BUNDLE_IDENTIFIER: $(KNODE_BUNDLE_ID).Share
+        APPLICATION_EXTENSION_API_ONLY: YES
+  # The Live Activity of a recording and the control that starts one. It only draws: the app writes
+  # what it shows and runs its buttons. It has no core and no spaces.
+  KnodeWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KnodeWidgets
+        excludes: [Info.plist]
+      - path: LiveShared
+      - path: Shared/Design/KFont.swift
+      - path: Theme
+        includes: [Theme.swift]
+      - path: "../brand/04 Typography/Geist/ttf/Geist-Medium.ttf"
+        group: Fonts
+        buildPhase: resources
+      - path: "../brand/04 Typography/Geist/ttf/Geist-SemiBold.ttf"
+        group: Fonts
+        buildPhase: resources
+    dependencies:
+      - package: KnodeBrand
+    info:
+      path: KnodeWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Knode
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en, es]
+        NSSupportsLiveActivities: true
+        UIAppFonts: [Geist-Medium.ttf, Geist-SemiBold.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: KnodeWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(KNODE_BUNDLE_ID).Widgets
         APPLICATION_EXTENSION_API_ONLY: YES
   # Knode on the Apple Watch: it records and hands the sound to the iPhone. It has no core and no
   # spaces.

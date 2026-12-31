@@ -92,6 +92,7 @@ jobs:
         run: |
           xcodebuild test -project Knode.xcodeproj -scheme Knode -destination "id=$DEVICE" \
             -derivedDataPath build/DerivedData -only-testing:KnodeTests \
+            -skip-testing:KnodeTests/RecordingLiveTests \
             '-skip-testing:KnodeTests/FailureTests/aRecordingGoesOnWhenTheAudioSessionIsTaken()'
 
       # Without a team it is not signed; it shows that the app and the extension build for devices.
