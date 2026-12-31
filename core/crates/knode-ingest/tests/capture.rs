@@ -352,3 +352,128 @@ fn a_space_that_refuses_does_not_keep_the_rest_from_theirs() {
     let good = spaces.good.into_inner().unwrap();
     assert_eq!(good.recent(10).unwrap().len(), 2);
 }
+
+/// Reads Claude Code records given as JSON lines, in two steps when `split` says where.
+fn claude_lines(lines: &[serde_json::Value], split: usize) -> knode_ingest::Conversation {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("-Users-example-project");
+    fs::create_dir_all(&project).unwrap();
+    let path = project.join("aaaaaaaa-1111-4222-8333-444455556666.jsonl");
+    let text = |lines: &[serde_json::Value]| -> String {
+        lines.iter().map(|line| format!("{line}\n")).collect()
+    };
+    fs::write(&path, text(&lines[..split])).unwrap();
+    let file = discover(Agent::ClaudeCode, dir.path())
+        .unwrap()
+        .pop()
+        .unwrap();
+    let mut reader = SessionReader::new(&file);
+    reader.poll().unwrap();
+    // The state between reads is what capture keeps on disk.
+    let state = serde_json::to_string(reader.conversation()).unwrap();
+    let mut reader = SessionReader::resume(
+        &path,
+        serde_json::from_str(&state).unwrap(),
+        reader.offset(),
+    );
+    fs::write(&path, text(lines)).unwrap();
+    reader.poll().unwrap();
+    reader.conversation().clone()
+}
+
+#[test]
+fn keeps_what_the_person_says_through_claude_code_tools_and_while_it_works() {
+    use serde_json::json;
+    let ask = json!({"questions": [{"question": "Which storage?", "header": "Storage", "options": [
+        {"label": "SQLite", "description": "One file"}, {"label": "Postgres"}]}]});
+    let queued = |origin: &str, mode: &str, prompt: serde_json::Value| {
+        json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt,
+            "commandMode": mode, "origin": {"kind": origin}}})
+    };
+    let lines = [
+        json!({"type": "user", "message": {"content": "Build it"}}),
+        json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "AskUserQuestion", "input": ask}]}}),
+        json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "Your questions have been answered"}]},
+            "toolUseResult": {"answers": {"Which storage?": "SQLite"},
+                "annotations": {"Which storage?": {"notes": "It has to work offline"}}}}),
+        json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t2", "name": "ExitPlanMode", "input": {"plan": "1. Write the schema"}},
+            {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "cargo test"}}]}}),
+        queued("human", "prompt", json!("Also add a backup")),
+        queued(
+            "human",
+            "prompt",
+            json!([{"type": "text", "text": "Like this one"}, {"type": "image"}]),
+        ),
+        queued("peer", "prompt", json!("report of another agent")),
+        queued(
+            "task-notification",
+            "task-notification",
+            json!("a task ended"),
+        ),
+        json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "t2", "is_error": true, "content":
+                "The user doesn't want to proceed with this tool use. To tell you how to proceed, the user said:\nStart with the tests"},
+            {"type": "tool_result", "tool_use_id": "t3", "is_error": true, "content":
+                "error: the user said: tool output"}]}}),
+    ];
+    let whole = claude_lines(&lines, 1);
+    // An answer read after a restart finds its question.
+    for split in 2..lines.len() {
+        assert_eq!(claude_lines(&lines, split), whole, "split at {split}");
+    }
+    let markdown = to_markdown(&whole);
+    assert_eq!(
+        markdown,
+        "# Build it\n\n## User\n\nBuild it\n\n\
+         ## Claude Code\n\n- `AskUserQuestion`\n\nWhich storage?\n\n- SQLite — One file\n- Postgres\n\n\
+         ## User\n\n> Which storage?\n\nSQLite\n\nIt has to work offline\n\n\
+         ## Claude Code\n\n- `ExitPlanMode` (failed)\n\n1. Write the schema\n\n- `Bash`: `cargo test` (failed)\n\n\
+         ## User\n\nAlso add a backup\n\nLike this one\n\n_[image]_\n\nStart with the tests\n",
+        "{markdown}"
+    );
+}
+
+#[test]
+fn a_credential_answered_to_claude_code_is_not_kept_and_an_option_is() {
+    use serde_json::json;
+    let ask = |question: &str, answer: &str, notes: &str| {
+        let questions = json!([{"question": question, "options": [
+            {"label": "Password", "description": "Username and password"},
+            {"label": "KeychainAccess", "description": "Ask macOS"}]}]);
+        let lines = [
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1",
+                "name": "AskUserQuestion", "input": {"questions": questions}}]}}),
+            json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1",
+                "content": "Your questions have been answered"}]},
+                "toolUseResult": {"questions": questions, "answers": {question: answer},
+                    "annotations": {question: {"notes": notes}}}}),
+        ];
+        let mut conversation = claude_lines(&lines, 1);
+        knode_ingest::redact_conversation(&mut conversation);
+        to_markdown(&conversation)
+    };
+    // Made up for the test, not real credentials.
+    let kept = ask(
+        "What is the database password?",
+        "hunter2hunter2",
+        "or horse-battery-9 on staging",
+    );
+    assert!(
+        !kept.contains("hunter2") && !kept.contains("horse"),
+        "{kept}"
+    );
+    assert!(kept.contains("or [redacted] on staging"), "{kept}");
+    // What the agent offered is no credential, and its description stays whole.
+    let kept = ask("Where do we keep the token?", "KeychainAccess", "");
+    assert!(kept.contains("\n\nKeychainAccess\n"), "{kept}");
+    assert!(
+        kept.contains("- Password — Username and password"),
+        "{kept}"
+    );
+    // Any other question keeps its answer.
+    let kept = ask("Which release name?", "winter-2027", "");
+    assert!(kept.contains("winter-2027"), "{kept}");
+}

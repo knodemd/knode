@@ -717,3 +717,64 @@ fn reads_the_state_of_the_previous_version() {
     assert!(report.changes.is_empty(), "{report:?}");
     assert_eq!(report.deleted, 1);
 }
+
+#[test]
+fn a_session_half_read_by_the_previous_version_gets_what_it_left_out() {
+    let mut home = Home::new();
+    let path = start_session(&home, PROJECT, SESSION);
+    append(
+        &path,
+        &format!(
+            "{}\n",
+            json!({"type": "attachment", "cwd": PROJECT, "sessionId": SESSION, "attachment": {
+                "type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"},
+                "prompt": "Also add a backup"}})
+        ),
+    );
+    let mut capture = home.capture();
+    let node_id = only_change(&capture.sync_all(&mut home.space).unwrap()).node_id;
+    drop(capture);
+
+    // As version 2 left it: the file read to its end, without the message sent meanwhile.
+    let downgrade = |home: &Home| {
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&fs::read(home.state()).unwrap()).unwrap();
+        state["version"] = json!(2);
+        for file in state["files"].as_object_mut().unwrap().values_mut() {
+            for message in file["conversation"]["messages"].as_array_mut().unwrap() {
+                let parts = message["parts"].as_array_mut().unwrap();
+                parts.retain(|part| part["text"] != "Also add a backup");
+            }
+        }
+        fs::write(home.state(), state.to_string()).unwrap();
+    };
+    let write = |home: &mut Home, body: &str, by: knode_format::Provenance| {
+        let update = knode_format::NodeUpdate {
+            body: Some(body.into()),
+            ..Default::default()
+        };
+        home.space.update_node(&node_id, update, &by).unwrap();
+    };
+    downgrade(&home);
+    write(
+        &mut home,
+        "Old text",
+        knode_format::Provenance::agent("claude-code"),
+    );
+    let mut capture = home.capture();
+    capture.sync_all(&mut home.space).unwrap();
+    drop(capture);
+    let body = |home: &Home| home.space.get_node(&node_id).unwrap().unwrap().body;
+    assert!(body(&home).contains("Also add a backup"), "{}", body(&home));
+
+    // What a person wrote in it since is not undone by reading it again.
+    downgrade(&home);
+    write(
+        &mut home,
+        "Mine",
+        knode_format::Provenance::person("tester"),
+    );
+    let mut capture = home.capture();
+    capture.sync_all(&mut home.space).unwrap();
+    assert_eq!(body(&home), "Mine");
+}

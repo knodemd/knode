@@ -90,7 +90,9 @@ mod watch;
 mod windsurf;
 
 pub use aider::HISTORY_FILE as AIDER_HISTORY_FILE;
-pub use capture::{Capture, CaptureError, CaptureReport, Captured, Destinations};
+pub use capture::{
+    Capture, CaptureError, CaptureReport, Captured, Destinations, Upserted, write_session,
+};
 pub use chats::imessage;
 pub use chats::telegram_live;
 pub use chats::whatsapp_mac;
