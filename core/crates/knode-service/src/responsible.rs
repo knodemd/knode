@@ -19,7 +19,8 @@ fn explain_for(error: &SourceError, program: Option<&Path>) -> String {
     match (error, program) {
         (SourceError::Permission(Permission::FullDiskAccess, _), Some(program)) => format!(
             "{}. Knode Service was started in a way that makes macOS look at the access of {}: \
-             allow that one, or restart Knode Service from the menu of Knode, which then counts",
+             allow that one, or stop Knode Service and start it from the menu of Knode, which then \
+             counts",
             said.trim_end_matches('.'),
             shown(program).display()
         ),
