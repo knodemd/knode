@@ -190,24 +190,24 @@ struct NoteReader: View {
             }
             .kMeta(.subheadline)
             if !node.tags.isEmpty {
-                FlowLayout(spacing: 8) {
+                // Each takes a touch 44 points tall, whatever it looks like.
+                FlowLayout(spacing: 8, lineSpacing: 0) {
                     ForEach(node.tags, id: \.self) { tag in
                         Button { model.section = .tag(tag); model.route = nil } label: {
                             Text(verbatim: "#\(tag)").font(KFont.text(.footnote, .medium))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                                 .background(Color.kHighlight, in: .capsule)
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, -6)
             }
         }
     }
 }
-
-/// The notes this one links to and those that link to it.
-private struct LinksSection: View {
-    var links: [NodeLink]
 
 /// Who changed a note last, and when.
 enum LastChange {
@@ -225,6 +225,10 @@ enum LastChange {
         return isYou ? String(localized: "Changed \(ago) by you") : String(localized: "Changed \(ago) by \(node.updatedBy.actor)")
     }
 }
+
+/// The notes this one links to and those that link to it.
+private struct LinksSection: View {
+    var links: [NodeLink]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -267,6 +271,7 @@ private struct LinkRow: View {
 /// Lays its children out in lines, like words.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(in: proposal.width ?? .infinity, subviews).size
@@ -284,7 +289,7 @@ struct FlowLayout: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(.init(width: width, height: nil))
-            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            if x > 0, x + size.width > width { x = 0; y += line + (lineSpacing ?? spacing); line = 0 }
             origins.append(CGPoint(x: x, y: y))
             x += size.width + spacing
             widest = max(widest, x - spacing)
@@ -343,12 +348,12 @@ struct TagsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color.kBackground)
         .task {
             tags = note.node?.tags ?? []
             used = (try? await note.store.tags()) ?? []
             focused = tags.isEmpty
         }
-        .presentationBackground(Color.kBackground)
     }
 
     /// A tag is one word: spaces become hyphens.

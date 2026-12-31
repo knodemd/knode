@@ -376,11 +376,13 @@ enum Excerpt {
 struct DeletedRow: View {
     @Environment(AppModel.self) private var model
     var note: DeletedNote
+    @Environment(\.dynamicTypeSize) private var size
     @State private var reads = false
     @State private var erases = false
 
     var body: some View {
-        HStack {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
+        layout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
                 if let until = note.until {
@@ -396,8 +398,7 @@ struct DeletedRow: View {
             .accessibilityAddTraits(.isButton)
             if model.canWrite {
                 Button("Bring Back") { Task { await model.bringBack(note) } }
-                    .font(KFont.text(.subheadline, .semibold))
-                    .buttonStyle(.bordered)
+                    .buttonStyle(RowButtonStyle())
             }
         }
         .listRowBackground(Color.clear)
@@ -409,6 +410,20 @@ struct DeletedRow: View {
         }
         .erasing(note, isPresented: $erases) {}
         .sheet(isPresented: $reads) { DeletedNoteView(note: note).environment(model).knodeStyle() }
+    }
+}
+
+/// The button of a row: its touch is 44 points tall, more than it looks.
+private struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(KFont.text(.subheadline, .semibold))
+            .foregroundStyle(Color.kText)
+            .lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Color.kHighlight.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
     }
 }
 
