@@ -14,6 +14,10 @@ belongs to, newest first.
 
 #### Added
 
+- **Move a note to another project on the iPhone**, or out of all, from its menu, with Undo. Hold a project to rename
+  or delete it: its notes stay.
+- **Hold the Knode icon on the iPhone** to start a note, a search or a voice note. A search that finds nothing offers to
+  create the note.
 - **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how
   long and in what state, with buttons to pause, go on, and stop and save without opening Knode. A control starts a
   voice note, and a notice says when a recording stopped by itself or its text is ready.
@@ -158,6 +162,8 @@ belongs to, newest first.
 
 #### Changed
 
+- **The iPhone app opens where you left it**, on the same note. It shows that a file is being added and says which one
+  could not be, and pulling a list waits for sync.
 - **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
