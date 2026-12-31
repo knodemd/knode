@@ -326,17 +326,28 @@ import Testing
         access.state.withLock { $0.app = appHasAccess }
         var blocked = SourcesModelTests.whatsapp(connected: true, state: .needsAttention)
         blocked.lastError = SourceStatus.LastError(kind: "permission", message: "Full Disk Access is needed", at: 1)
-        let client = FakeSourcesClient([blocked])
+        var other = blocked
+        other.id = "imessage"
+        let client = FakeSourcesClient([blocked, other])
         let model = SourcesModel(client: client, accessCheck: access.check)
         await model.select(space)
         let source = try #require(model.connectors.first)
         #expect(model.restartGivesAccess(to: source) == appHasAccess)
         guard appHasAccess else { return }
 
-        await model.restartForAccess(source)
+        await model.restartForAccess()
         #expect(access.state.withLock { $0.restarts } == 1)
-        #expect(client.actions.contains { $0.hasPrefix("run whatsapp") }, "\(client.actions)")
+        #expect(client.actions == ["run whatsapp", "run imessage"], "Every source that was stopped runs.")
         #expect(!model.isBusy)
+    }
+
+    @Test func theMessageNamesTheProgramThatNeedsTheAccess() {
+        func said(_ program: String?) -> String {
+            CoreText.sourceError(.init(kind: "permission", message: "No access", at: 1, program: program), of: "whatsapp")
+        }
+        #expect(said("/Applications/Some Agent.app").contains("Some Agent"))
+        #expect(said("/opt/homebrew/bin/knode").contains("/opt/homebrew/bin/knode"))
+        #expect(said("/Applications/Knode.app") == said(nil), "Knode itself: the usual words.")
     }
 
     @Test func decisionsOfOneCheck() {

@@ -548,6 +548,7 @@ impl Runtime {
                     kind: error.kind().to_string(),
                     message,
                     at: now,
+                    program: crate::responsible::needs_access(&error),
                 });
             }
         }

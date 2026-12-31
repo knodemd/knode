@@ -287,7 +287,7 @@ private struct SourceNotice: View {
                     message: attention, actionsBelow: true) {
                 HStack(spacing: KSpace.x2) {
                     if sources.restartGivesAccess(to: source) {
-                        KButton(String(localized: "Restart Knode Service"), icon: .play, size: .small) { Task { await sources.restartForAccess(source) } }
+                        KButton(String(localized: "Restart Knode Service"), icon: .play, size: .small) { Task { await sources.restartForAccess() } }
                             .disabled(sources.isBusy)
                     } else if source.needsFullDiskAccess {
                         KButton(String(localized: "Open Full Disk Access"), icon: .settings, size: .small) { sources.openURL(SourceConnectFlow.fullDiskAccessURL) }

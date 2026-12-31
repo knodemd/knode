@@ -217,11 +217,15 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         public var kind: String
         public var message: String
         public var at: Int64
+        /// Without Full Disk Access, the app or program macOS wants it for: the one that started
+        /// Knode Service.
+        public var program: String?
 
-        public init(kind: String, message: String, at: Int64) {
+        public init(kind: String, message: String, at: Int64, program: String? = nil) {
             self.kind = kind
             self.message = message
             self.at = at
+            self.program = program
         }
     }
 

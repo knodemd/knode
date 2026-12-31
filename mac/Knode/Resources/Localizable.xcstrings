@@ -11028,6 +11028,16 @@
         }
       }
     },
+    "macOS looks at the Full Disk Access of %@, which started Knode Service. Turn it on for %@, or stop Knode Service and start it again from the Knode menu." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS mira el Acceso total al disco de %1$@, que inició Knode Service. Actívalo para %2$@, o para Knode Service y vuelve a iniciarlo desde el menú de Knode."
+          }
+        }
+      }
+    },
     "MB" : {
       "shouldTranslate" : false
     },

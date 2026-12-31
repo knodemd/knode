@@ -366,6 +366,7 @@ fn record(
                 kind: kind.to_string(),
                 message,
                 at: now,
+                program: None,
             });
         }
     }

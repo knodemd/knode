@@ -186,14 +186,15 @@ final class SourcesModel {
         appHasAccessServiceLacks && source.lacksFullDiskAccess
     }
 
-    /// Starts Knode Service again from this app, so it has the app's Full Disk Access, and runs the
-    /// source.
-    func restartForAccess(_ source: SourceStatus) async {
+    /// Starts Knode Service again from this app, so it has the app's Full Disk Access, and runs
+    /// every source that lacked it.
+    func restartForAccess() async {
         guard let accessCheck else { return }
+        let stopped = connectors.filter(\.lacksFullDiskAccess)
         isBusy = true
         await accessCheck.restartService()
         isBusy = false
-        await run(source)
+        for source in stopped { await run(source) }
         await load()
     }
 

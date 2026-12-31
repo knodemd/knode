@@ -375,6 +375,10 @@ pub struct LastError {
     pub message: String,
     /// When.
     pub at: Timestamp,
+    /// Without Full Disk Access, the program or app that macOS wants it for: the one that started
+    /// Knode Service. `None` for other errors, and when macOS does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
 }
 
 /// What a source is doing in a space.

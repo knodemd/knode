@@ -14,6 +14,17 @@ pub(crate) fn explain(error: &SourceError) -> String {
     explain_for(error, program().as_deref())
 }
 
+/// The app or program that needs Full Disk Access, when `error` is for want of it.
+pub(crate) fn needs_access(error: &SourceError) -> Option<String> {
+    matches!(
+        error,
+        SourceError::Permission(Permission::FullDiskAccess, _)
+    )
+    .then(program)
+    .flatten()
+    .map(|program| shown(&program).display().to_string())
+}
+
 fn explain_for(error: &SourceError, program: Option<&Path>) -> String {
     let said = error.to_string();
     match (error, program) {
