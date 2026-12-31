@@ -4457,6 +4457,16 @@
         }
       }
     },
+    "Searching…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando…"
+          }
+        }
+      }
+    },
     "See who" : {
       "localizations" : {
         "es" : {
@@ -5384,6 +5394,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La grabación se ha parado porque ha fallado el micrófono o el almacenamiento. Lo grabado hasta entonces está guardado."
+          }
+        }
+      }
+    },
+    "The search did not work" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda no ha funcionado"
           }
         }
       }
@@ -7124,6 +7144,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas están a salvo en este dispositivo."
+          }
+        }
+      }
+    },
+    "Your notes are safe. Try it again in a moment." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas están a salvo. Prueba otra vez en un momento."
           }
         }
       }
