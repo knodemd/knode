@@ -33,6 +33,7 @@ struct SpeechModel: Hashable, Sendable {
 
     /// OpenAI's Whisper large-v3-turbo (MIT) and Silero VAD (MIT), as whisper.cpp publishes them, and
     /// the speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
+    static let voicesRevision = "df2625ac79a7ac6b65ad868fee6d80f320da4232"
     static let voices = SpeechModel(files: [
         ("Segmentation.mlmodelc/coremldata.bin", 812 as Int64, "ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc"),
         ("Segmentation.mlmodelc/metadata.json", 3410, "88dbf0b07208fe142e1729c2b4c974ad3599fcb2ae5d5f18fce782b225384124"),
@@ -58,7 +59,7 @@ struct SpeechModel: Hashable, Sendable {
     ].map { path, size, sha256 in
         SpeechModelFile(
             path: "speaker-diarization/\(path)",
-            url: URL(string: "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/\(path)")!,
+            url: URL(string: "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/\(voicesRevision)/\(path)")!,
             size: size,
             sha256: sha256
         )

@@ -155,6 +155,7 @@ struct TranscriptionTests {
 
     @Test func tellingVoicesApartNeedsOnlyTheSmallModels() throws {
         #expect(SpeechModel.voices.size < 25_000_000)
+        #expect(SpeechModel.voicesRevision == VoiceSeparation.revision, "FluidAudio refuses the models of another version.")
         #expect(Set(SpeechModel.voices.files).isDisjoint(with: SpeechModel.transcription.files), "Removing the large ones leaves the small ones.")
     }
 
