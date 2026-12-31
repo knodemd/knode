@@ -256,6 +256,26 @@ struct PhotosProcessorTests {
         await processor.stop()
     }
 
+    /// A photo added on the iPhone comes by sync before its file does.
+    @Test func aPhotoWaitsForItsFileToComeFromAnotherDevice() async throws {
+        let store = try FakePhotosBackend()
+        let id = try await store.add(name: "late.png", file: false)
+        let file = store.folder.appending(path: "\(id)-late.png")
+        let url = store.spaceURL
+        var asked = 0
+        let processor = PhotosProcessor(store: store, reader: FakePhotoReader(), spaceURLs: { [url] }, photoInterval: .milliseconds(20)) { _ in
+            asked += 1
+            guard asked > 2 else { return .notYet }
+            try? Data("photo".utf8).write(to: file)
+            return .here
+        }
+        processor.start()
+        #expect(try await eventually { await store.photos[id]?.reading == .done })
+        #expect(await store.failures.isEmpty)
+        #expect(asked == 3)
+        await processor.stop()
+    }
+
     @Test func aReadingTheSpaceRefusesFailsThePhotoOnce() async throws {
         let store = try FakePhotosBackend()
         let id = try await store.add(name: "glitch.jpg")

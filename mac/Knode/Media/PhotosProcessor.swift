@@ -30,6 +30,11 @@ final class PhotosProcessor {
     @ObservationIgnored private let reader: any PhotoReader
     @ObservationIgnored private let spaceURLs: @MainActor () -> [URL]
     @ObservationIgnored private let scratch: URL
+    @ObservationIgnored private let bring: SyncedFile.Bring
+    /// How long a photo that has not come yet waits until it is asked for again.
+    @ObservationIgnored private let photoInterval: Duration
+    /// The spaces that wait for photos to come from another device.
+    @ObservationIgnored private var expecting: [URL: Task<Void, Never>] = [:]
     @ObservationIgnored private var known: [Space.ID: URL] = [:]
     @ObservationIgnored private var queued: [URL] = []
     @ObservationIgnored private var worker: Task<Void, Never>?
@@ -40,8 +45,12 @@ final class PhotosProcessor {
         store: any PhotosBackend,
         reader: any PhotoReader,
         spaceURLs: @escaping @MainActor () -> [URL],
-        scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Reading Photos", directoryHint: .isDirectory)
+        scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Reading Photos", directoryHint: .isDirectory),
+        photoInterval: Duration = .seconds(30),
+        bring: @escaping SyncedFile.Bring = { _ in .neverHere }
     ) {
+        self.bring = bring
+        self.photoInterval = photoInterval
         self.store = store
         self.reader = reader
         self.spaceURLs = spaceURLs
@@ -73,6 +82,8 @@ final class PhotosProcessor {
         stopped = true
         changesTask?.cancel()
         changesTask = nil
+        expecting.values.forEach { $0.cancel() }
+        expecting = [:]
         queued = []
         await worker?.value
     }
@@ -137,9 +148,16 @@ final class PhotosProcessor {
     private func read(_ photo: StoredPhoto, in space: Space.ID, at url: URL) async {
         current = (space, photo.id, photo.title)
         defer { current = nil }
-        let blob: URL?
+        var blob: URL?
         do {
             blob = try await store.attachmentURL(named: photo.file, of: photo.id, in: space)
+            if blob == nil {
+                switch await bring(SyncedFile(name: photo.file, node: photo.id, space: space, spaceURL: url)) {
+                case .here: blob = try await store.attachmentURL(named: photo.file, of: photo.id, in: space)
+                case .notYet: return lookAgain(at: url) // Left pending until it comes.
+                case .neverHere: break
+                }
+            }
         } catch {
             return // The space could not be read now: left pending.
         }
@@ -161,6 +179,17 @@ final class PhotosProcessor {
             // again.
             fail(photo, in: space, at: url, message: error.localizedDescription)
             _ = try? await store.failPhoto(photo.id, error: error.localizedDescription, in: space)
+        }
+    }
+
+    private func lookAgain(at url: URL) {
+        guard !stopped, expecting[url] == nil else { return }
+        let interval = photoInterval
+        expecting[url] = Task { [weak self] in
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, let self else { return }
+            self.expecting[url] = nil
+            self.schedule(url)
         }
     }
 

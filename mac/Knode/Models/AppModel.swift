@@ -1213,6 +1213,18 @@ final class AppModel {
 
     // MARK: Attachments
 
+    /// Brings to this Mac a file that came to its space by its name only: sync leaves the files on
+    /// the server until something here needs them.
+    func bringFile(_ file: SyncedFile) async -> SyncedFile.Arrival {
+        // Asked now: at launch the app does not know yet what syncs.
+        guard let sync, let status = try? await sync.client.status() else { return .notYet }
+        guard status.spaces.contains(where: { SyncModel.same($0.space, file.spaceURL) }) else { return .neverHere }
+        guard let store = store(for: file.space) as? any AttachmentStore,
+              let found = try? await store.attachments(of: file.node, in: file.space) else { return .notYet }
+        guard let attachment = found.first(where: { $0.name == file.name }) else { return .neverHere }
+        return (try? await sync.client.fetch(attachment.hash, in: file.spaceURL)) == true ? .here : .notYet
+    }
+
     private func makeAttachments() {
         guard let editor, let store = store(for: editor.spaceID) as? any AttachmentStore else {
             attachments = nil

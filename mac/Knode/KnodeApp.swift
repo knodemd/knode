@@ -62,11 +62,13 @@ struct KnodeApp: App {
             store: store,
             transcriber: DeviceTranscriber(models: { await speechModels.ready() }),
             summarizer: FoundationModelsSummarizer(),
-            spaceURLs: { [model] in model.recordingSpaceURLs }
+            spaceURLs: { [model] in model.recordingSpaceURLs },
+            bring: { [model] in await model.bringFile($0) }
         )
         _recordings = State(initialValue: recordings)
         // Photos are read, and audio and video added by hand transcribed, on this Mac too.
-        let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs })
+        let photos = PhotosProcessor(store: store, reader: VisionPhotoReader(), spaceURLs: { [model] in model.recordingSpaceURLs },
+                                     bring: { [model] in await model.bringFile($0) })
         _photos = State(initialValue: photos)
         _media = State(initialValue: MediaImporter(store: store) { url, kind in
             if kind == .photo { photos.scan(spaceAt: url) } else { recordings.scan(spaceAt: url) }

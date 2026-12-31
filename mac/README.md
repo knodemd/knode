@@ -275,6 +275,10 @@ Japanese or Korean and 2.5 for plain ASCII), and a chunk or a set of key points 
 not fit, or whose answer is cut off, is halved and tried again. Because what is left to do is kept in the space, work interrupted by quitting the app goes on
 at the next launch.
 
+A recording or a photo made on another device comes by sync before its file, which stays on the
+server until something needs it. The Mac asks for it (`sync.fetch`); while the other device has not
+sent it, the work stays pending and it asks again every 30 seconds.
+
 The recording is the person's; transcripts, minutes and failures are written by Knode itself:
 `{ "kind": "system", "actor": "recordings", "source": "apple-speech" }` (or
 `apple-foundation-models`). The menu bar shows the recording being worked on and, for a stage

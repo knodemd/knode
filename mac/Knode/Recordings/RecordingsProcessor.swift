@@ -54,6 +54,11 @@ final class RecordingsProcessor {
     @ObservationIgnored private let summarizer: any Summarizer
     @ObservationIgnored private let spaceURLs: @MainActor () -> [URL]
     @ObservationIgnored private let scratch: URL
+    @ObservationIgnored private let bring: SyncedFile.Bring
+    /// How long a recording whose audio has not come yet waits until it is asked for again.
+    @ObservationIgnored private let audioInterval: Duration
+    /// The spaces that wait for audio to come from another device.
+    @ObservationIgnored private var expecting: [URL: Task<Void, Never>] = [:]
     /// The spaces opened so far, to find a change's space by id.
     @ObservationIgnored private var known: [Space.ID: URL] = [:]
     /// Spaces to look for work in, in order.
@@ -84,8 +89,12 @@ final class RecordingsProcessor {
         summarizer: any Summarizer,
         spaceURLs: @escaping @MainActor () -> [URL],
         scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Transcribing", directoryHint: .isDirectory),
-        rescanInterval: Duration = .seconds(600)
+        rescanInterval: Duration = .seconds(600),
+        audioInterval: Duration = .seconds(30),
+        bring: @escaping SyncedFile.Bring = { _ in .neverHere }
     ) {
+        self.bring = bring
+        self.audioInterval = audioInterval
         self.rescanInterval = rescanInterval
         self.store = store
         self.transcriber = transcriber
@@ -142,6 +151,8 @@ final class RecordingsProcessor {
         changesTask = nil
         rescanTask?.cancel()
         rescanTask = nil
+        expecting.values.forEach { $0.cancel() }
+        expecting = [:]
         queued = []
         job?.cancel()
         await worker?.value
@@ -337,6 +348,9 @@ final class RecordingsProcessor {
 
         var transcript: Transcript?
         if recording.transcript == .pending {
+            guard await hasAudio(recording, in: space) else {
+                return .deferred(String(localized: "Its audio is still on its way from another device."))
+            }
             report(Job(space: space, recording: id, title: recording.title, step: .transcribing, progress: 0))
             do {
                 let made = try await transcribe(recording, in: space)
@@ -403,6 +417,33 @@ final class RecordingsProcessor {
             return .done(note: nil)
         } catch {
             return .deferred(error.localizedDescription)
+        }
+    }
+
+    /// Whether the audio of a recording made on another device is here, asking for what is not. False
+    /// while it is on its way: the recording stays pending, and is looked at again soon.
+    private func hasAudio(_ recording: StoredRecording, in space: Space.ID) async -> Bool {
+        guard let url = known[space] else { return true }
+        for track in recording.tracks {
+            do {
+                if try await store.attachmentURL(named: track.name, of: recording.id, in: space) != nil { continue }
+            } catch { return true } // `transcribe` says that the space cannot be read.
+            if await bring(SyncedFile(name: track.name, node: recording.id, space: space, spaceURL: url)) == .notYet {
+                lookAgain(at: url)
+                return false
+            }
+        }
+        return true
+    }
+
+    private func lookAgain(at url: URL) {
+        guard !stopped, expecting[url] == nil else { return }
+        let interval = audioInterval
+        expecting[url] = Task { [weak self] in
+            try? await Task.sleep(for: interval)
+            guard !Task.isCancelled, let self else { return }
+            self.expecting[url] = nil
+            self.schedule(url)
         }
     }
 
