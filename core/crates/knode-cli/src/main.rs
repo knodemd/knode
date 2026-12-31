@@ -18,6 +18,7 @@ mod setup;
 mod sign_in;
 mod sources;
 mod spaces;
+mod standalone;
 mod sync;
 mod team;
 
@@ -300,6 +301,11 @@ enum Command {
         /// Defaults to KNODE_AGENT. KNODE_AGENT_KEY, when set, is the key itself.
         #[arg(long, value_name = "NAME")]
         agent: Option<String>,
+        /// Make this server enough to have a memory. When there is no Knode on this machine, the
+        /// first call creates the space "Memory" and gives the agent access to it, under the name
+        /// it gives itself. Other agents started this way join that space, and never any other.
+        #[arg(long)]
+        standalone: bool,
     },
     /// The importers and connectors of the space: connect a connector with the history to
     /// bring in, pause or resume it, exclude chats, channels or folders, or disconnect it.
@@ -654,7 +660,11 @@ fn run(cli: Cli) -> Result<()> {
                 _ => connect::list(),
             }
         }
-        Command::Mcp { agent } => mcp(&paths, cli.space.as_deref(), agent),
+        Command::Mcp {
+            agent,
+            standalone: true,
+        } => standalone::mcp(&paths, cli.space.as_deref(), agent),
+        Command::Mcp { agent, .. } => mcp(&paths, cli.space.as_deref(), agent),
         Command::Sources { action } => {
             let space = existing_space(&paths, cli.space.as_deref())?;
             sources::run(&paths, &space, action, &person())
@@ -853,15 +863,17 @@ const AGENT_VAR: &str = "KNODE_AGENT";
 /// without a credential store. Never pass a key on the command line.
 const AGENT_KEY_VAR: &str = "KNODE_AGENT_KEY";
 
+/// An environment variable that is set to something.
+fn env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
 /// The key `knode mcp` connects with: `KNODE_AGENT_KEY`, else the key of `--agent` (or
 /// `KNODE_AGENT`) in the credential store. Otherwise, what to tell the person.
 fn agent_key(paths: &Paths, agent: Option<String>) -> Result<String, String> {
-    let env = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty())
-    };
     if let Some(key) = env(AGENT_KEY_VAR) {
         return Ok(key);
     }

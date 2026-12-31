@@ -619,7 +619,8 @@ impl Client {
     }
 
     /// Whether a space has been set up: it has an onboarding receipt, a project or a few notes
-    /// of a person. See `knode_vault::onboarding::is_set_up`.
+    /// of a person, or they already chose about capture. See
+    /// `knode_vault::onboarding::setup_was_answered`.
     pub fn space_set_up(&self, space: impl AsRef<Path>) -> Result<bool> {
         #[derive(serde::Deserialize)]
         struct SetUp {

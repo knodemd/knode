@@ -319,7 +319,10 @@ impl Fixture {
         fs::create_dir_all(self.home()).unwrap();
         let space = fs::canonicalize(self.dir.path().join("Personal.knode")).unwrap();
         let text = format!("default_space = {:?}\n{extra}", space.to_str().unwrap());
-        fs::write(self.home().join("config.toml"), text).unwrap();
+        // In one step, as Knode writes it: the service would read a file cut short as no settings.
+        let new = self.home().join("config.toml.new");
+        fs::write(&new, text).unwrap();
+        fs::rename(new, self.home().join("config.toml")).unwrap();
     }
 
     fn client(&self) -> Client {

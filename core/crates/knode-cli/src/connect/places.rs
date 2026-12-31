@@ -285,6 +285,21 @@ pub fn places(agent: Agent) -> Result<Vec<Place>> {
                 "Zed picks it up on its own; if it does not, restart Zed",
             )
         }
+        // T3 Code gives these servers to every agent it runs. It reads comments and trailing
+        // commas, but falls back to its defaults when it cannot read the file. It watches the
+        // file, and reads it again before each change of its own, so it need not be closed.
+        // An agent that has Knode in its own settings too gets one server, this one: both have
+        // the same name.
+        // https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md
+        Agent::T3 => one(
+            "T3 Code",
+            t3_home()?.join("userdata/settings.json"),
+            Syntax::Jsonc,
+            "mcpServers",
+            "T3 Code picks it up by itself, from your next message; if an agent does not see it, \
+             run Restart agent session in T3 Code's command palette. Every agent in T3 Code uses \
+             Knode as t3, also one that has its own Knode outside it",
+        ),
     }
 }
 
@@ -324,6 +339,19 @@ fn copilot_home() -> Result<PathBuf> {
     match std::env::var_os("COPILOT_HOME").filter(|d| !d.is_empty()) {
         Some(dir) => Ok(PathBuf::from(dir)),
         None => Ok(home()?.join(".copilot")),
+    }
+}
+
+/// T3 Code's folder: `T3CODE_HOME`, which may start with `~`, else `~/.t3`.
+fn t3_home() -> Result<PathBuf> {
+    let set = std::env::var("T3CODE_HOME").unwrap_or_default();
+    match set.trim() {
+        "" => Ok(home()?.join(".t3")),
+        "~" => home(),
+        dir => match dir.strip_prefix("~/") {
+            Some(rest) => Ok(home()?.join(rest)),
+            None => crate::absolute(Path::new(dir)),
+        },
     }
 }
 
@@ -387,6 +415,7 @@ pub fn detected(agent: Agent) -> bool {
                     .any(|h| user_dir(h).is_ok_and(|d| d.is_dir()))
         }
         Agent::Zed => on_path("zed") || places(agent).is_ok_and(|p| p.iter().any(parent_exists)),
+        Agent::T3 => on_path("t3") || exists(t3_home()),
     }
 }
 

@@ -14,6 +14,10 @@ belongs to, newest first.
 
 #### Added
 
+- **A memory with only an MCP server**: `knode mcp --standalone`, for people who want nothing else. The first call
+  makes the space Memory and gives the agent access to it, and other agents started this way join it. It never
+  gives access to a space you made yourself, and once you take access away from an agent, you decide who comes in.
+  Search is by words until you run `knode index run`, and conversations are not captured.
 - **Move a note to another project on the iPhone**, or out of all, from its menu, with Undo. Hold a project to rename
   or delete it: its notes stay.
 - **Hold the Knode icon on the iPhone** to start a note, a search or a voice note. A search that finds nothing offers to
@@ -26,6 +30,8 @@ belongs to, newest first.
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
   lists them all, and `join`, `rename`, `remove` and `stop` do the rest. After you stop sync, connecting
   again asks for your 24 words, or starts again if you lost them.
+- **T3 Code**: `knode connect t3` gives your memory to every agent you run in T3 Code, with one command and
+  without closing it. They all use Knode as `t3`, also those that have their own Knode outside T3 Code.
 - **A new device has your notes much sooner.** It asked its server for everything twice, and nothing was
   compressed. With 880 notes over a slow line (4 Mbit/s) it takes 13 seconds instead of 54, for a sixth of the data.
   Update Knode on all your devices: an older one cannot read what a new one sends.
@@ -162,8 +168,15 @@ belongs to, newest first.
 
 #### Changed
 
+- **You are asked to set Knode up once.** If you chose to start empty and said whether to keep your conversations with
+  your agents, new sessions no longer offer the setup again. You can still bring your notes at any time.
 - **The iPhone app opens where you left it**, on the same note. It shows that a file is being added and says which one
   could not be, and pulling a list waits for sync.
+- **Writing on the iPhone has more room.** The title scrolls with the text, so a long one no longer takes half the
+  screen, nor the whole of it with the iPhone on its side.
+- **Take a file out of a note on the iPhone**: hold it and choose Remove. Undo puts it back.
+- On the iPhone, a search says when it is still looking and when it failed, a deleted note reads as it looked, a note
+  says who changed it in a sentence, and the largest text sizes no longer cut words or cover them.
 - **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
@@ -544,6 +557,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- **Large ChatGPT exports come in.** ChatGPT now splits them into numbered files
+  (`conversations-000.json` and on), and Knode said it did not know the file.
 - **Importing a Markdown folder or Obsidian vault also attaches a file next to the note that the
   note names by a path**: one relative to the note that comes back to its folder
   (`![p](../notes/p.png)`), or one from the top of the vault, as Obsidian writes with "Absolute
