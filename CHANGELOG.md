@@ -14,6 +14,9 @@ belongs to, newest first.
 
 #### Added
 
+- **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how
+  long and in what state, with buttons to pause, go on, and stop and save without opening Knode. A control starts a
+  voice note, and a notice says when a recording stopped by itself or its text is ready.
 - **Connect a device with a QR**, in the core and the terminal: `knode devices connect` shows it, both devices
   show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
