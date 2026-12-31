@@ -210,6 +210,10 @@ pub struct Config {
     /// there. See [`Config::source_secrets_in_files`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_secrets_in_files: Option<bool>,
+    /// The id of the space `knode mcp --standalone` made on this machine, the only one agents
+    /// join by themselves. It is the id, not the path: another space at that path is not it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standalone_space: Option<String>,
     /// Keys written by newer versions, kept as they are.
     #[serde(flatten)]
     pub extra: toml::Table,

@@ -61,7 +61,7 @@ pub fn set_entry(
     match servers.get(name) {
         Some(prop) => {
             let current = prop.value().and_then(|v| v.to_serde_value());
-            if current.as_ref() == Some(entry) {
+            if current.map(plain).as_ref() == Some(entry) {
                 return Ok(None);
             }
             prop.set_value(input(entry));
@@ -73,7 +73,7 @@ pub fn set_entry(
     Ok(Some(root.to_string()))
 }
 
-/// The value of `<container>.<name>`, if the file has it.
+/// The value of `<container>.<name>`, if the file has it, in the plain form (see [`plain`]).
 pub fn get_entry(text: &str, container: &str, name: &str) -> Option<Value> {
     let root = CstRootNode::parse(text, &options()).ok()?;
     root.object_value()?
@@ -81,6 +81,44 @@ pub fn get_entry(text: &str, container: &str, name: &str) -> Option<Value> {
         .get(name)?
         .value()?
         .to_serde_value()
+        .map(plain)
+}
+
+/// An entry as `connect` writes it. T3 Code reads `{command, args, env}` but, whenever it saves
+/// its settings, writes `{enabled, transport: {type: "stdio", command, args, env: [{name, value}]}}`
+/// instead. Any other entry is left as it is.
+fn plain(entry: Value) -> Value {
+    let Some(transport) = entry
+        .get("transport")
+        .filter(|t| t.get("type").and_then(Value::as_str) == Some("stdio"))
+    else {
+        return entry;
+    };
+    let mut out = Map::new();
+    for key in ["command", "args"] {
+        if let Some(value) = transport.get(key) {
+            out.insert(key.to_string(), value.clone());
+        }
+    }
+    let env: Map<String, Value> = transport
+        .get("env")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|v| {
+            Some((
+                v.get("name")?.as_str()?.to_string(),
+                v.get("value")?.clone(),
+            ))
+        })
+        .collect();
+    if !env.is_empty() {
+        out.insert("env".into(), Value::Object(env));
+    }
+    if entry.get("enabled") == Some(&Value::Bool(false)) {
+        out.insert("enabled".into(), Value::Bool(false));
+    }
+    Value::Object(out)
 }
 
 /// JSON, plus comments and trailing commas. Nothing looser (single quotes, bare keys, hex

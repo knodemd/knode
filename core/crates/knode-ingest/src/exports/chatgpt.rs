@@ -8,6 +8,9 @@
 //! export viewers read. Unknown fields are ignored, so a change of the export degrades instead
 //! of failing.
 //!
+//! Since 2026 it can come split into `conversations-000.json`, `conversations-001.json` and so on,
+//! each an array like the whole.
+//!
 //! `conversations.json` is an array of conversations. Each holds its messages as a tree, since
 //! editing a message or regenerating an answer starts a new branch:
 //!

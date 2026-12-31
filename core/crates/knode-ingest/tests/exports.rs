@@ -348,6 +348,42 @@ fn imports_gemini_activity_from_a_takeout_in_spanish() {
     assert_eq!(report.conversations[0].export_id, "takeout-1741251600000");
 }
 
+/// Since 2026 ChatGPT splits an export into `conversations-000.json`, `conversations-001.json`
+/// and so on, with no `conversations.json`, and names other files almost the same.
+#[test]
+fn imports_a_chatgpt_export_split_into_numbered_files() {
+    let conversation = |id: &str| {
+        serde_json::json!([{
+            "id": id, "title": format!("Chat {id}"), "current_node": "u",
+            "mapping": {"u": {"id": "u", "parent": null, "children": [], "message": {
+                "author": {"role": "user"}, "create_time": 1_760_000_000.0,
+                "content": {"content_type": "text", "parts": [format!("Hello {id}")]}}}}
+        }])
+        .to_string()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let export = dir.path().join("export");
+    fs::create_dir(&export).unwrap();
+    // The first part is empty, and nothing beside the parts says whose export it is.
+    fs::write(export.join("conversations-000.json"), "[]").unwrap();
+    fs::write(export.join("conversations-001.json"), conversation("one")).unwrap();
+    fs::write(export.join("conversations-002.json"), conversation("two")).unwrap();
+    fs::write(export.join("shared_conversations.json"), "[]").unwrap();
+    fs::write(export.join("export_manifest.json"), "{}").unwrap();
+    let zip = dir.path().join("export.zip");
+    zip_dir(&export, "", &zip);
+
+    let mut space = space(&dir);
+    for path in [&zip, &export] {
+        assert_eq!(detect_export(path).unwrap(), ExportFormat::ChatGpt);
+    }
+    let report = import_export(&mut space, &zip, &by()).unwrap();
+    assert_eq!(report.created().count(), 2);
+    let again = import_export(&mut space, &export, &by()).unwrap();
+    assert_eq!((again.created().count(), again.unchanged), (0, 2));
+    node_with(&space, property_keys::CONVERSATION_SESSION, "two");
+}
+
 #[test]
 fn rejects_what_is_not_an_export() {
     let dir = tempfile::tempdir().unwrap();
