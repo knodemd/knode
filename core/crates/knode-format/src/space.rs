@@ -895,6 +895,51 @@ impl Space {
         Ok(gone)
     }
 
+    /// The renames, as `(old title, new title)` in order, that a text written from `body`, an
+    /// earlier body of the node, has to follow, when renaming other nodes is all that changed the
+    /// body since. `None` when somebody edited it meanwhile, or when nothing changed.
+    ///
+    /// A link that follows a rename is nobody's edit, and the rename is in the same change, so the
+    /// history tells one from a link somebody pointed at another node. An old title that a node
+    /// made since has now is left out: whoever writes it may mean that one.
+    pub fn renames_since(&self, id: &NodeId, body: &str) -> Result<Option<Vec<(String, String)>>> {
+        let history = self.history(id)?;
+        let Some(from) = history.iter().rposition(|h| h.body == body) else {
+            return Ok(None);
+        };
+        let mut renames: Vec<(String, String)> = Vec::new();
+        for pair in history[from..].windows(2) {
+            let (before, after) = (&pair[0], &pair[1]);
+            if before.body == after.body {
+                continue;
+            }
+            let renamed = renamed_in(&self.conn, after.change_id, id)?;
+            let [(old, new)] = renamed.as_slice() else {
+                return Ok(None);
+            };
+            if knode_md::rename_links(&before.body, old, new) != after.body {
+                return Ok(None);
+            }
+            renames.push((old.clone(), new.clone()));
+        }
+        if renames.is_empty() {
+            return Ok(None);
+        }
+        let since = history[from].seq;
+        let mut follow = Vec::new();
+        for (old, new) in renames {
+            let mut taken = false;
+            for node in self.find_by_title(&old)? {
+                let made = self.history(&node.id)?.first().map(|h| h.seq);
+                taken |= made.is_some_and(|seq| seq > since);
+            }
+            if !taken {
+                follow.push((old, new));
+            }
+        }
+        Ok(Some(follow))
+    }
+
     /// The nodes created by a person, an agent or Knode itself, as `actor` says, newest first.
     pub fn created_by(&self, actor: ActorKind, limit: usize) -> Result<Vec<NodeSummary>> {
         self.query_summaries(
@@ -2177,6 +2222,26 @@ pub(crate) fn query_history<P: rusqlite::Params>(
 
 /// Rewrites `[[old]]` to `[[new]]` in every node that mentions `id`, recording each node's new
 /// version in the same change.
+/// The nodes other than `except` that got another title in a change, as `(old, new)`.
+fn renamed_in(
+    conn: &Connection,
+    change: Option<ChangeId>,
+    except: &NodeId,
+) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT old, title FROM (
+           SELECT h.title, (SELECT p.title FROM history p
+                            WHERE p.node_id = h.node_id AND p.seq < h.seq
+                            ORDER BY p.seq DESC LIMIT 1) AS old
+           FROM history h WHERE h.change_id = ?1 AND h.node_id <> ?2)
+         WHERE old IS NOT NULL AND old <> title",
+    )?;
+    let rows = stmt.query_map(params![change, except.to_string()], |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 fn rewrite_backlinks(
     tx: &Transaction<'_>,
     id: &NodeId,

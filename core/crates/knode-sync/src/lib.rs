@@ -395,8 +395,12 @@ impl Docs {
                 let before = doc.fork_at(&doc.vv_to_frontiers(&base.to_loro()))?;
                 let before = before.get_text(BODY).to_string();
                 let now = doc.get_text(BODY).to_string();
-                follows = knode_md::follow_renames(&before, &now, text).map(BodyChange::Text);
-                if follows.is_some() {
+                let is_the_body = space.get_node(node)?.is_some_and(|n| n.body == now);
+                if is_the_body && let Some(renames) = space.renames_since(node, &before)? {
+                    let followed = renames.iter().fold(text.clone(), |text, (old, new)| {
+                        knode_md::rename_links(&text, old, new)
+                    });
+                    follows = Some(BodyChange::Text(followed));
                     base = current.clone();
                 }
             }
