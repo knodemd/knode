@@ -110,6 +110,60 @@ struct ModelTests {
         #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
     }
 
+    @Test func aNewStartGoesBackToWhereThePersonWas() async throws {
+        let test = try TestLibrary()
+        let first = try await app(test)
+        let garden = try await first.store.createProject(named: "Garden")
+        let (plums, pears) = (try await first.store.create(title: "Plums", body: ""), try await first.store.create(title: "Pears", body: ""))
+        first.section = .project(id: garden.id, title: "Garden")
+        first.route = .note(plums.id)
+        first.path = [.note(pears.id)]
+        first.enterBackground()
+        // The spaces open again for what comes after, as in a new start.
+        await first.becomeActive()
+        try await first.store.update(garden.id, title: "Orchard")
+
+        func again() async throws -> AppModel {
+            let app = try await app(test)
+            await app.restorePlace()
+            return app
+        }
+        var next = try await again()
+        #expect(next.section == .project(id: garden.id, title: "Orchard"))
+        #expect(next.route == .note(plums.id) && next.path == [.note(pears.id)])
+
+        // Something else was asked for already.
+        let asked = try await app(test)
+        asked.newNote()
+        let draft = asked.route
+        await asked.restorePlace()
+        #expect(asked.route == draft && asked.section == .recent)
+
+        // What is gone is left out.
+        _ = try await next.store.delete(pears.id)
+        next = try await again()
+        #expect(next.route == .note(plums.id) && next.path.isEmpty)
+        _ = try await next.store.delete(plums.id)
+        _ = try await next.store.delete(garden.id)
+        next = try await again()
+        #expect(next.route == nil && next.section == .recent && next.error == nil)
+    }
+
+    @Test func aNoteJustStartedIsWhereTheAppOpensAgain() async throws {
+        let test = try TestLibrary()
+        let first = try await app(test)
+        first.newNote()
+        let note = NoteModel(route: try #require(first.route), app: first)
+        first.saveOpenNote = { await note.finish() }
+        note.body = "Plums"
+        first.enterBackground()
+        await eventually { first.library.settings.place.flatMap { try? JSONDecoder().decode(AppModel.Place.self, from: $0) }?.notes.isEmpty == false }
+        await first.becomeActive()
+        let next = try await app(test)
+        await next.restorePlace()
+        #expect(next.route == .note(try #require(note.node?.id)))
+    }
+
     @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {
         let test = try TestLibrary()
         let app = try await app(test)

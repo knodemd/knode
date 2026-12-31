@@ -134,6 +134,7 @@ struct KnodeApp: App {
                 await DebugLibrary.arrange(model)
                 #endif
                 model.watch = watch
+                if link == nil { await model.restorePlace() }
                 let leftSound = model.recorder.reconcile()
                 self.model = model
                 if let link { self.link = nil; await model.open(link) }

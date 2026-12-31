@@ -6,6 +6,7 @@ import KnodeCore
 /// never touch the notes in the simulator.
 ///
 /// - `-knode-test-library <name>`: a folder of that name, emptied first.
+/// - `-knode-keep`: and not emptied, to start again where the last launch left it.
 /// - `-knode-demo`: example notes in it.
 /// - `-knode-welcomed`: no welcome sheet.
 /// - `-knode-open <title>`: opens that note.
@@ -24,10 +25,14 @@ enum DebugLibrary {
     static func make() throws -> SpaceLibrary? {
         guard let name = value("-knode-test-library") else { return nil }
         let folder = FileManager.default.temporaryDirectory.appending(path: "Test \(name)", directoryHint: .isDirectory)
-        try? FileManager.default.removeItem(at: folder)
         let suite = "knode-test-\(name)"
-        UserDefaults().removePersistentDomain(forName: suite)
+        let keeps = ProcessInfo.processInfo.arguments.contains("-knode-keep")
+        if !keeps {
+            try? FileManager.default.removeItem(at: folder)
+            UserDefaults().removePersistentDomain(forName: suite)
+        }
         let library = try SpaceLibrary(folder: folder.appending(path: "Spaces"), settings: SharedSettings(suite: suite))
+        if keeps { return library }
         library.settings.welcomed = ProcessInfo.processInfo.arguments.contains("-knode-welcomed")
         return library
     }

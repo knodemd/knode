@@ -499,11 +499,54 @@ final class AppModel {
 
     // MARK: Life of the app
 
+    /// Where the person is, for a start after iOS ended the app.
+    struct Place: Codable, Equatable {
+        var space: SpaceRef.ID
+        var section: ListSection
+        /// The note that is open and those opened from its links, over it.
+        var notes: [Node.ID]
+    }
+
+    private func rememberPlace() {
+        var notes: [Node.ID] = []
+        for route in [route].compactMap(\.self) + path {
+            switch route {
+            case .note(let id): notes.append(id)
+            // One not written yet has nothing to go back to.
+            case .draft(let id, _, _): if let made = unsaved.made[id] { notes.append(made) }
+            }
+        }
+        library.settings.place = try? JSONEncoder().encode(Place(space: space.id, section: section ?? .recent, notes: notes))
+    }
+
+    /// Goes back to where the person was, unless something else is asked for already. What is gone
+    /// since is left out.
+    func restorePlace() async {
+        guard let data = library.settings.place, let place = try? JSONDecoder().decode(Place.self, from: data) else { return }
+        guard place.space == space.id, sheet == nil, section == .recent, route == nil, query.isEmpty else { return }
+        switch place.section {
+        case .project(let id, _):
+            // It may have another name now.
+            if let project = try? await store.projects().first(where: { $0.id == id }) { section = .project(id: id, title: project.node.title) }
+        case .tag(let tag):
+            if (try? await store.tags())?.contains(where: { $0.tag == tag }) == true { section = place.section }
+        default: section = place.section
+        }
+        var notes: [NoteRoute] = []
+        for id in place.notes {
+            guard (try? await store.node(id)) != nil else { break }
+            notes.append(.note(id))
+        }
+        route = notes.first
+        path = Array(notes.dropFirst())
+    }
+
     /// The app left the screen: what is written is saved, and every space is closed and stays closed
     /// until the app is back, so iOS can suspend it.
     func enterBackground() {
         isInBackground = true
         openNote?.keep()
+        rememberPlace()
         let application = UIApplication.shared
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor in
@@ -528,6 +571,8 @@ final class AppModel {
             // First, since iOS takes the graphics chip away at once.
             async let paused: Void = recorder.pauseProcessing()
             await saveOpenNote?()
+            // A note just started is one of the space now.
+            if isInBackground { rememberPlace() }
             await paused
             if isInBackground { await meaning.leave() }
             if isInBackground, continued?.isGranted != true { await sync.leave() }
