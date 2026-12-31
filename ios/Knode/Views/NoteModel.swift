@@ -296,25 +296,44 @@ final class NoteModel {
         } catch { app.show(error) }
     }
 
-    /// Attaches files and returns how the text shows them, `![[name]]` each on a line.
-    func attach(_ files: [URL]) async -> String {
-        let files = files.filter { file in
-            do { try Saver.checkSize(of: file); return true } catch { app.show(error); return false }
-        }
+    /// How many files are being added now.
+    private(set) var adding = 0
+
+    /// Attaches files and returns how the text shows them, `![[name]]` each on a line. Those that
+    /// cannot be read or kept are said together at the end.
+    func attach(_ files: [FileToAdd]) async -> String {
         guard !files.isEmpty else { return "" }
-        if node == nil, title.isEmpty, body.isEmpty, let first = files.first { title = first.deletingPathExtension().lastPathComponent }
-        givenTitle = nil
-        await save()
-        guard let id = node?.id else { return "" }
+        adding += files.count
+        AccessibilityNotification.Announcement(String(localized: "Adding \(files.count) files…")).post()
         var lines: [String] = []
+        var failed: [(name: String?, why: String)] = []
         for file in files {
             do {
-                let attached = try await store.attach(file, to: id)
+                let url = try await file.read()
+                try Saver.checkSize(of: url)
+                if node == nil, title.isEmpty, body.isEmpty { title = url.deletingPathExtension().lastPathComponent }
+                givenTitle = nil
+                await save()
+                // A new note whose save failed, which was said.
+                guard let id = node?.id ?? noteID else { adding -= 1; continue }
+                let attached = try await store.attach(url, to: id)
                 lines.append("![[\(attached.name)]]")
-            } catch { app.show(error) }
+                attachments = (try? await store.attachments(of: id)) ?? attachments
+            } catch { failed.append((file.name, error.localizedDescription)) }
+            adding -= 1
         }
-        attachments = (try? await store.attachments(of: id)) ?? attachments
+        if !failed.isEmpty { app.error = Self.whatFailed(failed) }
         return lines.joined(separator: "\n")
+    }
+
+    static func whatFailed(_ files: [(name: String?, why: String)]) -> String {
+        let names = files.compactMap(\.name).map { String(localized: "“\($0)”") }
+        // The library of photos gives no name to one it could not hand over.
+        let unnamed = files.count - names.count
+        var what = names
+        if unnamed > 0 { what.append(String(localized: "\(unnamed) photos or videos")) }
+        let reasons = files.map(\.why).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return String(localized: "Not added to the note: \(what.formatted(.list(type: .and))).") + "\n\n" + reasons.joined(separator: "\n")
     }
 
     /// Takes a file out of the note and out of its text, and offers to put it back.
@@ -349,6 +368,18 @@ final class NoteModel {
     var looseAttachments: [Attachment] {
         attachments.filter { !body.contains("![[\($0.name)") }
     }
+}
+
+/// A file someone chose for a note, which may take a while to come: a video in iCloud, for one.
+struct FileToAdd {
+    /// Nil when it is not known before it is read.
+    var name: String?
+    var read: () async throws -> URL
+
+    init(name: String?, read: @escaping () async throws -> URL) { (self.name, self.read) = (name, read) }
+
+    /// One the app has already.
+    init(_ url: URL) { self.init(name: url.lastPathComponent) { url } }
 }
 
 /// The files a Markdown text shows, `![[name]]`.

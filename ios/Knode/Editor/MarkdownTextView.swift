@@ -548,7 +548,9 @@ final class PastingTextView: UITextView {
         guard UIPasteboard.general.hasImages, !UIPasteboard.general.hasStrings,
               let data = UIPasteboard.general.image?.pngData() else { return super.paste(sender) }
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString.prefix(8)).png")
-        if (try? data.write(to: file)) != nil { onFiles?([file]) }
+        // One that could not be written is said when it is read.
+        try? data.write(to: file)
+        onFiles?([file])
     }
 }
 

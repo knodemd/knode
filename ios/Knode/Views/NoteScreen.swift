@@ -62,6 +62,7 @@ struct NoteScreen: View {
             NoteEditor(note: note, editor: editor)
         } else {
             NoteReader(note: note, titleIsAway: $titleIsAway)
+                .safeAreaInset(edge: .bottom) { AddingFiles(count: note.adding) }
         }
     }
 

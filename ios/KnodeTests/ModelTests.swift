@@ -284,7 +284,7 @@ struct ModelTests {
         #expect(try await app.store.recent().map(\.node.title) == ["Not yet"])
         // A file put in it is something of the person's too.
         let filled = NoteModel(route: .draft(UUID(), title: "Bridge", section: .recent), app: app)
-        #expect(await filled.attach([try test.file("plan.txt", Data("a".utf8))]) == "![[plan.txt]]")
+        #expect(await filled.attach([FileToAdd(try test.file("plan.txt", Data("a".utf8)))]) == "![[plan.txt]]")
     }
 
     @Test func typingWithoutAPauseIsSavedNowAndThen() async throws {
@@ -329,8 +329,31 @@ struct ModelTests {
         try handle.truncate(atOffset: UInt64(Saver.maxFileSize) + 1)
         try handle.close()
         let note = NoteModel(route: .draft(UUID(), title: "", section: .recent), app: app)
-        #expect(await note.attach([big]).isEmpty)
+        #expect(await note.attach([FileToAdd(big)]).isEmpty)
         #expect(try await app.store.recent().isEmpty)
+    }
+
+    @Test func filesOnTheirWayAreShownAndThoseThatFailAreNamed() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plums", body: "")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+        let good = try test.file("tree.txt", Data("leaves".utf8))
+        var during: [Int] = []
+        let lines = await note.attach([
+            FileToAdd(name: "far.mov") { during.append(note.adding); throw FileProblem.unread },
+            FileToAdd(name: nil) { during.append(note.adding); throw FileProblem.unread },
+            FileToAdd(name: "gone.txt") { during.append(note.adding); return URL(filePath: "/nowhere/gone.txt") },
+            FileToAdd(name: "tree.txt") { during.append(note.adding); return good },
+        ])
+        #expect(during == [4, 3, 2, 1] && note.adding == 0)
+        // What could be read is in all the same.
+        #expect(lines == "![[tree.txt]]")
+        #expect(try await app.store.attachments(of: made.id).map(\.name) == ["tree.txt"])
+        let error = try #require(app.error)
+        #expect(error.contains("“far.mov”") && error.contains("“gone.txt”") && !error.contains("tree.txt"))
+        #expect(error.components(separatedBy: FileProblem.unread.localizedDescription).count == 2)
     }
 
     @Test func aFileTooLargeToAttachSaysOnlyThat() async throws {

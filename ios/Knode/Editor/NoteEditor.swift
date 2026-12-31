@@ -14,6 +14,7 @@ struct NoteEditor: View {
     @State private var suggestions: [SearchHit] = []
     @State private var pictures: [String: UIImage] = [:]
     @ScaledMetric private var key = 44
+    @Environment(AppModel.self) private var model
 
     /// The start of the line that is this far down the text.
     static func lineStart(near place: Double, in text: String) -> Int {
@@ -24,28 +25,38 @@ struct NoteEditor: View {
     var body: some View {
         MarkdownTextView(
             title: note.title, text: note.body, pictures: pictures, controller: editor,
-            onTitle: { note.title = $0 }, onType: { note.type($0, over: $1) }, onComposing: { note.isComposing = $0 }, onFiles: attach
+            onTitle: { note.title = $0 }, onType: { note.type($0, over: $1) }, onComposing: { note.isComposing = $0 }, onFiles: { attach($0.map { FileToAdd($0) }) }
         )
         .ignoresSafeArea(.container, edges: .top)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
-        .safeAreaInset(edge: .bottom) { bar.padding(.horizontal, 12).padding(.bottom, 8) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 8) { AddingFiles(count: note.adding); bar }.padding(.horizontal, 12).padding(.bottom, 8)
+        }
         .photosPicker(isPresented: $picking, selection: $photos, matching: .any(of: [.images, .videos]))
         .onChange(of: photos) { _, items in
             guard !items.isEmpty else { return }
             photos = []
-            Task {
-                var files: [URL] = []
-                for item in items { if let file = try? await item.loadTransferable(type: PickedFile.self) { files.append(file.url) } }
-                attach(files)
-            }
+            attach(items.map { item in
+                FileToAdd(name: nil) {
+                    guard let file = try? await item.loadTransferable(type: PickedFile.self) else { throw FileProblem.unread }
+                    return file.url
+                }
+            })
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            attach(urls.compactMap(PickedFile.copy))
+            switch result {
+            case .success(let urls): attach(urls.map { url in
+                FileToAdd(name: url.lastPathComponent) {
+                    guard let copy = await Task.detached(operation: { PickedFile.copy(url) }).value else { throw FileProblem.unread }
+                    return copy
+                }
+            })
+            case .failure(let error): model.show(error)
+            }
         }
         .fullScreenCover(isPresented: $photographing) {
-            CameraView { file in photographing = false; if let file { attach([file]) } }.ignoresSafeArea()
+            CameraView { file in photographing = false; if let file { attach([FileToAdd(file)]) } }.ignoresSafeArea()
         }
         .task {
             // A new note starts at its title; one that has it, at its text.
@@ -120,10 +131,40 @@ struct NoteEditor: View {
             .accessibilityLabel(title)
     }
 
-    private func attach(_ files: [URL]) {
+    private func attach(_ files: [FileToAdd]) {
         guard !files.isEmpty else { return }
         Task { editor.insertBlock(await note.attach(files)) }
     }
+}
+
+/// Says that files are on their way into the note.
+struct AddingFiles: View {
+    let count: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if count > 0 {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Adding \(count) files…").font(KFont.text(.subheadline, .medium))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .frame(minHeight: 44)
+                .glassEffect(.regular, in: .capsule)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("adding-files")
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: count > 0)
+    }
+}
+
+enum FileProblem: LocalizedError {
+    case unread
+    var errorDescription: String? { String(localized: "It couldn't be read. If it is in iCloud, check the connection and try again.") }
 }
 
 /// A file from the photo library or from Files, copied where the app can read it for as long as it
@@ -141,7 +182,7 @@ struct PickedFile: Transferable {
         return PickedFile(url: copy)
     }
 
-    static func copy(_ url: URL) -> URL? {
+    nonisolated static func copy(_ url: URL) -> URL? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let folder = FileManager.default.temporaryDirectory.appending(path: "Picked/\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -179,7 +220,9 @@ private struct CameraView: UIViewControllerRepresentable {
             guard let data = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.9) else { return done(nil) }
             let name = Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current))
             let file = FileManager.default.temporaryDirectory.appending(path: "Photo \(name).jpg")
-            done((try? data.write(to: file)) == nil ? nil : file)
+            // One that could not be written is said when it is read.
+            try? data.write(to: file)
+            done(file)
         }
     }
 }
