@@ -424,9 +424,9 @@ struct DeletedNoteView: View {
         NavigationStack {
             ScrollView {
                 if let text {
-                    Text(text.isEmpty ? String(localized: "This note has no text.") : text)
-                        .foregroundStyle(text.isEmpty ? Color.kMuted : Color.kText)
-                        .textSelection(.enabled)
+                    Group {
+                        if text.isEmpty { Text("This note has no text.").foregroundStyle(Color.kMuted) } else { MarkdownView(markdown: text) }
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(20)
                 }
