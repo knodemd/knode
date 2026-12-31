@@ -23,7 +23,8 @@ struct NoteScreen: View {
 
     var body: some View {
         content
-            .background(Color.kBackground)
+            // Behind the keyboard too: its corners are round.
+            .background { Color.kBackground.ignoresSafeArea() }
             .navigationTitle(note.isEditing || !titleIsAway ? "" : note.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }

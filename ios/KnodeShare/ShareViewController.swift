@@ -14,6 +14,8 @@ final class ShareViewController: UIViewController {
             finish: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) },
             cancel: { [weak self] in self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }
         ).knodeStyle())
+        // Behind the keyboard too: its corners are round.
+        form.view.backgroundColor = UIColor(Color.kBackground)
         addChild(form)
         form.view.frame = view.bounds
         form.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
