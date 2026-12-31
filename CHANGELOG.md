@@ -187,6 +187,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- **An agent that renames a note and rewrites another that links to it no longer mixes both texts.** The link ended
+  up pointing at a title that did not exist. Now the agent's words stay as written, and the link follows the new title.
 - **What you record on the iPhone gets its text on the Mac too.** The note comes by sync before its audio, and the
   Mac marked it as failed at once and never brought the audio. Now it brings the audio, or waits until the iPhone
   has sent it. The same goes for photos. For one that failed before, choose Retry in the menu bar.

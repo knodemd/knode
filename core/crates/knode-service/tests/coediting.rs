@@ -259,6 +259,224 @@ fn an_agent_writing_from_an_old_version_keeps_what_the_person_typed() {
     assert_eq!(edited.text.as_deref(), Some("Soon: Ship v0.3 on Friday."));
 }
 
+/// An agent that read a note and rewrites it later from what it read, as `knode mcp` does.
+struct Rewriter {
+    client: Client,
+    space: PathBuf,
+}
+
+impl Rewriter {
+    fn new(f: &Fixture) -> Self {
+        Rewriter {
+            client: f.agent("claude-code", GrantLevel::Write),
+            space: f.space(),
+        }
+    }
+
+    fn by() -> Provenance {
+        Provenance::agent("claude-code")
+    }
+
+    fn create(&self, title: &str, body: &str) -> NodeId {
+        let node = NewNode::note(title, body);
+        let made = self.client.create_node(&self.space, node, &Self::by());
+        made.unwrap().id
+    }
+
+    fn rename(&self, id: &NodeId, title: &str) {
+        let update = NodeUpdate {
+            title: Some(title.into()),
+            ..NodeUpdate::default()
+        };
+        self.client
+            .update_node(&self.space, id, update, &Self::by())
+            .unwrap();
+    }
+
+    fn read(&self, id: &NodeId) -> String {
+        self.client.open_doc(&self.space, id).unwrap().version
+    }
+
+    /// Writes the body from `version`, and says what it has seen and whether its text changed.
+    fn write(&self, id: &NodeId, body: &str, version: &str) -> (String, bool) {
+        let update = NodeUpdate {
+            body: Some(body.into()),
+            ..NodeUpdate::default()
+        };
+        let written =
+            self.client
+                .update_node_from(&self.space, id, update, Some(version), &Self::by());
+        let edited = written.unwrap().1.unwrap();
+        let changed = edited.version != edited.seen;
+        (edited.seen, changed)
+    }
+}
+
+/// What a real session did (#499).
+#[test]
+fn a_rewrite_from_before_a_rename_keeps_its_words_and_follows_the_link() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let old = agent.create("Data goes in SQLite", "It runs locally.");
+    let context = f.note("Decision: [[Data goes in SQLite]]. Next: deploy.");
+    let read = agent.read(&context);
+
+    agent.rename(&old, "Data went in SQLite (superseded by DuckDB)");
+    let (seen, changed) = agent.write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data goes in SQLite]]. Next: deploy.",
+        &read,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not \
+         [[Data went in SQLite (superseded by DuckDB)]]. Next: deploy."
+    );
+    assert!(changed, "the agent is told that its text changed");
+
+    // Its next rewrite, from the words it wrote, does not bring the old title back.
+    let (seen, _) = agent.write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data goes in SQLite]]. Next: test.",
+        &seen,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not \
+         [[Data went in SQLite (superseded by DuckDB)]]. Next: test."
+    );
+
+    // Nor does one that writes over that link.
+    agent.write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data lives in Postgres]]. Next: test.",
+        &seen,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not [[Data lives in Postgres]]. Next: test."
+    );
+}
+
+#[test]
+fn a_rename_that_is_followed_takes_no_link_to_another_note() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    // Titles that share what is after the `#`.
+    let issue = agent.create("Issue #3", "");
+    agent.create("Issue #4", "");
+    let list = f.note("[[Issue #3]]");
+    let read = agent.read(&list);
+    agent.rename(&issue, "Bug #3");
+    agent.write(
+        &list,
+        "[[Issue #3]], like [[Issue #4]] and [[Issue]]",
+        &read,
+    );
+    assert_eq!(f.body(&list), "[[Bug #3]], like [[Issue #4]] and [[Issue]]");
+
+    // Only the case of the title changes, twice, and then all of it.
+    let plan = agent.create("sqlite plan", "");
+    let context = f.note("See [[sqlite plan]].");
+    let read = agent.read(&context);
+    for title in ["SQLite plan", "SQLite Plan", "The plan"] {
+        agent.rename(&plan, title);
+    }
+    agent.write(&context, "Read [[sqlite plan]] first.", &read);
+    assert_eq!(f.body(&context), "Read [[The plan]] first.");
+}
+
+#[test]
+fn an_old_title_that_another_note_has_now_goes_where_the_writer_means() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let choice = agent.create("Storage", "SQLite");
+    let mut contexts = Vec::new();
+    for _ in 0..2 {
+        let id = f.note("Now [[Storage]]. Next: deploy.");
+        contexts.push((id, agent.read(&id)));
+    }
+    agent.rename(&choice, "Storage, first idea");
+    agent.rename(&choice, "Storage (superseded)");
+    agent.create("Storage", "DuckDB");
+    agent.create("Storage, first idea", "");
+
+    // It names the new title too, so it knows: its words stay as they are.
+    let (id, read) = &contexts[0];
+    let text = "Now [[Storage]], before [[Storage (superseded)]].";
+    let (_, changed) = agent.write(id, text, read);
+    assert_eq!(f.body(id), text);
+    assert!(!changed);
+
+    // It does not know: the link goes on to the note it read about, and it is told.
+    let (id, read) = &contexts[1];
+    let (_, changed) = agent.write(id, "Now [[Storage]]. Next: test.", read);
+    assert_eq!(f.body(id), "Now [[Storage (superseded)]]. Next: test.");
+    assert!(changed);
+
+    // A note that was there takes the title of another.
+    let (one, two) = (agent.create("Plan", ""), agent.create("Plan v2", ""));
+    let id = f.note("Now [[Plan]].");
+    let read = agent.read(&id);
+    agent.rename(&one, "Plan (old)");
+    agent.rename(&two, "Plan");
+    let text = "Now [[Plan]], before [[Plan (old)]].";
+    agent.write(&id, text, &read);
+    assert_eq!(f.body(&id), text);
+}
+
+#[test]
+fn renames_that_cross_or_are_taken_back_mix_no_texts() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let (a, b) = (agent.create("Plan A", ""), agent.create("Plan B", ""));
+    // Two notes swap their titles.
+    let id = f.note("[[Plan A]] and [[Plan B]]");
+    let read = agent.read(&id);
+    for (note, title) in [(&a, "Plan"), (&b, "Plan A"), (&a, "Plan B")] {
+        agent.rename(note, title);
+    }
+    agent.write(&id, "First [[Plan A]].", &read);
+    assert_eq!(f.body(&id), "First [[Plan B]].");
+
+    // A title that comes back.
+    let id = f.note("See [[Plan A]].");
+    let read = agent.read(&id);
+    agent.rename(&b, "Something else");
+    agent.rename(&b, "Plan A");
+    agent.write(&id, "See [[Strategy]].", &read);
+    assert_eq!(f.body(&id), "See [[Strategy]].");
+}
+
+#[test]
+fn a_link_that_somebody_pointed_at_another_note_is_an_edit_of_theirs() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let person = |id: &NodeId, body: &str| {
+        let update = NodeUpdate {
+            body: Some(body.into()),
+            ..NodeUpdate::default()
+        };
+        f.person.update_node(f.space(), id, update, &ada()).unwrap();
+    };
+    let old = agent.create("Plan A", "");
+    agent.create("Plan B", "");
+    let note = f.note("See [[Plan A]].\n\nThe end.");
+    let read = agent.read(&note);
+    person(&note, "See [[Plan B]].\n\nThe end.");
+    let (_, changed) = agent.write(&note, "See [[Plan A]].\n\nThe end, by [[Plan A]].", &read);
+    assert_eq!(f.body(&note), "See [[Plan B]].\n\nThe end, by [[Plan A]].");
+    assert!(changed);
+
+    // With a rename in between too, what the person wrote stays.
+    let note = f.note("See [[Plan A]].\n\nThe end.");
+    let read = agent.read(&note);
+    person(&note, "See [[Plan A]].\n\nThe end, typed.");
+    agent.rename(&old, "Plan Z");
+    agent.write(&note, "See [[Plan A]] now.\n\nThe end.", &read);
+    assert_eq!(f.body(&note), "See [[Plan Z]] now.\n\nThe end, typed.");
+}
+
 #[test]
 fn a_body_written_over_an_old_one_keeps_what_others_wrote() {
     let f = Fixture::new();
