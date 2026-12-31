@@ -9497,6 +9497,16 @@
         }
       }
     },
+    "Its audio is still on its way from another device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Su audio todavía está llegando desde otro dispositivo."
+          }
+        }
+      }
+    },
     "Its chats come to this space, in a project of the same name." : {
       "localizations" : {
         "es" : {

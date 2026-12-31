@@ -162,6 +162,12 @@ belongs to, newest first.
 - Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
   after that. Several programs can do it at the same moment: one moves the space and the rest wait.
 
+#### Fixed
+
+- **What you record on the iPhone gets its text on the Mac too.** The note comes by sync before its audio, and the
+  Mac marked it as failed at once and never brought the audio. Now it brings the audio, or waits until the iPhone
+  has sent it. The same goes for photos. For one that failed before, choose Retry in the menu bar.
+
 ### v0.4 - Capture life (in progress)
 
 #### Fixed

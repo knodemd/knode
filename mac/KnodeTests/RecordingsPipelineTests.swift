@@ -404,6 +404,32 @@ struct RecordingsProcessorTests {
         await processor.stop()
     }
 
+    /// A recording made on the iPhone comes by sync before its audio does.
+    @Test func aRecordingWaitsForItsAudioToComeFromAnotherDevice() async throws {
+        let store = try FakeRecordingsBackend()
+        let id = try await store.add(kind: .voiceMemo, tracks: [("Memo.m4a", .mixed)])
+        let audio = store.audio.appending(path: "\(id)-Memo.m4a")
+        try FileManager.default.removeItem(at: audio)
+        let url = store.spaceURL
+        var asked: [SyncedFile] = []
+        let processor = RecordingsProcessor(
+            store: store, transcriber: RecordingTranscriber(), summarizer: RecordingSummarizer(), spaceURLs: { [url] },
+            audioInterval: .milliseconds(20)
+        ) { file in
+            asked.append(file)
+            // The iPhone sends it a little later.
+            guard asked.count > 2 else { return .notYet }
+            try? Data("audio".utf8).write(to: audio)
+            return .here
+        }
+        processor.start()
+        #expect(try await eventually { await store.recordings[id]?.transcript == .done })
+        #expect(await store.failed.isEmpty)
+        #expect(asked.count == 3)
+        #expect(asked.first?.name == "Memo.m4a" && asked.first?.node == id && asked.first?.space == store.space.id)
+        await processor.stop()
+    }
+
     @Test func minutesUnavailableOnThisMacMarkTheSummaryUnavailable() async throws {
         let store = try FakeRecordingsBackend()
         let id = try await store.add(kind: .meeting, tracks: [("microphone.m4a", .mixed)])
