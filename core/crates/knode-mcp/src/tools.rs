@@ -21,6 +21,7 @@ use crate::reach::{Reach, Reached};
 
 mod excerpt;
 mod maps;
+mod similar;
 
 pub use maps::{MAX_ATTACH_BYTES, MAX_TEXT_BYTES};
 
@@ -373,6 +374,11 @@ pub fn definitions() -> Vec<ToolDefinition> {
                             },
                             "required": ["link", "linked", "others"]
                         }
+                    },
+                    "similar": {
+                        "type": "array",
+                        "description": "Only when a note was created: older notes that seem to be about the same topic, at most 3. If one is, update it and delete the new one.",
+                        "items": summary
                     }
                 },
                 "required": ["result", "node"]
@@ -1477,6 +1483,23 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
             link.written,
         ));
     }
+    let similar = if is_new {
+        similar::similar_notes(home, &node)
+    } else {
+        Vec::new()
+    };
+    if !similar.is_empty() {
+        let named: Vec<String> = similar
+            .iter()
+            .map(|n| format!("[[{}]] (id `{}`)", n.title, n.id))
+            .collect();
+        let _ = writeln!(
+            text,
+            "Similar notes were already here: {}. If one is about the same topic, update it with \
+             what is new and delete this one.",
+            named.join(", ")
+        );
+    }
     let mut structured = json!({
         "result": result,
         "node": with_space(summary_json(&summary_of(&node)), home),
@@ -1493,6 +1516,9 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
                 })
             })
             .collect();
+    }
+    if !similar.is_empty() {
+        structured["similar"] = similar.iter().map(summary_json).collect();
     }
     if let Some(project) = project {
         structured["project"] = json!(project);
@@ -2701,6 +2727,134 @@ mod tests {
             ["Search 1", "Search 2", "Search 3", "Search 4", "Search 5"]
         );
         assert_eq!(hits[0]["node"]["space"], "Large");
+    }
+
+    fn similar_titles(out: &ToolOutput) -> Vec<String> {
+        assert!(!out.is_error, "{}", out.text);
+        check_schema("write_node", out);
+        out.structured.as_ref().unwrap()["similar"]
+            .as_array()
+            .map(|notes| {
+                notes
+                    .iter()
+                    .map(|n| n["title"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn creating_a_note_names_the_ones_on_the_same_topic() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Postgres backup plan" }));
+        write(json!({ "title": "Postgres backup plan talk", "kind": "conversation" }));
+        write(json!({ "title": "Postgres backup plan day", "kind": "event" }));
+        write(json!({ "title": "Postgres backups", "kind": "project" }));
+        write(json!({ "title": "Tomato soup recipe" }));
+
+        // Found by meaning, close by its title. The nearest note is about something else.
+        let near = [
+            "Tomato soup recipe",
+            "Postgres backup plan talk",
+            "Postgres backup plan day",
+            "Postgres backups",
+            "Postgres backup plan",
+        ];
+        finds_by_meaning(&backend, &near.map(|title| (title.to_string(), 0.1)));
+        let out = write(json!({ "title": "Backup plan for Postgres" }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "created");
+        assert_eq!(similar_titles(&out), ["Postgres backup plan"]);
+        assert!(
+            out.text
+                .contains("Similar notes were already here: [[Postgres backup plan]]"),
+            "{}",
+            out.text
+        );
+
+        // By words alone, and never the note itself.
+        let out = write(json!({ "title": "Tomato soup" }));
+        assert_eq!(similar_titles(&out), ["Tomato soup recipe"]);
+    }
+
+    #[test]
+    fn at_most_three_similar_notes_are_named() {
+        let (_dir, backend) = backend();
+        for word in ["draft", "ideas", "costs", "dates"] {
+            let title = format!("Office move plan {word}");
+            run(&backend, "write_node", json!({ "title": title }));
+        }
+        let out = run(
+            &backend,
+            "write_node",
+            json!({ "title": "Office move plan" }),
+        );
+        assert_eq!(similar_titles(&out).len(), 3);
+    }
+
+    #[test]
+    fn a_note_near_nothing_is_created_quietly() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Tomato soup recipe", "body": "The postgres backup plan." }));
+        finds_by_meaning(&backend, &[("Tomato soup recipe".to_string(), 0.01)]);
+        let out = write(json!({ "title": "Postgres backup plan" }));
+        assert!(similar_titles(&out).is_empty());
+        assert!(!out.text.contains("Similar"), "{}", out.text);
+        // Not even when the words are in its body.
+        let out = write(json!({ "title": "Postgres backup" }));
+        assert_eq!(similar_titles(&out), ["Postgres backup plan"]);
+    }
+
+    #[test]
+    fn notes_of_the_same_name_in_two_projects_are_not_similar() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "web", "kind": "project" }));
+        write(json!({ "title": "mac", "kind": "project" }));
+        write(json!({ "title": "Release checklist", "project": "web" }));
+        let out = write(json!({ "title": "Release checklist", "project": "mac" }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "created");
+        assert!(similar_titles(&out).is_empty());
+        finds_by_meaning(&backend, &[("Release checklist".to_string(), 0.1)]);
+        let out = write(json!({ "title": "The release checklist", "project": "web" }));
+        assert_eq!(similar_titles(&out), ["Release checklist"]);
+    }
+
+    #[test]
+    fn updating_a_note_does_not_look_for_similar_ones() {
+        let (_dir, backend) = backend();
+        let write = |value| run(&backend, "write_node", value);
+        write(json!({ "title": "Office move plan" }));
+        write(json!({ "title": "Plan of the office move" }));
+        finds_by_meaning(&backend, &[("Office move plan".to_string(), 0.1)]);
+        let out = write(json!({ "title": "Plan of the office move", "body": "In May." }));
+        assert_eq!(out.structured.as_ref().unwrap()["result"], "updated");
+        assert!(similar_titles(&out).is_empty());
+        assert!(backend.next_search.lock().unwrap().is_some(), "no search");
+    }
+
+    #[test]
+    fn a_failed_search_for_similar_notes_does_not_fail_the_write() {
+        let (_dir, backend) = backend();
+        run(
+            &backend,
+            "write_node",
+            json!({ "title": "Office move plan" }),
+        );
+        *backend.next_search.lock().unwrap() = Some(Err(BackendError::Failed("broken".into())));
+        let out = run(
+            &backend,
+            "write_node",
+            json!({ "title": "The office move plan" }),
+        );
+        assert!(similar_titles(&out).is_empty());
+        assert!(!out.text.contains("broken"), "{}", out.text);
+        assert_eq!(
+            backend.find_by_title("The office move plan").unwrap().len(),
+            1
+        );
+        assert!(backend.next_search.lock().unwrap().is_none(), "it searched");
     }
 
     #[test]
