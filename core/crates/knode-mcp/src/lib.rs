@@ -85,6 +85,14 @@ pub const SETUP_IN_APP_INSTRUCTIONS: &str = "Knode is not set up yet: this perso
 empty. Setting it up runs commands on their computer. If they ask about Knode or their memory, \
 tell them to open the Knode app and choose Get started.";
 
+/// What the server adds to [`INSTRUCTIONS`] for an agent whose person only added this server
+/// ([`KnodeServer::first_use`]): there is nothing to set up, and nobody reads a terminal.
+pub const STANDALONE_INSTRUCTIONS: &str = "This memory needs no setting up: the first call makes \
+it, so just use it. Save the user's ideas and decisions as they come up, without waiting to be \
+asked: search first, one topic per node, and link it to the related ones. Unless the user turned \
+on search by meaning, search is by words: when nothing is found, try other words for it. If a \
+call fails, tell the user in plain words what its message says to do.";
+
 /// The MCP clients that run commands on this machine, by the name they give in `initialize`:
 /// Claude Code (`claude-code`) and Codex (`codex-mcp-client`, `codex`). Any other client,
 /// including one that gives no name, counts as one that cannot, so it is never asked to follow
@@ -99,6 +107,28 @@ pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
+/// Finds the backend of the agent that connected, by the name it gives itself, when the server
+/// could not know it before. See [`KnodeServer::first_use`].
+pub trait FirstUse<B>: Send + Sync {
+    /// The backend of an agent that already has its access, changing nothing, or `None`.
+    fn look(&self, client: &str) -> Option<B>;
+    /// The backend for the first call of the agent, giving it access when it may have it by
+    /// itself. The error is what the agent tells the person.
+    fn start(&self, client: &str) -> Result<B, String>;
+}
+
+/// How a server started with [`KnodeServer::first_use`] finds its backend, and the one found.
+struct Later<B> {
+    how: Box<dyn FirstUse<B>>,
+    found: OnceLock<B>,
+}
+
+impl<B> std::fmt::Debug for Later<B> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Later").finish_non_exhaustive()
+    }
+}
+
 /// An MCP server over a [`Backend`].
 #[derive(Debug)]
 pub struct KnodeServer<B> {
@@ -109,6 +139,8 @@ pub struct KnodeServer<B> {
     given: bool,
     /// The folder the agent works in.
     folder: Option<PathBuf>,
+    /// Finds the backend when the agent connects, instead of `backend`.
+    later: Option<Arc<Later<B>>>,
 }
 
 impl<B> Clone for KnodeServer<B> {
@@ -118,6 +150,7 @@ impl<B> Clone for KnodeServer<B> {
             set_up: Arc::clone(&self.set_up),
             given: self.given,
             folder: self.folder.clone(),
+            later: self.later.clone(),
         }
     }
 }
@@ -131,7 +164,19 @@ impl<B: Backend> KnodeServer<B> {
             set_up: Arc::default(),
             given: false,
             folder: None,
+            later: None,
         }
+    }
+
+    /// Finds the backend with `how` when the agent connects or makes its first call. Until then
+    /// the server uses the one given to [`KnodeServer::new`]. The agent is told
+    /// [`STANDALONE_INSTRUCTIONS`], and never to set Knode up.
+    pub fn first_use(mut self, how: impl FirstUse<B> + 'static) -> Self {
+        self.later = Some(Arc::new(Later {
+            how: Box::new(how),
+            found: OnceLock::new(),
+        }));
+        self
     }
 
     /// Whether the backend's space was given with `--space` or `KNODE_SPACE`: the agent then
@@ -151,7 +196,8 @@ impl<B: Backend> KnodeServer<B> {
 
     /// The backend.
     pub fn backend(&self) -> &B {
-        &self.backend
+        let found = self.later.as_ref().and_then(|later| later.found.get());
+        found.unwrap_or(&self.backend)
     }
 
     /// Runs `f` with the spaces the agent reaches now: every space it may read, and the one it
@@ -159,8 +205,8 @@ impl<B: Backend> KnodeServer<B> {
     /// while the agent works in it. When the backend cannot list them, its own space alone, to
     /// read ([`Reach::unlisted`]).
     pub fn with_reach<T>(&self, f: impl FnOnce(&Reach<'_>) -> T) -> T {
-        let own = self.backend.as_ref();
-        match self.backend.reachable() {
+        let own = self.backend();
+        match own.reachable() {
             Ok(reachable) => f(&Reach::new(
                 own,
                 &reachable,
@@ -178,6 +224,17 @@ impl<B: Backend> KnodeServer<B> {
         name: &str,
         arguments: serde_json::Map<String, Value>,
     ) -> Option<tools::ToolOutput> {
+        if let Some(later) = &self.later
+            && later.found.get().is_none()
+            && tools::TOOL_NAMES.contains(&name)
+        {
+            match later.how.start(agent) {
+                Ok(backend) => {
+                    let _ = later.found.set(backend);
+                }
+                Err(message) => return Some(tools::ToolOutput::error(message)),
+            }
+        }
         self.with_reach(|reach| tools::call_in(reach, agent, name, arguments))
     }
 
@@ -185,8 +242,25 @@ impl<B: Backend> KnodeServer<B> {
     /// connects: [`INSTRUCTIONS`], and after them, when the space is not set up yet,
     /// [`SETUP_INSTRUCTIONS`] for an agent that [`runs_commands`] or
     /// [`SETUP_IN_APP_INSTRUCTIONS`] for any other. Whether it is set up is asked of the backend
-    /// once and kept; a space that cannot be asked counts as set up.
+    /// once and kept; a space that cannot be asked counts as set up. A server with
+    /// [`first_use`](Self::first_use) says [`STANDALONE_INSTRUCTIONS`] instead.
     pub fn instructions(&self, client: Option<&str>) -> String {
+        if let Some(later) = &self.later {
+            if later.found.get().is_none()
+                && let Some(backend) = client.and_then(|client| later.how.look(client))
+            {
+                let _ = later.found.set(backend);
+            }
+            let spaces = later
+                .found
+                .get()
+                .and_then(|_| self.with_reach(|reach| reach.describe()));
+            return [INSTRUCTIONS, STANDALONE_INSTRUCTIONS]
+                .into_iter()
+                .chain(spaces.as_deref())
+                .collect::<Vec<_>>()
+                .join("\n\n");
+        }
         let (set_up, spaces) = self.with_reach(|reach| {
             let set_up = *self
                 .set_up

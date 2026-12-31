@@ -328,7 +328,7 @@ fn gains_access(agent: Option<&AgentInfo>, space: &Path) -> bool {
 /// now, such as one on a disk that is not here, may be one that said so. Connecting the agents found
 /// on this machine leaves it so, whichever space is the default now and whatever its settings
 /// say; only connecting it by name starts over.
-fn taken_away(agent: &AgentInfo) -> bool {
+pub(crate) fn taken_away(agent: &AgentInfo) -> bool {
     if !agent.has_valid_key() {
         return !agent.keys.is_empty();
     }
