@@ -74,6 +74,9 @@ pub enum Agent {
     VsCode,
     /// Zed, through context_servers in its settings.json.
     Zed,
+    /// T3 Code, for every agent it runs, through ~/.t3/userdata/settings.json.
+    #[value(alias = "t3-code", alias = "t3code")]
+    T3,
 }
 
 impl Agent {
@@ -102,6 +105,7 @@ impl Agent {
             Agent::Aider => "aider",
             Agent::VsCode => "vscode",
             Agent::Zed => "zed",
+            Agent::T3 => "t3",
         }
     }
 
@@ -122,10 +126,11 @@ impl Agent {
             Agent::Aider => "Aider",
             Agent::VsCode => "GitHub Copilot in VS Code",
             Agent::Zed => "Zed",
+            Agent::T3 => "T3 Code",
         }
     }
 
-    pub const ALL: [Agent; 14] = [
+    pub const ALL: [Agent; 15] = [
         Agent::ClaudeCode,
         Agent::Codex,
         Agent::Gemini,
@@ -140,6 +145,7 @@ impl Agent {
         Agent::Aider,
         Agent::VsCode,
         Agent::Zed,
+        Agent::T3,
     ];
 
     /// The agent with this name or `knode connect` argument.
