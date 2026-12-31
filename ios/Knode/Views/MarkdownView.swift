@@ -70,21 +70,14 @@ struct MarkdownView: View {
         case .bullet(let text, nil, let level):
             row(level) { Rectangle().fill(Color.kBrand).frame(width: 5, height: 5).offset(y: -4) } text: { paragraph(text) }
         case .bullet(let text, let checked?, let level):
-            Button {
-                if let task = item.task { Task { await note?.toggleTask(task) } }
-            } label: {
-                row(level) {
-                    Checkbox(checked: checked)
-                } text: {
-                    paragraph(text).strikethrough(checked, color: .kMuted).foregroundStyle(checked ? Color.kMuted : Color.kText)
-                        .multilineTextAlignment(.leading)
-                }
-                .contentShape(.rect)
+            if note == nil { task(text, checked, level) } else {
+                Button {
+                    if let task = item.task { Task { await note?.toggleTask(task) } }
+                } label: { task(text, checked, level).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(checked ? .isSelected : [])
+                    .accessibilityHint(checked ? "Marks it as still to do" : "Marks it as done")
             }
-            .buttonStyle(.plain)
-            .disabled(note == nil)
-            .accessibilityAddTraits(checked ? .isSelected : [])
-            .accessibilityHint(checked ? "Marks it as still to do" : "Marks it as done")
         case .numbered(let number, let text, let level):
             row(level) {
                 Text(verbatim: "\(number).").font(KFont.text(.body, .medium)).foregroundStyle(Color.kMuted).monospacedDigit()
@@ -111,6 +104,16 @@ struct MarkdownView: View {
         }
     }
 
+    private func task(_ text: String, _ checked: Bool, _ level: Int) -> some View {
+        row(level) {
+            Checkbox(checked: checked)
+        } text: {
+            paragraph(text).strikethrough(checked, color: .kMuted).foregroundStyle(checked ? Color.kMuted : Color.kText)
+                .multilineTextAlignment(.leading)
+        }
+        .accessibilityAddTraits(note == nil && checked ? .isSelected : [])
+    }
+
     private func edit(at place: Int) {
         note?.editFrom = place
         note?.isEditing = true
@@ -119,7 +122,7 @@ struct MarkdownView: View {
     @ViewBuilder private func embed(_ name: String) -> some View {
         let name = name.split(separator: "|").first.map(String.init) ?? name
         if let note, let attachment = note.attachments.first(where: { $0.name == name }) {
-            AttachmentView(attachment: attachment, store: note.store)
+            AttachmentView(attachment: attachment, store: note.store, remove: note.canWrite ? { Task { await note.remove(attachment) } } : nil)
         } else {
             HStack(spacing: 10) {
                 Glyph(.attach, points: 17.5).accessibilityHidden(true)

@@ -949,6 +949,17 @@ pub fn is_set_up(space: &Space) -> Result<bool> {
     Ok(notes >= SET_UP_NOTES)
 }
 
+/// Whether an agent connected to the space has nothing to offer: the space is set up
+/// ([`is_set_up`]), or the person already chose whether it keeps their agents' conversations,
+/// which is the first thing a setup asks. Someone who chose to start empty is not asked again in
+/// every new session. [`apply_into`] does not look at this: they can bring their notes later.
+pub fn setup_was_answered(space: &Space) -> Result<bool> {
+    Ok(space
+        .setting(knode_format::setting_keys::CAPTURE_ENABLED)?
+        .is_some()
+        || is_set_up(space)?)
+}
+
 /// The short prompt a person pastes into an agent to start: it points the agent at the guide.
 pub fn agent_prompt(sources: &[PathBuf]) -> String {
     // A folder chosen in a panel can end with `/`; the commands read better without it.
@@ -2182,6 +2193,17 @@ mod tests {
         chat.kind = kinds::CONVERSATION.into();
         let chat = space.create_node(chat, &agent).unwrap();
         let person = Provenance::person("Ada");
+        // Choosing about capture answers the offer of a setup, and a plan can still come in.
+        assert!(!setup_was_answered(&space).unwrap());
+        space
+            .set_setting(
+                knode_format::setting_keys::CAPTURE_ENABLED,
+                Some("off"),
+                &person,
+            )
+            .unwrap();
+        assert!(setup_was_answered(&space).unwrap());
+        assert!(!is_set_up(&space).unwrap());
         let receipt = apply_into(&plan, &mut space, &person).unwrap();
 
         assert!(receipt.applied_into);

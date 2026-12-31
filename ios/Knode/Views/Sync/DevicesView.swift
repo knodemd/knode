@@ -114,7 +114,7 @@ struct DevicesSection: View {
             Spacer()
             Menu {
                 Button { name = device.name; renaming = device } label: { KLabel("Rename…", glyph: .edit) }
-                if !device.current { Button(role: .destructive) { removing = device } label: { KLabel("Remove…", glyph: .delete) } }
+                if !device.current { Button(role: .destructive) { removing = device } label: { KLabel("Remove…", glyph: .delete) }.tint(.red) }
             } label: { Glyph(.more, points: 17.5).foregroundStyle(Color.kMuted).frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
                 .accessibilityLabel("Options for \(device.name)")
         }

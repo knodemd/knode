@@ -52,6 +52,82 @@ struct ModelTests {
         #expect(try await app.store.recent().isEmpty)
     }
 
+    @Test func aFileIsTakenOutOfANoteAndPutBack() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let made = try await app.store.create(title: "Plums", body: "one")
+        let file = try await app.store.attach(try test.file("tree.txt", Data("leaves".utf8)), to: made.id)
+        try await app.store.update(made.id, body: "one\n\n![[tree.txt]]\n\ntwo")
+        let note = NoteModel(route: .note(made.id), app: app)
+        await note.load()
+
+        await note.remove(file)
+        #expect(app.error == nil && note.attachments.isEmpty)
+        #expect(try await app.store.node(made.id).body == "one\n\ntwo")
+        #expect(try await app.store.attachments(of: made.id).isEmpty)
+
+        // What is written before Undo stays.
+        note.body = "one\n\ntwo\n\nthree"
+        await note.save()
+        let undo = try #require(app.toast?.undo)
+        await undo()
+        #expect(app.error == nil)
+        #expect(try await app.store.node(made.id).body == "one\n\n![[tree.txt]]\n\ntwo\n\nthree")
+        #expect(try await app.store.attachments(of: made.id).map(\.name) == ["tree.txt"])
+        await note.load()
+        #expect(note.attachments.count == 1 && note.body.contains("![[tree.txt]]"))
+    }
+
+    @Test(arguments: [
+        ("![[a.png]]", ""), ("one\n![[a.png|300]]\ntwo", "one\ntwo"), ("see ![[a.png]] here", "see  here"),
+        ("one\n\n![[a.png]]\n\ntwo", "one\n\ntwo"), ("![[a.png.pdf]]", "![[a.png.pdf]]"), ("```\n![[a.png]]\n```", "```\n![[a.png]]\n```"),
+    ]) func aFileLeavesTheText(before: String, after: String) { #expect(Embeds.remove("a.png", from: before) == after) }
+
+    /// "No results" is said only once a search has ended without any.
+    @Test func aSearchSaysNothingFoundOnlyWhenItEnds() async throws {
+        let search = NoteSearch()
+        #expect(search.state(of: "p") == .searching)
+        await search.run("p") { early in
+            early(MeaningResults(hits: [], byMeaning: false, waiting: 0))
+            #expect(search.state(of: "p") == .searching)
+            return ([], 0)
+        }
+        #expect(search.state(of: "p") == .nothing)
+        #expect(search.state(of: "pl") == .searching)
+        await search.run("pl") { _ in throw StoreError.notFound }
+        #expect(search.state(of: "pl") == .failed)
+        // The next letter came: what the search before it says is of no use.
+        let late = Task { await search.run("plu") { _ in throw StoreError.notFound } }
+        late.cancel()
+        await late.value
+        #expect(search.state(of: "plu") == .searching)
+        await search.run("") { _ in ([], 0) }
+        #expect(search.state(of: "pl") == .searching)
+    }
+
+    @Test func whoChangedANoteReadsAsASentence() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        var node = try await app.store.create(title: "Plums", body: "")
+        node.updatedBy = Provenance(kind: .agent, actor: "claude-code", session: nil, source: nil)
+        let now = Date(unixMilliseconds: node.updatedAt)
+        let folder = try #require(Bundle.main.path(forResource: "es", ofType: "lproj"))
+        let spanish = try #require(Bundle(path: folder))
+        #expect(spanish.localizedString(forKey: "Changed %@ by you", value: nil, table: nil) == "Cambiada por ti %@")
+        guard Locale.current.language.languageCode == .english else { return }
+        // The clock of another device may be ahead.
+        #expect(LastChange.text(of: node, author: nil, now: now.addingTimeInterval(-900)) == "Changed just now by claude-code")
+        #expect(LastChange.text(of: node, author: nil, now: now) == "Changed just now by claude-code")
+        let grace = ChangeAuthor(change: 1, account: "g", name: "Grace", you: false)
+        #expect(LastChange.text(of: node, author: grace, now: now) == "Changed just now by claude-code, of Grace")
+        for (ago, words) in [(120.0, "2 minutes ago"), (7_200, "2 hours ago"), (86_400, "yesterday"), (86_400 * 7, "last week")] {
+            node.updatedAt = Date.now.addingTimeInterval(-ago - 1).unixMilliseconds
+            node.updatedBy = Provenance(kind: .person, actor: "Ada", session: nil, source: nil)
+            let you = ChangeAuthor(change: 1, account: "a", name: "Ada", you: true)
+            #expect(LastChange.text(of: node, author: you) == "Changed \(words) by you")
+        }
+    }
+
     @Test func aDraftIsWrittenOnlyWhenItSaysSomething() async throws {
         let test = try TestLibrary()
         let app = try await app(test)

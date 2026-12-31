@@ -7,7 +7,6 @@ import UniformTypeIdentifiers
 struct NoteEditor: View {
     @Bindable var note: NoteModel
     var editor: EditorController
-    @FocusState private var titleFocused: Bool
     @State private var picking = false
     @State private var importing = false
     @State private var photographing = false
@@ -23,35 +22,11 @@ struct NoteEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TextField("Title", text: $note.title, axis: .vertical)
-                .font(KFont.text(.title, .semibold))
-                .tracking(-0.4)
-                .focused($titleFocused)
-                .submitLabel(.next)
-                .accessibilityIdentifier("title")
-                .onChange(of: note.title) { _, title in
-                    // Return goes on to the text.
-                    if title.contains("\n") {
-                        note.title = title.replacing("\n", with: "")
-                        titleFocused = false
-                        // Once the title has let go of the keyboard, not while it does.
-                        Task { editor.focus() }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 8)
-            MarkdownTextView(
-                text: note.body, pictures: pictures, controller: editor,
-                onType: { note.type($0, over: $1) }, onComposing: { note.isComposing = $0 }, onFiles: attach
-            )
-                .overlay(alignment: .topLeading) {
-                    if note.body.isEmpty {
-                        Text("Write in Markdown…").foregroundStyle(Color.kMuted).padding(.top, 8).padding(.leading, 20).allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-        }
+        MarkdownTextView(
+            title: note.title, text: note.body, pictures: pictures, controller: editor,
+            onTitle: { note.title = $0 }, onType: { note.type($0, over: $1) }, onComposing: { note.isComposing = $0 }, onFiles: attach
+        )
+        .ignoresSafeArea(.container, edges: .top)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
         .safeAreaInset(edge: .bottom) { bar.padding(.horizontal, 12).padding(.bottom, 8) }
@@ -74,7 +49,7 @@ struct NoteEditor: View {
         }
         .task {
             // A new note starts at its title; one that has it, at its text.
-            if let place = note.editFrom { note.editFrom = nil; editor.focus(at: place) } else if note.title.isEmpty { titleFocused = true } else { editor.focus(at: note.place.map { Self.lineStart(near: $0, in: note.body) }) }
+            if let place = note.editFrom { note.editFrom = nil; editor.focus(at: place) } else if note.title.isEmpty { editor.focusTitle() } else { editor.focus(at: note.place.map { Self.lineStart(near: $0, in: note.body) }) }
         }
         .task(id: note.attachments) { await loadPictures() }
         .task(id: editor.linkQuery) {
@@ -122,8 +97,8 @@ struct NoteEditor: View {
                         Button { importing = true } label: { KLabel("File", glyph: .file) }
                     } label: { Glyph(.attach).frame(width: key + 4, height: key).contentShape(.rect) }
                         .accessibilityLabel("Attach")
-                    if editor.isFocused || titleFocused {
-                        button("Hide keyboard", .down) { titleFocused = false; editor.endEditing() }
+                    if editor.isFocused || editor.isTitleFocused {
+                        button("Hide keyboard", .down) { editor.endEditing() }
                     }
                 }
             }

@@ -116,6 +116,20 @@ fn the_service_says_whether_a_space_is_set_up() {
     }
     assert!(!backend.is_set_up().unwrap());
 
+    // Someone who starts empty answered already: no new session asks again.
+    let empty = dir.path().join("Empty.knode");
+    client.create_space(&empty, "Empty").unwrap();
+    client
+        .set_setting(
+            &empty,
+            knode_format::setting_keys::CAPTURE_ENABLED,
+            Some("off"),
+            &knode_format::Provenance::person("Ada"),
+        )
+        .unwrap();
+    let answered = backend_for(socket.clone(), empty);
+    assert!(answered.is_set_up().unwrap());
+
     let mut project = knode_format::NewNode::note("Web", "");
     project.kind = knode_format::kinds::PROJECT.into();
     client

@@ -90,6 +90,7 @@ pub use install::{
 pub use knode_ingest::{Agent, WatchOptions};
 /// Text of others without what moves the cursor or hides: what a terminal can print.
 pub use knode_sync::keys::plain_text;
+pub use lock::FileLock;
 pub use maps::{
     AttachmentContent, ConversationImport, MAX_INLINE_ATTACHMENT, PositionInput, SkippedItem,
 };

@@ -303,6 +303,103 @@ fn aider_gets_guidance_and_no_key() {
 }
 
 #[test]
+fn t3_keeps_the_other_settings() {
+    let sb = Sandbox::new();
+    let file = sb.home().join(".t3/userdata/settings.json");
+    write(
+        &file,
+        "{\n  // mine\n  \"disabledSkills\": [\"grill-me\"],\n  \"mcpServers\": {\n    \"playwright\": { \"command\": \"npx\" },\n  },\n}\n",
+    );
+    let out = connect_checked(&sb, "t3", &[&file]);
+    assert!(out.contains("picks it up by itself"), "{out}");
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.starts_with("{\n  // mine\n"), "{text}");
+    let value = read_jsonc(&file);
+    assert_eq!(value["disabledSkills"], json!(["grill-me"]));
+    assert_eq!(value["mcpServers"]["playwright"]["command"], "npx");
+    let knode = &value["mcpServers"]["knode"];
+    assert!(knode["command"].as_str().unwrap().ends_with("knode"));
+    assert_eq!(knode["args"], args("t3"));
+}
+
+#[test]
+fn t3_refuses_a_file_it_cannot_read_and_gives_no_key() {
+    let sb = Sandbox::new();
+    let file = sb.home().join(".t3/userdata/settings.json");
+    write(&file, "{\"mcpServers\": {");
+    let err = sb.fails(&["connect", "t3"]);
+    assert!(err.contains("not valid JSON"), "{err}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "{\"mcpServers\": {");
+    assert!(!sb.knode_home().join("agent-keys").exists());
+}
+
+/// T3 Code writes the servers in a longer form whenever it saves its settings.
+#[test]
+fn t3_is_still_connected_after_t3_saves_its_settings() {
+    let sb = Sandbox::new();
+    sb.ok(&["init", "personal"]);
+    sb.ok(&["init", "work"]);
+    let work = sb.space("work");
+    let work = work.to_str().unwrap();
+    let file = sb.home().join(".t3/userdata/settings.json");
+    sb.ok(&["connect", "t3", "--space", work]);
+    let entry = read_json(&file)["mcpServers"]["knode"].clone();
+    assert_eq!(
+        entry["args"],
+        json!(["mcp", "--agent", "t3", "--space", work])
+    );
+    let save = |enabled: bool| {
+        let saved = json!({"mcpServers": {"knode": {"enabled": enabled, "transport": {
+            "type": "stdio", "command": entry["command"], "args": entry["args"], "env": []
+        }}}});
+        write(&file, &saved.to_string());
+        saved
+    };
+
+    let saved = save(true);
+    let list: Value = serde_json::from_str(&sb.ok(&["connect", "--list", "--json"])).unwrap();
+    let t3 = list["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent"] == "t3")
+        .unwrap();
+    assert_eq!(t3["detected"], true);
+    assert_eq!(t3["connected"], true);
+    sb.ok(&["connect", "t3", "--check", "--space", work]);
+    // The space it is fixed to is kept, and nothing is written.
+    let out = sb.ok(&["connect", "t3"]);
+    assert!(out.contains("stays fixed to"), "{out}");
+    assert!(out.contains("already in T3 Code"), "{out}");
+    assert_eq!(read_json(&file), saved);
+
+    // Switched off in T3 Code: connecting again switches it on, still fixed to its space.
+    save(false);
+    sb.ok(&["connect", "t3"]);
+    assert_eq!(read_json(&file)["mcpServers"]["knode"], entry);
+}
+
+#[test]
+fn t3_follows_its_home_variable() {
+    let sb = Sandbox::new();
+    for (home, dir) in [
+        ("~/t3 data", sb.home().join("t3 data")),
+        (sb.path("t3").to_str().unwrap(), sb.path("t3")),
+    ] {
+        let out = sb
+            .cmd()
+            .env("T3CODE_HOME", home)
+            .args(["connect", "t3"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let value = read_json(&dir.join("userdata/settings.json"));
+        assert_eq!(value["mcpServers"]["knode"]["args"], args("t3"));
+    }
+    assert!(!sb.home().join(".t3").exists());
+}
+
+#[test]
 fn list_shows_every_agent_and_what_is_here() {
     let sb = Sandbox::new();
     fs::create_dir_all(sb.home().join(".cursor")).unwrap();
@@ -326,6 +423,7 @@ fn list_shows_every_agent_and_what_is_here() {
         "aider",
         "vscode",
         "zed",
+        "t3",
     ] {
         assert!(
             out.lines().any(|l| l.starts_with(&format!("{agent} "))),
@@ -375,7 +473,7 @@ fn list_json_says_which_agents_are_here_and_connected() {
         .map(|a| a["agent"].as_str().unwrap())
         .collect();
     assert_eq!(&order[..2], ["claude-code", "codex"]);
-    assert_eq!(order.len(), 14);
+    assert_eq!(order.len(), 15);
     let row = |agent: &str| agents.iter().find(|a| a["agent"] == agent).unwrap().clone();
     assert_eq!(row("cursor")["detected"], true);
     assert_eq!(row("cursor")["connected"], false);

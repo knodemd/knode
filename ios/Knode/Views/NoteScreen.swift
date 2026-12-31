@@ -23,7 +23,8 @@ struct NoteScreen: View {
 
     var body: some View {
         content
-            .background(Color.kBackground)
+            // Behind the keyboard too: its corners are round.
+            .background { Color.kBackground.ignoresSafeArea() }
             .navigationTitle(note.isEditing || !titleIsAway ? "" : note.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -76,7 +77,7 @@ struct NoteScreen: View {
                 }
                 if note.canWrite {
                     Divider()
-                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.disabled(note.node == nil)
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.tint(.red).disabled(note.node == nil)
                 }
             } label: { Image(glyph: .more) }
                 .accessibilityLabel("More")
@@ -147,7 +148,9 @@ struct NoteReader: View {
                 if !note.looseAttachments.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Attachments").kLabel().foregroundStyle(Color.kMuted)
-                        ForEach(note.looseAttachments) { AttachmentView(attachment: $0, store: note.store) }
+                        ForEach(note.looseAttachments) { file in
+                            AttachmentView(attachment: file, store: note.store, remove: note.canWrite ? { Task { await note.remove(file) } } : nil)
+                        }
                     }
                     .padding(.top, 32)
                 }
@@ -164,7 +167,9 @@ struct NoteReader: View {
             let length = now.contentSize.height - now.containerSize.height + now.contentInsets.top + now.contentInsets.bottom
             if let place = returning, length > 1 {
                 returning = nil
-                position.scrollTo(y: place * now.contentSize.height - now.containerSize.height / 3)
+                let wanted = place * now.contentSize.height - now.containerSize.height / 3
+                // Never past the ends: a scroll that cannot get where it is sent never ends.
+                if wanted >= length - now.contentInsets.top { position.scrollTo(edge: .bottom) } else if wanted > 0 { position.scrollTo(y: wanted) }
             }
             note.place = length > 1 ? min(max((now.contentOffset.y + now.contentInsets.top) / now.contentSize.height, 0), 1) : nil
         }
@@ -177,40 +182,47 @@ struct NoteReader: View {
         .accessibilityIdentifier("reader")
     }
 
-    private func changed(_ node: Node) -> String {
-        // In the middle of the sentence in some languages, so its first letter is set at the end.
-        let when = Date(unixMilliseconds: node.updatedAt).ago
-        let ago = when.prefix(1).lowercased() + when.dropFirst()
-        let isYou = node.updatedBy.kind == .person && (note.author?.you ?? node.updatedBy.isUnnamed)
-        if let other = note.author, !other.you {
-            let name = other.name.isEmpty ? String(localized: "someone in the space") : other.name
-            let text = node.updatedBy.kind == .agent ? String(localized: "\(ago) by \(node.updatedBy.actor), of \(name)") : String(localized: "\(ago) by \(name)")
-            return text.prefix(1).uppercased() + text.dropFirst()
-        }
-        let text = isYou ? String(localized: "\(ago) by you") : String(localized: "\(ago) by \(node.updatedBy.actor)")
-        return text.prefix(1).uppercased() + text.dropFirst()
-    }
-
     private func details(_ node: Node) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 if node.kind != NodeKind.note { Glyph(.kind(node.kind), points: 14, beside: .subheadline).accessibilityHidden(true) }
-                Text(changed(node))
+                Text(LastChange.text(of: node, author: note.author))
             }
             .kMeta(.subheadline)
             if !node.tags.isEmpty {
-                FlowLayout(spacing: 8) {
+                // Each takes a touch 44 points tall, whatever it looks like.
+                FlowLayout(spacing: 8, lineSpacing: 0) {
                     ForEach(node.tags, id: \.self) { tag in
                         Button { model.section = .tag(tag); model.route = nil } label: {
                             Text(verbatim: "#\(tag)").font(KFont.text(.footnote, .medium))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                                 .background(Color.kHighlight, in: .capsule)
+                                .frame(minHeight: 44)
+                                .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, -6)
             }
         }
+    }
+}
+
+/// Who changed a note last, and when.
+enum LastChange {
+    static func text(of node: Node, author: ChangeAuthor?, now: Date = .now) -> String {
+        // The clock of another device may be ahead of this one.
+        let when = min(Date(unixMilliseconds: node.updatedAt), now)
+        // In the middle of the sentence.
+        let ago = now.timeIntervalSince(when) < 60 ? String(localized: "just now", comment: "In the middle of a sentence: changed just now by you")
+            : { $0.prefix(1).lowercased() + $0.dropFirst() }(when.ago)
+        if let author, !author.you {
+            let name = author.name.isEmpty ? String(localized: "someone in the space") : author.name
+            return node.updatedBy.kind == .agent ? String(localized: "Changed \(ago) by \(node.updatedBy.actor), of \(name)") : String(localized: "Changed \(ago) by \(name)")
+        }
+        let isYou = node.updatedBy.kind == .person && (author?.you ?? node.updatedBy.isUnnamed)
+        return isYou ? String(localized: "Changed \(ago) by you") : String(localized: "Changed \(ago) by \(node.updatedBy.actor)")
     }
 }
 
@@ -259,6 +271,7 @@ private struct LinkRow: View {
 /// Lays its children out in lines, like words.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(in: proposal.width ?? .infinity, subviews).size
@@ -276,7 +289,7 @@ struct FlowLayout: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for subview in subviews {
             let size = subview.sizeThatFits(.init(width: width, height: nil))
-            if x > 0, x + size.width > width { x = 0; y += line + spacing; line = 0 }
+            if x > 0, x + size.width > width { x = 0; y += line + (lineSpacing ?? spacing); line = 0 }
             origins.append(CGPoint(x: x, y: y))
             x += size.width + spacing
             widest = max(widest, x - spacing)
@@ -297,7 +310,7 @@ struct TagsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            KForm {
                 Section {
                     HStack {
                         TextField("Add a tag", text: $typed)
@@ -335,6 +348,7 @@ struct TagsView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationBackground(Color.kBackground)
         .task {
             tags = note.node?.tags ?? []
             used = (try? await note.store.tags()) ?? []

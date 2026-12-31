@@ -144,9 +144,12 @@ impl Server {
         assert!(done.success(), "backup");
     }
 
-    /// Puts the server back as a backup has it, or with nothing.
+    /// Puts the server back as a backup has it, or with nothing. A server dates it in whole seconds,
+    /// and that is how devices tell one restore from another: two never share a second here, as they
+    /// would not outside a test.
     pub fn restore(&mut self, from: Option<&Path>) {
         self.kill();
+        std::thread::sleep(Duration::from_millis(1100));
         std::fs::remove_dir_all(&self.data).unwrap();
         if let Some(from) = from {
             let done = self.command().arg("restore").arg(from).status().unwrap();

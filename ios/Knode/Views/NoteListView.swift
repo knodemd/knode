@@ -9,9 +9,7 @@ struct NoteListView: View {
     @Environment(\.horizontalSizeClass) private var width
     @State private var rows: [NoteRow] = []
     @State private var deleted: [DeletedNote] = []
-    @State private var hits: [SearchHit] = []
-    /// The notes this search found by their words only, while they wait to be indexed.
-    @State private var waiting: UInt64 = 0
+    @State private var search = NoteSearch()
     @State private var loaded = false
     /// The space has more notes here than a list reads.
     @State private var isFull = false
@@ -29,7 +27,11 @@ struct NoteListView: View {
     private struct SearchKey: Equatable {
         var query: String
         var revision: Int
+        var attempt: Int
     }
+
+    /// How many times the person asked to search again after a search that failed.
+    @State private var attempt = 0
 
     private var query: String { model.query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -41,7 +43,12 @@ struct NoteListView: View {
             .searchable(text: $model.query, isPresented: $model.isSearching, prompt: Text("Search"))
             .toolbar { toolbar }
             .task(id: LoadKey(section: model.section, revision: model.revision, space: model.space.id, limit: limit)) { await load() }
-            .task(id: SearchKey(query: query, revision: model.revision)) { await search() }
+            .task(id: SearchKey(query: query, revision: model.revision, attempt: attempt)) {
+                await search.run(query) { early in
+                    let found = try await model.meaning.search(query, in: model.store, early: early)
+                    return (found.hits, model.meaning.isReady ? found.waiting : 0)
+                }
+            }
             .onChange(of: model.section) { isFull = false; limit = 200; loaded = false; rows = []; deleted = [] }
     }
 
@@ -50,14 +57,14 @@ struct NoteListView: View {
         List(selection: $model.route) {
             SpaceNotice().listRowSeparator(.hidden).listRowBackground(Color.clear)
             if !query.isEmpty {
-                if waiting > 0 {
-                    Text("\(Int(waiting)) notes are still being indexed. Until then they are found by their words.")
+                if search.waiting > 0 {
+                    Text("\(Int(search.waiting)) notes are still being indexed. Until then they are found by their words.")
                         .kMeta()
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("still-indexing")
                 }
-                ForEach(hits, id: \.node.id) { hit in
+                ForEach(search.hits, id: \.node.id) { hit in
                     NoteRowView(row: NoteRow(node: hit.node, excerpt: hit.snippet), query: query)
                         .noteActions(id: hit.node.id, title: hit.node.title)
                 }
@@ -108,7 +115,16 @@ struct NoteListView: View {
 
     @ViewBuilder private var empty: some View {
         if !query.isEmpty {
-            if hits.isEmpty { ContentUnavailableView.search(text: query) }
+            switch search.state(of: query) {
+            case .found: EmptyView()
+            case .nothing: ContentUnavailableView.search(text: query)
+            case .searching: Searching()
+            case .failed:
+                VStack(spacing: 20) {
+                    EmptyState(glyph: .warning, title: "The search did not work", message: "Your notes are safe. Try it again in a moment.")
+                    Button("Try Again") { attempt += 1 }.buttonStyle(.glass)
+                }
+            }
         } else if loaded, rows.isEmpty, deleted.isEmpty {
             switch model.section {
             case .deleted:
@@ -187,18 +203,54 @@ struct NoteListView: View {
             loaded = true
         } catch { model.show(error) }
     }
+}
 
-    private func search() async {
-        guard !query.isEmpty else { hits = []; waiting = 0; return }
+/// What a search found, and whether that is already the answer.
+@MainActor
+@Observable
+final class NoteSearch {
+    enum State { case searching, found, nothing, failed }
+
+    private(set) var hits: [SearchHit] = []
+    /// The notes this search found by their words only, while they wait to be indexed.
+    private(set) var waiting: UInt64 = 0
+    /// The words of the last search that ended, and whether it failed.
+    private var ended: (query: String, failed: Bool)?
+
+    func state(of query: String) -> State {
+        if !hits.isEmpty { return .found }
+        guard let ended, ended.query == query else { return .searching }
+        return ended.failed ? .failed : .nothing
+    }
+
+    /// Runs in a task that is cancelled by the next letter. `search` may tell what it finds first.
+    func run(_ query: String, _ search: @MainActor (_ early: @MainActor (MeaningResults) -> Void) async throws -> (hits: [SearchHit], waiting: UInt64)) async {
+        guard !query.isEmpty else { hits = []; waiting = 0; ended = nil; return }
         // A letter that is followed by another is not worth a search.
         try? await Task.sleep(for: .milliseconds(80))
         guard !Task.isCancelled else { return }
-        let found = try? await model.meaning.search(query, in: model.store) { early in
-            if !Task.isCancelled { hits = early.hits }
+        do {
+            let found = try await search { early in if !Task.isCancelled { hits = early.hits } }
+            guard !Task.isCancelled else { return }
+            (hits, waiting) = found
+            ended = (query, false)
+        } catch {
+            guard !Task.isCancelled else { return }
+            (hits, waiting) = ([], 0)
+            ended = (query, true)
         }
-        guard !Task.isCancelled else { return }
-        hits = found?.hits ?? []
-        waiting = model.meaning.isReady ? found?.waiting ?? 0 : 0
+    }
+}
+
+/// Shown only when a search takes long enough to wonder: most end sooner.
+private struct Searching: View {
+    @State private var isLong = false
+
+    var body: some View {
+        ProgressView("Searching…")
+            .foregroundStyle(Color.kMuted)
+            .opacity(isLong ? 1 : 0)
+            .task { try? await Task.sleep(for: .milliseconds(400)); isLong = !Task.isCancelled }
     }
 }
 
@@ -324,11 +376,13 @@ enum Excerpt {
 struct DeletedRow: View {
     @Environment(AppModel.self) private var model
     var note: DeletedNote
+    @Environment(\.dynamicTypeSize) private var size
     @State private var reads = false
     @State private var erases = false
 
     var body: some View {
-        HStack {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout())
+        layout {
             VStack(alignment: .leading, spacing: 4) {
                 Text(note.title.isEmpty ? String(localized: "Untitled") : note.title).font(KFont.text(.body, .semibold)).lineLimit(2)
                 if let until = note.until {
@@ -344,8 +398,7 @@ struct DeletedRow: View {
             .accessibilityAddTraits(.isButton)
             if model.canWrite {
                 Button("Bring Back") { Task { await model.bringBack(note) } }
-                    .font(KFont.text(.subheadline, .semibold))
-                    .buttonStyle(.bordered)
+                    .buttonStyle(RowButtonStyle())
             }
         }
         .listRowBackground(Color.clear)
@@ -357,6 +410,20 @@ struct DeletedRow: View {
         }
         .erasing(note, isPresented: $erases) {}
         .sheet(isPresented: $reads) { DeletedNoteView(note: note).environment(model).knodeStyle() }
+    }
+}
+
+/// The button of a row: its touch is 44 points tall, more than it looks.
+private struct RowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(KFont.text(.subheadline, .semibold))
+            .foregroundStyle(Color.kText)
+            .lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(Color.kHighlight.opacity(configuration.isPressed ? 0.6 : 1), in: .capsule)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
     }
 }
 
@@ -372,9 +439,9 @@ struct DeletedNoteView: View {
         NavigationStack {
             ScrollView {
                 if let text {
-                    Text(text.isEmpty ? String(localized: "This note has no text.") : text)
-                        .foregroundStyle(text.isEmpty ? Color.kMuted : Color.kText)
-                        .textSelection(.enabled)
+                    Group {
+                        if text.isEmpty { Text("This note has no text.").foregroundStyle(Color.kMuted) } else { MarkdownView(markdown: text) }
+                    }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(20)
                 }
@@ -459,7 +526,7 @@ private struct NoteActions: ViewModifier {
                 Button { UIPasteboard.general.string = "[[\(title)]]" } label: { KLabel("Copy Link", glyph: .link) }
                 if model.canWrite {
                     Divider()
-                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.tint(.red)
                 }
             }
     }

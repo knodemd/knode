@@ -12,7 +12,7 @@ struct WatchSettingsView: View {
                     ForEach(model.spaces.filter { model.sync.canWrite(in: $0.id) }) { Text($0.name).tag($0.id) }
                 }
             } footer: {
-                Text("What you record on your Apple Watch goes to this space. Choose one of its projects on the watch. This iPhone turns the recordings into text: nothing is sent anywhere else.")
+                Text("What you record on your Apple Watch goes to this space. Choose one of its projects on the watch. This iPhone turns the recordings into text: nothing is sent anywhere else.").kMeta()
             }
         }
         .navigationTitle("Apple Watch")

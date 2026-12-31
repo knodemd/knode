@@ -111,48 +111,6 @@
         }
       }
     },
-    "%@ by %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ by %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiada por %2$@ %1$@"
-          }
-        }
-      }
-    },
-    "%@ by %@, of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ by %2$@, of %3$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ por %2$@, de %3$@"
-          }
-        }
-      }
-    },
-    "%@ by you" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiada por ti %@"
-          }
-        }
-      }
-    },
     "%@ changed it" : {
       "localizations" : {
         "es" : {
@@ -1266,7 +1224,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mejores transcripciones"
+            "value" : "Mejores transcrip­ciones"
           }
         }
       }
@@ -1417,6 +1375,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cambiar la clave…"
+          }
+        }
+      }
+    },
+    "Changed %@ by %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por %2$@ %1$@"
+          }
+        }
+      }
+    },
+    "Changed %@ by %@, of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por %2$@, de %3$@, %1$@"
+          }
+        }
+      }
+    },
+    "Changed %@ by you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por ti %@"
           }
         }
       }
@@ -2944,6 +2932,17 @@
         }
       }
     },
+    "just now" : {
+      "comment" : "In the middle of a sentence: changed just now by you",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ahora mismo"
+          }
+        }
+      }
+    },
     "Keep my copy" : {
       "localizations" : {
         "es" : {
@@ -4328,6 +4327,16 @@
         }
       }
     },
+    "Remove “%@” from the note?" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar «%@» de la nota?"
+          }
+        }
+      }
+    },
     "Remove “%@”?" : {
       "localizations" : {
         "es" : {
@@ -4344,6 +4353,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitar…"
+          }
+        }
+      }
+    },
+    "Removed “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» se ha quitado"
           }
         }
       }
@@ -4504,6 +4523,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La búsqueda sigue por palabras."
+          }
+        }
+      }
+    },
+    "Searching…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscando…"
           }
         }
       }
@@ -5319,6 +5348,16 @@
         }
       }
     },
+    "The file is not on this device, so this can't be undone here." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo no está en este dispositivo, así que aquí no se puede deshacer."
+          }
+        }
+      }
+    },
     "The file that came is not the expected one, so it was deleted. Try again." : {
       "localizations" : {
         "es" : {
@@ -5455,6 +5494,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La grabación se ha parado porque ha fallado el micrófono o el almacenamiento. Lo grabado hasta entonces está guardado."
+          }
+        }
+      }
+    },
+    "The search did not work" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La búsqueda no ha funcionado"
           }
         }
       }
@@ -7235,6 +7284,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tus notas están a salvo en este dispositivo."
+          }
+        }
+      }
+    },
+    "Your notes are safe. Try it again in a moment." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus notas están a salvo. Prueba otra vez en un momento."
           }
         }
       }

@@ -242,9 +242,16 @@ final class SpaceStore: Sendable {
         return try await run { try $0.attachFile(node: id, path: path, by: author) }
     }
 
-    func detach(_ name: String, from id: Node.ID) async throws {
+    /// Takes a file out of a note and returns the change that did it, which `undo` takes; or nil
+    /// when the file is not on this device, since then it cannot be put back.
+    @discardableResult
+    func detach(_ name: String, from id: Node.ID) async throws -> Int64? {
         let author = author
-        _ = try await run { try $0.detach(node: id, name: name, by: author) }
+        return try await run {
+            let isHere = try $0.attachmentPath(node: id, name: name) != nil
+            guard try $0.detach(node: id, name: name, by: author), isHere else { return nil }
+            return try $0.changesOf(id: id, limit: 1).first?.id
+        }
     }
 
     /// The file of an attachment, under its own name so that previews and players know its type.

@@ -130,6 +130,19 @@ private struct ErrorAlert: ViewModifier {
     }
 }
 
+/// What is said and its button, side by side; one under the other in the largest text sizes, where a
+/// button beside text would split its word.
+private struct Beside<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing)) : AnyLayout(HStackLayout(spacing: spacing))
+        layout { content }
+    }
+}
+
 /// Text that is not in its space yet, for as long as it is not.
 private struct UnsavedBar: View {
     @Environment(AppModel.self) private var model
@@ -138,10 +151,10 @@ private struct UnsavedBar: View {
         let stranded = model.stranded.count
         let waiting = model.unsaved.failed.count - stranded
         if stranded > 0 {
-            HStack(spacing: 10) {
+            Beside {
                 Glyph(.show, points: 16, beside: .subheadline).foregroundStyle(Color.kMuted).accessibilityHidden(true)
                 Text("\(stranded) texts were written in a space you can only read now.").font(KFont.text(.subheadline, .medium))
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Copy") { model.copyStranded() }.font(KFont.text(.subheadline, .semibold))
             }
             .padding(.horizontal, 20)
@@ -150,10 +163,10 @@ private struct UnsavedBar: View {
             .accessibilityElement(children: .contain)
         }
         if waiting > 0 {
-            HStack(spacing: 10) {
+            Beside {
                 Glyph(.warning, points: 16, beside: .subheadline).foregroundStyle(Color.kDanger).accessibilityHidden(true)
                 Text("\(waiting) notes not saved yet. Your text is kept here.").font(KFont.text(.subheadline, .medium))
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("Try Again") { Task { await model.openNote?.save(); await model.retryUnsaved() } }.font(KFont.text(.subheadline, .semibold))
             }
             .padding(.horizontal, 20)
@@ -183,14 +196,15 @@ private struct NothingOpen: View {
 /// What just happened, with Undo while it can still be taken back in one tap.
 struct ToastView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     var body: some View {
         ZStack {
             if let toast = model.toast {
-                HStack(spacing: 14) {
-                    Text(toast.message).font(KFont.text(.subheadline, .medium)).lineLimit(2)
+                Beside(spacing: 14) {
+                    Text(toast.message).font(KFont.text(.subheadline, .medium)).lineLimit(size.isAccessibilitySize ? 5 : 2)
                     if let undo = toast.undo {
                         Button("Undo") {
                             model.toast = nil
@@ -202,8 +216,9 @@ struct ToastView: View {
                     }
                 }
                 .padding(.horizontal, 20)
+                .padding(.vertical, size.isAccessibilitySize ? 14 : 0)
                 .frame(minHeight: 48)
-                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: size.isAccessibilitySize ? 28 : 24))
                 .padding(.horizontal, 20)
                 .padding(.bottom, 64)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
