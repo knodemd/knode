@@ -165,7 +165,9 @@ struct NoteReader: View {
             let length = now.contentSize.height - now.containerSize.height + now.contentInsets.top + now.contentInsets.bottom
             if let place = returning, length > 1 {
                 returning = nil
-                position.scrollTo(y: place * now.contentSize.height - now.containerSize.height / 3)
+                let wanted = place * now.contentSize.height - now.containerSize.height / 3
+                // Never past the ends: a scroll that cannot get where it is sent never ends.
+                if wanted >= length - now.contentInsets.top { position.scrollTo(edge: .bottom) } else if wanted > 0 { position.scrollTo(y: wanted) }
             }
             note.place = length > 1 ? min(max((now.contentOffset.y + now.contentInsets.top) / now.contentSize.height, 0), 1) : nil
         }

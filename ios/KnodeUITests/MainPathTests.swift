@@ -69,6 +69,19 @@ final class MainPathTests: XCTestCase {
         XCTAssertTrue((body.value as? String)?.contains("## The table of steps\n") == true)
     }
 
+    /// Done with the cursor at the start: the reader has nowhere to scroll, and must not go on trying.
+    @MainActor func testDoneAtTheStartOfALongNoteEnds() {
+        let app = launch("-knode-welcomed", "-knode-demo", "-knode-open", "Note G")
+        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 10))
+        app.buttons["edit"].tap()
+        XCTAssertTrue(app.textViews["body"].waitForExistence(timeout: 5))
+        app.buttons["done"].tap()
+        // A tap waits up to a minute for the animations of the app to end.
+        let start = Date()
+        app.buttons["note-menu"].firstMatch.tap()
+        XCTAssertLessThan(Date().timeIntervalSince(start), 30)
+    }
+
     /// Back goes one note at a time, also when the first one was opened from the list.
     @MainActor func testBackFromALinkGoesToTheNoteItWasIn() {
         let app = launch("-knode-welcomed", "-knode-demo")
