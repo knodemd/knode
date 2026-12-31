@@ -12,6 +12,9 @@ import UniformTypeIdentifiers
 struct AttachmentView: View {
     var attachment: Attachment
     var store: SpaceStore
+    /// Takes it out of the note, where the note can be changed.
+    var remove: (() -> Void)?
+    @State private var removing = false
     @State private var file: URL?
     @State private var isMissing = false
     /// Being brought from another device, which happens when the note is on screen.
@@ -25,6 +28,16 @@ struct AttachmentView: View {
 
     var body: some View {
         content
+            .contextMenu {
+                if let file { Button { preview = file } label: { KLabel("Open", glyph: .show) } }
+                if let remove {
+                    Button(role: .destructive) { if file == nil { removing = true } else { remove() } } label: { KLabel("Remove", glyph: .delete) }
+                        .tint(.red)
+                }
+            }
+            .confirmationDialog("Remove “\(attachment.name)” from the note?", isPresented: $removing, titleVisibility: .visible) {
+                Button("Remove", role: .destructive) { remove?() }
+            } message: { Text("The file is not on this device, so this can't be undone here.") }
             .quickLookPreview($preview)
             .task(id: attachment.hash) {
                 do {

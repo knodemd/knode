@@ -13,7 +13,7 @@ struct SettingsView: View {
                     LabeledContent("Your name") {
                         TextField("Me", text: $person).multilineTextAlignment(.trailing).textContentType(.name).submitLabel(.done).onSubmit(savePerson)
                     }
-                } footer: { Text("Written in the history of every note you change.") }
+                } footer: { Text("Written in the history of every note you change.").kMeta() }
                 Section {
                     NavigationLink { DevicesScreen() } label: { KLabel("Devices", glyph: .cloud) }.accessibilityIdentifier("devices")
                     NavigationLink { SharingScreen() } label: { KLabel("Sharing", glyph: .people) }.accessibilityIdentifier("sharing")
@@ -53,6 +53,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .labelStyle(RowLabelStyle())
         .onAppear { person = model.library.settings.hasPerson ? model.library.settings.person : "" }
         .onDisappear(perform: savePerson)
     }
@@ -61,6 +62,21 @@ struct SettingsView: View {
 
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+}
+
+/// The label of a row, with its icon over the words in the largest text sizes: beside them, it
+/// leaves so little room that the words are split.
+private struct RowLabelStyle: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var size
+
+    func makeBody(configuration: Configuration) -> some View {
+        if size.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                configuration.icon
+                configuration.title
+            }
+        } else { Label(configuration) }
     }
 }
 
@@ -99,7 +115,7 @@ struct SpaceSettingsView: View {
                 } footer: { Text(isRecordingHere ? "A recording is going into this space. Stop it first."
                     : model.sync.carrier(of: space.id) == nil ? "Deletes every note and file in it from this device."
                     : isElsewhere ? "Deletes it from this device only. It stays on your other devices and with the people in it."
-                    : "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here.") }
+                    : "Deletes it from this device. It is not all on your other devices or with other people, so something may be only here.").kMeta() }
             }
         }
         .navigationTitle(space.name)
@@ -181,21 +197,24 @@ private struct NewSpaceForm: View {
         KForm {
             Section {
                 TextField("Name", text: $name).focused($focused).submitLabel(.done).onSubmit(create).accessibilityIdentifier("space-name")
-            } footer: { Text("One space for each part of your life you keep apart. What is in one is never seen from another.") }
+            } footer: { Text("One space for each part of your life you keep apart. What is in one is never seen from another.").kMeta() }
             Section("Icon") { IconPicker(icon: $icon) }
         }
         .navigationTitle("New Space")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                // The colour of the text of the app would hide that it is disabled.
+                Button("Create", action: create).foregroundStyle(canCreate ? Color.kText : Color.kMuted.opacity(0.5)).disabled(!canCreate)
             }
         }
         .onAppear { focused = true }
     }
 
+    private var canCreate: Bool { !creating && !name.trimmingCharacters(in: .whitespaces).isEmpty }
+
     private func create() {
-        guard !creating, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard canCreate else { return }
         creating = true
         Task {
             if await model.createSpace(named: name, icon: icon) { model.sheet = nil }
