@@ -155,6 +155,11 @@ belongs to, newest first.
 
 #### Changed
 
+- **Writing on the iPhone has more room.** The title scrolls with the text, so a long one no longer takes half the
+  screen, nor the whole of it with the iPhone on its side.
+- **Take a file out of a note on the iPhone**: hold it and choose Remove. Undo puts it back.
+- On the iPhone, a search says when it is still looking and when it failed, a deleted note reads as it looked, a note
+  says who changed it in a sentence, and the largest text sizes no longer cut words or cover them.
 - **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
