@@ -8,6 +8,8 @@ struct SidebarView: View {
     @State private var tags: [TagCount] = []
     @State private var namingProject = false
     @State private var projectName = ""
+    @State private var renaming: Project?
+    @State private var deleting: Project?
 
     var body: some View {
         @Bindable var model = model
@@ -24,6 +26,13 @@ struct SidebarView: View {
                             .badge(Int(item.project.notes))
                     }
                     .padding(.leading, CGFloat(item.depth) * 18)
+                    .contextMenu {
+                        if model.canWrite {
+                            Button { projectName = item.project.node.title; renaming = item.project } label: { KLabel("Rename", glyph: .edit) }
+                            Divider()
+                            Button(role: .destructive) { deleting = item.project } label: { KLabel("Delete", glyph: .delete) }.tint(.red)
+                        }
+                    }
                     .marked(model.section == .project(id: item.project.id, title: item.project.node.title))
                 }
                 if model.canWrite {
@@ -59,6 +68,23 @@ struct SidebarView: View {
             Button("Cancel", role: .cancel) {}
             Button("Create") { Task { await createProject() } }
         }
+        .alert("Rename Project", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }, presenting: renaming) { project in
+            TextField("Name", text: $projectName)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { let name = projectName; Task { await model.renameProject(project, to: name) } }
+        }
+        .confirmationDialog("Delete the project “\(deleting?.node.title ?? "")”?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, titleVisibility: .visible, presenting: deleting) { project in
+            Button("Delete Project", role: .destructive) { Task { await model.delete(project.id, title: project.node.title) } }
+        } message: { Text(verbatim: Self.whatDeletingDoes(to: $0)) }
+    }
+
+    /// What becomes of the notes of a project that is deleted, and of the projects in it.
+    static func whatDeletingDoes(to project: Project) -> String {
+        var says: [String] = []
+        if project.notes > 0 { says.append(String(localized: "Its \(Int(project.notes)) notes are not deleted: they stay in the space, outside this project.")) }
+        if project.projects > 0 { says.append(String(localized: "The projects inside it stay too, on their own.")) }
+        says.append(String(localized: "Undo puts everything back as it was, and so does Bring Back in Recently Deleted."))
+        return says.joined(separator: " ")
     }
 
     private func row(_ title: LocalizedStringKey, _ glyph: KGlyph, _ section: ListSection) -> some View {

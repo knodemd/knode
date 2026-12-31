@@ -105,6 +105,7 @@ private struct ColumnsView: View {
             if column != .detail, model.route != nil { model.route = nil }
         }
         .onChange(of: model.section) { _, section in
+            guard !model.sectionIsReplaced else { model.sectionIsReplaced = false; return }
             if section != nil, compact == .sidebar { compact = .content }
         }
     }

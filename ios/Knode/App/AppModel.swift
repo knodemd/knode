@@ -57,6 +57,8 @@ final class AppModel {
     private(set) var store: SpaceStore
 
     var section: ListSection? = .recent
+    /// The section took the place of one that was renamed or deleted: whoever is in the sidebar stays there.
+    @ObservationIgnored var sectionIsReplaced = false
     var route: NoteRoute? { didSet { if route != oldValue { path = [] } } }
     /// Notes opened from links, over `route`.
     var path: [NoteRoute] = []
@@ -332,7 +334,25 @@ final class AppModel {
         meaning.wake()
     }
 
-    /// Deletes a note and offers to take it back.
+    private func replaceSection(_ section: ListSection) {
+        guard section != self.section else { return }
+        sectionIsReplaced = true
+        self.section = section
+    }
+
+    func renameProject(_ project: Project, to name: String) async {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != project.node.title else { return }
+        do {
+            // What was being written in its note goes first, or its title would come back.
+            if openNote?.node?.id == project.id { await saveOpenNote?() }
+            let renamed = try await store.update(project.id, title: name)
+            if case .project(project.id, _) = section { replaceSection(.project(id: project.id, title: renamed.title)) }
+            changed()
+        } catch { show(error) }
+    }
+
+    /// Deletes a note and offers to take it back. The notes of a project stay, outside it.
     func delete(_ id: Node.ID, title: String) async {
         do {
             let (store, here) = (store, space.id)
@@ -342,6 +362,7 @@ final class AppModel {
             path.removeAll { $0 == .note(id) }
             // One just written is still under the route of its draft.
             if route == .note(id) || (isOpen && path.isEmpty) { route = nil } else if isOpen, case .draft = path.last { path.removeLast() }
+            if case .project(id, _) = section { replaceSection(.recent) }
             changed()
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             var takeBack: (@MainActor () async -> Void)?

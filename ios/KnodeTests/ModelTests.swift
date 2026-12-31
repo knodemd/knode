@@ -81,6 +81,35 @@ struct ModelTests {
         #expect(app.toast == nil && app.error == nil)
     }
 
+    @Test func aProjectIsRenamedAndDeletedAndItsNotesStay() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let garden = try await app.store.createProject(named: "Garden")
+        let note = try await app.store.create(title: "Plums", body: "")
+        try await app.store.addToProject(note.id, project: garden.id)
+        app.section = .project(id: garden.id, title: "Garden")
+
+        await app.renameProject(try #require(try await app.store.projects().first), to: "  ")
+        #expect(try await app.store.projects().map(\.node.title) == ["Garden"])
+        await app.renameProject(try #require(try await app.store.projects().first), to: " Orchard ")
+        #expect(app.error == nil)
+        #expect(try await app.store.projects().map(\.node.title) == ["Orchard"])
+        #expect(app.section == .project(id: garden.id, title: "Orchard"))
+
+        await app.delete(garden.id, title: "Orchard")
+        #expect(app.section == .recent)
+        #expect(try await app.store.projects().isEmpty)
+        #expect(try await app.store.recent().map(\.id) == [note.id])
+        // Undo brings it back with its notes in it, and so does Recently Deleted.
+        await app.toast?.undo?()
+        #expect(app.error == nil)
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+        await app.delete(garden.id, title: "Orchard")
+        await app.bringBack(try #require(try await app.store.deleted().first))
+        #expect(try await app.store.projects().map(\.notes) == [1])
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+    }
+
     @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {
         let test = try TestLibrary()
         let app = try await app(test)
