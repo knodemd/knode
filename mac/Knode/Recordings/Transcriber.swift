@@ -181,35 +181,30 @@ enum TranscriptionLocale {
 
     /// The languages to try besides those it was transcribed in. The one of the region the person lives
     /// in, always: English recognition can write a Spanish meeting in words that pass for English. And
-    /// those the text looks like, when it reads like none of the ones it was transcribed in.
+    /// those the text looks like, when it reads like none of the ones it was transcribed in. None when
+    /// one of the person's languages cannot be told from its text, such as Cantonese: any other would
+    /// seem better.
     static func others(than heard: [(Locale, String)], region: String?) -> [String] {
-        let known = Set(heard.compactMap { $0.0.language.languageCode?.identifier })
-        guard heard.contains(where: { words(in: $0.1) > 0 }) else { return [] }
+        let known = Set(heard.compactMap { code(of: $0.0) })
+        guard known.isSubset(of: tellable), heard.contains(where: { words(in: $0.1) > 0 }) else { return [] }
         var found: [String: Double] = [:]
-        var readsWell = false
-        for (locale, text) in heard {
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(text)
-            for (language, probability) in recognizer.languageHypotheses(withMaximum: 5) {
-                guard let code = Locale(identifier: language.rawValue).language.languageCode?.identifier else { continue }
-                if code == locale.language.languageCode?.identifier, probability >= 0.5 { readsWell = true }
-                if !known.contains(code), probability >= 0.15 { found[code] = max(found[code] ?? 0, probability) }
+        for (_, text) in heard {
+            for (code, probability) in reading(text) where !known.contains(code) && probability >= 0.15 {
+                found[code] = max(found[code] ?? 0, probability)
             }
         }
-        let local = region.flatMap { Locale(identifier: Locale.Language(identifier: "und-\($0)").maximalIdentifier).language.languageCode?.identifier }
-        let looks = readsWell ? [] : found.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+        let local = region.flatMap { code(of: Locale(identifier: Locale.Language(identifier: "und-\($0)").maximalIdentifier)) }
+        let looks = heard.contains { readsWell($0.1, in: $0.0) } ? [] : found.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
         var seen = known
-        return Array(([local].compactMap { $0 } + looks).filter { seen.insert($0).inserted }.prefix(2))
+        return Array(([local].compactMap { $0 } + looks).filter { tellable.contains($0) && seen.insert($0).inserted }.prefix(2))
     }
 
-    /// Whether a language nobody chose heard enough to be the one spoken: a wrong one writes a few words
-    /// that read well, and leaves out the rest.
+    /// Whether a language the person did not list heard enough to be the one spoken. The recognition of
+    /// the wrong language writes fewer words. Beside one of theirs that reads well it takes half as many
+    /// again: a close call is theirs.
     static func isEnough(_ text: String, beside heard: [(Locale, String)]) -> Bool {
-        words(in: text) * 2 >= heard.map { words(in: $0.1) }.max() ?? 0
-    }
-
-    private static func words(in text: String) -> Int {
-        text.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).count
+        let said = Double(words(in: text))
+        return heard.allSatisfy { said >= Double(words(in: $0.1)) * (readsWell($0.1, in: $0.0) ? 1.5 : 0.5) }
     }
 
     /// Of the same clip transcribed in each locale, the locale whose text reads most like its own
@@ -217,16 +212,41 @@ enum TranscriptionLocale {
     static func mostLikely(_ heard: [(Locale, String)]) -> Locale? {
         var best: (locale: Locale, score: Double)?
         for (locale, text) in heard {
-            let words = words(in: text)
-            guard words > 0, let language = locale.language.languageCode?.identifier else { continue }
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(text)
-            let probability = recognizer.languageHypotheses(withMaximum: 5)[NLLanguage(rawValue: language)] ?? 0
+            guard let code = code(of: locale) else { continue }
             // A wrong model hears few, short words; the right one more of them.
-            let score = probability * log(Double(words) + 1)
+            let score = (reading(text)[code] ?? 0) * log(Double(words(in: text)) + 1)
             if score > (best?.score ?? 0) { best = (locale, score) }
         }
         return best?.locale
+    }
+
+    private static func readsWell(_ text: String, in locale: Locale) -> Bool {
+        code(of: locale).flatMap { reading(text)[$0] } ?? 0 >= 0.5
+    }
+
+    /// The languages a text reads like, by code: Chinese is one, in either script.
+    private static func reading(_ text: String) -> [String: Double] {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        return recognizer.languageHypotheses(withMaximum: 5).reduce(into: [:]) { found, guess in
+            if let code = code(of: Locale(identifier: guess.key.rawValue)) { found[code, default: 0] += guess.value }
+        }
+    }
+
+    private static func code(of locale: Locale) -> String? { locale.language.languageCode?.identifier }
+
+    /// The languages `NLLanguageRecognizer` can tell.
+    private static let tellable: Set<String> = [
+        "am", "ar", "bg", "bn", "bo", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "gu", "he", "hi",
+        "hr", "hu", "hy", "id", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "lo", "ml", "mn", "mr", "ms", "my",
+        "nb", "nl", "or", "pa", "pl", "pt", "ro", "ru", "si", "sk", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh",
+    ]
+
+    /// Counted as each language does: Chinese, Japanese and Thai put no spaces between words.
+    private static func words(in text: String) -> Int {
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = text
+        return tokenizer.tokens(for: text.startIndex..<text.endIndex).count
     }
 }
 

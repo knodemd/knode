@@ -100,7 +100,9 @@ private struct RecordingSetup: View {
             }
             if kind == .meeting, let small = model.recorder.speech.voices, small.state != .ready {
                 Section { Toggle("Tell voices apart", isOn: $voices).disabled(small.isBusy) } footer: {
-                    Text("Who says what in the transcript. It downloads \(small.size), once, from huggingface.co.")
+                    if case .failed(let message) = small.state { Text(message) } else {
+                        Text("Who says what in the transcript. It downloads \(small.size), once, from huggingface.co.")
+                    }
                 }
             }
             switch model.recorder.speech.state {

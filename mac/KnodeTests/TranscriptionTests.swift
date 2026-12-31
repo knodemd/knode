@@ -156,7 +156,37 @@ struct TranscriptionTests {
     @Test func tellingVoicesApartNeedsOnlyTheSmallModels() throws {
         #expect(SpeechModel.voices.size < 25_000_000)
         #expect(SpeechModel.voicesRevision == VoiceSeparation.revision, "FluidAudio refuses the models of another version.")
-        #expect(Set(SpeechModel.voices.files).isDisjoint(with: SpeechModel.transcription.files), "Removing the large ones leaves the small ones.")
+    }
+
+    @Test func theModelsSayTheirVersionToTheLibrary() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder.appending(path: "speaker-diarization"), withIntermediateDirectories: true)
+        // Without the models it fails, after saying which version they are.
+        await #expect(throws: (any Error).self) {
+            _ = try await VoiceSeparation.turns(of: folder.appending(path: "none.wav"), models: folder, revision: SpeechModel.voicesRevision)
+        }
+        let said = try String(contentsOf: folder.appending(path: VoiceSeparation.revisionFile), encoding: .utf8)
+        #expect(said.trimmingCharacters(in: .whitespacesAndNewlines) == VoiceSeparation.revision)
+    }
+
+    @Test func eachSetOfModelsComesAndGoesOnItsOwn() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let home = folder.appending(path: "home", directoryHint: .isDirectory)
+        var small = try await model(Data(repeating: 1, count: 1000), at: folder.appending(path: "small"))
+        small.files[0].path = "voices/small.bin"
+        let large = try await model(Data(repeating: 2, count: 2000), at: folder.appending(path: "large"))
+        let voices = SpeechModelStore(model: small, folder: home, drafts: folder.appending(path: "drafts"))
+        let store = SpeechModelStore(model: large, folder: home, drafts: folder.appending(path: "drafts"), voices: voices)
+        store.download()
+        await store.wait()
+        #expect(store.state == .ready && voices.state == .missing, "Who did not ask for the voices does not get them.")
+        voices.download()
+        await voices.wait()
+        try store.remove()
+        #expect(store.state == .missing && voices.state == .ready)
+        #expect(small.missing(in: home).isEmpty)
     }
 
     @Test func readsAudioAsWhisperTakesItAndFindsTheSilence() throws {

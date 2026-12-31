@@ -420,6 +420,24 @@ struct TranscriptMergeTests {
         #expect(try await language(["en-US"], in: "RO") == "en-US", "A few words that read well are not enough.")
         #expect(try await language(["es-ES"], in: "FR") == "es-ES")
 
+        // Chinese and Japanese have no spaces between words, and Chinese has two scripts.
+        let chinese = "我们决定星期五发布新版本，然后明天检查所有剩下的问题，大家觉得怎么样？"
+        let japanese = "金曜日に新しいバージョンを公開して、明日は残りの問題を確認することに決めました。"
+        func hears(_ clips: [String: String], _ languages: [String], in region: String) async throws -> String {
+            try await FakeMultilingualTranscriber(languages: languages, clipByLocale: clips, region: region)
+                .transcribe(tracks, locale: nil) { _ in }.locale
+        }
+        #expect(try await hears(["zh-CN": chinese, "en-US": "Women jump into show, so far the band."], ["zh-CN"], in: "US") == "zh-CN")
+        #expect(try await hears(["ja-JP": japanese, "en-US": "Can you be new, attached to the band."], ["en-US"], in: "JP") == "ja-JP")
+        #expect(try await hears(["ja-JP": japanese, "en-US": "Can you be new, attached to the band."], ["ja-JP"], in: "US") == "ja-JP")
+        // Cantonese cannot be told from its text, so nothing takes its place.
+        #expect(try await hears(["yue-CN": "我哋決定星期五推出", "en-US": "I would like to go there with you on Friday, all of us together."], ["yue-CN"], in: "US") == "yue-CN")
+        // English heard in Spain stays English when Spanish hears about as much.
+        #expect(try await hears([
+            "en-US": "Okay, so the plan is to ship the release on Friday and review the open requests tomorrow.",
+            "es-ES": "Que hay, sola plan es ir de reles o en frailes, y revisar los pen de cuestas tu morro.",
+        ], ["en-US"], in: "ES") == "en-US")
+
         // English reads well, so only the language of where they live is tried beside it.
         let english = (Locale(identifier: "en-US"), "Okay, so Álvaro and Lucía are shipping the release on Friday, and we review the rest tomorrow.")
         #expect(TranscriptionLocale.others(than: [english], region: "ES") == ["es"])

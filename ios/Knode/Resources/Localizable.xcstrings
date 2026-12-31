@@ -6,7 +6,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Menos errores, para quien graba a menudo. Descarga %@, una vez, de huggingface.co. Sin él, las escribe el reconocimiento de voz de Apple. Lo que se dice nunca sale de este dispositivo."
+            "value" : "Menos errores, para quien graba a menudo. Descarga %@, una vez, de huggingface.co. Sin esos modelos, las escribe el reconocimiento de voz de Apple. Lo que se dice nunca sale de este dispositivo."
           }
         }
       }

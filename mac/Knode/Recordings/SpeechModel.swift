@@ -31,8 +31,7 @@ struct SpeechModel: Hashable, Sendable {
         sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"
     )
 
-    /// OpenAI's Whisper large-v3-turbo (MIT) and Silero VAD (MIT), as whisper.cpp publishes them, and
-    /// the speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
+    /// The speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
     static let voicesRevision = "df2625ac79a7ac6b65ad868fee6d80f320da4232"
     static let voices = SpeechModel(files: [
         ("Segmentation.mlmodelc/coremldata.bin", 812 as Int64, "ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc"),
@@ -65,7 +64,8 @@ struct SpeechModel: Hashable, Sendable {
         )
     })
 
-    /// Whisper: one model writes what is said, and one finds when someone talks.
+    /// OpenAI's Whisper large-v3-turbo (MIT), which writes what is said, and Silero VAD (MIT), which finds
+    /// when someone talks, as whisper.cpp publishes them.
     static let transcription = SpeechModel(files: [writer, detector])
 
     /// Which writer it is, for what is kept of its work.
@@ -116,7 +116,7 @@ final class SpeechModelStore {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Whether it may also come over a mobile or metered network.
-    var mobileData = true { didSet { voices?.mobileData = mobileData } }
+    var mobileData = true
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private lazy var downloader = Downloader(folder: folder, configuration: configuration)
 
@@ -137,9 +137,7 @@ final class SpeechModelStore {
         }
     }
 
-    /// Brings these models, and the small ones they work with.
     func download() {
-        voices?.download()
         guard task == nil, state != .ready else { return }
         state = .downloading(0)
         task = Task {

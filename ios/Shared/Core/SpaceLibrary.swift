@@ -205,6 +205,12 @@ struct SharedSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: "speechModels") }
     }
 
+    /// Whether the person asked for the small models that tell voices apart.
+    var voiceModels: Bool {
+        get { defaults.bool(forKey: "voiceModels") }
+        nonmutating set { defaults.set(newValue, forKey: "voiceModels") }
+    }
+
     /// Whether their models may be downloaded without Wi-Fi.
     var speechMobileData: Bool {
         get { defaults.bool(forKey: "speechMobileData") }

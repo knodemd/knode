@@ -503,10 +503,21 @@ final class RecordingModel: NSObject {
         }
     }
 
-    /// Downloads the small models that tell voices apart. A transcript waits for them.
+    /// Downloads the small models that tell voices apart, over any network: the person is told their
+    /// size. A transcript waits for them.
     func getVoiceModels() {
+        settings.voiceModels = true
         guard prepareSpeechFolder() else { return }
         speech.voices?.download()
+    }
+
+    func deleteVoiceModels() async {
+        settings.voiceModels = false
+        speech.voices?.cancel()
+        await speech.voices?.wait()
+        await pauseProcessing()
+        do { try speech.voices?.remove() } catch { app?.show(error) }
+        await processPending()
     }
 
     private func prepareSpeechFolder() -> Bool {
@@ -524,6 +535,7 @@ final class RecordingModel: NSObject {
     /// Goes on with a download the person asked for and iOS ended with the app.
     func resumeSpeechModels() {
         Task.detached(priority: .utility) { SpeechDraft.clean() }
+        if settings.voiceModels, let voices = speech.voices, voices.state != .ready { getVoiceModels() }
         if settings.speechModels, speech.state != .ready { getSpeechModels() }
     }
 

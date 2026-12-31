@@ -8,7 +8,8 @@ struct TranscriptionSettingsView: View {
     var defaults: UserDefaults = .standard
     @State private var words = ""
     @FocusState private var editing: Bool
-    @State private var error: String?
+    /// What went wrong removing the models of each set.
+    @State private var errors: [SpeechModel: String] = [:]
     @Environment(\.kTheme) private var theme
 
     var body: some View {
@@ -54,6 +55,7 @@ struct TranscriptionSettingsView: View {
                     KSettingRow(String(localized: "Tell voices apart"), detail: detail(of: voices), symbol: .glyph(voices.state == .ready ? .done : .people)) { actions(of: voices) }
                     if case .downloading(let value) = voices.state { KProgress(value: value) }
                     if case .failed(let message) = voices.state { KErrorText(message) }
+                    if let error = errors[voices.model] { KErrorText(error) }
                 }
             }
 
@@ -62,7 +64,7 @@ struct TranscriptionSettingsView: View {
                 KPoints([.init(.done, String(localized: "Fewer mistakes")), .init(.web, String(localized: "About 100 languages"))])
                 if case .downloading(let value) = models.state { KProgress(value: value) }
                 if case .failed(let message) = models.state { KErrorText(message) }
-                if let error { KErrorText(error) }
+                if let error = errors[models.model] { KErrorText(error) }
             }
         }
         .onAppear { words = Vocabulary.stored(in: defaults).joined(separator: "\n") }
@@ -99,7 +101,7 @@ struct TranscriptionSettingsView: View {
         switch models.state {
         case .ready:
             KButton(String(localized: "Remove"), icon: .delete, kind: .ghost, size: .small) {
-                do { try models.remove(); error = nil } catch { self.error = error.localizedDescription }
+                do { try models.remove(); errors[models.model] = nil } catch { errors[models.model] = error.localizedDescription }
             }
         case .downloading:
             KButton(String(localized: "Cancel"), size: .small) { models.cancel() }

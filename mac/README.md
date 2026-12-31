@@ -314,7 +314,9 @@ first meeting offers them. The large ones are off until the person chooses them.
 **The language.** With no language given, `detectLocale` writes 90 seconds of each track in each of the
 person's languages, and in the one of the region of the Mac, and keeps the one that reads best. When
 none reads like its own language it also tries those the text looks like. A language the person did not
-list is taken only if it wrote at least half as many words as the rest: Romanian recognition writes a few good words of a meeting in Spanish.
+list needs 1.5 times the words of one of theirs that reads well, or half those of one that does not:
+Romanian recognition writes a few good words of a meeting in Spanish. macOS may bring its own model of a
+language the first time it is tried.
 
 **Whisper.** Once its models are here, `WhisperTranscriber` writes every recording. Settings >
 Recordings has them (`SpeechModel.transcription`): `large-v3-turbo-q5_0` (574 MB) and Silero VAD. Every
