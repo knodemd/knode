@@ -41,6 +41,9 @@ belongs to, newest first.
   again asks for your 24 words, or starts again if you lost them.
 - **T3 Code**: `knode connect t3` gives your memory to every agent you run in T3 Code, with one command and
   without closing it. They all use Knode as `t3`, also those that have their own Knode outside T3 Code.
+- **Your agents get to the right place of a long conversation.** `read_excerpt` takes `find`: words, or the
+  snippet of a search. It opens the note a little before them, and says how many other places match and where the
+  next one is.
 - **A new device has your notes much sooner.** It asked its server for everything twice, and nothing was
   compressed. With 880 notes over a slow line (4 Mbit/s) it takes 13 seconds instead of 54, for a sixth of the data.
   Update Knode on all your devices: an older one cannot read what a new one sends.

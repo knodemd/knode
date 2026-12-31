@@ -153,6 +153,7 @@ $(SRCROOT)/../core/crates/knode-mcp/src/reach.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/service.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/tools.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/tools/excerpt.rs
+$(SRCROOT)/../core/crates/knode-mcp/src/tools/excerpt/find.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/tools/maps.rs
 $(SRCROOT)/../core/crates/knode-mcp/src/tools/similar.rs
 $(SRCROOT)/../core/crates/knode-md/Cargo.toml
