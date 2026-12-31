@@ -56,7 +56,9 @@ struct ShareForm: View {
                     switch phase {
                     case .saving: ProgressView()
                     case .saved: Image(glyph: .done).accessibilityLabel("Saved")
-                    default: Button("Save") { Task { await save() } }.disabled(phase == .loading || (items.isEmpty && comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || space.isEmpty).accessibilityIdentifier("share-save")
+                    default:
+                        let cannot = phase == .loading || (items.isEmpty && comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || space.isEmpty
+                        Button("Save") { Task { await save() } }.foregroundStyle(cannot ? Color.kMuted.opacity(0.5) : Color.kText).disabled(cannot).accessibilityIdentifier("share-save")
                     }
                 }
             }

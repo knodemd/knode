@@ -204,14 +204,17 @@ private struct NewSpaceForm: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create", action: create).disabled(creating || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                // The colour of the text of the app would hide that it is disabled.
+                Button("Create", action: create).foregroundStyle(canCreate ? Color.kText : Color.kMuted.opacity(0.5)).disabled(!canCreate)
             }
         }
         .onAppear { focused = true }
     }
 
+    private var canCreate: Bool { !creating && !name.trimmingCharacters(in: .whitespaces).isEmpty }
+
     private func create() {
-        guard !creating, !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard canCreate else { return }
         creating = true
         Task {
             if await model.createSpace(named: name, icon: icon) { model.sheet = nil }
