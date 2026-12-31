@@ -63,15 +63,19 @@ cargo run -p knode-cli
 
 ## Try it from source
 
-Needs Rust 1.88 or newer. The CLI takes a couple of minutes to build.
+Needs Rust 1.88 or newer. The CLI takes about 5 minutes and 2 GB to build. Choose about your
+conversations before you save anything: in a new space where nobody has, the first note turns that on, and earlier
+conversations come in too.
 
 ```sh
-git clone --recurse-submodules https://github.com/knodemd/knode.git
+git clone --depth 1 https://github.com/knodemd/knode.git
 cd knode/core
-cargo build --release -p knode-cli
-sudo mkdir -p /usr/local/bin && sudo install target/release/knode /usr/local/bin/knode
-knode init Demo               # creates ~/Knode/Demo.knode, your default space
-knode connect claude-code     # adds Knode to Claude Code as an MCP server
+cargo build --release --locked -p knode-cli
+mkdir -p ~/.local/bin && install target/release/knode ~/.local/bin/knode   # a folder of your PATH
+knode init Memory                  # creates ~/Knode/Memory.knode, your default space
+knode spaces capture Memory off    # or on, to keep your conversations with your agents from now on
+knode index off                    # leave it out to search by meaning too: a model of about 490 MB
+knode connect claude-code          # adds Knode to Claude Code as an MCP server
 ```
 
 Start a new Claude Code session and ask it to save something in Knode; another agent connected
