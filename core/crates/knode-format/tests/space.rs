@@ -687,6 +687,42 @@ fn renaming_rewrites_the_links_that_point_here() {
 }
 
 #[test]
+fn renaming_leaves_links_to_a_longer_title_with_a_hash() {
+    let (_dir, mut space) = new_space();
+    let issue = space
+        .create_node(NewNode::note("Issue", ""), &me())
+        .unwrap();
+    let fourth = space
+        .create_node(NewNode::note("Issue #4", ""), &me())
+        .unwrap();
+    let body = "[[Issue]], [[Issue#Plan|plan]], [[issue #4|four]], ![[Issue #4]], [[Issue #5]]";
+    let source = space
+        .create_node(NewNode::note("Source", body), &me())
+        .unwrap();
+    assert_eq!(space.backlinks(&fourth.id).unwrap().len(), 1);
+
+    space
+        .update_node(&issue.id, rename("Ticket"), &me())
+        .unwrap();
+    // There is no node "Issue #5", so that is a heading of the renamed one.
+    let now = space.get_node(&source.id).unwrap().unwrap().body;
+    assert_eq!(
+        now,
+        "[[Ticket]], [[Ticket#Plan|plan]], [[issue #4|four]], ![[Issue #4]], [[Ticket #5]]"
+    );
+    assert_eq!(space.backlinks(&fourth.id).unwrap().len(), 1);
+    assert!(space.unresolved_links(&source.id).unwrap().is_empty());
+
+    // Its own rename still takes them.
+    space.update_node(&fourth.id, rename("Bug"), &me()).unwrap();
+    let now = space.get_node(&source.id).unwrap().unwrap().body;
+    assert_eq!(
+        now,
+        "[[Ticket]], [[Ticket#Plan|plan]], [[Bug|four]], ![[Bug]], [[Ticket #5]]"
+    );
+}
+
+#[test]
 fn deleting_a_node_leaves_its_mentions_waiting() {
     let (_dir, mut space) = new_space();
     let target = space.create_node(NewNode::note("Gone", ""), &me()).unwrap();
