@@ -30,6 +30,10 @@ struct RecordView: View {
             }
         }
         .presentationDetents([.large])
+        .onChange(of: model.recorder.phase) { before, now in
+            // Stopped from the Lock Screen, or by itself.
+            if before == .saving, now == .idle { dismiss() }
+        }
     }
 }
 
@@ -120,7 +124,7 @@ private struct RecordingSetup: View {
             .accessibilityLabel("Start recording")
             .accessibilityIdentifier("start-recording")
         }
-        .onAppear { if space.isEmpty { space = model.canWrite ? model.space.id : model.spaces.first { model.sync.canWrite(in: $0.id) }?.id ?? "" } }
+        .onAppear { if space.isEmpty { space = model.recordingSpace?.id ?? "" } }
         .task(id: space) {
             project = ""
             guard let chosen = model.spaces.first(where: { $0.id == space }) else { return }
@@ -131,10 +135,7 @@ private struct RecordingSetup: View {
         }
     }
 
-    private var defaultTitle: String {
-        let when = Date.now.formatted(.dateTime.day().month().hour().minute())
-        return kind == .meeting ? String(localized: "Meeting, \(when)") : String(localized: "Voice note, \(when)")
-    }
+    private var defaultTitle: String { RecordingModel.title(for: kind) }
 
     private func start() {
         guard let chosen = model.spaces.first(where: { $0.id == space }) else { return }
@@ -184,56 +185,82 @@ private struct LiveRecording: View {
     @State private var discarding = false
 
     var body: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            HStack(spacing: 10) {
-                Circle().fill(Color.kDanger).frame(width: 10, height: 10).opacity(recorder.phase == .recording ? 1 : 0.3)
-                Text(status)
+        // With large text or the phone on its side it scrolls, and the buttons stay in reach.
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
+                state
+                Spacer(minLength: 24)
             }
-            .font(KFont.text(.body, .medium))
-            Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond))
-                .font(KFont.display(56))
-                .monospacedDigit()
-                .minimumScaleFactor(0.5).lineLimit(1)
-                .accessibilityLabel("Recorded")
-                .accessibilityValue(Text(Duration.seconds(recorder.elapsed), format: .units(allowed: [.minutes, .seconds], width: .wide)))
-            LevelMeter(levels: recorder.levels)
-            if recorder.wasInterrupted {
-                Text("Another app took the microphone. What you recorded is safe.")
-                    .font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).multilineTextAlignment(.center)
-            }
-            Spacer()
-            if recorder.phase == .saving {
-                ProgressView().frame(height: 76)
-            } else {
-                HStack(spacing: 44) {
-                    round(.delete, "Discard") { discarding = true }
-                    Button(action: stop) {
-                        RoundedRectangle(cornerRadius: 6).fill(Color.kDanger).frame(width: 30, height: 30)
-                            .frame(width: 76, height: 76).overlay { Circle().stroke(Color.kText, lineWidth: 3) }.contentShape(.circle)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Stop and save")
-                    .accessibilityIdentifier("stop-recording")
-                    if recorder.phase == .paused {
-                        round(.play, "Continue") { recorder.resume() }
-                    } else {
-                        round(.pause, "Pause") { recorder.pause() }
-                    }
-                }
-            }
+            ScrollView { state.padding(.vertical, 16) }
         }
-        .padding(24)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom) { buttons.padding(.horizontal, 24).padding(.vertical, 16) }
+        .onChange(of: status) { AccessibilityNotification.Announcement(status).post() }
         .confirmationDialog("Discard this recording?", isPresented: $discarding, titleVisibility: .visible) {
             Button("Discard", role: .destructive) { recorder.discard(); model.sheet = nil }
         } message: { Text("What you recorded is not kept anywhere.") }
     }
 
+    private var state: some View {
+        VStack(spacing: 28) {
+            HStack(spacing: 10) {
+                switch recorder.phase {
+                case .recording: Circle().fill(Color.kDanger).frame(width: 10, height: 10)
+                case .saving: ProgressView()
+                default: Glyph(.pause, points: 16, beside: .body).foregroundStyle(Color.kMuted).accessibilityHidden(true)
+                }
+                Text(status)
+            }
+            .font(KFont.text(.body, .medium))
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("recording-state")
+            RecordedTime(recorder: recorder)
+                .font(KFont.display(56))
+                .minimumScaleFactor(0.5).lineLimit(1)
+                .foregroundStyle(recorder.phase == .recording ? Color.kText : Color.kMuted)
+            LevelMeter(recorder: recorder)
+            Text(hint)
+                .font(KFont.text(.subheadline)).foregroundStyle(Color.kMuted).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 420)
+        }
+    }
+
+    private var hint: LocalizedStringKey {
+        if recorder.phase == .saving { return "The sound is already safe on this device." }
+        if recorder.wasInterrupted { return "A call or another app has the microphone. What you recorded is safe." }
+        if recorder.phase == .paused { return "What you recorded is safe. Go on whenever you want." }
+        return "You can lock the screen or use other apps: it goes on recording."
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 44) {
+            round(.delete, "Discard") { discarding = true }
+            Button(action: stop) {
+                RoundedRectangle(cornerRadius: 6).fill(Color.kDanger).frame(width: 30, height: 30)
+                    .frame(width: 76, height: 76).overlay { Circle().stroke(Color.kText, lineWidth: 3) }.contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop and save")
+            .accessibilityIdentifier("stop-recording")
+            if recorder.phase == .paused {
+                round(.play, "Continue") {
+                    if !recorder.resume() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
+                }
+            } else {
+                round(.pause, "Pause") { recorder.pause() }
+            }
+        }
+        .disabled(recorder.phase == .saving)
+        .opacity(recorder.phase == .saving ? 0.4 : 1)
+        .frame(maxWidth: .infinity)
+    }
+
     private var status: String {
         switch recorder.phase {
-        case .paused: String(localized: "Paused")
+        case .paused: recorder.wasInterrupted ? String(localized: "Paused by a call or another app") : String(localized: "Paused")
         case .saving: String(localized: "Saving")
         default: String(localized: "Recording into \(recorder.spaceName)")
         }
@@ -258,11 +285,21 @@ private struct LiveRecording: View {
 
 /// The microphone as a row of pixels, in columns of the Knode grid.
 private struct LevelMeter: View {
-    var levels: [Float]
+    var recorder: RecordingModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let rows = 9
 
+    /// With Reduce Motion the row stays in its place, and only its height follows the voice.
+    private var shown: [Float] {
+        let levels = recorder.levels
+        guard recorder.phase == .recording else { return levels.map { _ in 0 } }
+        guard reduceMotion else { return levels }
+        let recent = levels.suffix(12)
+        return levels.map { _ in recent.reduce(0, +) / Float(recent.count) }
+    }
+
     var body: some View {
-        Canvas { context, size in
+        Canvas { [levels = shown] context, size in
             let step = size.width / CGFloat(levels.count)
             let cell = step * 0.72
             for (column, level) in levels.enumerated() {
@@ -286,13 +323,17 @@ struct RecordingBar: View {
 
     var body: some View {
         let recorder = model.recorder
-        if recorder.isRecording {
+        if recorder.phase != .idle {
             Button { model.sheet = .record } label: {
                 HStack(spacing: 10) {
-                    Circle().fill(Color.kOnRecording).frame(width: 8, height: 8).opacity(recorder.phase == .recording ? 1 : 0.4)
-                    Text(recorder.phase == .paused ? "Recording paused" : "Recording")
+                    switch recorder.phase {
+                    case .recording: Circle().fill(Color.kOnRecording).frame(width: 8, height: 8)
+                    case .saving: ProgressView().tint(Color.kOnRecording).controlSize(.small)
+                    default: Glyph(.pause, points: 14, beside: .subheadline).accessibilityHidden(true)
+                    }
+                    Text(status(recorder)).lineLimit(2)
                     Spacer()
-                    Text(Duration.seconds(recorder.elapsed), format: .time(pattern: .minuteSecond)).monospacedDigit()
+                    RecordedTime(recorder: recorder)
                 }
                 .font(KFont.text(.subheadline, .semibold))
                 .foregroundStyle(Color.kOnRecording)
@@ -303,6 +344,7 @@ struct RecordingBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the recording")
+            .accessibilityIdentifier("recording-bar")
         } else if let job = recorder.transcribing {
             HStack(spacing: 10) {
                 ProgressView(value: job.progress).tint(Color.kBrand).frame(width: 80)
@@ -314,5 +356,28 @@ struct RecordingBar: View {
             .frame(minHeight: 32)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private func status(_ recorder: RecordingModel) -> LocalizedStringKey {
+        switch recorder.phase {
+        case .saving: "Saving"
+        case .paused: recorder.wasInterrupted ? "Paused by a call or another app" : "Recording paused"
+        default: "Recording"
+        }
+    }
+}
+
+/// The time recorded. It changes many times a second, and so does the meter: each is a view of its
+/// own, so the screens around them are not laid out again with them.
+private struct RecordedTime: View {
+    var recorder: RecordingModel
+
+    var body: some View {
+        let time = Duration.seconds(recorder.elapsed)
+        Text(time, format: recorder.elapsed < 3600 ? .time(pattern: .minuteSecond) : .time(pattern: .hourMinuteSecond))
+            .monospacedDigit()
+            .accessibilityLabel("Recorded")
+            .accessibilityValue(Text(time, format: .units(allowed: [.hours, .minutes, .seconds], width: .wide)))
+            .accessibilityAddTraits(.updatesFrequently)
     }
 }

@@ -47,7 +47,8 @@ arguments for a library of their own and example notes: see `Knode/App/DebugLibr
 `scripts/test-devices.py` connects the app to a real `knode` and `knode-cloud` with the code, from
 the first run to a note of each side on the other, with both in a folder of their own.
 
-Four suites run only when asked. `ServerTests` takes two people and a second device through a real
+Five suites run only when asked. `LiveTests` uses the buttons of the Lock Screen and puts a picture
+of every state of the Live Activity in the folder of `TEST_RUNNER_KNODE_LIVE`. `ServerTests` takes two people and a second device through a real
 Knode server, with `TEST_RUNNER_KNODE_SERVER=http://127.0.0.1:4747` before `xcodebuild`. `ShotTests`
 puts a picture of every screen of sync and of search by meaning in the folder of
 `TEST_RUNNER_KNODE_SHOTS`. `RealMeaningTests` indexes 200 notes with the real search model, in the
@@ -65,6 +66,8 @@ tests use a model of a few words, in `KnodeTests/Fixtures`, made by `write_tiny_
 | `KnodeWatch/` | The Apple Watch app. It only records: `WatchRecorder` makes the sound and `WatchOutbox` keeps it until the iPhone answers that it has it |
 | `KnodeWatchWidgets/` | Knode on the watch face and in Control Center of the watch |
 | `WatchShared/` | What the iPhone and the watch say to each other. On the iPhone, `Knode/Watch/` listens |
+| `KnodeWidgets/` | The Live Activity of a recording (Lock Screen, Dynamic Island, StandBy) and the control that starts a voice note. It only draws: the app writes what it shows and runs its buttons |
+| `LiveShared/` | What the app and `KnodeWidgets` have in common: the states of the activity and the intents of its buttons |
 | `KnodeShare/` | The share extension. It writes into the space itself, with the app closed |
 | `scripts/build-xcframework.sh` | Builds the core for devices and the simulator, without its `desktop` feature |
 
@@ -106,6 +109,13 @@ tests use a model of a few words, in `KnodeTests/Fixtures`, made by `write_tiny_
   Whether it records is read from the file growing, not from the clock of the recorder. One that
   cannot go into a space is listed under Record, to share, try again or delete.
   What this device cannot transcribe stays pending for the Mac.
+- **Outside the app** a recording is a Live Activity, `RecordingLive`: recording, paused, paused by a
+  call or another app, saving, turning into text, saved. Its buttons are `LiveActivityIntent`s that
+  run in the app without opening it, and none of them throws a recording away. The app tells the
+  system again now and then that it still records; if it stops doing so, the activity says that the
+  recording stopped. `reconcile` puts right at launch what an app that was ended left behind.
+  `RecordingNotices` has the few notices: a pause by something else where there is no Live Activity, a
+  recording that stopped by itself, and what became of the text, only with the app away.
 - **Text** is in `Resources/Localizable.xcstrings`. After adding some, build and run
   `scripts/strings.sh`: it adds the new keys and lists what has no Spanish yet.
 - **Privacy** for the App Store is in `Shared/PrivacyInfo.xcprivacy`, copied into both targets.

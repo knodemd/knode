@@ -771,6 +771,16 @@
         }
       }
     },
+    "A call or another app has the microphone. What you recorded is safe." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una llamada u otra app está usando el micrófono. Lo que has grabado está a salvo."
+          }
+        }
+      }
+    },
     "A device with a newer Knode changed who is in this space. Update Knode here to go on syncing. Your notes are safe." : {
       "localizations" : {
         "es" : {
@@ -877,6 +887,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un espacio de tu Mac"
+          }
+        }
+      }
+    },
+    "About a recording" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sobre una grabación"
           }
         }
       }
@@ -1097,26 +1117,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un propietario ha borrado este espacio del servidor, para todos. Tu copia se queda en este dispositivo."
-          }
-        }
-      }
-    },
-    "Another app took the microphone. What you recorded is safe." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app ha cogido el micrófono. Lo que has grabado está a salvo."
-          }
-        }
-      }
-    },
-    "Another app took the microphone. What you recorded is safe. Open Knode to go on." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Otra app está usando el micrófono. Lo grabado está a salvo. Abre Knode para seguir."
           }
         }
       }
@@ -2241,6 +2241,16 @@
         }
       }
     },
+    "Go on recording" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir grabando"
+          }
+        }
+      }
+    },
     "Go to my notes" : {
       "localizations" : {
         "es" : {
@@ -2590,6 +2600,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "no se ha podido abrir. Quítalo en Ajustes > Grabaciones y vuelve a descargarlo"
+          }
+        }
+      }
+    },
+    "It could not be saved into the space. The sound is safe on this device: open Knode." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se ha podido guardar en el espacio. El sonido está a salvo en este dispositivo: abre Knode."
           }
         }
       }
@@ -2990,6 +3010,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Knode no ha podido comprobar que tuvieran tu enlace, así que decides tú."
+          }
+        }
+      }
+    },
+    "Knode couldn't turn this recording into text. The sound is in its note." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knode no ha podido pasar esta grabación a texto. El sonido está en su nota."
           }
         }
       }
@@ -3977,12 +4007,42 @@
         }
       }
     },
+    "Pause the recording" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pausar la grabación"
+          }
+        }
+      }
+    },
     "Paused" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "En pausa"
+          }
+        }
+      }
+    },
+    "Paused by a call or another app" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pausa por una llamada u otra app"
+          }
+        }
+      }
+    },
+    "Paused: a call or another app has the microphone. What you recorded is safe." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En pausa: una llamada u otra app está usando el micrófono. Lo que has grabado está a salvo."
           }
         }
       }
@@ -4184,6 +4244,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Graba una idea o una reunión. Se convierte en texto en este dispositivo."
+          }
+        }
+      }
+    },
+    "Record a voice note" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grabar una nota de voz"
           }
         }
       }
@@ -4889,6 +4959,16 @@
         }
       }
     },
+    "Starts a voice note in Knode." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empieza una nota de voz en Knode."
+          }
+        }
+      }
+    },
     "Stop" : {
       "localizations" : {
         "es" : {
@@ -4905,6 +4985,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Parar y guardar"
+          }
+        }
+      }
+    },
+    "Stop and save the recording" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar y guardar la grabación"
           }
         }
       }
@@ -5349,6 +5439,16 @@
         }
       }
     },
+    "The recording stopped by itself. What was recorded until then is saved." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La grabación se ha parado sola. Lo grabado hasta entonces está guardado."
+          }
+        }
+      }
+    },
     "The recording stopped, because the microphone or the storage failed. What was recorded until then is saved." : {
       "localizations" : {
         "es" : {
@@ -5429,6 +5529,16 @@
         }
       }
     },
+    "The sound is already safe on this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sonido ya está a salvo en este dispositivo."
+          }
+        }
+      }
+    },
     "The space couldn't be read or saved: %@" : {
       "localizations" : {
         "es" : {
@@ -5455,6 +5565,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No se ha podido instalar el modelo de voz de este idioma: %@."
+          }
+        }
+      }
+    },
+    "The text of your recording is ready." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El texto de tu grabación está listo."
           }
         }
       }
@@ -6499,6 +6619,16 @@
         }
       }
     },
+    "What you recorded is safe. Go on whenever you want." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lo que has grabado está a salvo. Sigue cuando quieras."
+          }
+        }
+      }
+    },
     "What you wrote waits on this device and is sent when there is a connection." : {
       "localizations" : {
         "es" : {
@@ -6755,6 +6885,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Puedes salir de Knode mientras tanto. Lo que grabes se transcribe cuando esté listo."
+          }
+        }
+      }
+    },
+    "You can lock the screen or use other apps: it goes on recording." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes bloquear la pantalla o usar otras apps: sigue grabando."
           }
         }
       }

@@ -11,6 +11,8 @@ import KnodeCore
 /// - `-knode-open <title>`: opens that note.
 /// - `-knode-edit`: and starts writing in it.
 /// - `-knode-place <text>`: with the cursor before that text.
+/// - `-knode-live <step>`: shows the Live Activity of a recording in that state, with nothing recorded.
+/// - `-knode-live-alert`: and three seconds later says it with a banner.
 /// - `-knode-sheet <settings|devices|sharing|record|newSpace>`: opens that sheet.
 enum DebugLibrary {
     static func value(_ name: String) -> String? {
@@ -48,6 +50,19 @@ enum DebugLibrary {
                     note.editFrom = (note.body as NSString).range(of: place).location
                 }
                 model.toggleEditing?()
+            }
+        }
+        if let step = value("-knode-live").flatMap(RecordingAttributes.ContentState.Step.init) {
+            // After the start put right what the last one left.
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                let seconds: TimeInterval = value("-knode-live-seconds").flatMap(Double.init) ?? 754
+                let attributes = RecordingAttributes(recording: "shot", kind: value("-knode-live-kind") == "meeting" ? .meeting : .voiceNote, title: value("-knode-live-title") ?? "Ideas for the garden")
+                let state = RecordingAttributes.ContentState(step: step, seconds: seconds, clock: step == .recording ? .now - seconds : nil, progress: 0.4, hasText: step == .saved)
+                try? SystemActivities().start(attributes, state, until: nil)
+                guard ProcessInfo.processInfo.arguments.contains("-knode-live-alert") else { return }
+                try? await Task.sleep(for: .seconds(3))
+                await SystemActivities().update("shot", state, until: nil, alerts: true)
             }
         }
         if let query = value("-knode-search") { model.query = query; model.isSearching = true }

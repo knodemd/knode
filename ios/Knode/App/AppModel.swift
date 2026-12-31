@@ -78,6 +78,9 @@ final class AppModel {
     @ObservationIgnored private var isInBackground = false
     /// How many things iOS lets the app do now without opening it.
     @ObservationIgnored private var backgroundWork = 0
+    /// The recordings being finished, and those iOS took the time back from.
+    @ObservationIgnored private var errands: [UUID: UIBackgroundTaskIdentifier] = [:]
+    @ObservationIgnored private var late: Set<UUID> = []
     /// What the person started and goes on with the app away.
     @ObservationIgnored private var continued: (any ContinuedWork)?
     @ObservationIgnored private var jobs = 0
@@ -258,6 +261,37 @@ final class AppModel {
     }
 
     func openNote(_ id: Node.ID) { route = .note(id) }
+
+    /// The same in the space it is in, which may be another one.
+    func openNote(_ id: Node.ID, in space: SpaceRef.ID) async {
+        if space != self.space.id {
+            guard let other = spaces.first(where: { $0.id == space }) else { return }
+            await open(other)
+        }
+        sheet = nil
+        openNote(id)
+    }
+
+    /// Starts a voice note from outside the app, in the space that is open. False when the person has
+    /// to see the app first: to agree to record, to allow the microphone, or for what went wrong.
+    func startVoiceNote() async -> Bool {
+        guard recorder.canStartOutside, let space = recordingSpace else { return false }
+        do { try await recorder.start(.voiceNote, title: RecordingModel.title(for: .voiceNote), in: space, project: nil) } catch { return false }
+        // Control Center was over the app: it shows the recording when that closes.
+        if !isInBackground, sheet == nil { sheet = .record }
+        return recorder.isRecording
+    }
+
+    /// The same with the app open: on the screen of the recording, which asks for what is missing.
+    func startVoiceNoteInApp() async {
+        guard sheet != .welcome else { return }
+        sheet = .record
+        guard library.settings.recordingConsent, recorder.phase == .idle, let space = recordingSpace else { return }
+        do { try await recorder.start(.voiceNote, title: RecordingModel.title(for: .voiceNote), in: space, project: nil) } catch { show(error) }
+    }
+
+    /// The space on screen, or the first one the person can write in.
+    var recordingSpace: SpaceRef? { canWrite ? space : spaces.first { sync.canWrite(in: $0.id) } }
 
     /// Follows a `[[link]]`: opens its note, or starts one with that title when there is none.
     func follow(title: String) async {
@@ -534,6 +568,43 @@ final class AppModel {
         if backgroundWork == 0 { await closeSpaces() }
     }
 
+    /// Time to finish with a recording that was stopped, with the app away too: the spaces are open
+    /// until it ends or iOS takes the time back.
+    func beginErrand() -> UUID {
+        let id = UUID()
+        backgroundWork += 1
+        library.gate.open()
+        errands[id] = UIApplication.shared.beginBackgroundTask { [weak self] in
+            Task { @MainActor in
+                self?.late.insert(id)
+                await self?.outOfTimeForWatch()
+                // What still works on it stopped, and ends it. If it does not, iOS would end the app.
+                try? await Task.sleep(for: .seconds(2))
+                await self?.endErrand(id)
+            }
+        }
+        return id
+    }
+
+    /// iOS started the app without opening it, and one that was ended had left a recording.
+    func saveLeftSound() async {
+        let errand = beginErrand()
+        await recorder.recoverInterrupted()
+        await recorder.shownOutside()
+        await endErrand(errand)
+    }
+
+    func hasTime(_ errand: UUID) -> Bool { errands[errand] != nil && !late.contains(errand) }
+
+    func endErrand(_ id: UUID) async {
+        guard let task = errands.removeValue(forKey: id) else { return }
+        late.remove(id)
+        backgroundWork -= 1
+        await closeSpaces()
+        if isInBackground, meaning.isReady || recorder.speech.state == .ready { BackgroundIndexing.schedule() }
+        UIApplication.shared.endBackgroundTask(task)
+    }
+
     /// Where the recordings of the Apple Watch go: the space chosen for them, or the first one the
     /// person can write in, starting with the default one.
     var watchSpace: SpaceRef {
@@ -600,6 +671,7 @@ final class AppModel {
             reloadSpaces()
             revision += 1
         }
+        recorder.cameToFront()
         await retryUnsaved()
         meaning.becomeActive()
         // Beside the rest: a slow server keeps nobody waiting.
@@ -620,6 +692,10 @@ final class AppModel {
             if sheet != .welcome { sheet = .connect }
             return
         }
+        guard sheet != .welcome else { return }
+        // From the Lock Screen or a notice: over whatever sheet was open.
+        if url.host() == "record", recorder.phase != .idle { sheet = .record; return }
+        if let note = KnodeLink.note(from: url) { await openNote(note.id, in: note.space); return }
         guard sheet == nil else { return }
         switch url.host() {
         case "node": if let title = InlineMarkdown.linkedTitle(url) { await follow(title: title) }
