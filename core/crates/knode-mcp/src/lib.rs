@@ -68,7 +68,7 @@ related nodes with [[Title]] in the text or with link_nodes, with a kind from li
 made by hand). Search first and update an \
 existing node instead of creating a duplicate. history shows who changed what; undo takes back a \
 change of your own; delete_node deletes a node, only when the user asks or for a mistake of your \
-own. Use read_excerpt for bounded body ranges of long notes; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
+own. Use read_excerpt for bounded body ranges of long notes and conversations, with find to get to the words you look for; its snapshot is for continuation, not a full-note rewrite. Read surrounding ranges when qualifications may be missing and read_node before rewriting a note.";
 
 /// What the server adds to [`INSTRUCTIONS`] when the space it serves is not set up yet and the
 /// agent runs commands on this machine (see [`runs_commands`]), which the guide needs.

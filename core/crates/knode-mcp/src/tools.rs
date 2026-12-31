@@ -277,7 +277,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
                 recent, or the node's exact title; ids from any space you read work. [[Title]] in the text is a link to another \
                 node you can read the same way, and [[knode:space id/node id|text]] to a node of another \
                 space: keep it as it is when you rewrite the text; read_attachment reads an attached file. The version it returns lets write_node \
-                merge your rewrite with what others change meanwhile.",
+                merge your rewrite with what others change meanwhile. To get to one place of a very \
+                long node, such as a captured conversation, use read_excerpt with find instead.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -2580,7 +2581,7 @@ mod tests {
     }
 
     /// Checks that every required key of the schema is in the value, recursively.
-    fn conforms(schema: &Value, value: &Value) -> bool {
+    pub(super) fn conforms(schema: &Value, value: &Value) -> bool {
         match schema.get("type").and_then(Value::as_str) {
             Some("object") => {
                 let Some(object) = value.as_object() else {
