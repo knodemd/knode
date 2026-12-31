@@ -410,6 +410,18 @@ impl Conversation {
         );
     }
 
+    /// The name of the tool call with this id, searching from the end.
+    pub(crate) fn tool_name(&self, id: &str) -> Option<&str> {
+        self.messages
+            .iter()
+            .rev()
+            .flat_map(|message| message.parts.iter().rev())
+            .find_map(|part| match part {
+                Part::Tool(call) if call.id.as_deref() == Some(id) => Some(call.name.as_str()),
+                _ => None,
+            })
+    }
+
     /// Marks the tool call with this id as failed, searching from the end.
     pub(crate) fn mark_failed(&mut self, id: &str) {
         for message in self.messages.iter_mut().rev() {
