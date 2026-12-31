@@ -312,9 +312,9 @@ The models that tell voices apart (`SpeechModel.voices`, 21 MB) work with either
 first meeting offers them. The large ones are off until the person chooses them.
 
 **The language.** With no language given, `detectLocale` writes 90 seconds of each track in each of the
-person's languages and keeps the one that reads best. When none reads like its own language it also
-tries the one of the region of the Mac and those the text looks like, and takes one only if it wrote at
-least half as many words: Romanian recognition writes a few good words of a meeting in Spanish.
+person's languages, and in the one of the region of the Mac, and keeps the one that reads best. When
+none reads like its own language it also tries those the text looks like. A language the person did not
+list is taken only if it wrote at least half as many words as the rest: Romanian recognition writes a few good words of a meeting in Spanish.
 
 **Whisper.** Once its models are here, `WhisperTranscriber` writes every recording. Settings >
 Recordings has them (`SpeechModel.transcription`): `large-v3-turbo-q5_0` (574 MB) and Silero VAD. Every

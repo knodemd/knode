@@ -420,9 +420,10 @@ struct TranscriptMergeTests {
         #expect(try await language(["en-US"], in: "RO") == "en-US", "A few words that read well are not enough.")
         #expect(try await language(["es-ES"], in: "FR") == "es-ES")
 
-        // English reads well, so nothing else is tried.
+        // English reads well, so only the language of where they live is tried beside it.
         let english = (Locale(identifier: "en-US"), "Okay, so Álvaro and Lucía are shipping the release on Friday, and we review the rest tomorrow.")
-        #expect(TranscriptionLocale.others(than: [english], region: "ES").isEmpty)
+        #expect(TranscriptionLocale.others(than: [english], region: "ES") == ["es"])
+        #expect(TranscriptionLocale.others(than: [english], region: "US").isEmpty)
         #expect(TranscriptionLocale.others(than: [(Locale(identifier: "en-US"), "")], region: "ES").isEmpty, "Nobody spoke.")
     }
 

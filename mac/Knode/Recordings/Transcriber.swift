@@ -85,8 +85,8 @@ extension TrackTranscriber {
     var region: String? { Locale.current.region?.identifier }
 
     /// The language spoken, for a recording that has none: a clip of each track is transcribed in each
-    /// of the user's languages and the one whose words read most like that language wins. When none
-    /// reads like its own, others are tried: a person in Spain whose Mac is in English alone and who
+    /// of the user's languages and the one whose words read most like that language wins. The
+    /// language of their region is tried too, and others when none reads like its own: a person in Spain whose Mac is in English alone and who
     /// speaks Spanish gets a Spanish transcript, not Spanish written with English words.
     func detectLocale(_ tracks: [RecordedTrack]) async throws -> Locale {
         let candidates = try await candidateLocales()
@@ -179,24 +179,25 @@ enum TranscriptionLocale {
         }
     }
 
-    /// The languages to try when what was heard reads like none of those it was transcribed in: the one
-    /// of the region the person lives in, then what the text looks like. Empty when it reads well, so
-    /// nobody waits, or brings the model of a language, for nothing.
+    /// The languages to try besides those it was transcribed in. The one of the region the person lives
+    /// in, always: English recognition can write a Spanish meeting in words that pass for English. And
+    /// those the text looks like, when it reads like none of the ones it was transcribed in.
     static func others(than heard: [(Locale, String)], region: String?) -> [String] {
         let known = Set(heard.compactMap { $0.0.language.languageCode?.identifier })
+        guard heard.contains(where: { words(in: $0.1) > 0 }) else { return [] }
         var found: [String: Double] = [:]
+        var readsWell = false
         for (locale, text) in heard {
             let recognizer = NLLanguageRecognizer()
             recognizer.processString(text)
             for (language, probability) in recognizer.languageHypotheses(withMaximum: 5) {
                 guard let code = Locale(identifier: language.rawValue).language.languageCode?.identifier else { continue }
-                if code == locale.language.languageCode?.identifier, probability >= 0.5 { return [] }
+                if code == locale.language.languageCode?.identifier, probability >= 0.5 { readsWell = true }
                 if !known.contains(code), probability >= 0.15 { found[code] = max(found[code] ?? 0, probability) }
             }
         }
-        guard heard.contains(where: { words(in: $0.1) > 0 }) else { return [] }
         let local = region.flatMap { Locale(identifier: Locale.Language(identifier: "und-\($0)").maximalIdentifier).language.languageCode?.identifier }
-        let looks = found.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+        let looks = readsWell ? [] : found.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
         var seen = known
         return Array(([local].compactMap { $0 } + looks).filter { seen.insert($0).inserted }.prefix(2))
     }
