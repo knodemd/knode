@@ -25,6 +25,12 @@ struct Toast: Identifiable {
     var undo: (@MainActor () async -> Void)?
 }
 
+/// A note to put in a project, or to take out of one.
+struct NoteToMove: Identifiable {
+    var id: Node.ID
+    var title: String
+}
+
 /// The state of the app: the spaces, the one that is open and what is on screen.
 @MainActor
 @Observable
@@ -57,6 +63,8 @@ final class AppModel {
     var query = ""
     var isSearching = false
     var sheet: Sheet?
+    /// A note whose project is being chosen.
+    var moving: NoteToMove?
     /// A note just deleted that some links still show.
     var linksLeft: LinksLeft?
     var toast: Toast?
@@ -349,6 +357,30 @@ final class AppModel {
             try await store.undo(change)
             changed()
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } catch { show(error) }
+    }
+
+    /// Puts a note in a project and takes it out of any other, or out of all with nil, and offers to
+    /// take it back.
+    func move(_ note: NoteToMove, to project: (id: Node.ID, title: String)?) async {
+        do {
+            let store = store
+            let wanted = project.map { [$0.id] } ?? []
+            let before = try await store.move(note.id, to: wanted)
+            guard before != wanted else { return }
+            changed()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            let undo: @MainActor () async -> Void = { [weak self] in
+                do {
+                    // One deleted meanwhile takes nothing back.
+                    let projects = Set(try await store.projects().map(\.id))
+                    try await store.move(note.id, to: before.filter(projects.contains))
+                    self?.changed()
+                } catch { self?.show(error) }
+            }
+            let message: LocalizedStringResource = if let project { "Moved to “\(project.title)”" } else { "“\(note.title)” is in no project now" }
+            toast = Toast(message: message, undo: undo)
+            AccessibilityNotification.Announcement(String(localized: message)).post()
         } catch { show(error) }
     }
 

@@ -59,6 +59,7 @@
 		4593F7BEA0A32AB6CEF05D81 /* SpeechDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02F048F51DED518A82291B64 /* SpeechDraft.swift */; };
 		4998A0CBA963E005BA073344 /* libKnodeCore.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 629294654D2A167C069EEF94 /* libKnodeCore.a */; };
 		49A071ACC510D2F6479FF962 /* SyncServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = D400A15A767512B0A647994C /* SyncServices.swift */; };
+		49B7FFA8FFA4BD55FB369F33 /* MoveToProjectView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9D66174376A4EA951EF8B72 /* MoveToProjectView.swift */; };
 		49FC3E3BC9A636D1471988B6 /* SpeechModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A376A18A8EBF99B5D871F7B /* SpeechModel.swift */; };
 		4ACB25240EB3A17884846552 /* FoundationModelsSummarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D500D634625F72451EB56295 /* FoundationModelsSummarizer.swift */; };
 		4B9167C6C48A867DE77626A1 /* Core.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C6215006A6F4F6C076BA8130 /* Core.xcstrings */; };
@@ -427,6 +428,7 @@
 		F6F1269CF814F7C455B497ED /* Transcriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Transcriber.swift; path = ../mac/Knode/Recordings/Transcriber.swift; sourceTree = "<group>"; };
 		F870757808E6CC5DD927A56A /* RecordingLive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingLive.swift; sourceTree = "<group>"; };
 		F98D229468E8834FF7058369 /* ConnectViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectViews.swift; sourceTree = "<group>"; };
+		F9D66174376A4EA951EF8B72 /* MoveToProjectView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoveToProjectView.swift; sourceTree = "<group>"; };
 		FB116EE7C7C990B0EE10E8A1 /* EditorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTests.swift; sourceTree = "<group>"; };
 		FC0D9F41949C3F21327EE023 /* Saver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Saver.swift; sourceTree = "<group>"; };
 		FC3A799331950D9AF13EAF6D /* KFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KFont.swift; sourceTree = "<group>"; };
@@ -612,6 +614,7 @@
 				B663434D0CEB2DB1C39EE81E /* AttachmentView.swift */,
 				3C06DED09FB33D61256D56CC /* MarkdownView.swift */,
 				2A62A7B0CA19BC28DDD4E2C0 /* MeaningView.swift */,
+				F9D66174376A4EA951EF8B72 /* MoveToProjectView.swift */,
 				552B9F61F91EDCAE55989BEC /* NoteListView.swift */,
 				2CF5EC09A0D79B9B5742C359 /* NoteModel.swift */,
 				2EEEAFF84606031C4A8706D9 /* NoteScreen.swift */,
@@ -1362,6 +1365,7 @@
 				81D7F4CA41D34D40BE5A7DBE /* MeaningView.swift in Sources */,
 				A01DA3A9BFD445DE2BE51EB5 /* MeetingTypes.swift in Sources */,
 				D1FD11D07009FF71D6109B9C /* ModelFetcher.swift in Sources */,
+				49B7FFA8FFA4BD55FB369F33 /* MoveToProjectView.swift in Sources */,
 				F467DA86B3BE5A2D9DF54233 /* NoteEditor.swift in Sources */,
 				93156CCFC4D960DF8A3F0A17 /* NoteLinkViews.swift in Sources */,
 				220F5B6A05A5E2FCE7858BF7 /* NoteListView.swift in Sources */,

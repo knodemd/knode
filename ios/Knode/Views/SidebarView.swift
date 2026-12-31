@@ -18,7 +18,7 @@ struct SidebarView: View {
                 row("Recently Deleted", .delete, .deleted)
             }
             Section {
-                ForEach(tree, id: \.project.id) { item in
+                ForEach(projects.tree, id: \.project.id) { item in
                     NavigationLink(value: ListSection.project(id: item.project.id, title: item.project.node.title)) {
                         SideLabel(title: Text(item.project.node.title), glyph: .folder)
                             .badge(Int(item.project.notes))
@@ -68,24 +68,6 @@ struct SidebarView: View {
 
     private func header(_ title: LocalizedStringKey) -> some View {
         Text(title).kLabel().foregroundStyle(Color.kMuted)
-    }
-
-    /// The projects in order, each followed by those that are part of it.
-    private var tree: [(project: Project, depth: Int)] {
-        let ids = Set(projects.map(\.id))
-        let children = Dictionary(grouping: projects) { $0.parent.flatMap { ids.contains($0) ? $0 : nil } }
-        var out: [(Project, Int)] = []
-        var seen: Set<String> = []
-        func add(_ parent: String?, _ depth: Int) {
-            for project in children[parent] ?? [] where seen.insert(project.id).inserted {
-                out.append((project, min(depth, 3)))
-                add(project.id, depth + 1)
-            }
-        }
-        add(nil, 0)
-        // Projects that are part of each other have no top: they are listed all the same.
-        for project in projects where seen.insert(project.id).inserted { out.append((project, 0)) }
-        return out
     }
 
     private func load() async {

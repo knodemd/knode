@@ -52,6 +52,47 @@ struct ModelTests {
         #expect(try await app.store.recent().isEmpty)
     }
 
+    @Test func aNoteMovesBetweenProjectsAndBack() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let (garden, studio) = (try await app.store.createProject(named: "Garden"), try await app.store.createProject(named: "Studio"))
+        let note = try await app.store.create(title: "Plums", body: "")
+        let moved = NoteToMove(id: note.id, title: note.title)
+
+        await app.move(moved, to: (garden.id, garden.title))
+        #expect(app.error == nil)
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+        #expect(try await app.store.notes(ofProject: garden.id).map(\.id) == [note.id])
+
+        // To another one: it leaves the first, and Undo puts it back there.
+        await app.move(moved, to: (studio.id, studio.title))
+        #expect(try await app.store.projects(of: note.id) == [studio.id])
+        await app.toast?.undo?()
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+
+        await app.move(moved, to: nil)
+        #expect(try await app.store.projects(of: note.id).isEmpty)
+        await app.toast?.undo?()
+        #expect(try await app.store.projects(of: note.id) == [garden.id])
+
+        // Where it is already, nothing happens.
+        app.toast = nil
+        await app.move(moved, to: (garden.id, garden.title))
+        #expect(app.toast == nil && app.error == nil)
+    }
+
+    @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        let (house, garden, trees) = (try await app.store.createProject(named: "House"), try await app.store.createProject(named: "Garden"), try await app.store.createProject(named: "Trees"))
+        try await app.store.move(garden.id, to: [house.id])
+        try await app.store.move(trees.id, to: [garden.id])
+        let projects = try await app.store.projects()
+        #expect(projects.tree.map(\.project.node.title) == ["House", "Garden", "Trees"] && projects.tree.map(\.depth) == [0, 1, 2])
+        #expect(projects.holding(garden.id).map(\.id) == [house.id])
+        #expect(projects.holding("a note").count == 3)
+    }
+
     @Test func aFileIsTakenOutOfANoteAndPutBack() async throws {
         let test = try TestLibrary()
         let app = try await app(test)

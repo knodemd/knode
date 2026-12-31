@@ -29,6 +29,40 @@ extension KnodeCore.Project: @retroactive Identifiable {
     public var id: String { node.id }
 }
 
+extension [Project] {
+    /// The projects in order, each followed by those that are part of it.
+    var tree: [(project: Project, depth: Int)] {
+        let ids = Set(map(\.id))
+        let children = Dictionary(grouping: self) { $0.parent.flatMap { ids.contains($0) ? $0 : nil } }
+        var out: [(Project, Int)] = []
+        var seen: Set<String> = []
+        func add(_ parent: String?, _ depth: Int) {
+            for project in children[parent] ?? [] where seen.insert(project.id).inserted {
+                out.append((project, Swift.min(depth, 3)))
+                add(project.id, depth + 1)
+            }
+        }
+        add(nil, 0)
+        // Projects that are part of each other have no top: they are listed all the same.
+        for project in self where seen.insert(project.id).inserted { out.append((project, 0)) }
+        return out
+    }
+
+    /// Those a node can be part of: never itself, nor one inside it.
+    func holding(_ node: Node.ID) -> [Project] {
+        let parents = Dictionary(uniqueKeysWithValues: map { ($0.id, $0.parent) })
+        return filter { project in
+            var seen: Set<Node.ID> = []
+            var at: Node.ID? = project.id
+            while let id = at, seen.insert(id).inserted {
+                if id == node { return false }
+                at = parents[id] ?? nil
+            }
+            return true
+        }
+    }
+}
+
 extension KnodeCore.HistoryEntry: @retroactive Identifiable {
     public var id: Int64 { seq }
 }

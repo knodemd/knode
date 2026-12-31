@@ -69,6 +69,9 @@ struct NoteScreen: View {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button { showsTags = true } label: { KLabel("Tags", glyph: .tag) }.disabled(note.node == nil || !note.canWrite)
+                if note.canWrite {
+                    Button { if let node = note.node { model.moving = NoteToMove(id: node.id, title: note.title) } } label: { KLabel("Move to Project…", glyph: .folder) }.disabled(note.node == nil)
+                }
                 Button { showsHistory = true } label: { KLabel("History", glyph: .history) }.disabled(note.node == nil)
                 Button { UIPasteboard.general.string = "[[\(note.title)]]" } label: { KLabel("Copy Link", glyph: .link) }
                 ShareLink(item: "# \(note.title)\n\n\(note.body)", preview: SharePreview(note.title)) { KLabel("Share Text", glyph: .export) }

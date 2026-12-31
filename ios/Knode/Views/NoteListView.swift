@@ -525,6 +525,7 @@ private struct NoteActions: ViewModifier {
                 Button { model.openNote(id) } label: { KLabel("Open", glyph: .note) }
                 Button { UIPasteboard.general.string = "[[\(title)]]" } label: { KLabel("Copy Link", glyph: .link) }
                 if model.canWrite {
+                    Button { model.moving = NoteToMove(id: id, title: title) } label: { KLabel("Move to Project…", glyph: .folder) }
                     Divider()
                     Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.tint(.red)
                 }

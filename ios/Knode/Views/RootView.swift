@@ -51,6 +51,7 @@ private struct ColumnsView: View {
             .errorAlert(model)
             .knodeStyle()
         }
+        .sheet(item: $model.moving) { MoveToProjectView(note: $0).environment(model).errorAlert(model).knodeStyle() }
         .offersToEndLinks(model)
         .errorAlert(model)
     }

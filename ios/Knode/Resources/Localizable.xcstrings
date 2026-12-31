@@ -729,6 +729,16 @@
         }
       }
     },
+    "“%@” is in no project now" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%@» ya no está en ningún proyecto"
+          }
+        }
+      }
+    },
     "A call or another app has the microphone. What you recorded is safe." : {
       "localizations" : {
         "es" : {
@@ -3363,6 +3373,36 @@
         }
       }
     },
+    "Move to Project…" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a un proyecto…"
+          }
+        }
+      }
+    },
+    "Move to Project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a un proyecto"
+          }
+        }
+      }
+    },
+    "Moved to “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Movida a «%@»"
+          }
+        }
+      }
+    },
     "My notes are on a Knode server…" : {
       "localizations" : {
         "es" : {
@@ -3489,6 +3529,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aún no hay notas"
+          }
+        }
+      }
+    },
+    "No project" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin proyecto"
           }
         }
       }
