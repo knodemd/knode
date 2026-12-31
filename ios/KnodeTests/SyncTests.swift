@@ -295,6 +295,28 @@ struct SyncTests {
         #expect(openFiles(under: test.library.folder.deletingLastPathComponent()).isEmpty)
     }
 
+    @Test func pullingAListWaitsForTheRoundButNotForever() async throws {
+        let test = try TestLibrary()
+        let fake = FakeSync()
+        let app = try await shared(test, fake)
+        let rounds = fake.calls.count { $0 == "sync" }
+        await app.refresh()
+        #expect(fake.calls.count { $0 == "sync" } > rounds)
+        #expect(app.sync.status(of: app.space.id) != .syncing)
+
+        // It ends with the round and not before, and with one that never does, at the limit.
+        fake.set { $0.isSlow = true }
+        Task { try? await Task.sleep(for: .seconds(1)); fake.set { $0.isSlow = false } }
+        var began = Date()
+        await app.refresh()
+        #expect((0.9..<8).contains(Date().timeIntervalSince(began)))
+        fake.set { $0.isSlow = true }
+        began = Date()
+        await app.refresh(limit: .seconds(1))
+        #expect((0.9..<5).contains(Date().timeIntervalSince(began)))
+        fake.set { $0.isSlow = false }
+    }
+
     @Test func aSlowServerNeverHoldsTheNotes() async throws {
         let test = try TestLibrary()
         let fake = FakeSync()

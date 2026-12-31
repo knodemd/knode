@@ -714,8 +714,21 @@ final class AppModel {
         if !isInBackground { library.gate.open() }
     }
 
+    /// Pulling a list: as when the app comes back, and it ends when the round of sync does or after
+    /// `limit`. The round goes on then, and what it brings shows when it comes.
+    func refresh(limit: Duration = .seconds(10)) async {
+        let round = Task { await sync.becomeActive() }
+        // Beside it: a recording takes minutes to write down.
+        Task { await becomeActive(syncs: false) }
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        let time = Task { try? await Task.sleep(for: limit); end.finish() }
+        Task { await round.value; end.finish() }
+        for await _ in ended {}
+        time.cancel()
+    }
+
     /// The app is in front again: what the share sheet saved meanwhile shows.
-    func becomeActive() async {
+    func becomeActive(syncs: Bool = true) async {
         isInBackground = false
         library.gate.open()
         let outside = library.settings.outsideChanges
@@ -728,7 +741,7 @@ final class AppModel {
         await retryUnsaved()
         meaning.becomeActive()
         // Beside the rest: a slow server keeps nobody waiting.
-        Task { await sync.becomeActive() }
+        if syncs { Task { await sync.becomeActive() } }
         recorder.resumeSpeechModels()
         Task { await tellWatch() }
         await recorder.recoverInterrupted()

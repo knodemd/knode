@@ -62,7 +62,7 @@ struct SidebarView: View {
         }
         .safeAreaInset(edge: .bottom) { SyncFootnote().padding(.bottom, 8).frame(maxWidth: .infinity).background(Color.kBackground) }
         .task(id: model.revision) { await load() }
-        .refreshable { await load() }
+        .refreshable { await load(); await model.refresh() }
         .alert("New Project", isPresented: $namingProject) {
             TextField("Name", text: $projectName)
             Button("Cancel", role: .cancel) {}
