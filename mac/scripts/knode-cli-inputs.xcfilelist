@@ -26,6 +26,7 @@ $(SRCROOT)/../core/crates/knode-cli/src/setup.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sign_in.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sources.rs
 $(SRCROOT)/../core/crates/knode-cli/src/spaces.rs
+$(SRCROOT)/../core/crates/knode-cli/src/standalone.rs
 $(SRCROOT)/../core/crates/knode-cli/src/sync.rs
 $(SRCROOT)/../core/crates/knode-cli/src/team.rs
 $(SRCROOT)/../core/crates/knode-config/Cargo.toml

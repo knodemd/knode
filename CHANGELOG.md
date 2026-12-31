@@ -14,6 +14,10 @@ belongs to, newest first.
 
 #### Added
 
+- **A memory with only an MCP server**: `knode mcp --standalone`, for people who want nothing else. The first call
+  makes the space Memory and gives the agent access to it, and other agents started this way join it. It never
+  gives access to a space you made yourself, and once you take access away from an agent, you decide who comes in.
+  Search is by words until you run `knode index run`, and conversations are not captured.
 - **Connect a device with a QR**, in the core and the terminal: `knode devices connect` shows it, both devices
   show the same six digits, you say yes, and the spaces you chose come by themselves. No address, code or 24 words to
   type. The first time it runs Knode Cloud on this computer, only for your Tailscale network. `knode devices`
