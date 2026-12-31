@@ -53,14 +53,18 @@ struct KnodeApp: App {
         model.sync = sync
         model.devices = DevicesModel(sync: sync)
         if !testing { sync.start() }
-        // The models that write recordings best. Until they are here, Apple's recognition does.
-        let speechModels = SpeechModelStore(folder: KnodeHome.current.speechModels)
+        // Apple's recognition writes recordings, with nothing to download. These are the small models that
+        // tell voices apart and the large ones that make fewer mistakes, each for who wants it.
+        let speechModels = SpeechModelStore(
+            folder: KnodeHome.current.speechModels,
+            voices: SpeechModelStore(model: .voices, folder: KnodeHome.current.speechModels)
+        )
         _speechModels = State(initialValue: speechModels)
         // The one pipeline that transcribes and summarises recordings on this Mac: the meetings
         // recorded here and those that connectors bring in, such as voice memos.
         let recordings = RecordingsProcessor(
             store: store,
-            transcriber: DeviceTranscriber(models: { await speechModels.ready() }),
+            transcriber: DeviceTranscriber(models: { await speechModels.ready() }, voices: { await speechModels.voices?.ready() }),
             summarizer: FoundationModelsSummarizer(),
             spaceURLs: { [model] in model.recordingSpaceURLs },
             bring: { [model] in await model.bringFile($0) }

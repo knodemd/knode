@@ -153,6 +153,11 @@ struct TranscriptionTests {
 
     // MARK: Whisper's audio
 
+    @Test func tellingVoicesApartNeedsOnlyTheSmallModels() throws {
+        #expect(SpeechModel.voices.size < 25_000_000)
+        #expect(Set(SpeechModel.voices.files).isDisjoint(with: SpeechModel.transcription.files), "Removing the large ones leaves the small ones.")
+    }
+
     @Test func readsAudioAsWhisperTakesItAndFindsTheSilence() throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -321,7 +326,7 @@ struct TranscriptionTests {
         let defaults = try #require(UserDefaults(suiteName: "knode-transcription-\(UUID().uuidString)"))
         Vocabulary.store(["Ada Lovelace", "Knode", "Brightle"], in: defaults)
         let processor = RecordingsProcessor(store: RoutingSpaceStore(), transcriber: DeviceTranscriber(models: { nil }), summarizer: FoundationModelsSummarizer(), spaceURLs: { [] })
-        let models = SpeechModelStore(folder: try folder())
+        let models = SpeechModelStore(folder: try folder(), voices: SpeechModelStore(model: .voices, folder: try folder()))
         try Screens.render("transcription-settings", width: 640, height: 640) {
             TranscriptionSettingsView(processor: processor, models: models, defaults: defaults)
         }

@@ -49,9 +49,17 @@ struct TranscriptionSettingsView: View {
                 KExplanation(String(localized: "Up to \(Vocabulary.limit). They stay on this Mac."))
             }
 
+            if let voices = models.voices {
+                KSettingsSection(String(localized: "Voices")) {
+                    KSettingRow(String(localized: "Tell voices apart"), detail: detail(of: voices), symbol: .glyph(voices.state == .ready ? .done : .people)) { actions(of: voices) }
+                    if case .downloading(let value) = voices.state { KProgress(value: value) }
+                    if case .failed(let message) = voices.state { KErrorText(message) }
+                }
+            }
+
             KSettingsSection(String(localized: "Better transcripts")) {
-                KSettingRow(String(localized: "Transcription models"), detail: modelDetail, symbol: .glyph(models.state == .ready ? .done : .down)) { modelActions }
-                KPoints([.init(.done, String(localized: "Far fewer mistakes")), .init(.people, String(localized: "Tells voices apart")), .init(.web, String(localized: "About 100 languages"))])
+                KSettingRow(String(localized: "Transcription models"), detail: modelDetail, symbol: .glyph(models.state == .ready ? .done : .down)) { actions(of: models) }
+                KPoints([.init(.done, String(localized: "Fewer mistakes")), .init(.web, String(localized: "About 100 languages"))])
                 if case .downloading(let value) = models.state { KProgress(value: value) }
                 if case .failed(let message) = models.state { KErrorText(message) }
                 if let error { KErrorText(error) }
@@ -67,7 +75,17 @@ struct TranscriptionSettingsView: View {
         return String(localized: "Recordings are transcribed on this Mac.")
     }
 
-    private var size: String { models.model.size.formatted(.byteCount(style: .file)) }
+    private var size: String { size(of: models) }
+
+    private func size(of models: SpeechModelStore) -> String { models.model.size.formatted(.byteCount(style: .file)) }
+
+    private func detail(of voices: SpeechModelStore) -> String {
+        switch voices.state {
+        case .ready: String(localized: "Ready, \(size(of: voices)). For an old recording: Record > Transcribe Again.")
+        case .downloading(let value): String(localized: "Downloading \(size(of: voices)) from huggingface.co, \(Int(value * 100))%")
+        default: String(localized: "Who says what in a meeting. \(size(of: voices)), once, from huggingface.co.")
+        }
+    }
 
     private var modelDetail: String {
         switch models.state {
@@ -77,7 +95,7 @@ struct TranscriptionSettingsView: View {
         }
     }
 
-    @ViewBuilder private var modelActions: some View {
+    @ViewBuilder private func actions(of models: SpeechModelStore) -> some View {
         switch models.state {
         case .ready:
             KButton(String(localized: "Remove"), icon: .delete, kind: .ghost, size: .small) {
@@ -86,7 +104,7 @@ struct TranscriptionSettingsView: View {
         case .downloading:
             KButton(String(localized: "Cancel"), size: .small) { models.cancel() }
         case .missing, .failed:
-            KButton(String(localized: "Download \(size)"), icon: .down, size: .small) { models.download() }
+            KButton(String(localized: "Download \(size(of: models))"), icon: .down, size: .small) { models.download() }
         }
     }
 }

@@ -23,7 +23,7 @@ struct TranscriptsView: View {
         KForm {
             Section {
                 SyncHeading(glyph: .microphone, title: Text("Write down every word"),
-                            message: Text("Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it."))
+                            message: Text("Recordings are written with fewer mistakes, in about 100 languages. It is for who records often, and it works on this device: what is said never leaves it."))
             }
             switch speech.state {
             case .missing:

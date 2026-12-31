@@ -357,7 +357,8 @@ private struct RecordingTargetView: View {
     @State private var minutesLoaded = false
     @State private var minutesError: String?
     @Environment(SpeechModelStore.self) private var speechModels
-    @State private var better = true
+    @State private var better = false
+    @State private var voices = true
 
     private var spaces: [SpaceItem] {
         model.writableSpaces
@@ -383,6 +384,12 @@ private struct RecordingTargetView: View {
                         .disabled(!minutesLoaded)
                     KExplanation(String(localized: "For every recording in this space. The full transcript is always kept."), size: 12)
                     if let minutesError { KErrorText(minutesError) }
+                }
+                if let small = speechModels.voices, small.state != .ready {
+                    VStack(alignment: .leading, spacing: KSpace.x1) {
+                        KToggle(String(localized: "Tell voices apart"), isOn: $voices).disabled(small.isBusy)
+                        KExplanation(String(localized: "Who says what in the transcript. It downloads \(small.model.size.formatted(.byteCount(style: .file))), once, from huggingface.co."), size: 12)
+                    }
                 }
                 if speechModels.state != .ready {
                     VStack(alignment: .leading, spacing: KSpace.x1) {
@@ -419,7 +426,7 @@ private struct RecordingTargetView: View {
     private var betterDetail: String {
         let size = speechModels.model.size.formatted(.byteCount(style: .file))
         if case .downloading(let value) = speechModels.state { return String(localized: "Downloading \(size) from huggingface.co, \(Int(value * 100))%") }
-        return String(localized: "Far fewer mistakes, and voices apart. It downloads \(size), once, from huggingface.co.")
+        return String(localized: "Fewer mistakes, for who records often. It downloads \(size), once, from huggingface.co. Without it, Apple’s speech recognition writes them.")
     }
 
     /// Writes `recordings.summaries` of the chosen space at once, as the capture switch does.
@@ -442,6 +449,7 @@ private struct RecordingTargetView: View {
         guard let space, let item = spaces.first(where: { $0.url == space }) else { return }
         let chosen = projects.first { $0.id == project }
         starting = true
+        if voices { speechModels.voices?.download() }
         if better { speechModels.download() }
         Task {
             await controller.start(target: RecordingTarget(

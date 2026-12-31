@@ -65,12 +65,13 @@ belongs to, newest first.
   is told, with the projects there are. A git worktree counts as the project of its checkout. `knode
   projects unfiled`, and agents with `projects`, list the notes in none, and setting Knode up now
   registers your project folders and checks that nothing is left out.
-- **Much better transcripts, on the Mac and the iPhone.** The first recording offers to download Knode's
-  transcription models (about 600 MB, once, from huggingface.co). They run on the device, make far fewer
-  mistakes than Apple's recognition, know about 100 languages and tell the voices of a meeting apart as
-  Speaker 1, Speaker 2 and so on. What the microphone hears of the speakers is no longer written as
-  yours, a call in Spanish is no longer written as English, and both sides stay in step when you put in
-  your AirPods halfway. A transcription cut short goes on where it was.
+- **Much better transcripts, on the Mac and the iPhone, with little or nothing to download.** Apple's
+  recognition on the device writes them. A download of about 21 MB, offered with the first meeting,
+  tells the voices apart as Speaker 1, Speaker 2 and so on. For who records often, larger models (about
+  575 MB) make fewer mistakes and know about 100 languages; nobody gets them without asking. What the
+  microphone hears of the speakers is no longer written as yours, a call in Spanish is no longer written
+  as English, also on a Mac that is only in English, and both sides stay in step when you put in your
+  AirPods halfway. A transcription with the larger models that is cut short goes on where it was.
 - **Your spaces on all your devices, through a folder you choose** (an external disk, a NAS, a folder
   another program syncs): `knode sync setup --folder <path>` gives you 24 recovery words, `knode sync
   add <space>` starts a space, and `knode sync join` and `knode sync get` bring it to another device.

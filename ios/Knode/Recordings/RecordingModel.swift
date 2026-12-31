@@ -98,13 +98,15 @@ final class RecordingModel: NSObject {
         // The system goes on with the download while the app sleeps.
         let speech = speech ?? SpeechModelStore(
             folder: .applicationSupportDirectory.appending(path: "Speech Models", directoryHint: .isDirectory),
-            configuration: .background(withIdentifier: "md.knode.speech")
+            configuration: .background(withIdentifier: "md.knode.speech"),
+            voices: SpeechModelStore(model: .voices, folder: .applicationSupportDirectory.appending(path: "Speech Models", directoryHint: .isDirectory))
         )
         speech.mobileData = settings.speechMobileData
         self.speech = speech
         self.folder = folder ?? Self.folder
         self.transcriber = transcriber ?? DeviceTranscriber(
             models: { await speech.state == .ready ? speech.folder : nil },
+            voices: { await speech.voices?.ready() },
             mayUseGPU: { await UIApplication.shared.applicationState != .background }
         )
         self.notices = notices ?? (folder == nil ? RecordingNotices() : nil)
@@ -490,14 +492,7 @@ final class RecordingModel: NSObject {
     /// Downloads them, or goes on with it. What waits for a transcript is written once they are here.
     func getSpeechModels() {
         settings.speechModels = true
-        do {
-            try FileManager.default.createDirectory(at: speech.folder, withIntermediateDirectories: true)
-            // They can always be downloaded again.
-            var folder = speech.folder
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try folder.setResourceValues(values)
-        } catch { app?.show(error); return }
+        guard prepareSpeechFolder() else { return }
         speech.download()
         guard waiting == nil else { return }
         waiting = Task {
@@ -506,6 +501,24 @@ final class RecordingModel: NSObject {
             waiting = nil
             await processPending()
         }
+    }
+
+    /// Downloads the small models that tell voices apart. A transcript waits for them.
+    func getVoiceModels() {
+        guard prepareSpeechFolder() else { return }
+        speech.voices?.download()
+    }
+
+    private func prepareSpeechFolder() -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: speech.folder, withIntermediateDirectories: true)
+            // They can always be downloaded again.
+            var folder = speech.folder
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+            return true
+        } catch { app?.show(error); return false }
     }
 
     /// Goes on with a download the person asked for and iOS ended with the app.

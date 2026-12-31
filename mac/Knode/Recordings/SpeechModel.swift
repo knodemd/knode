@@ -12,8 +12,8 @@ struct SpeechModelFile: Hashable, Sendable {
     var sha256: String
 }
 
-/// The models that turn recordings into text on this device: one writes what is said, one finds when
-/// someone talks, and one tells the voices apart.
+/// Models that work on recordings on this device. Apple's recognition writes them without any; `voices`
+/// is small and tells who talks, and `transcription` is large and makes fewer mistakes.
 struct SpeechModel: Hashable, Sendable {
     var files: [SpeechModelFile]
     var size: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -33,7 +33,7 @@ struct SpeechModel: Hashable, Sendable {
 
     /// OpenAI's Whisper large-v3-turbo (MIT) and Silero VAD (MIT), as whisper.cpp publishes them, and
     /// the speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
-    static let transcription = SpeechModel(files: [writer, detector] + [
+    static let voices = SpeechModel(files: [
         ("Segmentation.mlmodelc/coremldata.bin", 812 as Int64, "ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc"),
         ("Segmentation.mlmodelc/metadata.json", 3410, "88dbf0b07208fe142e1729c2b4c974ad3599fcb2ae5d5f18fce782b225384124"),
         ("Segmentation.mlmodelc/model.mil", 43_063, "d37e4ce30b406a6b34f765f769b9baed3178cc0c2b2e299c641daa43a052dd3f"),
@@ -63,6 +63,9 @@ struct SpeechModel: Hashable, Sendable {
             sha256: sha256
         )
     })
+
+    /// Whisper: one model writes what is said, and one finds when someone talks.
+    static let transcription = SpeechModel(files: [writer, detector])
 
     /// Which writer it is, for what is kept of its work.
     static var writerVersion: String { writer.sha256 }
@@ -104,19 +107,22 @@ final class SpeechModelStore {
 
     private(set) var state: State
     let model: SpeechModel
+    /// The small models that tell voices apart, which work with these or without them.
+    let voices: SpeechModelStore?
     @ObservationIgnored let folder: URL
     /// Where the transcripts begun with these models are.
     @ObservationIgnored private let drafts: URL
     @ObservationIgnored private var task: Task<Void, Never>?
 
     /// Whether it may also come over a mobile or metered network.
-    var mobileData = true
+    var mobileData = true { didSet { voices?.mobileData = mobileData } }
     @ObservationIgnored private let configuration: URLSessionConfiguration
     @ObservationIgnored private lazy var downloader = Downloader(folder: folder, configuration: configuration)
 
     /// The usual session keeps no cookies and nothing of the requests.
-    init(model: SpeechModel = .transcription, folder: URL, drafts: URL = SpeechDraft.folder, configuration: URLSessionConfiguration = .ephemeral) {
+    init(model: SpeechModel = .transcription, folder: URL, drafts: URL = SpeechDraft.folder, configuration: URLSessionConfiguration = .ephemeral, voices: SpeechModelStore? = nil) {
         self.model = model
+        self.voices = voices
         self.folder = folder
         self.drafts = drafts
         self.configuration = configuration
@@ -130,7 +136,9 @@ final class SpeechModelStore {
         }
     }
 
+    /// Brings these models, and the small ones they work with.
     func download() {
+        voices?.download()
         guard task == nil, state != .ready else { return }
         state = .downloading(0)
         task = Task {
@@ -166,7 +174,7 @@ final class SpeechModelStore {
             let url = folder.appending(path: file.path)
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
-        SpeechDraft.removeAll(drafts)
+        if model != .voices { SpeechDraft.removeAll(drafts) }
         state = .missing
     }
 

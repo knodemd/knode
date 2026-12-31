@@ -52,25 +52,12 @@ struct WhisperTranscriber: Transcriber {
             if track.role == .microphone {
                 own += Voices.named(sentences, turns: [], as: track.speaker)
             } else {
-                others += Voices.named(sentences, turns: sentences.isEmpty ? [] : try await turns(of: opened.file.url), as: track.speaker)
+                others += Voices.named(sentences, turns: sentences.isEmpty ? [] : try await Voices.turns(of: opened.file.url, models: voices), as: track.speaker)
             }
         }
         progress(1)
         written.forEach { $0.remove() }
-        let segments = (Echo.removed(from: own, heardIn: others).map { ($0, 0) } + others.map { ($0, 1) })
-            .sorted { ($0.0.startMs, $0.1) < ($1.0.startMs, $1.1) }.map(\.0)
-        return Transcript(locale: locale.identifier(.bcp47), segments: segments, engine: .whisper)
-    }
-
-    /// Who talks when. A transcript without names is better than none, so a failure here is no failure.
-    private func turns(of url: URL) async throws -> [VoiceTurn] {
-        guard let voices else { return [] }
-        do {
-            return try await VoiceSeparation.turns(of: url, models: voices)
-        } catch {
-            try Task.checkCancellation()
-            return []
-        }
+        return Transcript(locale: locale.identifier(.bcp47), segments: Voices.together(own: own, others: others), engine: .whisper)
     }
 
     /// Every word of a file with its time. Ten minutes at a time, so that a long recording does not

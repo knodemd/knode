@@ -132,15 +132,20 @@ final class FakeMultilingualTranscriber: TrackTranscriber {
     let languages: [String]
     let clipByLocale: [String: String]
     let segmentsByFile: [String: [TranscriptSegment]]
+    let region: String?
     let sampled = Mutex<[String]>([])
 
-    init(languages: [String], clipByLocale: [String: String], segmentsByFile: [String: [TranscriptSegment]] = [:]) {
+    init(languages: [String], clipByLocale: [String: String], segmentsByFile: [String: [TranscriptSegment]] = [:], region: String? = nil) {
+        self.region = region
         self.languages = languages
         self.clipByLocale = clipByLocale
         self.segmentsByFile = segmentsByFile
     }
 
-    func resolveLocale(_ preferred: Locale?) async throws -> Locale { preferred ?? Locale(identifier: languages[0]) }
+    func resolveLocale(_ preferred: Locale?) async throws -> Locale {
+        guard let preferred else { return Locale(identifier: languages[0]) }
+        return clipByLocale.keys.map(Locale.init(identifier:)).first { $0.language.languageCode == preferred.language.languageCode } ?? preferred
+    }
 
     func candidateLocales() async throws -> [Locale] { languages.map(Locale.init(identifier:)) }
 
@@ -395,6 +400,30 @@ struct TranscriptMergeTests {
         let again = try await transcriber.transcribe(tracks, locale: Locale(identifier: "en-US")) { _ in }
         #expect(again.locale == "en-US")
         #expect(transcriber.sampled.withLock { $0 } == sampled)
+    }
+
+    @Test func aLanguageTheMacDoesNotListIsHeardToo() async throws {
+        let tracks = [RecordedTrack(role: .system, url: URL(filePath: "/tmp/system.m4a"))]
+        // What English, French and Romanian recognition wrote of a meeting in Spanish.
+        let written = [
+            "en-US": "See, no, porque, la, la, la, la, la, la, la, la, la, la, la, la, la, la, la, la, la, la, la.",
+            "fr-FR": "Si non pode forma professionnal parce que la finanjustas, ça casa ou de compagnie que la compa puede.",
+            "ro-RO": "Și la că e de la foto.",
+            "es-ES": "Si no podéis hacerlo de forma profesional, porque las finanzas están justas, podéis hacerlo en casa con una compañera.",
+        ]
+        func language(_ languages: [String], in region: String?) async throws -> String {
+            let transcriber = FakeMultilingualTranscriber(languages: languages, clipByLocale: written, region: region)
+            return try await transcriber.transcribe(tracks, locale: nil) { _ in }.locale
+        }
+        #expect(try await language(["en-US"], in: "ES") == "es-ES", "The language of where they live.")
+        #expect(try await language(["en-GB", "fr-FR"], in: "GB") == "es-ES", "What the French looks like.")
+        #expect(try await language(["en-US"], in: "RO") == "en-US", "A few words that read well are not enough.")
+        #expect(try await language(["es-ES"], in: "FR") == "es-ES")
+
+        // English reads well, so nothing else is tried.
+        let english = (Locale(identifier: "en-US"), "Okay, so Álvaro and Lucía are shipping the release on Friday, and we review the rest tomorrow.")
+        #expect(TranscriptionLocale.others(than: [english], region: "ES").isEmpty)
+        #expect(TranscriptionLocale.others(than: [(Locale(identifier: "en-US"), "")], region: "ES").isEmpty, "Nobody spoke.")
     }
 
     @Test func encodesSegmentsAndMinutesInSnakeCase() throws {
