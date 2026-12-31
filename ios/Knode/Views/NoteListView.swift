@@ -511,7 +511,7 @@ private struct NoteActions: ViewModifier {
                 Button { UIPasteboard.general.string = "[[\(title)]]" } label: { KLabel("Copy Link", glyph: .link) }
                 if model.canWrite {
                     Divider()
-                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.tint(.red)
                 }
             }
     }

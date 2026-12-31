@@ -77,7 +77,7 @@ struct NoteScreen: View {
                 }
                 if note.canWrite {
                     Divider()
-                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.disabled(note.node == nil)
+                    Button(role: .destructive) { delete() } label: { KLabel("Delete", glyph: .delete) }.tint(.red).disabled(note.node == nil)
                 }
             } label: { Image(glyph: .more) }
                 .accessibilityLabel("More")
