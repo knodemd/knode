@@ -41,7 +41,8 @@ belongs to, newest first.
 - **`knode setup`** says everything there is to set up, what is done, what is missing, how to go on and what
   only you can do. Your agent reads it too, and `knode setup guide` (or the `setup_guide` tool) now has a guide for
   each part: your notes, your mail, chats and meetings, your devices, Claude and ChatGPT elsewhere, and how to
-  keep the memory in order.
+  keep the memory in order. It also says when the conversations with your agents are not being kept, and how soon
+  Claude Code deletes its own.
 - **Connect a device from the Mac app**: Settings > Devices shows the QR, asks you to compare the number and
   lists your devices, to rename or remove. You choose which spaces go; those your agents cannot read start
   off, and so do all but your default one when Knode cannot tell. Your recovery phrase comes once the device is in. **Sharing** has its own section for people,

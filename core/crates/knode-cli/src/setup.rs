@@ -6,15 +6,19 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use clap::{Subcommand, ValueEnum};
 use knode_config::{Config, Paths};
-use knode_format::{GrantLevel, folder_kinds};
+use knode_format::{FolderCapture, GrantLevel, Space, folder_kinds};
 use knode_ingest::sources::Permission;
 use knode_service::sources::SourceReadiness;
+use knode_service::spaces::{capture_since, capture_waits_for_setup, captures_now};
 use knode_service::{Client, SourceState, SourceStatus};
 use knode_vault::onboarding;
 use serde::Serialize;
 
 use crate::agents::space_name;
 use crate::{connect, remote, service, spaces};
+
+/// How long Claude Code keeps its sessions when `cleanupPeriodDays` is not in its settings.
+const CLAUDE_CODE_DAYS: u64 = 30;
 
 #[derive(Debug, Subcommand)]
 pub enum Action {
@@ -173,6 +177,7 @@ fn look(paths: &Paths) -> Result<Vec<Item>> {
     )];
     items.push(login()?);
     items.push(agents(&client)?);
+    items.push(conversations(paths, &config, &known, &main)?);
     items.extend(projects(&client, &main)?);
     items.push(meaning(&client)?);
     items.push(sources(&client, &main)?);
@@ -249,6 +254,129 @@ fn agents(client: &Client) -> Result<Item> {
         )
         .next(Who::Agent, format!("knode connect {}", waiting[0].arg())),
     })
+}
+
+/// Whether the conversations with their agents are kept. Not keeping them can be what the person
+/// wants, so it only says it, and what is lost meanwhile.
+fn conversations(paths: &Paths, config: &Config, known: &[PathBuf], main: &Path) -> Result<Item> {
+    let (id, title) = ("conversations", "Conversations with your AIs");
+    let name = space_name(main);
+    let space = Space::open(main)?;
+    let on = config.capture_enabled();
+    let default = config.default_space.as_deref() == Some(main);
+    if on && default && captures_now(&space)? {
+        let since = capture_since(&space)?
+            .map(|since| format!(", those started since {}", since.format("%Y-%m-%d")))
+            .unwrap_or_default();
+        return Ok(Item::new(
+            id,
+            title,
+            State::Done,
+            format!("Kept in {name}{since}."),
+        ));
+    }
+
+    let capture = format!("knode spaces capture \"{name}\" on");
+    let (why, next) = if !on {
+        (
+            "They are not being kept in any space.".to_owned(),
+            Some(format!(
+                "Remove `capture = false` from {}",
+                paths.config_file().display()
+            )),
+        )
+    } else if space.is_read_only()? {
+        (
+            format!("They are not being kept in {name}, which you can only read."),
+            None,
+        )
+    } else if captures_now(&space)? {
+        (
+            format!("Only those of its projects are kept in {name}: it is not your default space."),
+            Some(format!("knode spaces default \"{name}\"")),
+        )
+    } else if capture_waits_for_setup(&space)? {
+        (
+            format!("They are not being kept yet: {name} is not set up."),
+            Some(capture),
+        )
+    } else if space.capture_among_others()?.is_some() {
+        (
+            format!("They are not being kept in {name}. Other people have it and would read them."),
+            Some(capture),
+        )
+    } else {
+        (format!("They are not being kept in {name}."), Some(capture))
+    };
+    let mut detail = vec![why];
+    let elsewhere: Vec<_> = known
+        .iter()
+        .filter(|other| on && *other != main && keeps_projects(other).unwrap_or(false))
+        .map(|other| space_name(other))
+        .collect();
+    match elsewhere.as_slice() {
+        [] => {}
+        [one] => detail.push(format!("Those of the projects of {one} are.")),
+        [one, rest @ ..] => detail.push(format!(
+            "Those of the projects of {one} and {} are.",
+            count(rest.len(), "other space")
+        )),
+    }
+    if let Some(days) = claude_code_keeps() {
+        detail.push(format!(
+            "Claude Code deletes its own after {}.",
+            count(usize::try_from(days).unwrap_or(usize::MAX), "day")
+        ));
+    }
+    if next.is_some() {
+        detail.push(
+            "Turned on, Knode keeps those started from then on; `knode import <session file>` brings in an earlier one."
+                .to_owned(),
+        );
+    }
+    let item = Item::new(id, title, State::Optional, detail.join(" "));
+    Ok(match next {
+        Some(next) => item.next(Who::Person, next),
+        None => item,
+    })
+}
+
+/// Whether a space that is not the default one keeps the conversations held in its folders.
+fn keeps_projects(space: &Path) -> knode_format::Result<bool> {
+    let space = Space::open(space)?;
+    if !captures_now(&space)? {
+        return Ok(false);
+    }
+    for folder in space.folders()? {
+        if folder.capture
+            && matches!(
+                folder.kind.as_str(),
+                folder_kinds::PROJECT | folder_kinds::AGENT
+            )
+            && !matches!(
+                space.folder_capture(&folder.id)?,
+                Some(FolderCapture::Unasked)
+            )
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// How many days Claude Code keeps its sessions, if there are any on this computer.
+fn claude_code_keeps() -> Option<u64> {
+    let projects = knode_ingest::default_root(knode_ingest::Agent::ClaudeCode)?;
+    let sessions = knode_ingest::discover(knode_ingest::Agent::ClaudeCode, &projects).ok()?;
+    if sessions.is_empty() {
+        return None;
+    }
+    let days = std::fs::read(projects.with_file_name("settings.json"))
+        .ok()
+        .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
+        .and_then(|settings| settings["cleanupPeriodDays"].as_u64());
+    // Zero is not a number of days it keeps them.
+    Some(days.unwrap_or(CLAUDE_CODE_DAYS)).filter(|days| *days > 0)
 }
 
 fn projects(client: &Client, main: &Path) -> Result<Vec<Item>> {
