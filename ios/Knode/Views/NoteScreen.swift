@@ -305,7 +305,7 @@ struct TagsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            KForm {
                 Section {
                     HStack {
                         TextField("Add a tag", text: $typed)
@@ -348,6 +348,7 @@ struct TagsView: View {
             used = (try? await note.store.tags()) ?? []
             focused = tags.isEmpty
         }
+        .presentationBackground(Color.kBackground)
     }
 
     /// A tag is one word: spaces become hyphens.
