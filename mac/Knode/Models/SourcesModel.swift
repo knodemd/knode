@@ -24,6 +24,10 @@ final class SourcesModel {
     /// The account each connector that reads one is signed in to on this Mac, by source id.
     private(set) var accounts: [String: SourceAccountState] = [:]
 
+    /// Whether this app has Full Disk Access while a source of the list lacks it: Knode Service was
+    /// started by something else, and macOS looks at the access of whoever started it.
+    private(set) var appHasAccessServiceLacks = false
+
     /// Whether `errorMessage` is from reading the list, which the next good read clears; an
     /// action's error stays until the next action.
     @ObservationIgnored private var errorFromLoad = false
@@ -141,6 +145,8 @@ final class SourcesModel {
             guard space == self.space else { return }
             // Set only what changed, so a list asked for every few seconds redraws nothing.
             if sources != new { sources = new }
+            let onlyApp = new.contains(where: \.lacksFullDiskAccess) && accessCheck?.app() == true
+            if appHasAccessServiceLacks != onlyApp { appHasAccessServiceLacks = onlyApp }
             if state != .loaded { state = .loaded }
             if errorFromLoad, errorMessage != nil { errorMessage = nil }
         } catch let error as ServiceError where error.meansNotRunning {
@@ -173,6 +179,23 @@ final class SourcesModel {
     func setOn(_ on: Bool, for source: SourceStatus) async {
         guard source.isConnected, source.isOn != on, let space else { return }
         await perform { try await self.client.setOn(on, source.id, in: space) }
+    }
+
+    /// Whether restarting Knode Service from this app gives the source the access it lacks.
+    func restartGivesAccess(to source: SourceStatus) -> Bool {
+        appHasAccessServiceLacks && source.lacksFullDiskAccess
+    }
+
+    /// Starts Knode Service again from this app, so it has the app's Full Disk Access, and runs
+    /// every source that lacked it.
+    func restartForAccess() async {
+        guard let accessCheck else { return }
+        let stopped = connectors.filter(\.lacksFullDiskAccess)
+        isBusy = true
+        await accessCheck.restartService()
+        isBusy = false
+        for source in stopped { await run(source) }
+        await load()
     }
 
     /// Runs a connected source now.

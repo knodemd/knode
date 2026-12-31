@@ -223,6 +223,9 @@ belongs to, newest first.
   sync.
 - **The Full Disk Access message for Apple Notes and Bear names the right program** when Knode
   Service ran the import: Knode.app when the program is inside it, for Apple Mail too.
+- **Knode says which program needs Full Disk Access** for Apple Mail, Messages, WhatsApp and Voice Memos: macOS
+  looks at the one that started Knode Service, which may be your terminal or an app with agents. When
+  Knode already has the access, Settings > Sources restarts the service with it.
 - **A Slack export is imported one conversation at a time**, so memory does not grow with it.
 - **Moving a project no longer tells the space it goes to the titles of the notes that stay.** A
   move, or its undo, that a crash stopped half way is finished by running it again, and undoing a

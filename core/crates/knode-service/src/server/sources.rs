@@ -347,6 +347,6 @@ fn rpc(error: SourceError) -> RpcError {
     };
     match error {
         SourceError::Space(e) => RpcError::from(e),
-        other => RpcError::new(code, other.to_string()).with_kind(kind),
+        other => RpcError::new(code, crate::responsible::explain(&other)).with_kind(kind),
     }
 }

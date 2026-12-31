@@ -284,9 +284,12 @@ private struct SourceNotice: View {
                     message: String(localized: "\(source.name) changed how it keeps its data. Update Knode to go on. What came in before stays.") + detail)
         case .needsAttention:
             KBanner(.warning, title: String(localized: "Needs your attention"),
-                    message: source.lastError.map { CoreText.sourceError($0, of: source.id) } ?? String(localized: "A permission or a sign-in is missing."), actionsBelow: true) {
+                    message: attention, actionsBelow: true) {
                 HStack(spacing: KSpace.x2) {
-                    if source.needsFullDiskAccess {
+                    if sources.restartGivesAccess(to: source) {
+                        KButton(String(localized: "Restart Knode Service"), icon: .play, size: .small) { Task { await sources.restartForAccess() } }
+                            .disabled(sources.isBusy)
+                    } else if source.needsFullDiskAccess {
                         KButton(String(localized: "Open Full Disk Access"), icon: .settings, size: .small) { sources.openURL(SourceConnectFlow.fullDiskAccessURL) }
                     }
                     if source.needsSignIn, sources.signIns.flow(for: source) != nil {
@@ -309,6 +312,13 @@ private struct SourceNotice: View {
         default:
             EmptyView()
         }
+    }
+
+    private var attention: String {
+        if sources.restartGivesAccess(to: source) {
+            return String(localized: "Knode has Full Disk Access, but another program started Knode Service, and macOS looks at the access of that one. Restart it from here.")
+        }
+        return source.lastError.map { CoreText.sourceError($0, of: source.id) } ?? String(localized: "A permission or a sign-in is missing.")
     }
 
     private var detail: String {

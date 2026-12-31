@@ -694,7 +694,8 @@ Mac picks its own; picks of another Mac are not listed.
   `running`, `idle`, `failing` (its last run failed; it tries again later, waiting twice as long
   after each error in a row, up to an hour), `needs-update` (the other app's database changed:
   nothing is written until Knode is updated) or `needs-attention` (a permission or a sign-in is
-  missing). `last_error` is `{ "kind", "message", "at" }`. `notice`, when there is one, is
+  missing). `last_error` is `{ "kind", "message", "at" }`, with
+  `program` too without Full Disk Access: the app or program macOS wants it for, which started the service. `notice`, when there is one, is
   what the connector said after its last run that went well, such as what it could not bring
   in yet.
 - `readiness`, when the connector can tell cheaply (a folder listed or a file opened, never a

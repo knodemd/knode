@@ -217,11 +217,15 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
         public var kind: String
         public var message: String
         public var at: Int64
+        /// Without Full Disk Access, the app or program macOS wants it for: the one that started
+        /// Knode Service.
+        public var program: String?
 
-        public init(kind: String, message: String, at: Int64) {
+        public init(kind: String, message: String, at: Int64, program: String? = nil) {
             self.kind = kind
             self.message = message
             self.at = at
+            self.program = program
         }
     }
 
@@ -306,6 +310,10 @@ public struct SourceStatus: Identifiable, Sendable, Hashable, Decodable {
     public var isConnected: Bool { setting != nil }
     public var isOn: Bool { setting?.on ?? false }
     public var needsFullDiskAccess: Bool { permissions.contains(.fullDiskAccess) }
+    /// It is connected and stopped for want of Full Disk Access.
+    public var lacksFullDiskAccess: Bool {
+        needsFullDiskAccess && state == .needsAttention && lastError?.kind == "permission"
+    }
     public var needsSignIn: Bool { permissions.contains(.signIn) }
     /// Why this build of Knode cannot use it, when it cannot.
     public var unsupportedReason: String? {
