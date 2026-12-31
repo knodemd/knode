@@ -46,6 +46,7 @@
 		30E9C4095112FAF9B7D333D6 /* ShotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3895676CD26F5C1C903836 /* ShotTests.swift */; };
 		31DA79F41D45047C5114F9E6 /* FakeSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C54AE24EA4913AB52F0AE08 /* FakeSync.swift */; };
 		332EE4A43D9FE8EA9D9F5367 /* RecordingEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3138FE881F19BF737B2E2DE /* RecordingEngine.swift */; };
+		336F198DA1A8CA6473F5EFFA /* PlacesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 766285FF792E85E2AA83D854 /* PlacesTests.swift */; };
 		35A0B93E7837EAD305DA9E24 /* KIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26A3BC7BB78029ADE4CCA55 /* KIcon.swift */; };
 		36055CFC3CA0916BCE11299F /* KnodeShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C05BC5C78465BF9529A800FB /* KnodeShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		368D985FDB6422BBF78870E3 /* KnodeCloudMirrorTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 127BB97D41342D0385BD935D /* KnodeCloudMirrorTesting */; };
@@ -358,6 +359,7 @@
 		6F4CAB5EB344A2A43BD84770 /* Vocabulary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Vocabulary.swift; path = ../mac/Knode/Recordings/Vocabulary.swift; sourceTree = "<group>"; };
 		6FF2197C66398D1CBBB7204F /* SpaceSyncScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceSyncScreen.swift; sourceTree = "<group>"; };
 		746D832C48D18324A3B3FAB6 /* WatchShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchShortcuts.swift; sourceTree = "<group>"; };
+		766285FF792E85E2AA83D854 /* PlacesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacesTests.swift; sourceTree = "<group>"; };
 		77AE283B28AAC20EDEA8D874 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		78F4B6BBC569B2680D249C4D /* NoteLinkViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteLinkViews.swift; sourceTree = "<group>"; };
 		7BE7023F2AA7DFE53E76B7A4 /* Knode.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Knode.xcconfig; sourceTree = "<group>"; };
@@ -706,6 +708,7 @@
 				287A508B761F65F3B35440D6 /* ConnectTests.swift */,
 				94C06126053E9E0806AE19B1 /* LiveTests.swift */,
 				3221D73E40BCD4908483DAE3 /* MainPathTests.swift */,
+				766285FF792E85E2AA83D854 /* PlacesTests.swift */,
 				1DAE692CC02CD2D16F4CF761 /* ShareTests.swift */,
 			);
 			path = KnodeUITests;
@@ -1431,6 +1434,7 @@
 				0F94F134005E5F0840415801 /* ConnectTests.swift in Sources */,
 				156455C08185B6C49D93C9CB /* LiveTests.swift in Sources */,
 				F73A1D983ADD7556B430D0CB /* MainPathTests.swift in Sources */,
+				336F198DA1A8CA6473F5EFFA /* PlacesTests.swift in Sources */,
 				8E506846E2E56E4F4D4EEE8E /* ShareTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
