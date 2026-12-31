@@ -157,6 +157,8 @@ belongs to, newest first.
 
 #### Changed
 
+- **You are asked to set Knode up once.** If you chose to start empty and said whether to keep your conversations with
+  your agents, new sessions no longer offer the setup again. You can still bring your notes at any time.
 - **The Mac and iPhone apps have the colours of knode.md**: violet, in light and in dark. On the Mac,
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
