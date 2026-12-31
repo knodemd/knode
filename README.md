@@ -2,12 +2,39 @@
 
 # Knode
 
-Your second brain for AI: one local memory that is yours, that every AI agent you use can read and
-add to, and that you see and organise in a native app. [knode.md](https://knode.md)
+One shared memory for all your AI agents. Claude Code, Codex, Cursor, Gemini CLI and any other agent with
+MCP read and write the same notes, in a file on your computer, and you see and correct them in a native
+Mac app. Free, open source and with no account. [knode.md](https://knode.md)
 
-Knode is built in public. There is no packaged release yet: we are working on the first one, and
-you can follow it in the [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
-Until then you can build it from source and try it on a Mac: see [Try it from source](#try-it-from-source).
+To set it up, tell an agent that can run commands on your computer, such as Claude Code or Codex:
+
+```text
+I want to use Knode. Read https://knode.md/agents.md and set it up for me.
+```
+
+> **There is no packaged release yet.** Your agent builds it from source, or you can
+> [do it yourself](#try-it-from-source). The first version is in the
+> [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
+
+| | |
+|---|---|
+| **What it is** | A local MCP memory server, a `knode` command and an app for Mac, iPhone and iPad |
+| **Agents** | `knode connect` sets up Claude Code, Claude Desktop, Codex, Cursor, Gemini CLI, VS Code, GitHub Copilot CLI, Windsurf, Cline, Roo Code, OpenCode, Amp and Zed |
+| **ChatGPT and claude.ai** | Through [remote access](https://knode.md/docs/remote-access), while your computer is on |
+| **Where the memory is** | One `.knode` file on your computer: SQLite, with every note in Markdown |
+| **What goes in** | What agents save, your Claude Code and Codex chats, and the notes, mail, messages and meetings you connect |
+| **Search** | By words and by meaning, on your computer |
+| **Permissions** | Each agent has its own key, with none, read or write in each space |
+| **History** | Every change keeps who made it, and can be undone |
+| **Systems** | The command: macOS and Linux. The Mac app: macOS 26 or later |
+| **Licence and cost** | Apache 2.0, free |
+
+Questions people ask: [one memory for several agents](https://github.com/knodemd/docs/blob/main/14-shared-memory.md),
+[Knode compared with Basic Memory, claude-mem, Mem0 and Supermemory](https://github.com/knodemd/docs/blob/main/15-compare.md),
+[searching past AI chats](https://github.com/knodemd/docs/blob/main/18-search-past-ai-chats.md),
+[moving from ChatGPT to Claude](https://github.com/knodemd/docs/blob/main/19-move-from-chatgpt-to-claude.md),
+[searching mail and messages](https://github.com/knodemd/docs/blob/main/16-search-mail-and-messages.md) and
+[what each agent can read](https://github.com/knodemd/docs/blob/main/17-what-each-agent-can-read.md).
 
 ## What's here
 
