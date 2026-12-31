@@ -175,7 +175,7 @@ struct ModelTests {
 
         app.sheet = .settings
         await app.run(.newNote)
-        guard case .draft(_, "", .recent)? = app.route, app.sheet == nil else { Issue.record("no note was started"); return }
+        guard case .draft(_, "", .recent, false)? = app.route, app.sheet == nil else { Issue.record("no note was started"); return }
 
         app.query = "old"
         await app.run(.search)
@@ -191,6 +191,18 @@ struct ModelTests {
         app.route = nil
         await app.run(.newNote)
         #expect(app.sheet == .welcome && app.route == nil)
+    }
+
+    @Test func aSearchWithoutResultsStartsItsNote() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        app.newNote(title: "Quinces [2027]")
+        let note = NoteModel(route: try #require(app.route), app: app)
+        #expect(note.title == "Quinces [2027]" && note.isEditing)
+        // They asked for it by name: it is there with nothing else written.
+        await note.finish()
+        #expect(app.error == nil)
+        #expect(try await app.store.search("quinces").map(\.node.title) == ["Quinces (2027)"])
     }
 
     @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {
@@ -353,7 +365,7 @@ struct ModelTests {
         await app.follow(title: "there")
         #expect(app.route == .note(made.id))
         await app.follow(title: "Not yet")
-        guard case .draft(_, "Not yet", _)? = app.path.last else { Issue.record("no draft was started"); return }
+        guard case .draft(_, "Not yet", _, false)? = app.path.last else { Issue.record("no draft was started"); return }
     }
 
     @Test func lookingAtANoteThatIsNotThereLeavesNone() async throws {

@@ -1519,6 +1519,16 @@
         }
       }
     },
+    "Check the spelling or try other words." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa la ortografía o prueba con otras palabras."
+          }
+        }
+      }
+    },
     "Checking what arrived" : {
       "localizations" : {
         "es" : {
@@ -1775,6 +1785,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crear"
+          }
+        }
+      }
+    },
+    "Create note “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crear la nota «%@»"
           }
         }
       }
@@ -3689,6 +3709,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sin proyecto"
+          }
+        }
+      }
+    },
+    "No results for “%@”" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay resultados para «%@»"
           }
         }
       }

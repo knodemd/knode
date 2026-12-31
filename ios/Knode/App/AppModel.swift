@@ -14,8 +14,9 @@ enum ListSection: Hashable, Codable {
 /// What the reading column shows.
 enum NoteRoute: Hashable {
     case note(Node.ID)
-    /// A note being started: it is written to the space once it has a title or text.
-    case draft(UUID, title: String, section: ListSection)
+    /// A note being started: it is written to the space once it has a title or text. A title it was
+    /// opened with is not enough, unless the person asked for that note (`isWanted`).
+    case draft(UUID, title: String, section: ListSection, isWanted: Bool = false)
 }
 
 /// A message at the bottom of the screen, with the way to take back what it says.
@@ -262,13 +263,14 @@ final class AppModel {
     /// Calmly, for whoever tries: it is not an error.
     func sayReadOnly() { toast = Toast(message: "You can only read this space.") }
 
+    /// With a title, a note the person asked for by its name.
     func newNote(title: String = "") {
         guard canWrite else { return sayReadOnly() }
         let into: ListSection = switch section {
         case .project, .tag: section ?? .recent
         default: .recent
         }
-        route = .draft(UUID(), title: title, section: into)
+        route = .draft(UUID(), title: title, section: into, isWanted: !title.isEmpty)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -515,7 +517,7 @@ final class AppModel {
             switch route {
             case .note(let id): notes.append(id)
             // One not written yet has nothing to go back to.
-            case .draft(let id, _, _): if let made = unsaved.made[id] { notes.append(made) }
+            case .draft(let id, _, _, _): if let made = unsaved.made[id] { notes.append(made) }
             }
         }
         library.settings.place = try? JSONEncoder().encode(Place(space: space.id, section: section ?? .recent, notes: notes))

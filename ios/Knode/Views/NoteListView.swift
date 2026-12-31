@@ -7,6 +7,7 @@ struct NoteListView: View {
     var showsSpaces = true
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.dynamicTypeSize) private var size
     @State private var rows: [NoteRow] = []
     @State private var deleted: [DeletedNote] = []
     @State private var search = NoteSearch()
@@ -116,7 +117,22 @@ struct NoteListView: View {
         if !query.isEmpty {
             switch search.state(of: query) {
             case .found: EmptyView()
-            case .nothing: ContentUnavailableView.search(text: query)
+            case .nothing:
+                ContentUnavailableView {
+                    Label { Text("No results for “\(query)”").lineLimit(3) } icon: { Glyph(.search, points: 42).foregroundStyle(Color.kBrand) }
+                        .font(KFont.text(.title3, .semibold))
+                } description: {
+                    // With the largest text there is room over the keyboard only for the button.
+                    if !size.isAccessibilitySize || !model.canWrite { Text("Check the spelling or try other words.").font(KFont.text(.subheadline)) }
+                } actions: {
+                    // Only where the person can write.
+                    if model.canWrite {
+                        Button { model.newNote(title: query) } label: {
+                            Text("Create note “\(query)”").lineLimit(2).frame(minHeight: 34)
+                        }
+                        .buttonStyle(.glass)
+                    }
+                }
             case .searching: Searching()
             case .failed:
                 VStack(spacing: 20) {

@@ -71,12 +71,12 @@ final class NoteModel {
             section = .recent
             title = ""
             isEditing = false
-        case .draft(let id, let title, let section):
+        case .draft(let id, let title, let section, let isWanted):
             noteID = nil
             key = id
             self.section = section
             self.title = title
-            givenTitle = title
+            givenTitle = isWanted ? nil : title
             isEditing = true
         }
         body = ""
