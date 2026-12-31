@@ -396,11 +396,8 @@ impl Docs {
                 let before = before.get_text(BODY).to_string();
                 let now = doc.get_text(BODY).to_string();
                 let is_the_body = space.get_node(node)?.is_some_and(|n| n.body == now);
-                if is_the_body && let Some(renames) = space.renames_since(node, &before)? {
-                    let followed = renames.iter().fold(text.clone(), |text, (old, new)| {
-                        knode_md::rename_links(&text, old, new)
-                    });
-                    follows = Some(BodyChange::Text(followed));
+                if is_the_body && let Some(text) = space.follow_renames(node, &before, text)? {
+                    follows = Some(BodyChange::Text(text));
                     base = current.clone();
                 }
             }

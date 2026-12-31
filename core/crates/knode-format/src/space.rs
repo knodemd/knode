@@ -895,49 +895,103 @@ impl Space {
         Ok(gone)
     }
 
-    /// The renames, as `(old title, new title)` in order, that a text written from `body`, an
-    /// earlier body of the node, has to follow, when renaming other nodes is all that changed the
-    /// body since. `None` when somebody edited it meanwhile, or when nothing changed.
+    /// `text`, that somebody wrote from `before`, an earlier body of the node, with its links
+    /// following the notes renamed since. `None` when somebody edited the body meanwhile, so both
+    /// texts have to be merged.
     ///
     /// A link that follows a rename is nobody's edit, and the rename is in the same change, so the
-    /// history tells one from a link somebody pointed at another node. An old title that a node
-    /// made since has now is left out: whoever writes it may mean that one.
-    pub fn renames_since(&self, id: &NodeId, body: &str) -> Result<Option<Vec<(String, String)>>> {
-        let history = self.history(id)?;
-        let Some(from) = history.iter().rposition(|h| h.body == body) else {
-            return Ok(None);
+    /// history tells one from a link that somebody pointed at another node.
+    ///
+    /// `before` may also be a text that was itself followed when it was written, since its writer
+    /// goes on from their own words. Only the last versions are looked at.
+    pub fn follow_renames(&self, id: &NodeId, before: &str, text: &str) -> Result<Option<String>> {
+        let versions = last_versions(&self.conn, id)?;
+        // Whatever happened since, it left the body as the writer saw it.
+        if versions.last().is_some_and(|v| v.body == before) {
+            return Ok(Some(text.to_string()));
+        }
+        let renames = |from: usize| -> Result<Option<Vec<Renamed>>> {
+            let mut renames = Vec::new();
+            for pair in versions[from..].windows(2) {
+                if pair[0].body != pair[1].body {
+                    let Some(renamed) = renamed_between(&self.conn, id, &pair[0], &pair[1])? else {
+                        return Ok(None);
+                    };
+                    renames.push(renamed);
+                }
+            }
+            Ok(Some(renames))
         };
-        let mut renames: Vec<(String, String)> = Vec::new();
-        for pair in history[from..].windows(2) {
-            let (before, after) = (&pair[0], &pair[1]);
-            if before.body == after.body {
+        if let Some(from) = versions.iter().rposition(|v| v.body == before) {
+            return match renames(from)? {
+                Some(renames) => self.with_renames(&renames, text).map(Some),
+                None => Ok(None),
+            };
+        }
+        // The versions that a rename made, to find the one that `before` became.
+        let mut known = Vec::new();
+        for (at, pair) in versions.windows(2).enumerate() {
+            if pair[0].body != pair[1].body
+                && let Some(renamed) = renamed_between(&self.conn, id, &pair[0], &pair[1])?
+            {
+                known.push((at + 1, renamed));
+            }
+        }
+        while let Some((at, _)) = known.last() {
+            let at = *at;
+            let mut all: Vec<Renamed> = known.iter().map(|(_, r)| r.clone()).collect();
+            let became = self.with_renames(&all, before)?;
+            if let Some(from) = versions[at..].iter().rposition(|v| v.body == became) {
+                return match renames(at + from)? {
+                    Some(later) => {
+                        all.extend(later);
+                        self.with_renames(&all, text).map(Some)
+                    }
+                    None => Ok(None),
+                };
+            }
+            known.pop();
+        }
+        Ok(None)
+    }
+
+    /// `text` with its links following `renames`, from the title each node had first to its last.
+    ///
+    /// When another node has the first title now, a link to it is ambiguous. Whoever also links to
+    /// the last title knows of the rename, and means the other node; anyone else means this one.
+    fn with_renames(&self, renames: &[Renamed], text: &str) -> Result<String> {
+        let mut titles: Vec<Renamed> = Vec::new();
+        for renamed in renames {
+            match titles.iter_mut().find(|t| t.node == renamed.node) {
+                Some(title) => title.new.clone_from(&renamed.new),
+                None => titles.push(renamed.clone()),
+            }
+        }
+        let links = knode_md::wiki_links(text);
+        let mut follow = Vec::new();
+        for title in titles {
+            let last = knode_md::title_key(&title.new);
+            let knows = links.iter().any(|l| {
+                knode_md::title_key(&l.destination) == last
+                    || knode_md::title_key(&l.target) == last
+            });
+            let another = |n: &NodeSummary| n.id.to_string() != title.node;
+            if title.old == title.new
+                || knows && self.find_by_title(&title.old)?.iter().any(another)
+            {
                 continue;
             }
-            let renamed = renamed_in(&self.conn, after.change_id, id)?;
-            let [(old, new)] = renamed.as_slice() else {
-                return Ok(None);
-            };
-            if knode_md::rename_links(&before.body, old, new) != after.body {
-                return Ok(None);
-            }
-            renames.push((old.clone(), new.clone()));
+            follow.push(title);
         }
-        if renames.is_empty() {
-            return Ok(None);
-        }
-        let since = history[from].seq;
-        let mut follow = Vec::new();
-        for (old, new) in renames {
-            let mut taken = false;
-            for node in self.find_by_title(&old)? {
-                let made = self.history(&node.id)?.first().map(|h| h.seq);
-                taken |= made.is_some_and(|seq| seq > since);
-            }
-            if !taken {
-                follow.push((old, new));
-            }
-        }
-        Ok(Some(follow))
+        // Through a name nobody writes, so that no rename takes the links that another made, as
+        // when two nodes swap their titles.
+        let through = |title: &Renamed| format!("\u{E000}{}", title.node);
+        let text = follow.iter().fold(text.to_string(), |text, title| {
+            knode_md::rename_links(&text, &title.old, &through(title))
+        });
+        Ok(follow.iter().fold(text, |text, title| {
+            knode_md::rename_links(&text, &through(title), &title.new)
+        }))
     }
 
     /// The nodes created by a person, an agent or Knode itself, as `actor` says, newest first.
@@ -2220,28 +2274,69 @@ pub(crate) fn query_history<P: rusqlite::Params>(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Rewrites `[[old]]` to `[[new]]` in every node that mentions `id`, recording each node's new
-/// version in the same change.
-/// The nodes other than `except` that got another title in a change, as `(old, new)`.
-fn renamed_in(
-    conn: &Connection,
+/// How many versions of a node [`Space::follow_renames`] looks at.
+const FOLLOWED_VERSIONS: i64 = 200;
+
+/// A body a node had, and the change that made it.
+struct BodyVersion {
     change: Option<ChangeId>,
-    except: &NodeId,
-) -> Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT old, title FROM (
-           SELECT h.title, (SELECT p.title FROM history p
-                            WHERE p.node_id = h.node_id AND p.seq < h.seq
-                            ORDER BY p.seq DESC LIMIT 1) AS old
-           FROM history h WHERE h.change_id = ?1 AND h.node_id <> ?2)
-         WHERE old IS NOT NULL AND old <> title",
-    )?;
-    let rows = stmt.query_map(params![change, except.to_string()], |row| {
-        Ok((row.get(0)?, row.get(1)?))
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    body: String,
 }
 
+/// A node that got another title.
+#[derive(Clone)]
+struct Renamed {
+    node: String,
+    old: String,
+    new: String,
+}
+
+/// The last versions of a node's body, oldest first.
+fn last_versions(conn: &Connection, id: &NodeId) -> Result<Vec<BodyVersion>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT change_id, body FROM history WHERE node_id = ?1 ORDER BY seq DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![id.to_string(), FOLLOWED_VERSIONS], |row| {
+        Ok(BodyVersion {
+            change: row.get(0)?,
+            body: row.get(1)?,
+        })
+    })?;
+    let mut versions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    versions.reverse();
+    Ok(versions)
+}
+
+/// The node whose rename is all that made the body `after` of the node `id` from `before`.
+fn renamed_between(
+    conn: &Connection,
+    id: &NodeId,
+    before: &BodyVersion,
+    after: &BodyVersion,
+) -> Result<Option<Renamed>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT node, old, title FROM (
+           SELECT h.node_id AS node, h.title,
+                  (SELECT p.title FROM history p WHERE p.node_id = h.node_id AND p.seq < h.seq
+                   ORDER BY p.seq DESC LIMIT 1) AS old
+           FROM history h WHERE h.change_id = ?1 AND h.node_id <> ?2)
+         WHERE old IS NOT NULL AND old <> title LIMIT 2",
+    )?;
+    let rows = stmt.query_map(params![after.change, id.to_string()], |row| {
+        Ok(Renamed {
+            node: row.get(0)?,
+            old: row.get(1)?,
+            new: row.get(2)?,
+        })
+    })?;
+    let mut renamed = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(renamed.pop().filter(|r| {
+        renamed.is_empty() && knode_md::rename_links(&before.body, &r.old, &r.new) == after.body
+    }))
+}
+
+/// Rewrites `[[old]]` to `[[new]]` in every node that mentions `id`, recording each node's new
+/// version in the same change.
 fn rewrite_backlinks(
     tx: &Transaction<'_>,
     id: &NodeId,

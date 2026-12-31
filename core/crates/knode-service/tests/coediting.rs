@@ -335,7 +335,7 @@ fn a_rewrite_from_before_a_rename_keeps_its_words_and_follows_the_link() {
     assert!(changed, "the agent is told that its text changed");
 
     // Its next rewrite, from the words it wrote, does not bring the old title back.
-    agent.write(
+    let (seen, _) = agent.write(
         &context,
         "Decision: [[Data goes in DuckDB]], not [[Data goes in SQLite]]. Next: test.",
         &seen,
@@ -344,6 +344,17 @@ fn a_rewrite_from_before_a_rename_keeps_its_words_and_follows_the_link() {
         f.body(&context),
         "Decision: [[Data goes in DuckDB]], not \
          [[Data went in SQLite (superseded by DuckDB)]]. Next: test."
+    );
+
+    // Nor does one that writes over that link.
+    agent.write(
+        &context,
+        "Decision: [[Data goes in DuckDB]], not [[Data lives in Postgres]]. Next: test.",
+        &seen,
+    );
+    assert_eq!(
+        f.body(&context),
+        "Decision: [[Data goes in DuckDB]], not [[Data lives in Postgres]]. Next: test."
     );
 }
 
@@ -364,17 +375,6 @@ fn a_rename_that_is_followed_takes_no_link_to_another_note() {
     );
     assert_eq!(f.body(&list), "[[Bug #3]], like [[Issue #4]] and [[Issue]]");
 
-    // The old title is of a new note now: the agent means that one.
-    let choice = agent.create("Storage", "SQLite");
-    let context = f.note("Now [[Storage]].");
-    let read = agent.read(&context);
-    agent.rename(&choice, "Storage (superseded)");
-    agent.create("Storage", "DuckDB");
-    let text = "Now [[Storage]], before [[Storage (superseded)]].";
-    let (_, changed) = agent.write(&context, text, &read);
-    assert_eq!(f.body(&context), text);
-    assert!(!changed);
-
     // Only the case of the title changes, twice, and then all of it.
     let plan = agent.create("sqlite plan", "");
     let context = f.note("See [[sqlite plan]].");
@@ -384,6 +384,68 @@ fn a_rename_that_is_followed_takes_no_link_to_another_note() {
     }
     agent.write(&context, "Read [[sqlite plan]] first.", &read);
     assert_eq!(f.body(&context), "Read [[The plan]] first.");
+}
+
+#[test]
+fn an_old_title_that_another_note_has_now_goes_where_the_writer_means() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let choice = agent.create("Storage", "SQLite");
+    let mut contexts = Vec::new();
+    for _ in 0..2 {
+        let id = f.note("Now [[Storage]]. Next: deploy.");
+        contexts.push((id, agent.read(&id)));
+    }
+    agent.rename(&choice, "Storage, first idea");
+    agent.rename(&choice, "Storage (superseded)");
+    agent.create("Storage", "DuckDB");
+    agent.create("Storage, first idea", "");
+
+    // It names the new title too, so it knows: its words stay as they are.
+    let (id, read) = &contexts[0];
+    let text = "Now [[Storage]], before [[Storage (superseded)]].";
+    let (_, changed) = agent.write(id, text, read);
+    assert_eq!(f.body(id), text);
+    assert!(!changed);
+
+    // It does not know: the link goes on to the note it read about, and it is told.
+    let (id, read) = &contexts[1];
+    let (_, changed) = agent.write(id, "Now [[Storage]]. Next: test.", read);
+    assert_eq!(f.body(id), "Now [[Storage (superseded)]]. Next: test.");
+    assert!(changed);
+
+    // A note that was there takes the title of another.
+    let (one, two) = (agent.create("Plan", ""), agent.create("Plan v2", ""));
+    let id = f.note("Now [[Plan]].");
+    let read = agent.read(&id);
+    agent.rename(&one, "Plan (old)");
+    agent.rename(&two, "Plan");
+    let text = "Now [[Plan]], before [[Plan (old)]].";
+    agent.write(&id, text, &read);
+    assert_eq!(f.body(&id), text);
+}
+
+#[test]
+fn renames_that_cross_or_are_taken_back_mix_no_texts() {
+    let f = Fixture::new();
+    let agent = Rewriter::new(&f);
+    let (a, b) = (agent.create("Plan A", ""), agent.create("Plan B", ""));
+    // Two notes swap their titles.
+    let id = f.note("[[Plan A]] and [[Plan B]]");
+    let read = agent.read(&id);
+    for (note, title) in [(&a, "Plan"), (&b, "Plan A"), (&a, "Plan B")] {
+        agent.rename(note, title);
+    }
+    agent.write(&id, "First [[Plan A]].", &read);
+    assert_eq!(f.body(&id), "First [[Plan B]].");
+
+    // A title that comes back.
+    let id = f.note("See [[Plan A]].");
+    let read = agent.read(&id);
+    agent.rename(&b, "Something else");
+    agent.rename(&b, "Plan A");
+    agent.write(&id, "See [[Strategy]].", &read);
+    assert_eq!(f.body(&id), "See [[Strategy]].");
 }
 
 #[test]
