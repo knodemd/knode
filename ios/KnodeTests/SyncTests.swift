@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import KnodeCloudMirrorTesting
 import KnodeCore
+import SwiftUI
 import Testing
 @testable import Knode
 
@@ -41,6 +42,22 @@ struct SyncTests {
         #expect(app.sync.status(of: app.space.id) == .localOnly)
         #expect(app.canWrite)
         await #expect(throws: SyncProblem("no_icloud")) { try await app.sync.setUpICloud() }
+    }
+
+    /// The switch for iCloud is only in the builds that have it.
+    @Test(arguments: [false, true]) func theICloudSwitch(hasICloud: Bool) async throws {
+        let test = try TestLibrary()
+        let app = try await start(test, hasICloud ? .iCloud(MemoryCloud(), shared: MemorySecrets()) : SyncServices(secrets: MemorySecrets()))
+        #expect(app.sync.hasICloud == hasICloud)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { SpaceSyncScreen(space: app.space) }.environment(app))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func has(_ type: UIView.Type, in view: UIView) -> Bool { view.isKind(of: type) || view.subviews.contains { has(type, in: $0) } }
+        for _ in 0..<50 where !has(UICollectionViewCell.self, in: window) { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(has(UICollectionViewCell.self, in: window))
+        #expect(has(UISwitch.self, in: window) == hasICloud)
     }
 
     @Test func aNewServerMakesAPhraseAndShowsItUntilItIsKept() async throws {

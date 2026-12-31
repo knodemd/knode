@@ -126,7 +126,8 @@ struct KForm<Content: View>: View {
         ScrollViewReader { reader in
             Form { content.listRowBackground(Color.kPanel) }
                 .scrollContentBackground(.hidden)
-                .background(Color.kBackground)
+                // Behind the keyboard too: its corners are round.
+                .background { Color.kBackground.ignoresSafeArea() }
                 .environment(\.showInForm) { id in withAnimation { reader.scrollTo(id, anchor: .center) } }
         }
     }

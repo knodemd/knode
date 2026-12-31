@@ -9,15 +9,23 @@ final class EditorController {
     /// What is typed after an open `[[`, or nil: the bar offers notes to link.
     fileprivate(set) var linkQuery: String?
     fileprivate(set) var isFocused = false
+    @ObservationIgnored fileprivate weak var title: UITextView?
+    fileprivate(set) var isTitleFocused = false
 
-    func endEditing() { view?.resignFirstResponder() }
+    func endEditing() {
+        title?.resignFirstResponder()
+        view?.resignFirstResponder()
+    }
+
+    func focusTitle() { title?.becomeFirstResponder() }
+
     /// Starts writing, at a place of the text when one is given.
     func focus(at place: Int? = nil) {
         guard let view else { return }
         view.becomeFirstResponder()
         guard let place else { return }
         view.selectedRange = NSRange(location: min(place, (view.text as NSString).length), length: 0)
-        view.scrollRangeToVisible(view.selectedRange)
+        (view.superview as? WritingView)?.showCursor(fromTop: true)
     }
 
     /// How far down the text the cursor is, from 0 to 1.
@@ -121,12 +129,14 @@ enum MarkdownLines {
     }
 }
 
-/// The Markdown source of a note, coloured as it is typed.
+/// The title of a note and its Markdown source, coloured as it is typed.
 struct MarkdownTextView: UIViewRepresentable {
+    var title: String
     var text: String
     /// The pictures of the note by the name of their file, shown under the lines that name them.
     var pictures: [String: UIImage]
     var controller: EditorController
+    var onTitle: (String) -> Void
     /// What was typed, and the text it was typed over.
     var onType: (_ text: String, _ shown: String) -> Void
     var onComposing: (Bool) -> Void
@@ -135,8 +145,12 @@ struct MarkdownTextView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = PastingTextView()
+    func makeUIView(context: Context) -> WritingView {
+        let page = WritingView()
+        page.title.delegate = context.coordinator.title
+        page.title.show(title)
+        controller.title = page.title
+        let view = page.text
         view.onFiles = onFiles
         view.delegate = context.coordinator
         view.backgroundColor = .clear
@@ -157,14 +171,23 @@ struct MarkdownTextView: UIViewRepresentable {
         view.textStorage.delegate = context.coordinator
         context.coordinator.shown = text
         controller.view = view
-        view.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: PastingTextView, _) in MarkdownColours.apply(to: view) }
-        return view
+        page.registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (page: WritingView, _) in
+            MarkdownColours.apply(to: page.text)
+            page.resize()
+        }
+        page.showPlaceholder()
+        return page
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ page: WritingView, context: Context) {
         context.coordinator.parent = self
         // Text being composed (Japanese, dictation) is never written over.
-        guard view.markedTextRange == nil, let view = view as? PastingTextView else { return }
+        if page.title.markedTextRange == nil, page.title.text != title {
+            page.title.show(title)
+            page.setNeedsLayout()
+        }
+        let view = page.text
+        guard view.markedTextRange == nil else { return }
         let hasNewPictures = view.pictures != pictures
         view.pictures = pictures
         if context.coordinator.shown != text {
@@ -175,6 +198,7 @@ struct MarkdownTextView: UIViewRepresentable {
             context.coordinator.shown = text
             MarkdownColours.apply(to: view)
             view.selectedRange = NSRange(location: max(0, min(selection.location, length)), length: 0)
+            page.showPlaceholder()
         } else if hasNewPictures {
             MarkdownColours.apply(to: view)
         }
@@ -182,14 +206,22 @@ struct MarkdownTextView: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate, @preconcurrency NSTextStorageDelegate {
-        var parent: MarkdownTextView
+        var parent: MarkdownTextView {
+            didSet { title.parent = parent }
+        }
+        let title: TitleCoordinator
         /// The text of the view as the note last knew it.
         var shown = ""
         /// What changed since the last colouring.
         private var edited: NSRange?
         /// The line of the cursor, whose marks show in full.
         private var line = NSRange(location: NSNotFound, length: 0)
-        init(_ parent: MarkdownTextView) { self.parent = parent }
+        init(_ parent: MarkdownTextView) {
+            self.parent = parent
+            title = TitleCoordinator(parent)
+        }
+
+        func scrollViewDidScroll(_ view: UIScrollView) { (view.superview as? WritingView)?.placeTitle() }
 
         func textViewDidBeginEditing(_ view: UITextView) {
             parent.controller.isFocused = true
@@ -211,6 +243,7 @@ struct MarkdownTextView: UIViewRepresentable {
         }
 
         func textViewDidChange(_ view: UITextView) {
+            (view.superview as? WritingView)?.showPlaceholder()
             let isComposing = view.markedTextRange != nil
             parent.onComposing(isComposing)
             // What is being composed is kept as it stands: the app may be left in the middle of it.
@@ -265,6 +298,171 @@ struct MarkdownTextView: UIViewRepresentable {
             view.replace(textRange, withText: string)
         }
     }
+
+    @MainActor
+    final class TitleCoordinator: NSObject, UITextViewDelegate {
+        var parent: MarkdownTextView
+        init(_ parent: MarkdownTextView) { self.parent = parent }
+
+        func textViewDidBeginEditing(_ view: UITextView) { parent.controller.isTitleFocused = true }
+        func textViewDidEndEditing(_ view: UITextView) { parent.controller.isTitleFocused = false }
+        func textViewDidChangeSelection(_ view: UITextView) { (view.superview as? WritingView)?.showTitleCursor() }
+
+        func textViewDidChange(_ view: UITextView) {
+            (view as? TitleTextView)?.changed()
+            parent.onTitle(view.text)
+            (view.superview as? WritingView)?.showTitleCursor()
+        }
+
+        /// A title is one line, however long: Return goes on to the text.
+        func textView(_ view: UITextView, shouldChangeTextIn range: NSRange, replacementText string: String) -> Bool {
+            guard string.contains(where: \.isNewline) else { return true }
+            let line = string.split(whereSeparator: \.isNewline).joined(separator: " ")
+            if !line.isEmpty {
+                if let start = view.position(from: view.beginningOfDocument, offset: range.location),
+                   let end = view.position(from: start, offset: range.length), let place = view.textRange(from: start, to: end) {
+                    view.replace(place, withText: line)
+                }
+            } else {
+                // Once the title has let go of the keyboard, not while it does.
+                Task { parent.controller.focus() }
+            }
+            return false
+        }
+    }
+}
+
+/// The page a note is written on: the title is over the first line of the text, in room the text
+/// leaves for it, and goes away with it. The text view does the scrolling, so a long note is laid out
+/// only where it shows.
+final class WritingView: UIView {
+    let title = TitleTextView()
+    let text = PastingTextView()
+    private let placeholder = UILabel()
+    private var laidOut = CGRect.zero
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        placeholder.text = String(localized: "Write in Markdown…")
+        placeholder.textColor = UIColor(Theme.muted)
+        placeholder.numberOfLines = 0
+        text.addSubview(placeholder)
+        addSubview(text)
+        addSubview(title)
+        // A drag that starts on the title scrolls the page too.
+        addGestureRecognizer(text.panGestureRecognizer)
+        resize()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    /// Takes the size of text the person set.
+    func resize() {
+        placeholder.font = KFont.ui(Theme.Typeface.text(.regular), 17, .body)
+        title.show(title.text)
+        setNeedsLayout()
+    }
+
+    func showPlaceholder() { placeholder.isHidden = text.textStorage.length > 0 }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // At the end of an animation a text view scrolls to its own cursor, also when it is the title
+        // that is being written.
+        UIView.performWithoutAnimation { text.frame = bounds }
+        let height = title.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height.rounded(.up)
+        title.bounds.size = CGSize(width: bounds.width, height: height)
+        if text.textContainerInset.top != height + 8 { text.textContainerInset.top = height + 8 }
+        placeTitle()
+        placeholder.frame = CGRect(origin: CGPoint(x: 20, y: height + 8), size: placeholder.sizeThatFits(CGSize(width: max(0, bounds.width - 40), height: .greatestFiniteMagnitude)))
+        // The keyboard came, or the device was turned: what is being written stays in sight.
+        let room = bounds.inset(by: text.adjustedContentInset)
+        if laidOut.width != room.width || laidOut.minY != room.minY || laidOut.height > room.height {
+            // Once the text has settled in its new size, which moves it again.
+            Task { showCursor() }
+        }
+        laidOut = room
+    }
+
+    func placeTitle() { title.frame.origin = CGPoint(x: 0, y: -text.contentOffset.y) }
+
+    func showTitleCursor() {
+        setNeedsLayout()
+        layoutIfNeeded()
+        showCursor()
+    }
+
+    /// Scrolls no more than it takes to see the cursor. `fromTop`, as when a note opens, shows the
+    /// title too where both fit.
+    func showCursor(fromTop: Bool = false) {
+        let field: UITextView = title.isFirstResponder ? title : text
+        guard bounds.height > 0, field.isFirstResponder, let cursor = field.selectedTextRange?.end else { return }
+        if field === text {
+            // A place far down a long text is not laid out yet.
+            text.scrollRangeToVisible(text.selectedRange)
+        }
+        let place = field.convert(field.caretRect(for: cursor), to: text)
+        guard place.minY.isFinite, place.maxY.isFinite else { return }
+        let insets = text.adjustedContentInset
+        var top = text.contentOffset.y + insets.top
+        let height = bounds.height - insets.top - insets.bottom
+        if fromTop, place.maxY <= height { top = 0 }
+        top = max(0, min(max(top, place.maxY + 8 - height), place.minY - 8))
+        if abs(top - insets.top - text.contentOffset.y) > 0.5 { text.contentOffset.y = top - insets.top }
+    }
+}
+
+/// The title of a note as it is written, as tall as its lines.
+final class TitleTextView: UITextView {
+    private let placeholder = UILabel()
+
+    init() {
+        super.init(frame: .zero, textContainer: nil)
+        isScrollEnabled = false
+        backgroundColor = .clear
+        textContainerInset = UIEdgeInsets(top: 8, left: 15, bottom: 8, right: 15)
+        tintColor = UIColor(Color.kBrand)
+        returnKeyType = .next
+        accessibilityIdentifier = "title"
+        accessibilityLabel = String(localized: "Title")
+        placeholder.text = String(localized: "Title")
+        placeholder.textColor = .placeholderText
+        addSubview(placeholder)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    private var look: [NSAttributedString.Key: Any] {
+        [.font: KFont.ui(Theme.Typeface.text(.semibold), 27, .title1), .foregroundColor: UIColor(Theme.text), .kern: -0.4]
+    }
+
+    func show(_ title: String) {
+        let selection = selectedRange
+        attributedText = NSAttributedString(string: title, attributes: look)
+        let length = (title as NSString).length
+        selectedRange = NSRange(location: min(selection.location, length), length: 0)
+        placeholder.attributedText = NSAttributedString(string: placeholder.text ?? "", attributes: look.merging([.foregroundColor: UIColor.placeholderText]) { $1 })
+        changed()
+    }
+
+    func changed() {
+        typingAttributes = look
+        placeholder.isHidden = textStorage.length > 0
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeholder.frame = CGRect(origin: CGPoint(x: 20, y: 8), size: placeholder.intrinsicContentSize)
+    }
+
+    /// Without text, as tall as its placeholder.
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let fits = super.sizeThatFits(size)
+        return CGSize(width: fits.width, height: max(fits.height, placeholder.intrinsicContentSize.height + 16))
+    }
 }
 
 /// A text view that takes pictures from the clipboard as attachments.
@@ -299,6 +497,11 @@ final class PastingTextView: UITextView {
     }
 
     private var width: CGFloat = 0
+
+    override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        superview?.setNeedsLayout()
+    }
 
     private func placePictures() {
         if pictureLines == nil {

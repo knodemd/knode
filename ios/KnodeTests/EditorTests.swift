@@ -35,6 +35,49 @@ struct EditorTests {
         #expect(first == nil, "\(String(describing: first))")
     }
 
+    /// The title takes its room at the top of the text and goes away with it.
+    @Test func theTitleScrollsWithTheText() {
+        let page = WritingView()
+        page.frame = CGRect(x: 0, y: 0, width: 390, height: 300)
+        page.text.text = String(repeating: "A line\n", count: 200)
+        page.layoutIfNeeded()
+        let line = page.title.frame.height
+        #expect(page.text.textContainerInset.top == line + 8)
+        page.title.show(String(repeating: "a long title ", count: 12))
+        page.setNeedsLayout()
+        page.layoutIfNeeded()
+        #expect(page.title.frame.height > line * 2)
+        #expect(page.text.textContainerInset.top == page.title.frame.height + 8)
+        page.text.contentOffset.y = 500
+        page.placeTitle()
+        #expect(page.title.frame.minY == -500)
+        #expect(page.title.frame.maxY < 0)
+    }
+
+    /// The cursor is in sight wherever a very long note opens, and at its start so is the title.
+    @Test func aLongNoteOpensAtItsCursor() async throws {
+        let page = WritingView()
+        page.title.show("Title")
+        page.text.text = String(repeating: "Some words about Ada and the engine.\n", count: 9_000)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        let screen = UIViewController()
+        window.rootViewController = screen
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        page.frame = CGRect(x: 0, y: 0, width: 390, height: 400)
+        screen.view.addSubview(page)
+        page.layoutIfNeeded()
+        page.text.becomeFirstResponder()
+        for place in [page.text.textStorage.length, page.text.textStorage.length / 2, 0] {
+            page.text.selectedRange = NSRange(location: place, length: 0)
+            page.showCursor(fromTop: true)
+            page.layoutIfNeeded()
+            let cursor = page.text.convert(page.text.caretRect(for: try #require(page.text.selectedTextRange?.end)), to: page)
+            #expect(page.bounds.inset(by: page.text.adjustedContentInset).insetBy(dx: 0, dy: -1).contains(cursor), "\(place): \(cursor)")
+        }
+        #expect(page.title.frame.minY == page.text.adjustedContentInset.top)
+    }
+
     @Test func aKeyInALongNoteIsQuick() {
         let view = PastingTextView()
         view.text = String(repeating: "Some **words** about [[Ada]] and the engine.\n", count: 4_000)

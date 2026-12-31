@@ -317,9 +317,64 @@ final class NoteModel {
         return lines.joined(separator: "\n")
     }
 
+    /// Takes a file out of the note and out of its text, and offers to put it back.
+    func remove(_ attachment: Attachment) async {
+        await save()
+        guard canWrite, let id = node?.id, !isDirty else { return }
+        let before = body
+        do {
+            let change = try await store.detach(attachment.name, from: id)
+            attachments.removeAll { $0.name == attachment.name }
+            body = Embeds.remove(attachment.name, from: before)
+            await save()
+            app.changed()
+            let after = body
+            var putBack: (@MainActor () async -> Void)?
+            if let change {
+                putBack = { [app, store] in
+                    do {
+                        try await store.undo(change)
+                        // Merged with what was written meanwhile.
+                        if before != after { _ = try await store.update(id, title: nil, body: before, over: after) }
+                    } catch { app.show(error) }
+                    app.changed()
+                }
+            }
+            app.toast = Toast(message: "Removed “\(attachment.name)”", undo: putBack)
+            AccessibilityNotification.Announcement(String(localized: "Removed “\(attachment.name)”")).post()
+        } catch { app.show(error) }
+    }
+
     /// The attachments the text does not already show.
     var looseAttachments: [Attachment] {
         attachments.filter { !body.contains("![[\($0.name)") }
+    }
+}
+
+/// The files a Markdown text shows, `![[name]]`.
+enum Embeds {
+    /// The text without those of one file. A line that had nothing else goes, with the empty one
+    /// after it. Fenced code stays as it is.
+    static func remove(_ name: String, from markdown: String) -> String {
+        var lines: [String] = []
+        var fenced = false
+        var dropsEmpty = false
+        for line in markdown.components(separatedBy: "\n") {
+            if line.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("```") { fenced.toggle() }
+            let isEmpty = line.allSatisfy(\.isWhitespace)
+            if dropsEmpty, isEmpty { dropsEmpty = false; continue }
+            dropsEmpty = false
+            guard !fenced, line.contains("![[" + name) else { lines.append(line); continue }
+            var left = line.replacing("![[\(name)]]", with: "")
+            // With a width or a caption: `![[name|300]]`.
+            while let start = left.range(of: "![[\(name)|"), let end = left.range(of: "]]", range: start.upperBound..<left.endIndex) {
+                left.removeSubrange(start.lowerBound..<end.upperBound)
+            }
+            if left != line, left.allSatisfy(\.isWhitespace) {
+                dropsEmpty = lines.last.map { $0.allSatisfy(\.isWhitespace) } ?? true
+            } else { lines.append(left) }
+        }
+        return lines.joined(separator: "\n")
     }
 }
 

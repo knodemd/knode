@@ -35,7 +35,7 @@ struct MeaningView: View {
                     Button("Turn On and Download") { meaning.turnOn() }.accessibilityIdentifier("meaning-on")
                     mobileData
                 } footer: {
-                    Text("It needs a search model of \(bytes(meaning.size)), downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words.")
+                    Text("It needs a search model of \(bytes(meaning.size)), downloaded once from huggingface.co. It takes about half of that here, and is not in your backups. Until you turn it on, search is by words.").kMeta()
                 }
             case .downloading, .waitingForNetwork, .preparing:
                 Section {
@@ -44,7 +44,7 @@ struct MeaningView: View {
                         mobileData
                         Button("Stop") { meaning.stopDownload() }
                     }
-                } footer: { Text("You can leave Knode meanwhile. Search is by words until it is ready.") }
+                } footer: { Text("You can leave Knode meanwhile. Search is by words until it is ready.").kMeta() }
             case .stopped:
                 Section {
                     LabeledContent("Downloaded", value: "\(bytes(meaning.arrived)) / \(bytes(meaning.size))")
@@ -60,14 +60,14 @@ struct MeaningView: View {
                     }
                     .accessibilityElement(children: .combine)
                     Button("Try Again") { meaning.download() }
-                } footer: { Text("Search goes on by words.") }
+                } footer: { Text("Search goes on by words.").kMeta() }
                 delete("Delete What Was Downloaded…")
             case .on:
                 Section {
                     ForEach(model.spaces) { space in
                         if let index = meaning.indexes[space.id] { SpaceIndexRow(space: space, index: index) }
                     }
-                } header: { Text("Your notes") } footer: { holdReason }
+                } header: { Text("Your notes") } footer: { holdReason.kMeta() }
                 delete("Turn Off and Delete the Model…")
             }
         }

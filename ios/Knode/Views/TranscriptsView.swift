@@ -31,7 +31,7 @@ struct TranscriptsView: View {
                     Button("Turn On and Download") { model.recorder.getSpeechModels() }.accessibilityIdentifier("transcripts-on")
                     SpeechMobileData()
                 } footer: {
-                    Text("It needs models of \(speech.size), downloaded once from huggingface.co. They are not in your backups. Until you turn it on, Apple's speech recognition writes your recordings.")
+                    Text("It needs models of \(speech.size), downloaded once from huggingface.co. They are not in your backups. Until you turn it on, Apple's speech recognition writes your recordings.").kMeta()
                 }
             case .downloading(let done):
                 Section {
@@ -44,7 +44,7 @@ struct TranscriptsView: View {
                     .accessibilityElement(children: .combine)
                     SpeechMobileData()
                     Button("Stop") { model.recorder.stopSpeechModels() }
-                } footer: { Text("You can leave Knode meanwhile. What you record is written down when it is ready.") }
+                } footer: { Text("You can leave Knode meanwhile. What you record is written down when it is ready.").kMeta() }
             case .failed(let message):
                 Section {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -53,11 +53,11 @@ struct TranscriptsView: View {
                     }
                     .accessibilityElement(children: .combine)
                     Button("Try Again") { model.recorder.getSpeechModels() }
-                } footer: { Text("Until then, Apple's speech recognition writes your recordings.") }
+                } footer: { Text("Until then, Apple's speech recognition writes your recordings.").kMeta() }
                 Section { Button("Turn Off", role: .destructive) { model.recorder.stopSpeechModels() } }
             case .ready:
                 Section { Button("Turn Off and Delete the Models…", role: .destructive) { deleting = true } } footer: {
-                    Text("A long meeting takes a while to write down. Keep Knode open, or leave this device charging: it goes on where it was.")
+                    Text("A long meeting takes a while to write down. Keep Knode open, or leave this device charging: it goes on where it was.").kMeta()
                 }
             }
         }
