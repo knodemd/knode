@@ -111,48 +111,6 @@
         }
       }
     },
-    "%@ by %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ by %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiada por %2$@ %1$@"
-          }
-        }
-      }
-    },
-    "%@ by %@, of %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ by %2$@, of %3$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ por %2$@, de %3$@"
-          }
-        }
-      }
-    },
-    "%@ by you" : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cambiada por ti %@"
-          }
-        }
-      }
-    },
     "%@ changed it" : {
       "localizations" : {
         "es" : {
@@ -1417,6 +1375,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cambiar la clave…"
+          }
+        }
+      }
+    },
+    "Changed %@ by %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por %2$@ %1$@"
+          }
+        }
+      }
+    },
+    "Changed %@ by %@, of %@" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por %2$@, de %3$@, %1$@"
+          }
+        }
+      }
+    },
+    "Changed %@ by you" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiada por ti %@"
           }
         }
       }
@@ -2920,6 +2908,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Su texto, sus versiones anteriores y sus archivos desaparecen ya de este dispositivo. No se puede deshacer."
+          }
+        }
+      }
+    },
+    "just now" : {
+      "comment" : "In the middle of a sentence: changed just now by you",
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ahora mismo"
           }
         }
       }

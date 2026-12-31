@@ -182,25 +182,11 @@ struct NoteReader: View {
         .accessibilityIdentifier("reader")
     }
 
-    private func changed(_ node: Node) -> String {
-        // In the middle of the sentence in some languages, so its first letter is set at the end.
-        let when = Date(unixMilliseconds: node.updatedAt).ago
-        let ago = when.prefix(1).lowercased() + when.dropFirst()
-        let isYou = node.updatedBy.kind == .person && (note.author?.you ?? node.updatedBy.isUnnamed)
-        if let other = note.author, !other.you {
-            let name = other.name.isEmpty ? String(localized: "someone in the space") : other.name
-            let text = node.updatedBy.kind == .agent ? String(localized: "\(ago) by \(node.updatedBy.actor), of \(name)") : String(localized: "\(ago) by \(name)")
-            return text.prefix(1).uppercased() + text.dropFirst()
-        }
-        let text = isYou ? String(localized: "\(ago) by you") : String(localized: "\(ago) by \(node.updatedBy.actor)")
-        return text.prefix(1).uppercased() + text.dropFirst()
-    }
-
     private func details(_ node: Node) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 if node.kind != NodeKind.note { Glyph(.kind(node.kind), points: 14, beside: .subheadline).accessibilityHidden(true) }
-                Text(changed(node))
+                Text(LastChange.text(of: node, author: note.author))
             }
             .kMeta(.subheadline)
             if !node.tags.isEmpty {
@@ -222,6 +208,23 @@ struct NoteReader: View {
 /// The notes this one links to and those that link to it.
 private struct LinksSection: View {
     var links: [NodeLink]
+
+/// Who changed a note last, and when.
+enum LastChange {
+    static func text(of node: Node, author: ChangeAuthor?, now: Date = .now) -> String {
+        // The clock of another device may be ahead of this one.
+        let when = min(Date(unixMilliseconds: node.updatedAt), now)
+        // In the middle of the sentence.
+        let ago = now.timeIntervalSince(when) < 60 ? String(localized: "just now", comment: "In the middle of a sentence: changed just now by you")
+            : { $0.prefix(1).lowercased() + $0.dropFirst() }(when.ago)
+        if let author, !author.you {
+            let name = author.name.isEmpty ? String(localized: "someone in the space") : author.name
+            return node.updatedBy.kind == .agent ? String(localized: "Changed \(ago) by \(node.updatedBy.actor), of \(name)") : String(localized: "Changed \(ago) by \(name)")
+        }
+        let isYou = node.updatedBy.kind == .person && (author?.you ?? node.updatedBy.isUnnamed)
+        return isYou ? String(localized: "Changed \(ago) by you") : String(localized: "Changed \(ago) by \(node.updatedBy.actor)")
+    }
+}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
