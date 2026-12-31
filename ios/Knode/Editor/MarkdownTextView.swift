@@ -25,7 +25,7 @@ final class EditorController {
         view.becomeFirstResponder()
         guard let place else { return }
         view.selectedRange = NSRange(location: min(place, (view.text as NSString).length), length: 0)
-        view.scrollRangeToVisible(view.selectedRange)
+        (view.superview as? WritingView)?.showCursor(fromTop: true)
     }
 
     /// How far down the text the cursor is, from 0 to 1.
@@ -339,7 +339,7 @@ final class WritingView: UIView {
     let title = TitleTextView()
     let text = PastingTextView()
     private let placeholder = UILabel()
-    private var laidOut = CGSize.zero
+    private var laidOut = CGRect.zero
 
     init() {
         super.init(frame: .zero)
@@ -369,18 +369,21 @@ final class WritingView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        text.frame = bounds
+        // At the end of an animation a text view scrolls to its own cursor, also when it is the title
+        // that is being written.
+        UIView.performWithoutAnimation { text.frame = bounds }
         let height = title.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height.rounded(.up)
         title.bounds.size = CGSize(width: bounds.width, height: height)
         if text.textContainerInset.top != height + 8 { text.textContainerInset.top = height + 8 }
         placeTitle()
-        let room = max(0, bounds.width - 40)
-        placeholder.frame = CGRect(origin: CGPoint(x: 20, y: height + 8), size: placeholder.sizeThatFits(CGSize(width: room, height: .greatestFiniteMagnitude)))
+        placeholder.frame = CGRect(origin: CGPoint(x: 20, y: height + 8), size: placeholder.sizeThatFits(CGSize(width: max(0, bounds.width - 40), height: .greatestFiniteMagnitude)))
         // The keyboard came, or the device was turned: what is being written stays in sight.
-        if laidOut.width != bounds.width || laidOut.height > bounds.height {
-            if text.isFirstResponder { text.scrollRangeToVisible(text.selectedRange) } else { scrollToTitleCursor() }
+        let room = bounds.inset(by: text.adjustedContentInset)
+        if laidOut.width != room.width || laidOut.minY != room.minY || laidOut.height > room.height {
+            // Once the text has settled in its new size, which moves it again.
+            Task { showCursor() }
         }
-        laidOut = bounds.size
+        laidOut = room
     }
 
     func placeTitle() { title.frame.origin = CGPoint(x: 0, y: -text.contentOffset.y) }
@@ -388,14 +391,26 @@ final class WritingView: UIView {
     func showTitleCursor() {
         setNeedsLayout()
         layoutIfNeeded()
-        scrollToTitleCursor()
+        showCursor()
     }
 
-    private func scrollToTitleCursor() {
-        guard title.isFirstResponder, let cursor = title.selectedTextRange?.end else { return }
-        let place = title.caretRect(for: cursor)
-        guard place.maxY.isFinite else { return }
-        text.scrollRectToVisible(title.convert(place, to: text).insetBy(dx: 0, dy: -8), animated: false)
+    /// Scrolls no more than it takes to see the cursor. `fromTop`, as when a note opens, shows the
+    /// title too where both fit.
+    func showCursor(fromTop: Bool = false) {
+        let field: UITextView = title.isFirstResponder ? title : text
+        guard bounds.height > 0, field.isFirstResponder, let cursor = field.selectedTextRange?.end else { return }
+        if field === text {
+            // A place far down a long text is not laid out yet.
+            text.scrollRangeToVisible(text.selectedRange)
+        }
+        let place = field.convert(field.caretRect(for: cursor), to: text)
+        guard place.minY.isFinite, place.maxY.isFinite else { return }
+        let insets = text.adjustedContentInset
+        var top = text.contentOffset.y + insets.top
+        let height = bounds.height - insets.top - insets.bottom
+        if fromTop, place.maxY <= height { top = 0 }
+        top = max(0, min(max(top, place.maxY + 8 - height), place.minY - 8))
+        if abs(top - insets.top - text.contentOffset.y) > 0.5 { text.contentOffset.y = top - insets.top }
     }
 }
 
@@ -482,6 +497,11 @@ final class PastingTextView: UITextView {
     }
 
     private var width: CGFloat = 0
+
+    override func adjustedContentInsetDidChange() {
+        super.adjustedContentInsetDidChange()
+        superview?.setNeedsLayout()
+    }
 
     private func placePictures() {
         if pictureLines == nil {
