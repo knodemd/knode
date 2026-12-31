@@ -64,6 +64,8 @@ final class AppModel {
     var path: [NoteRoute] = []
     var query = ""
     var isSearching = false
+    /// Counts the searches started from outside the app: on an iPhone the list comes to the front.
+    private(set) var searchesAsked = 0
     var sheet: Sheet?
     /// A note whose project is being chosen.
     var moving: NoteToMove?
@@ -791,6 +793,23 @@ final class AppModel {
         Task { await tellWatch() }
         await recorder.recoverInterrupted()
         await recorder.processPending()
+    }
+
+    /// From a long press on the icon: over whatever was open, except what must be finished first.
+    func run(_ action: QuickAction) async {
+        guard sheet != .welcome, sheet != .connect else { return }
+        moving = nil
+        switch action {
+        case .newNote:
+            sheet = nil
+            newNote()
+        case .search:
+            sheet = nil
+            query = ""
+            isSearching = true
+            searchesAsked += 1
+        case .voiceNote: await startVoiceNoteInApp()
+        }
     }
 
     /// `knode://node/<title>`, `knode://new`, `knode://record`, and `knode://pair#…`, the code of

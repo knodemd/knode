@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import KnodeCore
 import Testing
+import UIKit
 @testable import Knode
 
 @MainActor
@@ -162,6 +163,34 @@ struct ModelTests {
         let next = try await app(test)
         await next.restorePlace()
         #expect(next.route == .note(try #require(note.node?.id)))
+    }
+
+    @Test func theQuickActionsOfTheIcon() async throws {
+        let test = try TestLibrary()
+        let app = try await app(test)
+        // The names in the Info.plist are those the app knows.
+        let items = try #require(Bundle.main.infoDictionary?["UIApplicationShortcutItems"] as? [[String: Any]])
+        #expect(items.compactMap { ($0["UIApplicationShortcutItemType"] as? String).flatMap(QuickAction.init) } == [.newNote, .search, .voiceNote])
+        for item in items { #expect(UIImage(named: try #require(item["UIApplicationShortcutItemIconFile"] as? String)) != nil) }
+
+        app.sheet = .settings
+        await app.run(.newNote)
+        guard case .draft(_, "", .recent)? = app.route, app.sheet == nil else { Issue.record("no note was started"); return }
+
+        app.query = "old"
+        await app.run(.search)
+        #expect(app.isSearching && app.query.isEmpty)
+
+        // Without consent nothing records: its screen asks first.
+        #expect(!app.library.settings.recordingConsent)
+        await app.run(.voiceNote)
+        #expect(app.sheet == .record && !app.recorder.isRecording && app.recorder.phase == .idle)
+
+        // The first run comes first.
+        app.sheet = .welcome
+        app.route = nil
+        await app.run(.newNote)
+        #expect(app.sheet == .welcome && app.route == nil)
     }
 
     @Test func aProjectIsNotOfferedToItselfNorToWhatIsInsideIt() async throws {

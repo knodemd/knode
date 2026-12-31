@@ -17,6 +17,7 @@ private struct ColumnsView: View {
     @State private var hasSettled = false
     @State private var leftLink = false
     @State private var compact: NavigationSplitViewColumn = .content
+    @Environment(\.horizontalSizeClass) private var width
 
     var body: some View {
         @Bindable var model = model
@@ -90,7 +91,8 @@ private struct ColumnsView: View {
             let wanted: NavigationSplitViewVisibility = isWide ? .all : .doubleColumn
             if !hasSettled, visibility != wanted { visibility = wanted }
         }
-        .onChange(of: model.route) { _, route in
+        // From the start: a note may be open before the columns are.
+        .onChange(of: model.route, initial: true) { _, route in
             if route != nil { compact = .detail } else if compact == .detail { compact = .content }
         }
         .onChange(of: model.path) { before, now in
@@ -103,6 +105,11 @@ private struct ColumnsView: View {
             if leftLink, column != .detail, model.route != nil { compact = .detail; return }
             // Going back on an iPhone closes the note, so the same row opens it again.
             if column != .detail, model.route != nil { model.route = nil }
+        }
+        .onChange(of: model.searchesAsked) {
+            guard width == .compact else { return }
+            model.route = nil
+            compact = .content
         }
         .onChange(of: model.section) { _, section in
             guard !model.sectionIsReplaced else { model.sectionIsReplaced = false; return }
