@@ -161,15 +161,21 @@ struct FailureTests {
         try await Task.sleep(for: .seconds(2))
         let file = try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first { $0.pathExtension == "aac" })
         func size() -> Int { (try? FileManager.default.attributesOfItem(atPath: file.path())[.size] as? Int) ?? -1 }
+        func seconds() -> Double { (try? AVAudioFile(forReading: file)).map { Double($0.length) / $0.fileFormat.sampleRate } ?? -1 }
+        // A Mac that gives the simulator no microphone records silence, which takes next to nothing.
+        let hears = size() > 4_000
         try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try AVAudioSession.sharedInstance().setActive(true)
         try await Task.sleep(for: .seconds(1))
-        let b = (recorder.elapsed, size())
+        let b = (recorder.elapsed, size(), seconds())
         try await Task.sleep(for: .seconds(12))
-        let c = (recorder.elapsed, size())
+        let c = (recorder.elapsed, size(), seconds())
         #expect(c.0 > b.0 + 2)
         // The file is what counts: the clock goes on without a microphone.
-        #expect(c.1 > b.1 + 30_000)
+        #expect(b.2 > 0)
+        // It takes the microphone back once nothing has come for 4 seconds.
+        #expect(c.2 > b.2 + 6)
+        if hears { #expect(c.1 > b.1 + 30_000) }
         #expect(recorder.phase == .recording)
         recorder.discard()
     }
