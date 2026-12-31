@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Speakers
 
 /// A stretch of audio, in seconds.
@@ -96,6 +97,25 @@ enum Echo {
 
 /// Giving each word of a track to the voice that said it.
 enum Voices {
+    /// Who talks when in a file, or nothing without the models. A transcript without names is better
+    /// than none, so a failure here is no failure; it is logged, or nobody would know why.
+    static func turns(of file: URL, models: URL?) async throws -> [VoiceTurn] {
+        guard let models else { return [] }
+        do {
+            return try await VoiceSeparation.turns(of: file, models: models, revision: SpeechModel.voicesRevision)
+        } catch {
+            try Task.checkCancellation()
+            Logger(subsystem: "md.knode", category: "recordings").error("The voices could not be told apart: \(error)")
+            return []
+        }
+    }
+
+    /// The two sides of a recording in time order, without what the microphone heard of the speakers.
+    static func together(own: [TranscriptSegment], others: [TranscriptSegment]) -> [TranscriptSegment] {
+        (Echo.removed(from: own, heardIn: others).map { ($0, 0) } + others.map { ($0, 1) })
+            .sorted { ($0.0.startMs, $0.1) < ($1.0.startMs, $1.1) }.map(\.0)
+    }
+
     /// Shorter than this, a voice is a cough, a laugh or a mistake, not one more person.
     private static let least = 4000
 

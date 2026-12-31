@@ -93,7 +93,7 @@ struct ScreensTests {
             index = SearchIndexModel(service: ServiceSearchIndex(socketURL: home.socketURL), settings: MemoryKnodeSettings())
             service = ServiceMonitor(socketURL: home.socketURL, launchAgentURL: folder.appending(path: "agent.plist"),
                                      command: { KnodeCommand(executable: URL(filePath: "/usr/bin/false")) })
-            speech = SpeechModelStore(folder: home.speechModels)
+            speech = SpeechModelStore(folder: home.speechModels, voices: SpeechModelStore(model: .voices, folder: home.speechModels))
             recording = RecordingController(recorder: FakeRecorder(), sink: StoreRecordingSink(store: RoutingSpaceStore()), processor: recordings,
                                             consent: MemoryRecordingConsentStore(hasAcknowledged: false), unsaved: UnsavedRecordingStore(home: home))
             media = MediaImporter(store: RoutingSpaceStore()) { _, _ in }

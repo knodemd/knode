@@ -63,8 +63,10 @@ If connecting says that it needs the person first, do that step and connect agai
 | `calendar`, `photos-library` | Say yes when the Knode app asks. The app reads them, so it has to be open. They choose the albums in the app |
 | `granola` | An API key from Granola, which needs its Business or Enterprise plan, typed in the app |
 
-Meetings recorded with Knode need no connector: Shift-Command-R in the app. The first time it offers a
-download of about 600 MB for better transcripts, and macOS asks for the microphone and the sound.
+Meetings recorded with Knode need no connector: Shift-Command-R in the app. It writes
+them with nothing to download, and offers 21 MB, once, to tell the voices apart. Larger models, about
+575 MB, make fewer mistakes: only for who records often. The first time, macOS asks for the microphone
+and the sound.
 
 ## 5. Check, and say how to go back
 

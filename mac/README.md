@@ -297,10 +297,30 @@ Apple's `SpeechTranscriber` ignores contextual strings (measured on macOS 27.0),
 `DictationTranscriber` honours them but is worse otherwise. So `DeviceTranscriber` runs both when
 there are words, and takes from the second only the words of the list (`Vocabulary`).
 
-**Whisper.** Once its models are here, `WhisperTranscriber` writes every recording; Apple's recogniser
-is what there is before the download. The first recording offers it, and Settings > Recordings shows
-it (`SpeechModel`): `large-v3-turbo-q5_0` (574 MB), Silero VAD, and the models that tell voices apart
-(21 MB), each file from a pinned revision and refused unless its SHA-256 matches, kept in
+**What is downloaded.** Nothing by default: Apple's recogniser writes recordings. Word error rate on
+300 clips in Spanish (100 each of FLEURS, MLS and VoxPopuli, on an M5, 31 December 2026), with the
+code of the app:
+
+| | Download | Word errors |
+|---|---|---|
+| Telegram's TinyASR | 34 MB | 8.1% |
+| Apple's `SpeechTranscriber` | none | 6.8% |
+| Whisper `large-v3-turbo-q5_0` | 575 MB | 5.3% |
+| Cohere Transcribe 2 Nano, INT8 (FluidAudio) | 451 MB | 4.8% |
+
+The models that tell voices apart (`SpeechModel.voices`, 21 MB) work with either recogniser, and the
+first meeting offers them. The large ones are off until the person chooses them.
+
+**The language.** With no language given, `detectLocale` writes 90 seconds of each track in each of the
+person's languages, and in the one of the region of the Mac, and keeps the one that reads best. When
+none reads like its own language it also tries those the text looks like. A language the person did not
+list needs 1.5 times the words of one of theirs that reads well, or half those of one that does not:
+Romanian recognition writes a few good words of a meeting in Spanish. macOS may bring its own model of a
+language the first time it is tried.
+
+**Whisper.** Once its models are here, `WhisperTranscriber` writes every recording. Settings >
+Recordings has them (`SpeechModel.transcription`): `large-v3-turbo-q5_0` (574 MB) and Silero VAD. Every
+file of both sets comes from a pinned revision, is refused unless its SHA-256 matches, and is kept in
 `$KNODE_HOME/models`. It runs with whisper.cpp (MIT), the official XCFramework pinned by checksum in
 `Packages/Whisper`, about 15 MB in the app (two architectures). The first build downloads it.
 

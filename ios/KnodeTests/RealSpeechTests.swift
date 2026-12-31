@@ -13,7 +13,7 @@ struct RealSpeechTests {
         let folder = URL.applicationSupportDirectory.appending(path: "Speech Models", directoryHint: .isDirectory)
         #expect(SpeechModel.transcription.missing(in: folder).isEmpty)
         let audio = FileManager.default.temporaryDirectory.appending(path: try #require(Self.recording))
-        let transcriber = DeviceTranscriber(words: { [] }, models: { folder })
+        let transcriber = DeviceTranscriber(words: { [] }, models: { folder }, voices: { folder })
         let peak = Task.detached { () -> Int in
             var most = 0
             while !Task.isCancelled {

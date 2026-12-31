@@ -69,7 +69,8 @@ private struct RecordingSetup: View {
     @State private var project = ""
     @State private var projects: [Project] = []
     @State private var starting = false
-    @State private var better = true
+    @State private var better = false
+    @State private var voices = true
 
     var body: some View {
         KForm {
@@ -97,13 +98,20 @@ private struct RecordingSetup: View {
                     }
                 }
             }
+            if kind == .meeting, let small = model.recorder.speech.voices, small.state != .ready {
+                Section { Toggle("Tell voices apart", isOn: $voices).disabled(small.isBusy) } footer: {
+                    if case .failed(let message) = small.state { Text(message) } else {
+                        Text("Who says what in the transcript. It downloads \(small.size), once, from huggingface.co.")
+                    }
+                }
+            }
             switch model.recorder.speech.state {
             case .missing, .failed:
                 Section {
                     Toggle("Better transcripts", isOn: $better)
                     if better { SpeechMobileData() }
                 } footer: {
-                    Text("Starting also downloads the transcription models, once: \(model.recorder.speech.size) from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device.")
+                    Text("Fewer mistakes, for who records often. It downloads \(model.recorder.speech.size), once, from huggingface.co. Without it, Apple's speech recognition writes them. What is said never leaves this device.")
                 }
             case .downloading(let done):
                 Section {} footer: { Text("The transcription models are downloading, \(Int(done * 100))%. What you record is written down when they are ready.") }
@@ -145,6 +153,7 @@ private struct RecordingSetup: View {
             defer { starting = false }
             do {
                 try await model.recorder.start(kind, title: name.isEmpty ? defaultTitle : name, in: chosen, project: project.isEmpty ? nil : project)
+                if voices, kind == .meeting { model.recorder.getVoiceModels() }
                 if better, model.recorder.speech.state != .ready { model.recorder.getSpeechModels() }
             } catch { model.show(error) }
         }

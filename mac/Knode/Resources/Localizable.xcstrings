@@ -7404,22 +7404,22 @@
         }
       }
     },
-    "Far fewer mistakes" : {
+    "Fewer mistakes" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muchos menos errores"
+            "value" : "Menos errores"
           }
         }
       }
     },
-    "Far fewer mistakes, and voices apart. It downloads %@, once, from huggingface.co." : {
+    "Fewer mistakes, for who records often. It downloads %@, once, from huggingface.co. Without it, Apple’s speech recognition writes them." : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Muchos menos errores y cada voz por separado. Descarga %@, una vez, desde huggingface.co."
+            "value" : "Menos errores, para quien graba a menudo. Descarga %@, una vez, de huggingface.co. Sin esos modelos, las escribe el reconocimiento de voz de Apple."
           }
         }
       }
@@ -17242,12 +17242,12 @@
         }
       }
     },
-    "Tells voices apart" : {
+    "Tell voices apart" : {
       "localizations" : {
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Distingue las voces"
+            "value" : "Distinguir las voces"
           }
         }
       }
@@ -19802,6 +19802,16 @@
         }
       }
     },
+    "Voices" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voces"
+          }
+        }
+      }
+    },
     "Waiting" : {
       "localizations" : {
         "es" : {
@@ -20484,6 +20494,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quién puede leer %@"
+          }
+        }
+      }
+    },
+    "Who says what in a meeting. %@, once, from huggingface.co." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién dice qué en una reunión. %@, una vez, de huggingface.co."
+          }
+        }
+      }
+    },
+    "Who says what in the transcript. It downloads %@, once, from huggingface.co." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién dice qué en la transcripción. Descarga %@, una vez, de huggingface.co."
           }
         }
       }

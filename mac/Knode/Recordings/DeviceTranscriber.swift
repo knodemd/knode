@@ -1,7 +1,7 @@
 import Foundation
 
-/// Speech recognition on this device: Whisper once its models are here, which reads meetings best, and
-/// Apple's until then.
+/// Speech recognition on this device: Apple's, which needs no download, or Whisper for who chose its
+/// large models. Both tell the voices apart once the small models that do it are here.
 struct DeviceTranscriber: Transcriber {
     var apple = SpeechAnalyzerTranscriber()
     var words: @Sendable () -> [String] = { Vocabulary.stored() }
@@ -9,17 +9,20 @@ struct DeviceTranscriber: Transcriber {
     /// The folder with the Whisper models, or `nil` while they are not on this device. It waits for a
     /// download under way: a meeting is written once, and well.
     var models: @Sendable () async -> URL?
+    /// The folder with the models that tell voices apart, or `nil` without them.
+    var voices: @Sendable () async -> URL? = { nil }
     /// Whether the graphics chip may be used now: iOS keeps it from an app that is not on screen.
     var mayUseGPU: @Sendable () async -> Bool = { true }
 
     func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
         let folder = await models()
+        let voices = await voices()
         try Task.checkCancellation()
         if let folder, locale.map(WhisperTranscriber.knows) ?? true {
             let onGPU = await mayUseGPU()
             let engine = WhisperEngine(model: SpeechModel.writer(in: folder), detector: SpeechModel.detector(in: folder), useGPU: onGPU)
             do {
-                return try await WhisperTranscriber(engine: engine, voices: folder, words: words(), preferredLanguages: preferredLanguages())
+                return try await WhisperTranscriber(engine: engine, voices: voices, words: words(), preferredLanguages: preferredLanguages())
                     .transcribe(tracks, locale: locale, progress: progress)
             } catch {
                 // The app left the screen and iOS took the graphics chip away: nothing is wrong with
@@ -35,6 +38,7 @@ struct DeviceTranscriber: Transcriber {
             }
         }
         var apple = apple
+        apple.voices = voices
         apple.words = words
         apple.preferredLanguages = preferredLanguages
         return try await apple.transcribe(tracks, locale: locale, progress: progress)

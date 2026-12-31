@@ -23,8 +23,9 @@ struct TranscriptsView: View {
         KForm {
             Section {
                 SyncHeading(glyph: .microphone, title: Text("Write down every word"),
-                            message: Text("Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it."))
+                            message: Text("Recordings are written with fewer mistakes, in about 100 languages. It is for who records often, and it works on this device: what is said never leaves it."))
             }
+            if let voices = speech.voices { VoicesSection(voices: voices) }
             switch speech.state {
             case .missing:
                 Section {
@@ -66,6 +67,26 @@ struct TranscriptsView: View {
         .confirmationDialog("Delete the transcription models?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { Task { await model.recorder.deleteSpeechModels() } }
         } message: { Text("Your recordings and transcripts stay as they are. You can download the models again.") }
+    }
+}
+
+/// The small models that tell voices apart, with or without the large ones.
+private struct VoicesSection: View {
+    @Environment(AppModel.self) private var model
+    let voices: SpeechModelStore
+
+    var body: some View {
+        Section {
+            Toggle("Tell voices apart", isOn: Binding { voices.state == .ready || voices.isBusy } set: { on in
+                if on { model.recorder.getVoiceModels() } else { Task { await model.recorder.deleteVoiceModels() } }
+            })
+            .accessibilityIdentifier("voices-on")
+            if case .downloading(let done) = voices.state { ProgressView(value: done).accessibilityLabel("Downloading") }
+        } footer: {
+            if case .failed(let message) = voices.state { Text(message).kMeta() } else {
+                Text("Who says what in the transcript. It downloads \(voices.size), once, from huggingface.co.").kMeta()
+            }
+        }
     }
 }
 

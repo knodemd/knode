@@ -1,6 +1,46 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Fewer mistakes, for who records often. It downloads %@, once, from huggingface.co. Without it, Apple's speech recognition writes them. What is said never leaves this device." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Menos errores, para quien graba a menudo. Descarga %@, una vez, de huggingface.co. Sin esos modelos, las escribe el reconocimiento de voz de Apple. Lo que se dice nunca sale de este dispositivo."
+          }
+        }
+      }
+    },
+    "Recordings are written with fewer mistakes, in about 100 languages. It is for who records often, and it works on this device: what is said never leaves it." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las grabaciones se escriben con menos errores, en unos 100 idiomas. Es para quien graba a menudo, y funciona en este dispositivo: lo que se dice nunca sale de él."
+          }
+        }
+      }
+    },
+    "Tell voices apart" : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distinguir las voces"
+          }
+        }
+      }
+    },
+    "Who says what in the transcript. It downloads %@, once, from huggingface.co." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quién dice qué en la transcripción. Descarga %@, una vez, de huggingface.co."
+          }
+        }
+      }
+    },
     "“%@”" : {
       "localizations" : {
         "es" : {
@@ -4547,16 +4587,6 @@
         }
       }
     },
-    "Recordings are written with far fewer mistakes, in about 100 languages, and each voice in a meeting is told apart. It works on this device: what is said never leaves it." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las grabaciones se escriben con muchos menos errores, en unos 100 idiomas, y se distingue cada voz de una reunión. Funciona en este dispositivo: lo que se dice nunca sale de él."
-          }
-        }
-      }
-    },
     "Remove" : {
       "localizations" : {
         "es" : {
@@ -5214,16 +5244,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Empezar a grabar"
-          }
-        }
-      }
-    },
-    "Starting also downloads the transcription models, once: %@ from huggingface.co. They make far fewer mistakes and tell the voices apart. What is said never leaves this device." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Al empezar también se descargan los modelos de transcripción, una sola vez: %@ de huggingface.co. Se equivocan mucho menos y distinguen las voces. Lo que se dice nunca sale de este dispositivo."
           }
         }
       }

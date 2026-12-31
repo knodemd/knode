@@ -2,6 +2,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import NaturalLanguage
+import Speakers
 import Speech
 import UniformTypeIdentifiers
 
@@ -53,6 +54,8 @@ protocol TrackTranscriber: Sendable {
     /// A short clip of the file to hear which language is spoken, removed by the caller; `nil` when
     /// none can be cut.
     func languageSample(of url: URL) async throws -> URL?
+    /// The region the person lives in, such as `ES`.
+    var region: String? { get }
 }
 
 extension TrackTranscriber {
@@ -79,16 +82,15 @@ extension TrackTranscriber {
 
     func languageSample(of url: URL) async throws -> URL? { nil }
 
-    /// The language spoken, for a recording that has none: with one of the user's languages that
-    /// one; with several, a clip of each track is transcribed in each and
-    /// the one whose words read most like that language wins. A person whose Mac is in English and
-    /// who speaks Spanish gets a Spanish transcript.
+    var region: String? { Locale.current.region?.identifier }
+
+    /// The language spoken, for a recording that has none: a clip of each track is transcribed in each
+    /// of the user's languages and the one whose words read most like that language wins. The
+    /// language of their region is tried too, and others when none reads like its own: a person in Spain whose Mac is in English alone and who
+    /// speaks Spanish gets a Spanish transcript, not Spanish written with English words.
     func detectLocale(_ tracks: [RecordedTrack]) async throws -> Locale {
         let candidates = try await candidateLocales()
-        guard candidates.count > 1 else {
-            if let only = candidates.first { return only }
-            return try await resolveLocale(nil)
-        }
+        guard !candidates.isEmpty else { return try await resolveLocale(nil) }
         // Every track: a person who listens leaves a microphone with nothing to go by.
         var clips: [URL] = []
         defer { for clip in clips { try? FileManager.default.removeItem(at: clip) } }
@@ -97,13 +99,22 @@ extension TrackTranscriber {
         }
         guard !clips.isEmpty else { return candidates[0] }
         var heard: [(Locale, String)] = []
-        for candidate in candidates {
+        func listen(in candidate: Locale) async throws -> String {
             var text: [String] = []
             for clip in clips {
                 try Task.checkCancellation()
                 text += try await segments(of: clip, locale: candidate) { _ in }.map(\.text)
             }
-            heard.append((candidate, text.joined(separator: " ")))
+            return text.joined(separator: " ")
+        }
+        for candidate in candidates { heard.append((candidate, try await listen(in: candidate))) }
+        for language in TranscriptionLocale.others(than: heard, region: region) {
+            // It may not be known here, or its model may not come: the person's own still stand.
+            do {
+                let other = try await resolveLocale(Locale(identifier: language))
+                let text = try await listen(in: other)
+                if TranscriptionLocale.isEnough(text, beside: heard) { heard.append((other, text)) }
+            } catch { try Task.checkCancellation() }
         }
         return TranscriptionLocale.mostLikely(heard) ?? candidates[0]
     }
@@ -168,21 +179,74 @@ enum TranscriptionLocale {
         }
     }
 
+    /// The languages to try besides those it was transcribed in. The one of the region the person lives
+    /// in, always: English recognition can write a Spanish meeting in words that pass for English. And
+    /// those the text looks like, when it reads like none of the ones it was transcribed in. None when
+    /// one of the person's languages cannot be told from its text, such as Cantonese: any other would
+    /// seem better.
+    static func others(than heard: [(Locale, String)], region: String?) -> [String] {
+        let known = Set(heard.compactMap { code(of: $0.0) })
+        guard known.isSubset(of: tellable), heard.contains(where: { words(in: $0.1) > 0 }) else { return [] }
+        var found: [String: Double] = [:]
+        for (_, text) in heard {
+            for (code, probability) in reading(text) where !known.contains(code) && probability >= 0.15 {
+                found[code] = max(found[code] ?? 0, probability)
+            }
+        }
+        let local = region.flatMap { code(of: Locale(identifier: Locale.Language(identifier: "und-\($0)").maximalIdentifier)) }
+        let looks = heard.contains { readsWell($0.1, in: $0.0) } ? [] : found.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key)
+        var seen = known
+        return Array(([local].compactMap { $0 } + looks).filter { tellable.contains($0) && seen.insert($0).inserted }.prefix(2))
+    }
+
+    /// Whether a language the person did not list heard enough to be the one spoken. The recognition of
+    /// the wrong language writes fewer words. Beside one of theirs that reads well it takes half as many
+    /// again: a close call is theirs.
+    static func isEnough(_ text: String, beside heard: [(Locale, String)]) -> Bool {
+        let said = Double(words(in: text))
+        return heard.allSatisfy { said >= Double(words(in: $0.1)) * (readsWell($0.1, in: $0.0) ? 1.5 : 0.5) }
+    }
+
     /// Of the same clip transcribed in each locale, the locale whose text reads most like its own
     /// language; `nil` when no text says anything.
     static func mostLikely(_ heard: [(Locale, String)]) -> Locale? {
         var best: (locale: Locale, score: Double)?
         for (locale, text) in heard {
-            let words = text.split(whereSeparator: { $0.isWhitespace || $0.isPunctuation }).count
-            guard words > 0, let language = locale.language.languageCode?.identifier else { continue }
-            let recognizer = NLLanguageRecognizer()
-            recognizer.processString(text)
-            let probability = recognizer.languageHypotheses(withMaximum: 5)[NLLanguage(rawValue: language)] ?? 0
+            guard let code = code(of: locale) else { continue }
             // A wrong model hears few, short words; the right one more of them.
-            let score = probability * log(Double(words) + 1)
+            let score = (reading(text)[code] ?? 0) * log(Double(words(in: text)) + 1)
             if score > (best?.score ?? 0) { best = (locale, score) }
         }
         return best?.locale
+    }
+
+    private static func readsWell(_ text: String, in locale: Locale) -> Bool {
+        code(of: locale).flatMap { reading(text)[$0] } ?? 0 >= 0.5
+    }
+
+    /// The languages a text reads like, by code: Chinese is one, in either script.
+    private static func reading(_ text: String) -> [String: Double] {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        return recognizer.languageHypotheses(withMaximum: 5).reduce(into: [:]) { found, guess in
+            if let code = code(of: Locale(identifier: guess.key.rawValue)) { found[code, default: 0] += guess.value }
+        }
+    }
+
+    private static func code(of locale: Locale) -> String? { locale.language.languageCode?.identifier }
+
+    /// The languages `NLLanguageRecognizer` can tell.
+    private static let tellable: Set<String> = [
+        "am", "ar", "bg", "bn", "bo", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr", "gu", "he", "hi",
+        "hr", "hu", "hy", "id", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "lo", "ml", "mn", "mr", "ms", "my",
+        "nb", "nl", "or", "pa", "pl", "pt", "ro", "ru", "si", "sk", "sv", "ta", "te", "th", "tr", "uk", "ur", "vi", "zh",
+    ]
+
+    /// Counted as each language does: Chinese, Japanese and Thai put no spaces between words.
+    private static func words(in text: String) -> Int {
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = text
+        return tokenizer.tokens(for: text.startIndex..<text.endIndex).count
     }
 }
 
@@ -196,6 +260,9 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
     var preferredLanguages: @Sendable () -> [String] = { Locale.preferredLanguages }
     /// Names and jargon to listen for.
     var words: @Sendable () -> [String] = { [] }
+    var region: String? = Locale.current.region?.identifier
+    /// The folder with the models that tell voices apart, or `nil` to keep one name for each track.
+    var voices: URL?
     /// Where audio the speech analyzer cannot read as it is gets decoded first.
     var scratch: URL = FileManager.default.temporaryDirectory.appending(path: "Knode Decoding", directoryHint: .isDirectory)
 
@@ -254,7 +321,37 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
         return clip
     }
 
+    func transcribe(_ tracks: [RecordedTrack], locale: Locale?, progress: @escaping @Sendable (Double) -> Void) async throws -> Transcript {
+        let resolved = if let locale { try await resolveLocale(locale) } else { try await detectLocale(tracks) }
+        var own: [TranscriptSegment] = [], others: [TranscriptSegment] = []
+        for (index, track) in tracks.enumerated() {
+            try Task.checkCancellation()
+            let share = 1 / Double(max(tracks.count, 1))
+            let sentences = try await sentences(of: track.url, locale: resolved) { value in
+                progress((Double(index) + 0.9 * min(max(value, 0), 1)) * share)
+            }
+            if track.role == .microphone {
+                own += Voices.named(sentences, turns: [], as: track.speaker)
+            } else {
+                var turns: [VoiceTurn] = []
+                if voices != nil, !sentences.isEmpty {
+                    let opened = try await AudioReading.open(track.url, scratch: scratch)
+                    defer { opened.removeTemporary() }
+                    turns = try await Voices.turns(of: opened.file.url, models: voices)
+                }
+                others += Voices.named(sentences, turns: turns, as: track.speaker)
+            }
+        }
+        progress(1)
+        return Transcript(locale: resolved.identifier(.bcp47), segments: Voices.together(own: own, others: others))
+    }
+
     func segments(of url: URL, locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws -> [TranscriptSegment] {
+        Voices.named(try await sentences(of: url, locale: locale, progress: progress), turns: [], as: nil)
+    }
+
+    /// The words of a file, a sentence at a time, in time order.
+    private func sentences(of url: URL, locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws -> [[HeardWord]] {
         let words = Array(words().prefix(Vocabulary.limit))
         let identifier = locale.identifier(.bcp47)
         let speechKnows = SpeechTranscriber.isAvailable
@@ -322,12 +419,13 @@ struct SpeechAnalyzerTranscriber: Transcriber, TrackTranscriber {
         try Task.checkCancellation()
         progress(1)
         let extra = try await dictated.value
-        guard speech != nil else { return extra.flatMap(HeardWord.sentences).sorted { $0.startMs < $1.startMs } }
+        guard speech != nil else { return Self.sentences(extra) }
         let listener = Vocabulary.heard(words, in: extra.flatMap { $0 })
-        return try await spoken.value
-            .map { Vocabulary.correct($0, with: listener) }
-            .flatMap(HeardWord.sentences)
-            .sorted { $0.startMs < $1.startMs }
+        return Self.sentences(try await spoken.value.map { Vocabulary.correct($0, with: listener) })
+    }
+
+    private static func sentences(_ results: [[HeardWord]]) -> [[HeardWord]] {
+        results.flatMap(HeardWord.grouped).sorted { ($0.first?.startMs ?? 0) < ($1.first?.startMs ?? 0) }
     }
 
     /// The words of a result with their times; one without a time of its own takes the result's.

@@ -18,11 +18,22 @@ public struct VoiceTurn: Hashable, Sendable {
 
 /// Tells the voices of a recording apart, on the device.
 public enum VoiceSeparation {
+    /// Where the version of the models is written, in their folder.
+    public static let revisionFile = "speaker-diarization/.fluidaudio-revision"
+
+    /// The version of the models this FluidAudio asks for. It refuses any other.
+    public static var revision: String { Repo.diarizer.revision }
+
     /// The turns of each voice of an audio file, in time order. `models` is the folder that has
-    /// `speaker-diarization`; nothing is ever downloaded here.
+    /// `speaker-diarization`, of the version `revision`; nothing is ever downloaded here.
     @concurrent
-    public static func turns(of audio: URL, models: URL) async throws -> [VoiceTurn] {
+    public static func turns(of audio: URL, models: URL, revision: String) async throws -> [VoiceTurn] {
         ModelHub.offlineMode = true
+        // FluidAudio takes models only with a file that says their version. It writes it when it
+        // downloads them; the app downloads them itself, each checked against its checksum.
+        try Data((revision + "\n").utf8).write(
+            to: models.appending(path: Self.revisionFile), options: .atomic
+        )
         let manager = OfflineDiarizerManager(config: .default)
         // Loaded here, not with `prepareModels`: that one deletes the models when they do not open.
         // Never on the graphics chip, which iOS takes from an app that leaves the screen.

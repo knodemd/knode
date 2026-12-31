@@ -12,8 +12,8 @@ struct SpeechModelFile: Hashable, Sendable {
     var sha256: String
 }
 
-/// The models that turn recordings into text on this device: one writes what is said, one finds when
-/// someone talks, and one tells the voices apart.
+/// Models that work on recordings on this device. Apple's recognition writes them without any; `voices`
+/// is small and tells who talks, and `transcription` is large and makes fewer mistakes.
 struct SpeechModel: Hashable, Sendable {
     var files: [SpeechModelFile]
     var size: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -31,9 +31,9 @@ struct SpeechModel: Hashable, Sendable {
         sha256: "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf"
     )
 
-    /// OpenAI's Whisper large-v3-turbo (MIT) and Silero VAD (MIT), as whisper.cpp publishes them, and
-    /// the speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
-    static let transcription = SpeechModel(files: [writer, detector] + [
+    /// The speaker models of pyannote and WeSpeaker, as FluidAudio converts them (CC BY 4.0).
+    static let voicesRevision = "df2625ac79a7ac6b65ad868fee6d80f320da4232"
+    static let voices = SpeechModel(files: [
         ("Segmentation.mlmodelc/coremldata.bin", 812 as Int64, "ea51481b8bd3e496ad3cf16f066ddaa37f20e8772eaac76b3393c28de20e06bc"),
         ("Segmentation.mlmodelc/metadata.json", 3410, "88dbf0b07208fe142e1729c2b4c974ad3599fcb2ae5d5f18fce782b225384124"),
         ("Segmentation.mlmodelc/model.mil", 43_063, "d37e4ce30b406a6b34f765f769b9baed3178cc0c2b2e299c641daa43a052dd3f"),
@@ -58,11 +58,15 @@ struct SpeechModel: Hashable, Sendable {
     ].map { path, size, sha256 in
         SpeechModelFile(
             path: "speaker-diarization/\(path)",
-            url: URL(string: "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/7eab74f3463c736418d0eb10296261ae581146c9/\(path)")!,
+            url: URL(string: "https://huggingface.co/FluidInference/speaker-diarization-coreml/resolve/\(voicesRevision)/\(path)")!,
             size: size,
             sha256: sha256
         )
     })
+
+    /// OpenAI's Whisper large-v3-turbo (MIT), which writes what is said, and Silero VAD (MIT), which finds
+    /// when someone talks, as whisper.cpp publishes them.
+    static let transcription = SpeechModel(files: [writer, detector])
 
     /// Which writer it is, for what is kept of its work.
     static var writerVersion: String { writer.sha256 }
@@ -104,6 +108,8 @@ final class SpeechModelStore {
 
     private(set) var state: State
     let model: SpeechModel
+    /// The small models that tell voices apart, which work with these or without them.
+    let voices: SpeechModelStore?
     @ObservationIgnored let folder: URL
     /// Where the transcripts begun with these models are.
     @ObservationIgnored private let drafts: URL
@@ -115,8 +121,9 @@ final class SpeechModelStore {
     @ObservationIgnored private lazy var downloader = Downloader(folder: folder, configuration: configuration)
 
     /// The usual session keeps no cookies and nothing of the requests.
-    init(model: SpeechModel = .transcription, folder: URL, drafts: URL = SpeechDraft.folder, configuration: URLSessionConfiguration = .ephemeral) {
+    init(model: SpeechModel = .transcription, folder: URL, drafts: URL = SpeechDraft.folder, configuration: URLSessionConfiguration = .ephemeral, voices: SpeechModelStore? = nil) {
         self.model = model
+        self.voices = voices
         self.folder = folder
         self.drafts = drafts
         self.configuration = configuration
@@ -166,7 +173,7 @@ final class SpeechModelStore {
             let url = folder.appending(path: file.path)
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
-        SpeechDraft.removeAll(drafts)
+        if model != .voices { SpeechDraft.removeAll(drafts) }
         state = .missing
     }
 
