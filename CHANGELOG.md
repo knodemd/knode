@@ -20,6 +20,10 @@ belongs to, newest first.
   Search is by words until you run `knode index run`, and conversations are not captured.
 - **Move a note to another project on the iPhone**, or out of all, from its menu, with Undo. Hold a project to rename
   or delete it: its notes stay.
+- **An agent is told when it leaves two notes about the same thing**: a new note whose title is close to that of
+  another names it, so the agent updates that one.
+- **Search over several spaces puts first what is closest**, whatever its space. The best note of a small space about
+  something else used to come as high as the best of a large one.
 - **Hold the Knode icon on the iPhone** to start a note, a search or a voice note. A search that finds nothing offers to
   create the note.
 - **See that the iPhone is recording, also when it is locked.** The Lock Screen and the Dynamic Island show for how

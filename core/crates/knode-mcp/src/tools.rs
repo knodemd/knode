@@ -377,7 +377,7 @@ pub fn definitions() -> Vec<ToolDefinition> {
                     },
                     "similar": {
                         "type": "array",
-                        "description": "Only when a note was created: older notes that seem to be about the same topic, at most 3. If one is, update it and delete the new one.",
+                        "description": "Only when a note was created: older notes that seem to be about the same topic, at most 3. If one is, read it, add what is new and delete the new one.",
                         "items": summary
                     }
                 },
@@ -1495,8 +1495,8 @@ fn write_node(reach: &Reach<'_>, args: WriteArgs, by: &Provenance) -> Outcome {
             .collect();
         let _ = writeln!(
             text,
-            "Similar notes were already here: {}. If one is about the same topic, update it with \
-             what is new and delete this one.",
+            "Similar notes were already here: {}. If one is about the same topic, read it, add \
+             to it what is new and delete this one.",
             named.join(", ")
         );
     }

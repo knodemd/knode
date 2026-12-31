@@ -24,10 +24,18 @@ const COMMON: &[&str] = &[
 ];
 
 /// Whether a node of this kind is a note somebody writes and updates. A transcript, a calendar
-/// event, a project or a canvas is not one to merge a note into.
+/// event, a project or a canvas is not one to merge a note into, and two people of a similar name
+/// are two people.
 fn is_written(kind: &str) -> bool {
     !TRANSCRIPT_KINDS.contains(&kind)
-        && ![kinds::PROJECT, kinds::CANVAS, "event", "transcript"].contains(&kind)
+        && ![
+            kinds::PROJECT,
+            kinds::CANVAS,
+            "event",
+            "transcript",
+            "person",
+        ]
+        .contains(&kind)
 }
 
 /// At most [`MOST`] notes of `home` on the topic of `node`, which was just created there. None
@@ -123,6 +131,20 @@ fn numbers(words: &BTreeSet<String>) -> BTreeSet<&String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_notes_are_merged() {
+        assert!(is_written(kinds::NOTE) && is_written("decision"));
+        for kind in [
+            "person",
+            "event",
+            "transcript",
+            kinds::PROJECT,
+            kinds::CONVERSATION,
+        ] {
+            assert!(!is_written(kind), "{kind}");
+        }
+    }
 
     #[test]
     fn titles_on_the_same_topic_are_alike() {
