@@ -195,7 +195,7 @@ private struct BottomButton<Button: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .safeAreaInset(edge: .bottom) {
+            .safeAreaBar(edge: .bottom) {
                 if !(givesWay && types) { button.padding(.horizontal, 28).padding(.vertical, 16).frame(maxWidth: 560) }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in types = true }

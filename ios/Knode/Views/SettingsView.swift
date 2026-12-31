@@ -53,6 +53,7 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .labelStyle(RowLabelStyle())
         .onAppear { person = model.library.settings.hasPerson ? model.library.settings.person : "" }
         .onDisappear(perform: savePerson)
     }
@@ -61,6 +62,21 @@ struct SettingsView: View {
 
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+}
+
+/// The label of a row, with its icon over the words in the largest text sizes: beside them, it
+/// leaves so little room that the words are split.
+private struct RowLabelStyle: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var size
+
+    func makeBody(configuration: Configuration) -> some View {
+        if size.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                configuration.icon
+                configuration.title
+            }
+        } else { Label(configuration) }
     }
 }
 

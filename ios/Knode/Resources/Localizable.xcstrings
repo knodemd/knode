@@ -1224,7 +1224,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mejores transcripciones"
+            "value" : "Mejores transcrip­ciones"
           }
         }
       }
@@ -4256,6 +4256,7 @@
           }
         }
       }
+    },
     "Remove “%@” from the note?" : {
       "localizations" : {
         "es" : {
@@ -4265,7 +4266,6 @@
           }
         }
       }
-    },
     },
     "Remove “%@”?" : {
       "localizations" : {
@@ -4286,6 +4286,7 @@
           }
         }
       }
+    },
     "Removed “%@”" : {
       "localizations" : {
         "es" : {
@@ -4295,7 +4296,6 @@
           }
         }
       }
-    },
     },
     "Rename" : {
       "localizations" : {
@@ -5258,15 +5258,6 @@
         }
       }
     },
-    "The file that came is not the expected one, so it was deleted. Try again." : {
-      "localizations" : {
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El archivo que ha llegado no es el esperado, así que se ha borrado. Inténtalo de nuevo."
-          }
-        }
-      }
     "The file is not on this device, so this can't be undone here." : {
       "localizations" : {
         "es" : {
@@ -5277,6 +5268,15 @@
         }
       }
     },
+    "The file that came is not the expected one, so it was deleted. Try again." : {
+      "localizations" : {
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo que ha llegado no es el esperado, así que se ha borrado. Inténtalo de nuevo."
+          }
+        }
+      }
     },
     "The invitation is on this server, and you don't use it yet. Accepting opens an account there for you. The server carries notes and can't read them. Go on only if you trust who sent you the link." : {
       "localizations" : {
