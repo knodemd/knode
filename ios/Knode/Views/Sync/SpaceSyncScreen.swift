@@ -176,15 +176,12 @@ struct SpaceSyncScreen: View {
     }
 
     @ViewBuilder private var off: some View {
-        Section {
-            Toggle("On your other devices, through iCloud", isOn: Binding { false } set: { if $0 { turnOnICloud() } })
-                .tint(Color.kBrand)
-                .disabled(!sync.hasICloud)
-        } footer: {
-                Group {
-            if sync.hasICloud { Text("Turn it on for this space on each device where you want it.") } else { Text("iCloud is not in this version of Knode. A Knode server does the same.") }
-                }.kMeta()
-            }
+        if sync.hasICloud {
+            Section {
+                Toggle("On your other devices, through iCloud", isOn: Binding { false } set: { if $0 { turnOnICloud() } })
+                    .tint(Color.kBrand)
+            } footer: { Text("Turn it on for this space on each device where you want it.").kMeta() }
+        }
         Section {
             ForEach(sync.servers) { server in
                 AsyncButton(problem: $problem) { try await sync.turnOn(space.id, through: server) } label: { Text("Sync through \(server.name)") }
