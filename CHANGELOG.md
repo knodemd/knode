@@ -537,6 +537,8 @@ belongs to, newest first.
 
 #### Fixed
 
+- **Large ChatGPT exports come in.** ChatGPT now splits them into numbered files
+  (`conversations-000.json` and on), and Knode said it did not know the file.
 - **Importing a Markdown folder or Obsidian vault also attaches a file next to the note that the
   note names by a path**: one relative to the note that comes back to its folder
   (`![p](../notes/p.png)`), or one from the top of the vault, as Obsidian writes with "Absolute

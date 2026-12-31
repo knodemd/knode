@@ -3,7 +3,7 @@
 //! | Export | Agent id | Status |
 //! | --- | --- | --- |
 //! | claude.ai data export (`conversations.json`, `projects.json`) | `claude-ai` | Fields as seen in exports, not documented by Anthropic |
-//! | ChatGPT data export (`conversations.json`) | `chatgpt` | Fields as seen in exports, not documented by OpenAI |
+//! | ChatGPT data export (`conversations.json`, or `conversations-000.json` and on) | `chatgpt` | Fields as seen in exports, not documented by OpenAI |
 //! | Google Takeout, My Activity, Gemini Apps (`MyActivity.json` or `.html`) | `gemini-web` | Not verified against a real export |
 //! | Perplexity | - | Not available: Perplexity offers no export of all threads, only one thread at a time as a PDF, Markdown or Word file |
 //!
@@ -348,8 +348,8 @@ impl Located {
 }
 
 /// Finds the files of the export: Gemini activity in a Takeout, else the shallowest
-/// `conversations.json`, told apart by the files beside it or, failing that, by its first
-/// bytes.
+/// `conversations.json` or numbered part of one (`conversations-000.json`, as ChatGPT splits
+/// them), told apart by the files beside it or, failing that, by its first bytes.
 fn locate(source: &mut Source, path: &Path) -> Result<Located, ImportError> {
     let names = source.names()?;
     let gemini_dir = |name: &str| {
@@ -389,8 +389,11 @@ fn locate(source: &mut Source, path: &Path) -> Result<Located, ImportError> {
 
     let Some(main) = names
         .iter()
-        .filter(|name| file_name(name) == "conversations.json")
-        .min_by_key(|name| (name.matches('/').count(), name.len()))
+        .filter(|name| file_name(name) == "conversations.json" || is_numbered_part(file_name(name)))
+        .min_by_key(|name| {
+            let part = is_numbered_part(file_name(name));
+            (name.matches('/').count(), part, name.len())
+        })
         .cloned()
     else {
         return Err(ImportError::UnknownFormat(path.to_path_buf()));
@@ -404,8 +407,7 @@ fn locate(source: &mut Source, path: &Path) -> Result<Located, ImportError> {
         };
         names.contains(&wanted).then_some(wanted)
     };
-    // Exports split into numbered files (`conversations-000.json`) are read too.
-    let mut files = vec![main.clone()];
+    let mut files: Vec<String> = beside("conversations.json").into_iter().collect();
     files.extend(
         names
             .iter()
@@ -417,18 +419,22 @@ fn locate(source: &mut Source, path: &Path) -> Result<Located, ImportError> {
     } else if beside("projects.json").is_some() || beside("users.json").is_some() {
         true
     } else {
-        let head = source.peek(&main, PEEK_BYTES)?;
-        let head = String::from_utf8_lossy(&head);
-        match (head.find("\"chat_messages\""), head.find("\"mapping\"")) {
-            (Some(_), None) => true,
-            (None, Some(_)) => false,
-            (Some(claude), Some(chatgpt)) => claude < chatgpt,
-            (None, None) if head.trim_start().starts_with('[') => {
-                // An empty array or an unknown shape: nothing to tell it by.
-                return Err(ImportError::UnknownFormat(path.to_path_buf()));
+        // The first file may be empty: the first one with a conversation tells.
+        let mut found = None;
+        for file in &files {
+            let head = source.peek(file, PEEK_BYTES)?;
+            let head = String::from_utf8_lossy(&head);
+            found = match (head.find("\"chat_messages\""), head.find("\"mapping\"")) {
+                (Some(claude), Some(chatgpt)) => Some(claude < chatgpt),
+                (Some(_), None) => Some(true),
+                (None, Some(_)) => Some(false),
+                (None, None) => None,
+            };
+            if found.is_some() {
+                break;
             }
-            (None, None) => return Err(ImportError::UnknownFormat(path.to_path_buf())),
         }
+        found.ok_or_else(|| ImportError::UnknownFormat(path.to_path_buf()))?
     };
     Ok(if claude {
         Located::Claude {
