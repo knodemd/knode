@@ -137,10 +137,10 @@ fn find_project(space: &Path, arg: &str) -> Result<NodeId> {
     {
         return Ok(id);
     }
-    let wanted = arg.to_lowercase();
+    let wanted = knode_md::title_key(arg);
     let found: Vec<&Project> = projects
         .iter()
-        .filter(|p| p.node.title.to_lowercase() == wanted)
+        .filter(|p| knode_md::title_key(&p.node.title) == wanted)
         .collect();
     match found.as_slice() {
         [one] => Ok(one.node.id),

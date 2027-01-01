@@ -120,10 +120,10 @@ pub fn project_of_folder<'a>(folder: &Folder, projects: &'a [Project]) -> Option
             projects.iter().find(|p| p.node.id == id)
         }
         None => {
-            let key = project_key(&folder_project_name(&folder.path)?);
+            let key = knode_md::title_key(&folder_project_name(&folder.path)?);
             projects
                 .iter()
-                .filter(|p| project_key(&p.node.title) == key)
+                .filter(|p| knode_md::title_key(&p.node.title) == key)
                 .min_by_key(|p| (p.node.created_at, p.node.id))
         }
     }
@@ -203,12 +203,6 @@ fn folder_project_names(path: &str) -> Vec<String> {
     names
 }
 
-/// How project names are compared: as [`title_key`](knode_md::title_key) does, after Unicode NFC,
-/// so `Café` typed and `Café` from a file system that decomposes it are the same project.
-fn project_key(name: &str) -> String {
-    knode_md::title_key(&name.nfc().collect::<String>())
-}
-
 /// The rule of a project folder (format section 15.4) that records the id of the `project` node
 /// it holds the files of. Knode writes it when the folder is added; clients cannot set it.
 pub(crate) const PROJECT_RULE: &str = "project";
@@ -235,7 +229,7 @@ impl ProjectIndex {
     }
 
     fn named(&self, name: &str) -> Option<&NodeSummary> {
-        self.by_key.get(&project_key(name))
+        self.by_key.get(&knode_md::title_key(name))
     }
 }
 
@@ -263,7 +257,10 @@ impl Space {
     /// before they synced), always the oldest: the earliest `created_at`, then the smallest id,
     /// so every device finds the same one.
     pub fn project_named(&self, name: &str) -> Result<Option<NodeSummary>> {
-        Ok(self.project_index()?.by_key.remove(&project_key(name)))
+        Ok(self
+            .project_index()?
+            .by_key
+            .remove(&knode_md::title_key(name)))
     }
 
     /// The `project` node with this name, created when the space has none (see
@@ -291,7 +288,7 @@ impl Space {
         )? {
             index
                 .by_key
-                .entry(project_key(&node.title))
+                .entry(knode_md::title_key(&node.title))
                 .or_insert_with(|| node.clone());
             index.by_id.insert(node.id, node);
         }

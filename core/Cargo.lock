@@ -2614,6 +2614,7 @@ dependencies = [
  "knode-format",
  "knode-ingest",
  "knode-mcp",
+ "knode-md",
  "knode-remote",
  "knode-service",
  "knode-vault",
@@ -2738,6 +2739,7 @@ name = "knode-md"
 version = "0.1.0-beta.1"
 dependencies = [
  "pulldown-cmark",
+ "unicode-normalization",
 ]
 
 [[package]]

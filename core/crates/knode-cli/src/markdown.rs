@@ -246,7 +246,10 @@ pub fn deleted(
     } else {
         let found: Vec<&DeletedNote> = notes
             .iter()
-            .filter(|n| n.id.to_string() == target || n.title.eq_ignore_ascii_case(target))
+            .filter(|n| {
+                n.id.to_string() == target
+                    || knode_md::title_key(&n.title) == knode_md::title_key(target)
+            })
             .collect();
         if found.is_empty() {
             bail!("no note named {target:?} waits; `knode markdown deleted` lists them");

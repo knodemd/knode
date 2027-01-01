@@ -32,5 +32,12 @@
   {"sql": "SELECT revoked_at IS NOT NULL, revoked_by IS NOT NULL FROM agent_keys", "rows": [[1, 1]]},
   {"sql": "SELECT level FROM grants", "rows": [["none"]]},
   {"sql": "SELECT action FROM changes ORDER BY id", "rows": [["agent.add"], ["agent.key.add"], ["grant.set"], ["agent.key.revoke"], ["grant.set"]]}
+]},
+{"id": "keys-of-other-programs", "spec": "5.9, 15.1", "about": "Another program keeps what is its own under x., in settings and in properties", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "set-setting", "key": "x.gardener.units", "value": "metres"},
+  {"op": "create-node", "title": "Beds", "properties": {"x.gardener.water-every": "3"}, "as": "beds"},
+  {"op": "settings", "want": {"settings": {"x.gardener.units": "metres"}}},
+  {"op": "node", "id": "${beds}", "want": {"properties": {"x.gardener.water-every": "3"}}}
 ]}
 ]

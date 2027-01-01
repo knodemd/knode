@@ -16,6 +16,7 @@
 //! ```
 
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
+use unicode_normalization::UnicodeNormalization;
 
 mod references;
 
@@ -134,7 +135,7 @@ fn read(markdown: &str, mut blocks: Option<&mut Vec<Block>>) -> Extracted {
                 wiki = Some(WikiLink {
                     target,
                     heading,
-                    destination: dest_url.trim().to_string(),
+                    destination: unescaped(&dest_url).trim().to_string(),
                     label: None,
                     embed: false,
                 });
@@ -157,7 +158,12 @@ fn read(markdown: &str, mut blocks: Option<&mut Vec<Block>>) -> Extracted {
                 // One written inside code is no link, but its ids are not for search either.
                 block.push_str(&hide_references(&text, |_| true));
             }
-            Event::SoftBreak | Event::HardBreak => block.push(' '),
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some(label) = wiki.as_mut().and_then(|link| link.label.as_mut()) {
+                    label.push(' ');
+                }
+                block.push(' ');
+            }
             Event::InlineMath(math) | Event::DisplayMath(math) => block.push_str(&math),
             Event::FootnoteReference(_)
             | Event::TaskListMarker(_)
@@ -196,6 +202,8 @@ fn read(markdown: &str, mut blocks: Option<&mut Vec<Block>>) -> Extracted {
         }
     }
     mark_embeds(markdown, &mut out.links);
+    // `[[ ]]` points at nothing.
+    out.links.retain(|link| !link.destination.is_empty());
     out
 }
 
@@ -322,11 +330,13 @@ fn mark_embeds(markdown: &str, links: &mut [WikiLink]) {
 }
 
 /// The key two titles are compared by when a `[[link]]` is resolved: lower case (Unicode),
-/// trimmed, with runs of whitespace as one space. `"  Café  de Ideas"` and `"café de ideas"` have
-/// the same key.
+/// trimmed, with runs of whitespace as one space, in Unicode NFC. `"  Café  de Ideas"` and
+/// `"café de ideas"` have the same key, and so do an `é` typed as one character and one that a
+/// file system wrote as an `e` and an accent.
 ///
 /// ```
 /// assert_eq!(knode_md::title_key("  Café  de IDEAS "), "café de ideas");
+/// assert_eq!(knode_md::title_key("Cafe\u{301}"), knode_md::title_key("Caf\u{e9}"));
 /// ```
 pub fn title_key(title: &str) -> String {
     title
@@ -334,6 +344,8 @@ pub fn title_key(title: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase()
+        .nfc()
+        .collect()
 }
 
 #[cfg(test)]
@@ -342,6 +354,24 @@ mod tests {
 
     fn targets(md: &str) -> Vec<String> {
         wiki_links(md).into_iter().map(|l| l.target).collect()
+    }
+
+    #[test]
+    fn a_title_key_is_the_same_however_a_letter_is_written() {
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let title = format!("a{c}b");
+            let key = title_key(&title);
+            let apart: String = title.nfd().collect();
+            let together: String = title.nfc().collect();
+            assert_eq!(title_key(&apart), key, "U+{:04X}", u32::from(c));
+            assert_eq!(title_key(&together), key, "U+{:04X}", u32::from(c));
+        }
+    }
+
+    #[test]
+    fn a_rename_follows_a_link_written_with_the_accent_apart() {
+        let body = "See [[Cafe\u{301}]].";
+        assert_eq!(rename_links(body, "Caf\u{e9}", "Bar"), "See [[Bar]].");
     }
 
     #[test]
@@ -412,6 +442,7 @@ mod tests {
         let md = "| Project | Link |\n|---|---|\n| Web | [[Start/web/README\\|web]] |\n";
         let links = wiki_links(md);
         assert_eq!(targets(md), ["Start/web/README"]);
+        assert_eq!(links[0].destination, "Start/web/README");
         assert_eq!(links[0].label.as_deref(), Some("web"));
         assert_eq!(
             rename_links(md, "Start/web/README", "Web readme"),
@@ -433,7 +464,10 @@ mod tests {
 
     #[test]
     fn ignores_empty_links() {
-        assert!(targets("[[]] and [[|label]]").is_empty());
+        assert!(targets("[[]], [[ ]] and [[|label]]").is_empty());
+        let links = wiki_links("[[ ]] ![[Diagram]] [[Note]]");
+        assert_eq!(links.len(), 2);
+        assert!(links[0].embed && !links[1].embed);
     }
 
     #[test]

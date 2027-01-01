@@ -29,6 +29,7 @@ knode-config = { path = "../knode-config", version = "=0.1.0-beta.1" }
 knode-format = { path = "../knode-format", version = "=0.1.0-beta.1" }
 knode-ingest = { path = "../knode-ingest", version = "=0.1.0-beta.1" }
 knode-mcp = { path = "../knode-mcp", version = "=0.1.0-beta.1" }
+knode-md = { path = "../knode-md", version = "=0.1.0-beta.1" }
 knode-remote = { path = "../knode-remote", version = "=0.1.0-beta.1" }
 knode-service = { path = "../knode-service", version = "=0.1.0-beta.1", default-features = false }
 knode-vault = { path = "../knode-vault", version = "=0.1.0-beta.1" }

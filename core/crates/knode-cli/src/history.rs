@@ -248,7 +248,7 @@ pub fn bring_back(backend: &dyn Backend, node: &str, by: &Provenance) -> Result<
         .iter()
         .filter(|d| match &id {
             Some(id) => d.id == *id,
-            None => d.title.to_lowercase() == node.to_lowercase(),
+            None => knode_md::title_key(&d.title) == knode_md::title_key(node),
         })
         .collect();
     if found.len() > 1 {

@@ -5,7 +5,10 @@ use std::path::Path;
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
-use knode_format::{NewNode, NodeUpdate, Provenance, Space};
+use knode_format::{
+    Error, NewNode, NodeUpdate, Properties, Provenance, SCHEMA_VERSION, Space, link_kinds,
+    property_keys,
+};
 use rusqlite::Connection;
 
 fn ada() -> Provenance {
@@ -73,7 +76,7 @@ fn many_programs_open_an_old_space_at_once() {
         }
         assert_eq!(Space::open(&path).unwrap().node_count().unwrap(), 28);
         let conn = database(&path);
-        assert_eq!(version(&conn), 6);
+        assert_eq!(version(&conn), i64::from(SCHEMA_VERSION));
         let check: String = conn
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))
             .unwrap();
@@ -96,7 +99,7 @@ fn opening_waits_for_a_program_that_is_writing() {
     std::thread::sleep(Duration::from_secs(6));
     conn.execute_batch("COMMIT").unwrap();
     assert_eq!(opened.join().unwrap(), Ok(()));
-    assert_eq!(version(&conn), 6);
+    assert_eq!(version(&conn), i64::from(SCHEMA_VERSION));
 }
 
 #[test]
@@ -195,4 +198,249 @@ fn a_note_erased_from_an_old_space_leaves_nothing_in_the_file() {
     let left = "SELECT count(*) FROM sync_state WHERE key = 'residue'";
     let left: i64 = database(&path).query_row(left, [], |r| r.get(0)).unwrap();
     assert_eq!(left, 0);
+}
+
+/// Puts back what the version before 7 wrote: keys without NFC, and the links they gave.
+fn without_nfc(path: &Path, keys: &[(&str, &str)], waiting: &[(&str, &str)]) {
+    let conn = database(path);
+    for (title, key) in keys {
+        let sql = "UPDATE nodes SET title_key = ?2 WHERE title = ?1";
+        assert_eq!(conn.execute(sql, [title, key]).unwrap(), 1);
+    }
+    for (source, target) in waiting {
+        conn.execute(
+            "DELETE FROM links WHERE source_id = (SELECT id FROM nodes WHERE title = ?1)",
+            [source],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO unresolved_links (source_id, target_key, target)
+             SELECT id, ?2, ?2 FROM nodes WHERE title = ?1",
+            [source, target],
+        )
+        .unwrap();
+    }
+    conn.execute_batch("PRAGMA user_version = 6").unwrap();
+}
+
+fn mentions(space: &Space, title: &str) -> Vec<String> {
+    let id = space.find_by_title(title).unwrap()[0].id;
+    let links = space.links_from(&id).unwrap();
+    let out = links.iter().filter(|l| l.kind == link_kinds::MENTIONS);
+    out.map(|l| l.to_title.clone()).collect()
+}
+
+/// A link typed on one system did not find a note named on another, which writes `é` as two
+/// characters.
+#[test]
+fn links_find_titles_written_with_the_accent_apart() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    let mut space = Space::create(&path, "Garden").unwrap();
+    for (title, body) in [
+        ("Cafe\u{301}", "One."),
+        ("Typed", "See [[Caf\u{e9}]]."),
+        ("By path", "See [[Jardi\u{301}n/Plan]]."),
+        ("Plain", "See [[Typed]]."),
+    ] {
+        space
+            .create_node(NewNode::note(title, body), &ada())
+            .unwrap();
+    }
+    let plan = NewNode::note("The plan", "Two.");
+    let at = Properties::from([(
+        property_keys::MARKDOWN_PATH.to_string(),
+        "Jard\u{ed}n/Plan.md".to_string(),
+    )]);
+    space
+        .create_node_with_properties(plan, &at, &ada())
+        .unwrap();
+    drop(space);
+    without_nfc(
+        &path,
+        &[("Cafe\u{301}", "cafe\u{301}")],
+        &[("Typed", "caf\u{e9}"), ("By path", "jardi\u{301}n/plan")],
+    );
+    let conn = database(&path);
+    let untouched = "SELECT group_concat(id || title || body || updated_at || updated_by, '|'),
+                            (SELECT count(*) FROM history), (SELECT count(*) FROM changes)
+                     FROM nodes";
+    let read = || -> (String, i64, i64) {
+        conn.query_row(untouched, [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+    };
+    let before = read();
+
+    let space = Space::open(&path).unwrap();
+    assert_eq!(version(&conn), i64::from(SCHEMA_VERSION));
+    assert_eq!(mentions(&space, "Typed"), ["Cafe\u{301}"]);
+    assert_eq!(mentions(&space, "By path"), ["The plan"]);
+    assert_eq!(mentions(&space, "Plain"), ["Typed"]);
+    assert_eq!(space.find_by_title("CAF\u{c9}").unwrap().len(), 1);
+    let waiting: i64 = conn
+        .query_row("SELECT count(*) FROM unresolved_links", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(waiting, 0);
+    assert_eq!(read(), before, "no note, version or change is different");
+}
+
+/// The database of another space is refused before it is changed in any way.
+#[test]
+fn a_database_of_another_space_is_not_migrated() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mine, other) = (
+        dir.path().join("Mine.knode"),
+        dir.path().join("Other.knode"),
+    );
+    drop(Space::create(&mine, "Mine").unwrap());
+    old_space(&other, 3);
+    database(&other)
+        .execute_batch("PRAGMA journal_mode = DELETE")
+        .unwrap();
+    std::fs::copy(mine.join("manifest.json"), other.join("manifest.json")).unwrap();
+    let before = std::fs::read(other.join("knode.db")).unwrap();
+    assert!(matches!(
+        Space::open(&other),
+        Err(Error::MismatchedSpace { .. })
+    ));
+    assert_eq!(std::fs::read(other.join("knode.db")).unwrap(), before);
+}
+
+/// A link by path finds its file however the two are written.
+#[test]
+fn links_by_path_find_names_with_accents_signs_and_spaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut space = Space::create(dir.path().join("Garden.knode"), "Garden").unwrap();
+    let names = [
+        ("Nu\u{301}mero 5", "N\u{fa}mero 5"),
+        ("100%_\u{e9}", "100%_e\u{301}"),
+        ("a\\b  c", "A\\B c"),
+        ("\u{c9}", "e\u{301}"),
+        ("\u{130}zmir", "I\u{307}zmir"),
+        ("\u{65e5}\u{672c}", "\u{65e5}\u{672c}"),
+    ];
+    for (n, (file, _)) in names.iter().enumerate() {
+        let path = Properties::from([(
+            property_keys::MARKDOWN_PATH.to_string(),
+            format!("In/{file}.md"),
+        )]);
+        let note = NewNode::note(format!("File {n}"), "");
+        space
+            .create_node_with_properties(note, &path, &ada())
+            .unwrap();
+    }
+    for (n, (_, link)) in names.iter().enumerate() {
+        let title = format!("Link {n}");
+        let note = NewNode::note(title.as_str(), format!("[[In/{link}]]"));
+        space.create_node(note, &ada()).unwrap();
+        assert_eq!(mentions(&space, &title), [format!("File {n}")], "{link}");
+    }
+}
+
+/// Knode Service of the version before may still have the space open when the new app moves it.
+#[test]
+fn a_key_that_an_old_program_wrote_after_the_migration_is_mended() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    let mut space = Space::create(&path, "Garden").unwrap();
+    space
+        .create_node(NewNode::note("Typed", "[[Caf\u{e9}]]"), &ada())
+        .unwrap();
+    space
+        .create_node(NewNode::note("Cafe\u{301}", ""), &ada())
+        .unwrap();
+    drop(space);
+    without_nfc(
+        &path,
+        &[("Cafe\u{301}", "cafe\u{301}")],
+        &[("Typed", "caf\u{e9}")],
+    );
+    database(&path)
+        .execute_batch("PRAGMA user_version = 7")
+        .unwrap();
+    let space = Space::open(&path).unwrap();
+    assert_eq!(space.find_by_title("Caf\u{e9}").unwrap().len(), 1);
+    assert_eq!(mentions(&space, "Typed"), ["Cafe\u{301}"]);
+}
+
+/// What two mistakes in reading links left waiting is taken out.
+#[test]
+fn what_was_never_a_link_stops_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    let mut space = Space::create(&path, "Garden").unwrap();
+    let note = space
+        .create_node(NewNode::note("Beds", "[[Later]]"), &ada())
+        .unwrap();
+    space
+        .attach(&note.id, "beds.png", &b"x"[..], &ada())
+        .unwrap();
+    drop(space);
+    let conn = database(&path);
+    for target in ["", "beds.png"] {
+        conn.execute(
+            "INSERT INTO unresolved_links (source_id, target_key, target) VALUES (?1, ?2, ?2)",
+            [note.id.to_string().as_str(), target],
+        )
+        .unwrap();
+    }
+    conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    let space = Space::open(&path).unwrap();
+    assert_eq!(space.unresolved_links(&note.id).unwrap(), ["Later"]);
+}
+
+/// Letters that stop being in NFC in lower case, and some whose NFC is ASCII.
+#[test]
+fn links_by_path_find_unusual_letters_after_the_migration() {
+    for (file, link) in [
+        ("H\u{331}nmw", "\u{1e96}nmw"),
+        (
+            "\u{393}\u{3b9}\u{3b1}\u{3c4}\u{3af}\u{37e}",
+            "\u{393}\u{3b9}\u{3b1}\u{3c4}\u{3af};",
+        ),
+        ("5\u{212a}", "5k"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Garden.knode");
+        let mut space = Space::create(&path, "Garden").unwrap();
+        let at = Properties::from([(
+            property_keys::MARKDOWN_PATH.to_string(),
+            format!("In/{file}.md"),
+        )]);
+        space
+            .create_node_with_properties(NewNode::note("File", ""), &at, &ada())
+            .unwrap();
+        space
+            .create_node(NewNode::note("Link", format!("[[In/{link}]]")), &ada())
+            .unwrap();
+        assert_eq!(mentions(&space, "Link"), ["File"], "{link}");
+        drop(space);
+        without_nfc(
+            &path,
+            &[],
+            &[("Link", &format!("in/{}", link.to_lowercase()))],
+        );
+        let space = Space::open(&path).unwrap();
+        assert_eq!(
+            mentions(&space, "Link"),
+            ["File"],
+            "{link} after the migration"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_old_space_that_cannot_be_written_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    drop(Space::create(&path, "Garden").unwrap());
+    let conn = database(&path);
+    conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    drop(conn);
+    let file = path.join("knode.db");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let error = Space::open(&path).err().unwrap().to_string();
+    assert!(error.contains("cannot be written"), "{error}");
 }

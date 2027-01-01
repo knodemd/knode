@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use ulid::{Generator, Ulid};
+use unicode_normalization::is_nfc;
 
 use crate::merge::merge;
 use crate::nearest::Nearest;
@@ -120,8 +121,8 @@ impl Space {
 
     /// Opens an existing space.
     ///
-    /// Checks the format version in `manifest.json`, brings `knode.db` up to the current schema
-    /// version if it is older, and checks that the database belongs to the manifest. Fails with
+    /// Checks the format version in `manifest.json` and that the database belongs to the manifest,
+    /// and then brings `knode.db` up to the current schema version if it is older. Fails with
     /// [`Error::UnsupportedFormat`] or [`Error::NewerSchema`] for a space written by a newer
     /// version of Knode.
     pub fn open(path: impl AsRef<Path>) -> Result<Space> {
@@ -135,24 +136,9 @@ impl Space {
             return Err(Error::NotASpace(path));
         }
         let mut conn = Connection::open(db)?;
+        schema::check(&conn, &manifest.id)?;
         schema::configure(&mut conn)?;
         schema::migrate(&mut conn)?;
-        let stored: Option<String> = conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                [SPACE_ID_KEY],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if !stored
-            .as_deref()
-            .is_some_and(|id| id.eq_ignore_ascii_case(&manifest.id))
-        {
-            return Err(Error::MismatchedSpace {
-                expected: manifest.id.clone(),
-                found: stored.unwrap_or_default(),
-            });
-        }
         for dir in [BLOBS_DIR, SYNC_DIR] {
             fs::create_dir_all(path.join(dir))?;
         }
@@ -1471,6 +1457,16 @@ pub(crate) fn resolve_path(
     from: Option<&NodeId>,
     target: &str,
 ) -> Result<Option<String>> {
+    resolve_path_in(tx, from, target, None)
+}
+
+/// As [`resolve_path`], looking in `files` instead of in every path of the space when given.
+fn resolve_path_in(
+    tx: &Connection,
+    from: Option<&NodeId>,
+    target: &str,
+    files: Option<&Files>,
+) -> Result<Option<String>> {
     // A `[[../folder/note]]` names one file, relative to the linking note's: only that path.
     let relative = relative_target(tx, from, target)?;
     let exact = relative.is_some();
@@ -1479,41 +1475,88 @@ pub(crate) fn resolve_path(
         return Ok(None);
     }
     let suffix = format!("/{wanted}");
-    // Only paths containing the longest word of the file name can match (keys join runs of
-    // spaces, so the name as a whole may be written with more). SQLite's LIKE ignores case for
-    // ASCII only, so a word with other letters is compared in full below without this filter.
-    let name = wanted
-        .rsplit('/')
-        .next()
-        .unwrap_or(&wanted)
-        .split_whitespace()
-        .max_by_key(|w| w.len())
-        .unwrap_or("");
-    let like = if name.is_ascii() {
-        format!(
-            "%{}%",
-            name.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        )
-    } else {
-        "%".to_owned()
+    let name = name_of(&wanted);
+    let is_it = |key: &str| key == wanted || (!exact && key.ends_with(&suffix));
+    let candidates = match files {
+        Some(files) => {
+            let named = files.0.get(name).into_iter().flatten();
+            named
+                .filter(|(_, path)| is_it(&path_key(path)))
+                .map(|(id, path)| (id.clone(), Some(path.clone())))
+                .collect()
+        }
+        None => {
+            let mut stmt = tx.prepare_cached(&format!(
+                "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
+                 WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
+            ))?;
+            let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like_name(name)])?;
+            let mut candidates = Vec::new();
+            while let Some(row) = rows.next()? {
+                let path: String = row.get(1)?;
+                if is_it(&path_key(&path)) {
+                    candidates.push((row.get(0)?, Some(path)));
+                }
+            }
+            candidates
+        }
     };
-    let mut stmt = tx.prepare_cached(&format!(
-        "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
-         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
-    ))?;
-    let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like])?;
-    let mut candidates = Vec::new();
-    while let Some(row) = rows.next()? {
-        let value: String = row.get(1)?;
-        let key = path_key(&value);
-        if key == wanted || (!exact && key.ends_with(&suffix)) {
-            candidates.push((row.get(0)?, Some(value)));
+    nearest(tx, from, candidates)
+}
+
+/// The last part of a path key: the name of the file.
+fn name_of(key: &str) -> &str {
+    key.rsplit('/').next().unwrap_or(key)
+}
+
+/// Every `markdown.path` of a space by the key of its file name, the oldest first, to resolve many
+/// links without reading them all for each one.
+struct Files(BTreeMap<String, Vec<(String, String)>>);
+
+impl Files {
+    fn of(tx: &Connection) -> Result<Self> {
+        let mut files: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        let mut stmt = tx.prepare(&format!(
+            "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
+             WHERE p.key = ?1 ORDER BY {OLDEST}"
+        ))?;
+        let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(1)?;
+            let name = name_of(&path_key(&path)).to_owned();
+            files.entry(name).or_default().push((row.get(0)?, path));
+        }
+        Ok(Self(files))
+    }
+}
+
+/// A LIKE pattern, with `\\` as its escape, that finds every path with a file name of this key, and
+/// few others: each is compared in full afterwards. SQLite ignores case for ASCII only and knows
+/// nothing of accents, so other letters may be anything, as may the one before them, which a
+/// path can have joined to its accent. So may spaces, since keys join runs of them.
+fn like_name(key: &str) -> String {
+    const ANY: &str = "%";
+    let mut like = vec![ANY.to_owned()];
+    for c in key.chars() {
+        let part = match c {
+            ' ' => ANY.to_owned(),
+            '\\' | '%' | '_' => format!("\\{c}"),
+            // These have a twin that is not ASCII and has the same key: U+037E, U+1FEF and U+212A.
+            ';' | '`' | 'k' => "_".to_owned(),
+            _ if c.is_ascii() => c.to_string(),
+            _ => {
+                if like.last().is_some_and(|last| last != ANY) {
+                    like.pop();
+                }
+                ANY.to_owned()
+            }
+        };
+        if part != ANY || like.last().is_none_or(|last| last != ANY) {
+            like.push(part);
         }
     }
-    drop(rows);
-    nearest(tx, from, candidates)
+    like.push(ANY.to_owned());
+    like.concat()
 }
 
 /// A `[[link]]` target written relative to the linking note's file, as Obsidian writes links
@@ -1596,6 +1639,7 @@ fn apply_body_links(
     links: &[knode_md::WikiLink],
     prov: i64,
     now: Timestamp,
+    files: Option<&Files>,
 ) -> Result<()> {
     let source = id.to_string();
     let mut targets = BTreeSet::new();
@@ -1607,7 +1651,7 @@ fn apply_body_links(
         if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
-        match resolve_body_link(tx, id, link)? {
+        match resolve_body_link(tx, id, link, files)? {
             Some(target) => {
                 targets.insert(target);
             }
@@ -1662,13 +1706,14 @@ fn resolve_body_link(
     conn: &Connection,
     id: &NodeId,
     link: &knode_md::WikiLink,
+    files: Option<&Files>,
 ) -> Result<Option<String>> {
     let mut found = resolve(conn, Some(id), &link.destination)?;
     if found.is_none() && link.heading.is_some() {
         found = resolve(conn, Some(id), &link.target)?;
     }
     if found.is_none() {
-        found = resolve_path(conn, Some(id), &link.target)?;
+        found = resolve_path_in(conn, Some(id), &link.target, files)?;
     }
     Ok(found)
 }
@@ -1686,7 +1731,7 @@ pub(crate) fn resolved_body_links(
         if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
-        if let Some(to) = resolve_body_link(conn, id, link)? {
+        if let Some(to) = resolve_body_link(conn, id, link, None)? {
             let text = relative_target(conn, Some(id), &link.target)?
                 .unwrap_or_else(|| link.target.clone());
             out.push((text, NodeId::parse(&to)?));
@@ -1702,6 +1747,17 @@ pub(crate) fn refresh_body_links(
     prov: i64,
     now: Timestamp,
 ) -> Result<()> {
+    refresh_body_links_in(tx, id, prov, now, None)
+}
+
+/// As [`refresh_body_links`], with the files of the space when many bodies are read.
+fn refresh_body_links_in(
+    tx: &Transaction<'_>,
+    id: &NodeId,
+    prov: i64,
+    now: Timestamp,
+    files: Option<&Files>,
+) -> Result<()> {
     let body: Option<String> = tx
         .query_row(
             "SELECT body FROM nodes WHERE id = ?1",
@@ -1710,7 +1766,7 @@ pub(crate) fn refresh_body_links(
         )
         .optional()?;
     if let Some(body) = body {
-        apply_body_links(tx, id, &knode_md::wiki_links(&body), prov, now)?;
+        apply_body_links(tx, id, &knode_md::wiki_links(&body), prov, now, files)?;
     }
     Ok(())
 }
@@ -1816,6 +1872,70 @@ pub(crate) fn resolve_shared_names_again(tx: &Transaction<'_>) -> Result<()> {
         refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
     }
     Ok(())
+}
+
+/// Migration 7: title keys are compared in Unicode NFC. Makes every key again and, in a space where
+/// one was not in NFC, reads the links again: a link typed on one system finds now the note that
+/// was named on another. They keep the time and author their note last had.
+pub(crate) fn make_title_keys_again(tx: &Transaction<'_>) -> Result<()> {
+    let mut old = false;
+    {
+        let mut rows = tx.prepare("SELECT seq, title, title_key FROM nodes")?;
+        let mut rows = rows.query([])?;
+        let mut update = tx.prepare("UPDATE nodes SET title_key = ?2 WHERE seq = ?1")?;
+        while let Some(row) = rows.next()? {
+            let key = knode_md::title_key(&row.get::<_, String>(1)?);
+            if key != row.get::<_, String>(2)? {
+                update.execute(params![row.get::<_, i64>(0)?, key])?;
+                old = true;
+            }
+        }
+    }
+    // What a link waits for, and the paths links are compared with, which are not stored as keys.
+    for sql in [
+        "SELECT target_key FROM unresolved_links",
+        "SELECT value FROM properties WHERE key = 'markdown.path'",
+    ] {
+        if old {
+            break;
+        }
+        let mut stmt = tx.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            // Lower case can take a letter out of NFC.
+            let text: String = row.get(0)?;
+            old |= !is_nfc(&text) || !is_nfc(&text.to_lowercase());
+        }
+    }
+    if !old {
+        return Ok(());
+    }
+    let sources = {
+        let mut stmt = tx.prepare(
+            "SELECT id, updated_by, updated_at FROM nodes WHERE instr(body, '[[') ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<(String, i64, i64)>>>()?
+    };
+    let files = Files::of(tx)?;
+    for (source, prov, at) in sources {
+        let (id, at) = (NodeId::parse(&source)?, Timestamp(at));
+        refresh_body_links_in(tx, &id, prov, at, Some(&files))?;
+    }
+    Ok(())
+}
+
+/// Whether a program from before schema version 7, which had the space open when it was moved, wrote
+/// a title key since. Reads only the index of the keys.
+pub(crate) fn has_old_title_keys(conn: &Connection) -> Result<bool> {
+    let mut stmt = conn.prepare("SELECT title_key FROM nodes INDEXED BY nodes_title_key")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if !is_nfc(row.get_ref(0)?.as_str().unwrap_or_default()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Turns the unresolved links waiting for `title` into `mentions` links to `id`.
@@ -1975,7 +2095,7 @@ pub(crate) fn insert_node(
         ],
     )?;
     set_tags(tx, id, &content.tags)?;
-    apply_body_links(tx, id, &extracted.links, prov, now)?;
+    apply_body_links(tx, id, &extracted.links, prov, now, None)?;
     resolve_waiting_links(tx, id, &content.title, prov, now)?;
     Ok(())
 }
@@ -2005,7 +2125,7 @@ pub(crate) fn apply_fields(
             "UPDATE nodes SET body = ?2, plain = ?3 WHERE id = ?1",
             params![id.to_string(), body, extracted.plain],
         )?;
-        apply_body_links(tx, id, &extracted.links, write.prov, write.now)?;
+        apply_body_links(tx, id, &extracted.links, write.prov, write.now, None)?;
     }
     if let Some(tags) = &fields.tags {
         set_tags(tx, id, tags)?;

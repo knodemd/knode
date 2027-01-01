@@ -58,6 +58,7 @@ $(SRCROOT)/../core/crates/knode-format/src/sql/0003-v02.sql
 $(SRCROOT)/../core/crates/knode-format/src/sql/0004-v03.sql
 $(SRCROOT)/../core/crates/knode-format/src/sql/0005-search-path.sql
 $(SRCROOT)/../core/crates/knode-format/src/sql/0006-sync.sql
+$(SRCROOT)/../core/crates/knode-format/src/sql/0007-title-keys.sql
 $(SRCROOT)/../core/crates/knode-format/src/sql/sync-triggers.sql
 $(SRCROOT)/../core/crates/knode-format/src/storage.rs
 $(SRCROOT)/../core/crates/knode-format/src/types.rs
