@@ -148,6 +148,15 @@ import Testing
         #expect(CommandLineToolInstaller.appleScriptEscaped(#"ln "a\b""#) == #"ln \"a\\b\""#)
     }
 
+    /// The app that runs these tests must not open the spaces of whoever runs them.
+    @Test func testsNeverUseTheHomeOfThePerson() {
+        let own = KnodeHome.resolve(environment: [:], userHome: .homeDirectory)
+        #expect(KnodeHome.current != own)
+        #expect(CoreKnodeSettings().spacesFolder.standardizedFileURL.path != NSHomeDirectory() + "/Knode")
+        #expect((try? CoreKnodeSettings().defaultSpace()) == .some(nil))
+        #expect(CoreKnodeSettings().spacesInFolder().isEmpty)
+    }
+
     @Test func knodeHomeFollowsTheEnvironment() {
         let home = URL(filePath: "/Users/ada", directoryHint: .isDirectory)
         #expect(KnodeHome.resolve(environment: ["KNODE_HOME": "/tmp/kh"], userHome: home).socketURL.path == "/tmp/kh/service.sock")
