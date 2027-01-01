@@ -82,11 +82,15 @@ Start a new Claude Code session and ask it to save something in Knode; another a
 with `knode connect <agent>` can find it. Or open the clone in Claude Code and ask it to build and
 install Knode and connect itself. The Mac app builds from `mac/` with Xcode.
 
-Only working on one app? Clone just the core and that app:
+Only working on one part? Clone just the folders it is built from:
 
 ```sh
 git clone --filter=blob:none --sparse https://github.com/knodemd/knode.git
-cd knode && git sparse-checkout set core mac
+cd knode
+git sparse-checkout set core                       # the core, the command and the service
+git sparse-checkout set core mac apple scripts     # or the Mac app
+git sparse-checkout set core ios mac apple         # or the app for iPhone, iPad and Apple Watch
+git submodule update --init                        # the brand, which the apps need
 ```
 
 ## Contributing
