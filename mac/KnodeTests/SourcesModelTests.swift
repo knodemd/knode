@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 import Synchronization
 import Testing
 @testable import Knode
@@ -730,6 +731,15 @@ final class FakeSignIn: SourceSignIn {
         await model.select(space)
         #expect(model.account(of: try #require(model.connectors.first)) == nil)
         #expect(!client.calls.contains { $0.hasPrefix("account") })
+    }
+
+    /// What Slack sends the browser back with is for the sign-in that waits, not an invitation.
+    @Test func anAddressThatIsNotOfASignInHereIsLeftAlone() {
+        let back = "knode://slack/callback?code=1&state=47821.x"
+        #expect(OpenInviteModel.link(in: back) == nil)
+        for other in ["knode://slack/callback?code=1&state=22.x", "knode://pair#v1.x", "https://slack.com/callback?code=1&state=47821.x"] {
+            #expect(!handOverSignIn(url: other), "\(other)")
+        }
     }
 
     @Test func onlyTheServiceWaitingForTheBrowserIsTriedAgain() {

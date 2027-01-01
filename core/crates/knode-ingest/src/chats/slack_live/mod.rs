@@ -7,7 +7,7 @@
 //!
 //! # Signing in
 //!
-//! OAuth 2.0 with PKCE and a loopback redirect, with no client secret, through the steps every
+//! OAuth 2.0 with PKCE and a redirect to `knode:`, with no client secret, through the steps every
 //! connector signs in with ([`Connector::sign_in`]): [`SignInStep::Start`] gives the page of
 //! Slack to open ([`SignInState::OpenBrowser`]), and [`SignInStep::Browser`] waits for the
 //! browser to come back and keeps the token. See [`oauth`]. The Slack app's client id comes

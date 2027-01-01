@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 
 /// One step of signing in to a source, shown in the Connect sheet: a few fields to fill in (a
 /// phone number, a code, a password, an app password) or a page the person signs in on in the
@@ -216,5 +217,14 @@ struct ServiceSourceSignIn: SourceSignIn {
         case .account:
             return SourceSignInStep(id: "account", title: String(localized: "Your account"), fields: [.init(id: "account", label: String(localized: "Account"))])
         }
+    }
+}
+
+/// A browser that comes back from a sign-in with a `knode:` address, as Slack's does. Knode Service waits
+/// for it, and the sheet that asked to sign in goes on by itself.
+enum BrowserSignIn {
+    static func comeBack(with url: URL) {
+        let address = url.absoluteString
+        Task.detached(priority: .userInitiated) { _ = handOverSignIn(url: address) }
     }
 }

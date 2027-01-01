@@ -394,7 +394,8 @@ belongs to, newest first.
   makes, so an export and the connector never write a message twice. `knode sources sign-in
   slack` signs in once in the browser (OAuth with PKCE: Knode asks only to read, and keeps no
   client secret); the sign-in stays in the system keychain, and signing out or disconnecting
-  the last space revokes it and removes it. Every conversation comes in except the channels you exclude. It reads within
+  the last space revokes it and removes it. The browser comes back to Knode by itself, to the app or, without it, to
+  the command, in any workspace. Every conversation comes in except the channels you exclude. It reads within
   Slack's rate limits, spreading what does not fit over the next runs.
 - **Delete a note**: from its context menu in the Mac app's list, Command-Delete in the list, Edit >
   Delete Note or the trash button above the note, after a confirmation; Edit > Undo Delete Note

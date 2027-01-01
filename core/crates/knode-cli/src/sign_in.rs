@@ -3,6 +3,7 @@
 //! session stays in the service, which keeps it only in the system keychain.
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use knode_service::Client;
@@ -44,10 +45,19 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
                 },
             },
             SignInState::OpenBrowser { url } => {
-                println!("Sign in on this page, in your browser:\n\n  {url}\n");
+                println!("Sign in on this page, in a browser of this computer:\n\n  {url}\n");
+                if comes_back_by_address(url)
+                    && let Err(e) = crate::links::register(&knode_config::Paths::from_env()?.home)
+                {
+                    eprintln!(
+                        "This computer may not come back from the browser by itself ({e:#}). With the \
+                         Knode app it does."
+                    );
+                }
                 open_in_browser(url);
-                ask_optional("Press Return once the browser says you are signed in")?;
-                SignInStep::Browser
+                println!("Waiting for the browser. Ctrl-C stops.");
+                state = wait_for_browser(client, source)?;
+                continue;
             }
             SignInState::CodeSent { via } => SignInStep::Code {
                 code: ask(&match via {
@@ -69,6 +79,28 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
             },
         };
         state = client.sources_sign_in(source, step)?;
+    }
+}
+
+/// Whether the page comes back with a `knode:` address, which something here has to open.
+fn comes_back_by_address(url: &str) -> bool {
+    url.contains("redirect_uri=knode%3A")
+}
+
+/// How long the person has to sign in on the page.
+const PATIENCE: Duration = Duration::from_secs(15 * 60);
+
+/// Goes on once the person signed in on the page. The service waits a while in each call, and then
+/// says to finish there first: that one is asked again, and any other error ends it.
+fn wait_for_browser(client: &Client, source: &str) -> Result<SignInState> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match client.sources_sign_in(source, SignInStep::Browser) {
+            Err(e) if Instant::now() < until && e.to_string().contains("then go on") => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            done => return Ok(done?),
+        }
     }
 }
 

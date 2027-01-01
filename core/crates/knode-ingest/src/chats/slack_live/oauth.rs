@@ -4,11 +4,18 @@
 //! 1. [`begin`] makes a random verifier and its SHA-256 challenge, listens on a loopback port
 //!    and gives the URL of Slack's authorization page, asking for read scopes of a user token
 //!    only ([`USER_SCOPES`]). The person opens it in their browser and allows Knode.
-//! 2. Slack sends the browser back to `http://localhost:<port>/slack/callback` with a code and
-//!    the `state` given in step 1. The connector takes it, checks the `state`, and
-//!    exchanges the code and the verifier for the token with `oauth.v2.access`, with no client
-//!    secret. The token goes into the keychain and nowhere else; the code, the verifier and
-//!    the token are never logged.
+//! 2. Slack sends the browser back to [`REDIRECT_URI`] with a code and the `state` given in step 1.
+//!    The system opens that address with the Knode app, or with what `knode` registered where there
+//!    is no app, which passes it on to the loopback port the `state` names ([`local_callback`],
+//!    [`hand_over`]).
+//! 3. The connector takes it there, checks the `state`, and exchanges the code and the verifier for
+//!    the token with `oauth.v2.access`, with no client secret. The token goes into the keychain and
+//!    nowhere else; the code, the verifier and the token are never logged.
+//!
+//! Slack does not go to the loopback port itself because it lets nobody outside its own workspace
+//! install an app that redirects to `http://localhost`, and refreshes no token without the secret for
+//! one that redirects to a web page. Another program could register `knode:` too: what it would get is
+//! a code that is worth nothing without the verifier.
 //!
 //! With token rotation on, the token lasts 12 hours and comes with a refresh token, which
 //! lasts 30 days for apps with PKCE; the connector refreshes it before it expires
@@ -43,11 +50,13 @@ pub const USER_SCOPES: [&str; 9] = [
     "users:read",
 ];
 
-/// The loopback ports the redirect can use, tried in order: each must be a redirect URL of the
-/// Slack app (`http://localhost:<port>/slack/callback`).
+/// Where Slack sends the browser back: the redirect URL of the Slack app.
+pub const REDIRECT_URI: &str = "knode://slack/callback";
+
+/// The loopback ports the sign-in can wait on, tried in order.
 pub const REDIRECT_PORTS: [u16; 3] = [47821, 47822, 47823];
 
-/// The path of the redirect.
+/// The path the sign-in waits for on that port.
 pub const REDIRECT_PATH: &str = "/slack/callback";
 
 /// The name of the secret that holds the token.
@@ -113,7 +122,6 @@ pub struct Account {
 pub struct PendingSignIn {
     listeners: Vec<TcpListener>,
     client_id: String,
-    redirect_uri: String,
     verifier: String,
     state: String,
     url: String,
@@ -122,7 +130,7 @@ pub struct PendingSignIn {
 impl std::fmt::Debug for PendingSignIn {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PendingSignIn")
-            .field("redirect_uri", &self.redirect_uri)
+            .field("waiting_on", &self.listeners)
             .finish_non_exhaustive()
     }
 }
@@ -169,37 +177,77 @@ pub(crate) fn begin(client_id: &str, ports: &[u16]) -> Result<PendingSignIn, Sou
     for listener in &listeners {
         listener.set_nonblocking(true)?;
     }
-    let redirect_uri = format!("http://localhost:{port}{REDIRECT_PATH}");
     let verifier = random(32)?;
-    let state = random(16)?;
+    let state = format!("{port}.{}", random(16)?);
     let url = format!(
         "{AUTHORIZE_URL}?client_id={}&scope=&user_scope={}&redirect_uri={}&state={}\
          &code_challenge={}&code_challenge_method=S256",
         encode(client_id),
         encode(&USER_SCOPES.join(",")),
-        encode(&redirect_uri),
+        encode(REDIRECT_URI),
         encode(&state),
         encode(&challenge(&verifier)),
     );
     Ok(PendingSignIn {
         listeners,
         client_id: client_id.to_string(),
-        redirect_uri,
         verifier,
         state,
         url,
     })
 }
 
+/// The address on this computer that `url`, the [`REDIRECT_URI`] as Slack opens it, is for: where the
+/// sign-in that started it waits. `None` for any other address: nothing else is ever opened.
+pub fn local_callback(url: &str) -> Option<String> {
+    let (port, query) = callback_of(url, &REDIRECT_PORTS)?;
+    Some(format!("http://localhost:{port}{REDIRECT_PATH}?{query}"))
+}
+
+fn callback_of<'a>(url: &'a str, ports: &[u16]) -> Option<(u16, &'a str)> {
+    let query = url.strip_prefix(REDIRECT_URI)?;
+    // Some systems write the address with a `/` at the end of its path.
+    let query = query.strip_prefix('/').unwrap_or(query).strip_prefix('?')?;
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.~%&=+".contains(&b);
+    if query.len() > 4096 || !query.bytes().all(plain) {
+        return None;
+    }
+    let state = query.split('&').find_map(|p| p.strip_prefix("state="))?;
+    let port = state.split_once('.')?.0.parse().ok()?;
+    ports.contains(&port).then_some((port, query))
+}
+
+/// Gives the sign-in that waits on this computer the address Slack opened, and waits until it used it.
+/// `false` when the address is not one of Slack's or nothing waits for it. Whether it signed in, the
+/// sign-in itself says.
+pub fn hand_over(url: &str) -> io::Result<bool> {
+    hand_over_to(url, &REDIRECT_PORTS)
+}
+
+fn hand_over_to(url: &str, ports: &[u16]) -> io::Result<bool> {
+    let Some((port, query)) = callback_of(url, ports) else {
+        return Ok(false);
+    };
+    let mut stream = match TcpStream::connect((Ipv4Addr::LOCALHOST, port)) {
+        Ok(stream) => stream,
+        Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    stream.set_read_timeout(Some(Duration::from_secs(60)))?;
+    write!(
+        stream,
+        "GET {REDIRECT_PATH}?{query} HTTP/1.1\r\nHost: localhost:{port}\r\n\
+         Connection: close\r\n\r\n"
+    )?;
+    let mut answer = Vec::new();
+    stream.take(64 * 1024).read_to_end(&mut answer)?;
+    Ok(answer.starts_with(b"HTTP/1.1 200"))
+}
+
 impl PendingSignIn {
     /// The page to open in the browser.
     pub fn url(&self) -> &str {
         &self.url
-    }
-
-    /// The redirect Slack sends the browser back to.
-    pub fn redirect_uri(&self) -> &str {
-        &self.redirect_uri
     }
 
     /// Waits up to `timeout` for the browser to come back, exchanges the code for the token
@@ -306,7 +354,7 @@ impl PendingSignIn {
             ("client_id", self.client_id.clone()),
             ("code", code.to_string()),
             ("code_verifier", self.verifier.clone()),
-            ("redirect_uri", self.redirect_uri.clone()),
+            ("redirect_uri", REDIRECT_URI.to_string()),
             ("grant_type", "authorization_code".to_string()),
         ];
         let response = http.post("oauth.v2.access", None, &params)?;
@@ -527,6 +575,57 @@ mod tests {
         assert_eq!(decode_component("a%20b+c%2F"), "a b c/");
         assert_eq!(decode_component("bad%2"), "bad%2");
         assert_eq!(decode_component("%zz"), "%zz");
+    }
+
+    #[test]
+    fn only_slacks_callback_of_a_sign_in_here_is_opened() {
+        let url = "knode://slack/callback?code=1.2.ab&state=47822.x_Y-z";
+        let local = "http://localhost:47822/slack/callback?code=1.2.ab&state=47822.x_Y-z";
+        assert_eq!(local_callback(url).as_deref(), Some(local));
+        let slashed = url.replace("callback?", "callback/?");
+        assert_eq!(local_callback(&slashed).as_deref(), Some(local));
+        for other in [
+            "knode://slack/callback",
+            "knode://slack/callback?code=1",
+            "knode://slack/callback?code=1&state=x",
+            "knode://slack/callback?code=1&state=22.x",
+            "knode://slack/callback?code=1&state=47822",
+            "knode://slack/callback?code=1 2&state=47822.x",
+            "knode://slack/callback?code=1\r\nHost:a&state=47822.x",
+            "knode://slack/callback?code='$(id)'&state=47822.x",
+            "knode://slack/callbacks?code=1&state=47822.x",
+            "knode://pair#v1.x",
+            "https://slack.com/callback?code=1&state=47822.x",
+        ] {
+            assert_eq!(local_callback(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn what_slack_opened_reaches_the_sign_in() {
+        let waits = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = waits.local_addr().unwrap().port();
+        let state = format!("{port}.x");
+        let url = format!("{REDIRECT_URI}?code=1.2&state={state}");
+        let went = std::thread::spawn(move || hand_over_to(&url, &[port]));
+        let (mut stream, _) = waits.accept().unwrap();
+        let query = read_callback(&mut stream).unwrap();
+        respond(&mut stream, 200, "Done", "Done");
+        drop(stream);
+        assert_eq!(
+            query,
+            [("code".into(), "1.2".into()), ("state".into(), state)]
+        );
+        assert!(went.join().unwrap().unwrap());
+    }
+
+    #[test]
+    fn nothing_waiting_is_not_an_error() {
+        let free = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = free.local_addr().unwrap().port();
+        drop(free);
+        let url = format!("{REDIRECT_URI}?code=1&state={port}.x");
+        assert!(!hand_over_to(&url, &[port]).unwrap());
     }
 
     #[test]

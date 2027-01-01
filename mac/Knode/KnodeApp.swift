@@ -181,7 +181,11 @@ struct KnodeApp: App {
                 }
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "knode" {
-                        if let link = OpenInviteModel.link(in: url.absoluteString) { model.openInvitation(link) }
+                        if let link = OpenInviteModel.link(in: url.absoluteString) {
+                            model.openInvitation(link)
+                        } else {
+                            BrowserSignIn.comeBack(with: url)
+                        }
                     } else if !model.incoming.take(url) { Task { await model.openSpace(at: url) } }
                 }
                 // Back from the terminal or an agent: list the spaces made meanwhile.
