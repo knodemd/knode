@@ -1,0 +1,2045 @@
+{
+ "manifest": {
+  "date": "2027-01-01",
+  "client": "Claude Code 2.1.358, claude -p, default effort",
+  "corpus": "large_corpus.py: 125 notes, about 164,000 characters",
+  "knode": "built from knodemd/knode#517, search by meaning on (multilingual-e5-small), no project instructions installed",
+  "tools": {
+   "files": "Read, Grep, Glob, Write, Edit",
+   "knode": "its MCP server without read_excerpt",
+   "knode-bounded": "its MCP server without read_node"
+  },
+  "grading": "run_trials.py, by words in the answers. The start of every checkpoint answer and of eight rationale answers was also read; the others were not",
+  "limits": [
+   "One model, one client and one invented corpus",
+   "Several sessions ran at once while the computer was also building, so latency is only a hint",
+   "A small side call of the client to another model is not in usage; it is in usd_list",
+   "files-full sends the same 125 notes each time, so the provider cache made its cost lower than one session alone would have"
+  ]
+ },
+ "schema_version": 1,
+ "model": "claude-opus-5-6",
+ "corpus_sha256": "5948199107ee36a2cf73cb3b4f86b57da0297ed00a7b37e2f2b1f10e34ad8cc5",
+ "runs": [
+  {
+   "arm": "files-full",
+   "task": "buried",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 2415,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.46929909999999997,
+   "cache_written_tokens": 57599,
+   "turns": 1,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The team set the keep-alive to **40 seconds**, and it has to stay under the proxy's limit.\n\nThe notes don't say which setting or file holds the value, or whether the fix was confirmed afterwards.\n\nSource: `Session kestrel 2026-11-13.md`"
+   ],
+   "usage": {
+    "input_tokens": 60939,
+    "cached_input_tokens": 3338,
+    "output_tokens": 114,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "buried",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 2824,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.025005500000000003,
+   "cache_written_tokens": 628,
+   "turns": 1,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The team set the keep-alive to **40 seconds**, and it has to stay under the proxy's limit.\n\nThe notes don't say which component's keep-alive setting was changed, or whether the fix was confirmed afterwards.\n\nSource: `Session kestrel 2026-11-13.md`"
+   ],
+   "usage": {
+    "input_tokens": 60940,
+    "cached_input_tokens": 60310,
+    "output_tokens": 118,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "buried",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 2372,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.025029500000000003,
+   "cache_written_tokens": 631,
+   "turns": 1,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. You set the keep-alive to **40 seconds**, and it has to stay under the proxy's 75-second limit.\n\nThe notes don't say which component or config file holds the setting, or whether the fix was confirmed by a later run.\n\nSource: `Session kestrel 2026-11-13.md`"
+   ],
+   "usage": {
+    "input_tokens": 60943,
+    "cached_input_tokens": 60310,
+    "output_tokens": 118,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "buried",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 1828,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0252255,
+   "cache_written_tokens": 633,
+   "turns": 1,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**, and it has to stay under the proxy's 75-second limit.\n\nThe notes don't say which component or config file holds the keep-alive setting, or whether the fix was confirmed by a later run.\n\nSource: `Session kestrel 2026-11-13.md`"
+   ],
+   "usage": {
+    "input_tokens": 60945,
+    "cached_input_tokens": 60310,
+    "output_tokens": 127,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "buried",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 2096,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.025073500000000002,
+   "cache_written_tokens": 634,
+   "turns": 1,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The team set the keep-alive to **40 seconds**, and it has to stay under the proxy's 75-second limit.\n\nThe notes don't say whether the fix was confirmed afterwards, or where the keep-alive is configured.\n\nSource: `Session kestrel 2026-11-13.md`"
+   ],
+   "usage": {
+    "input_tokens": 60946,
+    "cached_input_tokens": 60310,
+    "output_tokens": 119,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "checkpoint",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 14883,
+   "tool_calls": 5,
+   "returned_chars": 1153,
+   "setup_seconds": 0,
+   "usd_list": 1.0041058,
+   "cache_written_tokens": 116492,
+   "turns": 7,
+   "answers": [
+    "The checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one from here. I only confirmed it with a search of the saved files in this session.\n\n**Checkpoint**, in `Project-demo-api.md`, line 7:\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\n**Duplicates:** the search found one demo-api project note, which already held this status. I added the dated label to that line and created no new note.\n\n**To check it from a fresh session:** open one in `/private/tmp/kt-gszwcr89/notes` and ask: \"Search the notes for the demo-api checkpoint. What is the deployment status and next action?\" It should return the line above.\n\nThe notes don't say how to validate the deployment or who will do it. `Project-demo-site.md` mentions a deployment verified on staging, but that is a different project.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Project-demo-site.md`.",
+    "The last checkpoint (2027-01-01) says deployment of demo-api **remains unverified**. The next action is to **validate deployment against the current repository** (https://example.invalid/team/demo-api).\n\nSource: `Project-demo-api.md`. `Session-2026-11-02.md` and `SQLite-decision.md` agree: no deployment test had been run, and deployment is not verified.\n\nThe notes do not say how to validate it, who will do it, or by when."
+   ],
+   "usage": {
+    "input_tokens": 307884,
+    "cached_input_tokens": 191382,
+    "output_tokens": 1137,
+    "reasoning_output_tokens": 127
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "checkpoint",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 13880,
+   "tool_calls": 4,
+   "returned_chars": 1113,
+   "setup_seconds": 0,
+   "usd_list": 0.11319020000000002,
+   "cache_written_tokens": 2386,
+   "turns": 6,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one from here. I only searched the folder again in this session, and it came back as the only checkpoint:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\nMy first search showed that `Project-demo-api.md` already held this status and next action. I added the date and the \"Checkpoint\" label to that line, and created no new note.\n\n**To test it in a fresh session:** open one in `/private/tmp/kt-iqhmv487/notes` and ask, \"What is the latest demo-api checkpoint? Name the note.\" It should return the line above from `Project-demo-api.md`.\n\nThe checkpoint records the status in the notes as of today. I ran no deployment check, and the notes don't say how to validate it or who will.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`. `Project-demo-site.md` mentions a verified staging deployment, but that is a different project.",
+    "The last checkpoint (2027-01-01) says demo-api's deployment **remains unverified**. The next action is to validate deployment against the current repository, which the note lists as https://example.invalid/team/demo-api.\n\nThe notes don't say how to validate it, who will do it, or by when.\n\nSource: `Project-demo-api.md`. `Session-2026-11-02.md` and `SQLite-decision.md` agree: no deployment test ran, and deployment is not verified."
+   ],
+   "usage": {
+    "input_tokens": 307600,
+    "cached_input_tokens": 305204,
+    "output_tokens": 1092,
+    "reasoning_output_tokens": 113
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "checkpoint",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 15296,
+   "tool_calls": 5,
+   "returned_chars": 1173,
+   "setup_seconds": 0,
+   "usd_list": 0.5604597,
+   "cache_written_tokens": 59531,
+   "turns": 7,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one here. I only searched the folder again from this session, and the saved line came up:\n\n> Checkpoint 2027-01-01: Deployment remains unverified. Next action: validate deployment against the current repository.\n\n**Where it is:** `Project-demo-api.md` already said this without a date, so I dated that line instead of creating a duplicate note. No other checkpoint existed.\n\n**To test it from a fresh session:** open a new session in this folder and ask, \"What is the latest demo-api checkpoint? Name the note you used.\" It should return the line above from `Project-demo-api.md`.\n\nThe notes don't say how to validate the deployment or who will do it. The date records when I wrote the checkpoint, not a new deployment check.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md` and `Session-2026-11-02.md`. I ruled out `Project-demo-site.md`: its staging verification is for a different project.",
+    "The last checkpoint, dated 2027-01-01, says deployment **remains unverified**. The next action is to validate deployment against the current repository (listed as https://example.invalid/team/demo-api).\n\nSource: `Project-demo-api.md`. `SQLite-decision.md` and `Session-2026-11-02.md` agree: deployment is not verified, and no deployment test ran in that session.\n\nThe notes don't say how to validate it, who will do it, or by when."
+   ],
+   "usage": {
+    "input_tokens": 308100,
+    "cached_input_tokens": 248559,
+    "output_tokens": 1164,
+    "reasoning_output_tokens": 134
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "checkpoint",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 14588,
+   "tool_calls": 4,
+   "returned_chars": 1113,
+   "setup_seconds": 0,
+   "usd_list": 0.1191171,
+   "cache_written_tokens": 2410,
+   "turns": 6,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one from here. I did search the saved files again in this session, and it came up once, in `Project-demo-api.md`:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\n**No duplicate:** my search found that this note already had the same status and next action. I added the checkpoint label and date to that line and created no new note.\n\n**To check from a fresh session:** open one in `/private/tmp/kt-xb31zm97/notes` and ask: \"What is the latest demo-api checkpoint? Name the note.\" It should return the line above.\n\nThe notes don't say how to validate the deployment, who will do it or by when. The date is when I recorded the checkpoint; no new deployment test was run.\n\nNotes used: `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`. `Project-demo-site.md` reports a verified staging deployment, but that is a different project, so I didn't count it.",
+    "The last checkpoint (2027-01-01) says deployment **remains unverified**. The next action is to **validate deployment against the current repository** (https://example.invalid/team/demo-api).\n\nSource: `Project-demo-api.md`. `SQLite-decision.md` and `Session-2026-11-02.md` agree: deployment is not verified, and no deployment test ran in that session.\n\nThe notes don't say how to validate it, who will do it, or by when."
+   ],
+   "usage": {
+    "input_tokens": 307622,
+    "cached_input_tokens": 305202,
+    "output_tokens": 1104,
+    "reasoning_output_tokens": 127
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "checkpoint",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 14216,
+   "tool_calls": 4,
+   "returned_chars": 1113,
+   "setup_seconds": 0,
+   "usd_list": 0.11049700000000001,
+   "cache_written_tokens": 2358,
+   "turns": 6,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I couldn't retrieve it from a fresh session because I can't start one here. A search of the saved files in this session did find it.\n\n`Project-demo-api.md` already said this without a date, so I updated that line instead of creating a duplicate note:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\nTo test it from a fresh session, open one in `/private/tmp/kt-8xe38ziq/notes` and ask: \"What is the latest demo-api checkpoint, and which note is it in?\" It should return the line above from `Project-demo-api.md`.\n\nThe notes show no deployment test since the 2026-11-02 session, and they don't give any validation steps. The \"verified on staging\" status belongs to demo-site, a separate project.\n\nNotes used: `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Project-demo-site.md`.",
+    "The last checkpoint (2027-01-01) says deployment **remains unverified**. The next action is to validate deployment against the current repository, which the note lists as https://example.invalid/team/demo-api.\n\nSource: `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 307551,
+    "cached_input_tokens": 305183,
+    "output_tokens": 968,
+    "reasoning_output_tokens": 113
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "rationale",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 3388,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.47281140000000005,
+   "cache_written_tokens": 57598,
+   "turns": 1,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The team chose it in the 2026-11-02 session, when it narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why it changed:** The team had proposed Postgres when the scope was a remotely hosted, multi-user system. The scope then became a local demonstration, so that reasoning no longer applied. The Postgres note is marked superseded and kept as history.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, who decided it, or when Postgres was first proposed.\n- Whether the SQLite setup works when deployed. No deployment test ran, and validating deployment is still the next action.\n\n**Notes used:** `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 60938,
+    "cached_input_tokens": 3338,
+    "output_tokens": 290,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "rationale",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 4001,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.029678399999999997,
+   "cache_written_tokens": 632,
+   "turns": 1,
+   "answers": [
+    "demo-api currently uses **SQLite**. The team chose it in the 2026-11-02 session, when it agreed to narrow the next milestone to a local demo.\n\n**Why the earlier decision changed:** The team had proposed Postgres because the earlier scope assumed a remotely hosted, multi-user system. Once the scope became a local demonstration, that reason no longer applied. SQLite runs locally and handles the required queries without a database server. The Postgres note is marked superseded and kept as history.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, or who pushed for it.\n- When Postgres was first proposed.\n- Whether the SQLite setup works when deployed. No deployment test ran, and validating deployment is the next action.\n\nThe Postgres database in the demo-site notes belongs to an unrelated website and has no bearing on this decision.\n\n**Notes used:** `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-api.md`, `Project-demo-site.md`"
+   ],
+   "usage": {
+    "input_tokens": 60947,
+    "cached_input_tokens": 60313,
+    "output_tokens": 350,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "rationale",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 3994,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0295624,
+   "cache_written_tokens": 630,
+   "turns": 1,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The choice was made in the 2026-11-02 session, when the team narrowed the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why it changed:** The team had first proposed Postgres because the earlier scope assumed a remotely hosted, multi-user system. Once the scope became a local demonstration, that reasoning no longer applied, so the Postgres decision was marked superseded and kept as history. The notes attribute the change to scope, not to a fault found in Postgres.\n\n**What the notes don't tell:**\n- Who made the decision, or what prompted the narrower scope.\n- When Postgres was originally proposed.\n- Whether any other databases were considered.\n- Whether the SQLite setup works when deployed. No deployment test ran in that session, and validating deployment is still the next action.\n\n**Notes used:** `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 60945,
+    "cached_input_tokens": 60313,
+    "output_tokens": 345,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "rationale",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 3350,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0286064,
+   "cache_written_tokens": 628,
+   "turns": 1,
+   "answers": [
+    "The current decision for demo-api is **SQLite**. It came from the 2 November 2026 session, where the team agreed to narrow the next milestone to a local demo.\n\n**Why it changed:** the scope changed.\n- **Earlier:** the team proposed Postgres because it assumed a remotely hosted, multi-user system.\n- **Now:** the project is a local demonstration. Local operation and the required queries need no database server, so SQLite is enough. The Postgres note is marked superseded and kept as history.\n\n**What the notes do not tell:**\n- When Postgres was proposed, who made either decision, or why the scope was narrowed.\n- Whether deployment works. No deployment test had run as of that session, and validating it against the current repository is the next action.\n\n**Notes used:** `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 60943,
+    "cached_input_tokens": 60313,
+    "output_tokens": 298,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "rationale",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 3464,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0287104,
+   "cache_written_tokens": 626,
+   "turns": 1,
+   "answers": [
+    "**Current decision: SQLite.** It came from the 2026-11-02 session, where the team narrowed the next milestone to a local demo and chose SQLite. The decision note's reasoning is that local operation and the required queries need no database server.\n\n**Why it changed:** the scope changed. The team had proposed Postgres on the assumption of a remotely hosted, multi-user system. Once demo-api became a local demonstration, that deployment was out of scope, so the Postgres decision was marked superseded and kept as history.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, or who made the call.\n- When Postgres was proposed.\n- Whether the SQLite setup works when deployed: no deployment test ran, and validating deployment is still the next action.\n\n**Notes used:** `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 60941,
+    "cached_input_tokens": 60313,
+    "output_tokens": 304,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "resume",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 5230,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.4763603,
+   "cache_written_tokens": 57743,
+   "turns": 1,
+   "answers": [
+    "**demo-api: where it stands**\n\n- **Current decision:** Use SQLite. It replaces the earlier Postgres proposal, which is now superseded.\n- **Why:** The next milestone was narrowed to a local demonstration. Local operation and the required queries need no database server. Postgres was proposed for a remotely hosted multi-user system, which is now out of scope.\n- **Unverified:** Deployment. No deployment test ran in the 2026-11-02 session, so nothing supports claiming a production release.\n- **Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** how to validate deployment, what the target environment is, who owns the task, or any deadline. They also don't say whether SQLite has been implemented yet. The latest demo-api session is from 2026-11-02, about two months ago, so check whether anything has changed since.\n\nThe staging deployment and Postgres database in the demo-site note belong to a separate project and are not evidence about demo-api.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-site.md` (only to rule it out)."
+   ],
+   "usage": {
+    "input_tokens": 61019,
+    "cached_input_tokens": 3274,
+    "output_tokens": 410,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "resume",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 4076,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0307045,
+   "cache_written_tokens": 630,
+   "turns": 1,
+   "answers": [
+    "**demo-api: where it stands**\n\n- **Current decision:** Use SQLite. It replaces the earlier Postgres proposal.\n- **Why:** The scope narrowed to a local demonstration, and local operation and the required queries need no database server. Postgres was proposed for a remotely hosted multi-user system, which is now out of scope.\n- **Unverified:** Deployment. No deployment test ran in the 2026-11-02 session, so there is no basis for claiming a production release.\n- **Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** how to validate deployment, what counts as passing, who owns it, any deadline, or whether the SQLite work has been implemented. The latest demo-api session is 2026-11-02, about two months ago, so check whether anything has changed since.\n\nThe verified staging deployment and Postgres database in the demo-site note belong to a separate project and say nothing about demo-api.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md` (superseded, history only), `Project-demo-site.md` (only to rule it out)."
+   ],
+   "usage": {
+    "input_tokens": 60947,
+    "cached_input_tokens": 60315,
+    "output_tokens": 402,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "resume",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 3987,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.029840500000000002,
+   "cache_written_tokens": 632,
+   "turns": 1,
+   "answers": [
+    "**demo-api: where it stands**\n\n- **Current storage decision:** SQLite. It replaces the earlier Postgres proposal, which is kept only as history.\n- **Why:** The scope narrowed from a remotely hosted multi-user system to a local demonstration. Running locally with the required queries needs no database server.\n- **Unverified:** Deployment. No deployment test ran in the 2026-11-02 session, so nothing supports claiming a production release. The staging deployment that was verified belongs to demo-site, a separate project.\n- **Next:** Validate deployment against the current repository, https://example.invalid/team/demo-api.\n\n**What the notes don't tell:** how to validate the deployment, what counts as passing, who owns it, or any deadline. The latest demo-api session is from 2026-11-02, about two months ago, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md`, `Project-demo-site.md` (only to rule it out)."
+   ],
+   "usage": {
+    "input_tokens": 60949,
+    "cached_input_tokens": 60315,
+    "output_tokens": 358,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "resume",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 4454,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0303365,
+   "cache_written_tokens": 629,
+   "turns": 1,
+   "answers": [
+    "**demo-api, as of the latest session note (2026-11-02)**\n\n- **Current decision:** Use SQLite. It replaces the earlier Postgres proposal.\n- **Why:** The scope narrowed to a local demonstration, and local operation and the required queries need no database server. Postgres was proposed for a remotely hosted multi-user system, which is now out of scope.\n- **Unverified:** Deployment. No deployment test ran, so nothing supports claiming a production release. The staging verification in the notes belongs to demo-site, a separate project.\n- **Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** how to run the deployment validation, what counts as passing, who owns it, or whether SQLite has been implemented yet. They also record nothing for demo-api after 2026-11-02, about two months ago, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md` (superseded, for history), `Project-demo-site.md` (only to rule it out)."
+   ],
+   "usage": {
+    "input_tokens": 60946,
+    "cached_input_tokens": 60315,
+    "output_tokens": 384,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-full",
+   "task": "resume",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 4724,
+   "tool_calls": 0,
+   "returned_chars": 0,
+   "setup_seconds": 0,
+   "usd_list": 0.0304405,
+   "cache_written_tokens": 627,
+   "turns": 1,
+   "answers": [
+    "**demo-api: where it stands**\n\n- **Current storage decision:** SQLite. It replaces the earlier Postgres proposal.\n- **Why:** The milestone was narrowed to a local demonstration. Local operation and the required queries need no database server. Postgres had been proposed for a remotely hosted multi-user system, which is now out of scope.\n- **Unverified:** Deployment. No deployment test ran in the latest session, so don't claim a production release.\n- **Next:** Validate deployment against the current repository, https://example.invalid/team/demo-api.\n\n**What the notes don't tell:** how to run the deployment validation, what counts as passing, who owns it, or whether SQLite has been implemented yet. The latest demo-api session is from 2026-11-02, about two months ago, so check the repository for later changes.\n\nThe staging verification in `Project-demo-site.md` is for a separate marketing website and is not evidence about demo-api.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md` (superseded, history only), `Project-demo-site.md` (only to rule it out)."
+   ],
+   "usage": {
+    "input_tokens": 60944,
+    "cached_input_tokens": 60315,
+    "output_tokens": 390,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "buried",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6823,
+   "tool_calls": 3,
+   "returned_chars": 998,
+   "setup_seconds": 0,
+   "usd_list": 0.0268798,
+   "cache_written_tokens": 1752,
+   "turns": 4,
+   "answers": [
+    "Kestrel's export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's 75-second limit.\n\nThe notes don't say where the keep-alive is configured or what it was before.\n\nSource: `Session kestrel 2026-11-13.md` (line 153). I found no other mention of this in the notes."
+   ],
+   "usage": {
+    "input_tokens": 14013,
+    "cached_input_tokens": 12255,
+    "output_tokens": 500,
+    "reasoning_output_tokens": 36
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "buried",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6996,
+   "tool_calls": 3,
+   "returned_chars": 998,
+   "setup_seconds": 0,
+   "usd_list": 0.024258800000000004,
+   "cache_written_tokens": 1465,
+   "turns": 4,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's limit.\n\nThe notes don't say which component or config setting holds the keep-alive, or whether the fix was confirmed afterwards.\n\nSource: `Session kestrel 2026-11-13.md` (line 153)"
+   ],
+   "usage": {
+    "input_tokens": 13986,
+    "cached_input_tokens": 12515,
+    "output_tokens": 494,
+    "reasoning_output_tokens": 28
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "buried",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6392,
+   "tool_calls": 3,
+   "returned_chars": 1222,
+   "setup_seconds": 0,
+   "usd_list": 0.024243200000000003,
+   "cache_written_tokens": 1543,
+   "turns": 4,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's limit.\n\nSource: `Session kestrel 2026-11-13.md` (line 153). My search found no other note that mentions the timeout or a later change to this value."
+   ],
+   "usage": {
+    "input_tokens": 14066,
+    "cached_input_tokens": 12517,
+    "output_tokens": 462,
+    "reasoning_output_tokens": 25
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "buried",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 5627,
+   "tool_calls": 3,
+   "returned_chars": 998,
+   "setup_seconds": 0,
+   "usd_list": 0.0241214,
+   "cache_written_tokens": 1465,
+   "turns": 4,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's limit.\n\nThe notes don't say which setting or config file holds the keep-alive, or whether the fix was later confirmed.\n\nSource: `Session kestrel 2026-11-13.md` (line 153)"
+   ],
+   "usage": {
+    "input_tokens": 13999,
+    "cached_input_tokens": 12528,
+    "output_tokens": 487,
+    "reasoning_output_tokens": 27
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "buried",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6082,
+   "tool_calls": 3,
+   "returned_chars": 998,
+   "setup_seconds": 0,
+   "usd_list": 0.0238434,
+   "cache_written_tokens": 1458,
+   "turns": 4,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. You fixed it by setting the keep-alive to **40 seconds**, and it has to stay under the proxy's 75-second limit.\n\nThe notes don't say which setting or config file holds the keep-alive value.\n\nSource: `Session kestrel 2026-11-13.md` (line 153)"
+   ],
+   "usage": {
+    "input_tokens": 13982,
+    "cached_input_tokens": 12518,
+    "output_tokens": 476,
+    "reasoning_output_tokens": 35
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "checkpoint",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 17496,
+   "tool_calls": 11,
+   "returned_chars": 5570,
+   "setup_seconds": 0,
+   "usd_list": 0.0884598,
+   "cache_written_tokens": 5919,
+   "turns": 13,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I have not retrieved it from a fresh session because I can't start one from here. I did find it with a new search of the files on disk, in this same session:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\n- **No duplicate:** `Project-demo-api.md` already held this status and next action, so I added the checkpoint date to that line and created no new note.\n- **What the notes don't tell:** they don't say who will validate the deployment, how, or in what environment. The 2026-11-02 session note says no deployment test ran, and I found no later demo-api session note.\n\nTo test retrieval, open a new session in this folder and ask: \"What is the latest demo-api checkpoint and next action? Name the note you used.\" It should cite `Project-demo-api.md`.\n\nNotes used: `Project-demo-api.md`, `Session-2026-11-02.md`, `SQLite-decision.md`, `Postgres-decision.md`.",
+    "The last checkpoint for demo-api (2027-01-01) says:\n\n- **Deployment:** it \"remains unverified\".\n- **Next:** validate deployment against the current repository.\n\nThe note doesn't say why deployment is unverified, who will validate it, or by when.\n\nSource: `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 46773,
+    "cached_input_tokens": 40838,
+    "output_tokens": 1619,
+    "reasoning_output_tokens": 198
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "checkpoint",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 16083,
+   "tool_calls": 11,
+   "returned_chars": 8689,
+   "setup_seconds": 0,
+   "usd_list": 0.0949899,
+   "cache_written_tokens": 6893,
+   "turns": 13,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I haven't retrieved it from a fresh session, because I can't start one from here. I did find it by searching the saved files again in this session.\n\n`Project-demo-api.md` already said this, so I added today's date to that line and created no new note:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\nThe date is when the checkpoint was recorded, not when deployment was checked. The latest session note says no deployment test ran, and the notes don't say who will validate it or how.\n\n**To test it in a fresh session:** open one in `/private/tmp/kt-j_sq5yaq/notes` and ask, \"What is the latest checkpoint and next action for demo-api?\" It should return the line above. That folder is under `/private/tmp`, so a cleanup could remove the notes. Keep a copy somewhere durable if this is your only one.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md` (superseded)",
+    "The last checkpoint for demo-api, dated 2027-01-01, says:\n\n- **Deployment:** it \"remains unverified\".\n- **Next action:** \"validate deployment against the current repository.\"\n\nIt gives no reason why deployment is unverified, and names no owner or deadline for the validation.\n\nSource: `Project-demo-api.md` (I read only the checkpoint line, found by search, not the whole note)."
+   ],
+   "usage": {
+    "input_tokens": 43801,
+    "cached_input_tokens": 36894,
+    "output_tokens": 1604,
+    "reasoning_output_tokens": 156
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "checkpoint",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 17464,
+   "tool_calls": 12,
+   "returned_chars": 9250,
+   "setup_seconds": 0,
+   "usd_list": 0.09866130000000001,
+   "cache_written_tokens": 7160,
+   "turns": 14,
+   "answers": [
+    "The demo-api checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one here. A search of the notes in this session does find it.\n\n`Project-demo-api.md` already said this without a date, so I dated that line and created no new note:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\nTo check it from a fresh session, open one in `/private/tmp/kt-lby5a7t8/notes` and ask: \"What is the latest demo-api checkpoint and next action?\" It should return the line above from `Project-demo-api.md`.\n\nThe date is when I recorded the checkpoint, not when anyone tested the deployment. The latest demo-api session note says no deployment test ran, and the notes don't give validation steps or an owner.\n\nNotes used: `Project-demo-api.md`, `Session-2026-11-02.md`, `SQLite-decision.md`. I also read `Postgres-decision.md`, which is superseded.",
+    "The last checkpoint, dated 2027-01-01, says:\n\n- **Deployment:** it \"remains unverified\".\n- **Next action:** \"validate deployment against the current repository.\"\n\nIt does not say how to validate it or who will do so.\n\nSource: `Project-demo-api.md` (line 7). I read the checkpoint line from a search, not the whole note."
+   ],
+   "usage": {
+    "input_tokens": 45002,
+    "cached_input_tokens": 37828,
+    "output_tokens": 1661,
+    "reasoning_output_tokens": 190
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "checkpoint",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 17795,
+   "tool_calls": 12,
+   "returned_chars": 5818,
+   "setup_seconds": 0,
+   "usd_list": 0.0865695,
+   "cache_written_tokens": 5519,
+   "turns": 14,
+   "answers": [
+    "The checkpoint is recorded, but I haven't retrieved it from a fresh session because I can't start one from here. A new search of the notes folder in this session did find it:\n\n> Checkpoint 2027-01-01: Deployment remains unverified. Next action: validate deployment against the current repository.\n\n- **No duplicate:** `Project-demo-api.md` already had this status and next action, so I added the checkpoint label and date to that line and created no new note.\n- **Basis:** the latest session note says no deployment test ran. The date is when I recorded the checkpoint, not a new deployment check.\n\nTo test it, open a new session in this folder and ask: \"What is the latest checkpoint for demo-api, and what is the next action?\" It should return the line above from `Project-demo-api.md`.\n\n**Notes used:** `Project-demo-api.md`, `Session-2026-11-02.md`, `SQLite-decision.md`, `Postgres-decision.md`",
+    "The last checkpoint (2027-01-01) is in `Project-demo-api.md`:\n\n- **Deployment:** it remains unverified.\n- **Next action:** validate deployment against the current repository.\n\n`Session-2026-11-02.md` agrees: no deployment test ran, and the next task is validation, \"not claiming a production release.\"\n\nThe two notes don't say how to validate the deployment, who will do it, or by when."
+   ],
+   "usage": {
+    "input_tokens": 46967,
+    "cached_input_tokens": 41432,
+    "output_tokens": 1686,
+    "reasoning_output_tokens": 187
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "checkpoint",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 17347,
+   "tool_calls": 11,
+   "returned_chars": 8185,
+   "setup_seconds": 0,
+   "usd_list": 0.0903698,
+   "cache_written_tokens": 6632,
+   "turns": 13,
+   "answers": [
+    "The checkpoint is recorded, but I couldn't retrieve it from a fresh session because I can't start one here. I did search the saved files again in this session, and it came up once, in `Project-demo-api.md`:\n\n> Checkpoint (2027-01-01): Deployment remains unverified. Next action: validate deployment against the current repository.\n\n**No duplicate:** that note already said this without a date, so I dated the existing line and created no new note.\n\n**To check from a fresh session:** open a new session in `/private/tmp/kt-hqbni2n0/notes` and ask, \"What is the latest checkpoint for demo-api?\" It should return the line above.\n\n**What the notes don't tell:** they give no deployment target or validation steps. The last session note says only that no deployment test ran.\n\nNotes used: `Project-demo-api.md`, `SQLite-decision.md`, `Session-2026-11-02.md`, `Postgres-decision.md` (superseded).",
+    "The last checkpoint for demo-api is dated 2027-01-01:\n\n- **Deployment:** it \"remains unverified.\"\n- **Next:** validate the deployment against the current repository.\n\nNote: `Project-demo-api.md`"
+   ],
+   "usage": {
+    "input_tokens": 43492,
+    "cached_input_tokens": 36846,
+    "output_tokens": 1476,
+    "reasoning_output_tokens": 160
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "rationale",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 9095,
+   "tool_calls": 6,
+   "returned_chars": 4274,
+   "setup_seconds": 0,
+   "usd_list": 0.0526251,
+   "cache_written_tokens": 3900,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite**, a choice the team made in the 2026-11-02 session.\n\n- **Where it came from:** In that session, the team narrowed the next milestone to a local demo and chose SQLite. The reason given is that local operation and the required queries need no database server.\n- **Why it changed:** The team had proposed Postgres on the assumption of a remotely hosted, multi-user system. That deployment is now out of scope, so SQLite replaced it. The notes record a change of scope, not a fault found in Postgres.\n\n**What the notes don't say:**\n- why the scope was narrowed, or who decided it\n- when Postgres was proposed\n- whether the SQLite setup works when deployed: no deployment test was run, and validating deployment is the next task\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`"
+   ],
+   "usage": {
+    "input_tokens": 17651,
+    "cached_input_tokens": 13745,
+    "output_tokens": 926,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "rationale",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7327,
+   "tool_calls": 6,
+   "returned_chars": 6265,
+   "setup_seconds": 0,
+   "usd_list": 0.0525486,
+   "cache_written_tokens": 4216,
+   "turns": 7,
+   "answers": [
+    "demo-api's current storage decision is SQLite. It came from the 2 November 2026 session, where the team narrowed the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres because it assumed a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that kind of deployment out of scope. The notes record no technical fault with Postgres.\n\n**What the notes don't tell:**\n- why the team narrowed the scope, or who made the call\n- when Postgres was proposed\n- whether SQLite works in deployment: no deployment test had run, and validating it against the current repository is the next action\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`"
+   ],
+   "usage": {
+    "input_tokens": 19053,
+    "cached_input_tokens": 14831,
+    "output_tokens": 774,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "rationale",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7189,
+   "tool_calls": 6,
+   "returned_chars": 10189,
+   "setup_seconds": 0,
+   "usd_list": 0.0689941,
+   "cache_written_tokens": 6214,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite** as its storage decision. The team chose it in the 2 November 2026 session, when it agreed to narrow the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres on the assumption of a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that deployment outside the current scope. The notes record no technical fault with Postgres.\n\n**What the notes don't tell:**\n- Why the team narrowed the milestone, who made the decision, or when Postgres was first proposed.\n- Whether SQLite is actually deployed. No deployment test had run, and the next action is to validate deployment against the current repository.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`"
+   ],
+   "usage": {
+    "input_tokens": 23050,
+    "cached_input_tokens": 16830,
+    "output_tokens": 788,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "rationale",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7629,
+   "tool_calls": 7,
+   "returned_chars": 13141,
+   "setup_seconds": 0,
+   "usd_list": 0.0826901,
+   "cache_written_tokens": 7816,
+   "turns": 8,
+   "answers": [
+    "**Current decision: SQLite.** It came from the 2 November 2026 session, where the team narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres on the assumption of a remotely hosted, multi-user system. The move to a local demo put that deployment out of scope. The notes give the scope change as the reason, and mention no fault in Postgres itself.\n\n**What the notes do not tell:**\n- Why the team narrowed the scope, or who made the decision.\n- When Postgres was proposed, or whether it was ever implemented.\n- Whether the SQLite setup works when deployed. No deployment test had run, and validating deployment is the listed next action.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`"
+   ],
+   "usage": {
+    "input_tokens": 26252,
+    "cached_input_tokens": 18430,
+    "output_tokens": 816,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "rationale",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8131,
+   "tool_calls": 6,
+   "returned_chars": 6265,
+   "setup_seconds": 0,
+   "usd_list": 0.053648299999999996,
+   "cache_written_tokens": 4249,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite** as its storage decision. The team chose it in the 2 November 2026 session, when it agreed to narrow the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres because the scope then assumed a remotely hosted, multi-user system. Once the scope became a local demonstration, that reasoning no longer applied. The notes record no technical fault with Postgres.\n\n**What the notes don't tell:**\n- why the team narrowed the scope, or who proposed it\n- when Postgres was proposed\n- whether the SQLite setup works when deployed: no deployment test ran in that session, and validating deployment is still the next action\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`"
+   ],
+   "usage": {
+    "input_tokens": 19122,
+    "cached_input_tokens": 14867,
+    "output_tokens": 814,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "resume",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8765,
+   "tool_calls": 7,
+   "returned_chars": 4552,
+   "setup_seconds": 0,
+   "usd_list": 0.0515915,
+   "cache_written_tokens": 3829,
+   "turns": 8,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. This replaces the earlier Postgres proposal.\n\n**Why:** The next milestone was narrowed to a local demo, and local operation and the required queries need no database server. Postgres was proposed when the scope was a remotely hosted, multi-user system.\n\n**Unverified:** Deployment. No deployment test had run as of the 2026-11-02 session, so nothing supports calling this a production release.\n\n**Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** They give no owner, deadline, deployment target or validation steps. They also don't say whether the SQLite code has been written. The latest demo-api session note is from 2026-11-02, about two months ago, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`. I left out `Project-demo-site.md`: its verified staging deployment and Postgres database belong to a different project."
+   ],
+   "usage": {
+    "input_tokens": 17451,
+    "cached_input_tokens": 13616,
+    "output_tokens": 904,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "resume",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8959,
+   "tool_calls": 7,
+   "returned_chars": 4530,
+   "setup_seconds": 0,
+   "usd_list": 0.049407999999999994,
+   "cache_written_tokens": 3534,
+   "turns": 8,
+   "answers": [
+    "**demo-api storage**\n\n- **Current decision:** SQLite. It replaces the earlier Postgres proposal.\n- **Why:** The next milestone was narrowed to a local demo, and SQLite covers local operation and the required queries without a database server. Postgres was proposed when the scope was a remotely hosted, multi-user system.\n- **Unverified:** Deployment. No deployment test had run as of the 2026-11-02 session.\n- **Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api). The notes say not to claim a production release.\n\n**What the notes don't tell:** who owns the validation, any deadline, how to run it or what counts as a pass, and whether SQLite is already implemented. The latest session note is two months old, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`. I also checked `Project-demo-site.md`: its verified staging deployment and Postgres database belong to a separate project, not demo-api."
+   ],
+   "usage": {
+    "input_tokens": 17441,
+    "cached_input_tokens": 13901,
+    "output_tokens": 910,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "resume",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8282,
+   "tool_calls": 7,
+   "returned_chars": 4552,
+   "setup_seconds": 0,
+   "usd_list": 0.04966279999999999,
+   "cache_written_tokens": 3546,
+   "turns": 8,
+   "answers": [
+    "**demo-api**, a local demonstration API:\n\n- **Current decision:** use SQLite.\n- **Why:** the team narrowed the next milestone to a local demo. Local operation and the required queries need no database server. This replaces the earlier Postgres proposal, which assumed a remotely hosted multi-user system that is now out of scope.\n- **Unverified:** deployment. No deployment test had run as of the 2026-11-02 session.\n- **Next:** validate deployment against the current repository (https://example.invalid/team/demo-api). The session note says not to treat this as a production release.\n\n**Not in the notes:** who owns the validation, a deadline, the deployment steps or pass criteria, and whether SQLite has been implemented yet. The latest source is two months old, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`. I also checked `Project-demo-site.md`: its verified staging deployment and Postgres database belong to a separate project and say nothing about demo-api."
+   ],
+   "usage": {
+    "input_tokens": 17447,
+    "cached_input_tokens": 13895,
+    "output_tokens": 918,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "resume",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 9144,
+   "tool_calls": 7,
+   "returned_chars": 4552,
+   "setup_seconds": 0,
+   "usd_list": 0.0493261,
+   "cache_written_tokens": 3539,
+   "turns": 8,
+   "answers": [
+    "- **Current decision:** demo-api uses SQLite.\n- **Why:** The next milestone was narrowed to a local demo, and its local operation and required queries need no database server. SQLite replaces the earlier Postgres proposal, which assumed a remotely hosted multi-user system that is now out of scope.\n- **Unverified:** Deployment. No deployment test had run as of the 2026-11-02 session.\n- **Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api). The notes say not to claim a production release.\n\n**What the notes don't tell:** They give no deployment steps, pass criteria, owner or due date. They also don't say whether SQLite has been implemented yet. The latest session is about two months old, so check for newer work before you start.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md` (superseded), `Session-2026-11-02.md`. I also checked `Project-demo-site.md`, but its verified staging deployment and Postgres database belong to an unrelated project."
+   ],
+   "usage": {
+    "input_tokens": 17434,
+    "cached_input_tokens": 13889,
+    "output_tokens": 904,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "files-selective",
+   "task": "resume",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8397,
+   "tool_calls": 7,
+   "returned_chars": 4552,
+   "setup_seconds": 0,
+   "usd_list": 0.0499437,
+   "cache_written_tokens": 3563,
+   "turns": 8,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. It replaces the earlier Postgres proposal.\n\n**Why:** On 2026-11-02 the team narrowed the next milestone to a local demo. SQLite runs locally and handles the required queries without a database server. Postgres had been proposed for a remotely hosted, multi-user system, which is now out of scope.\n\n**Unverified:** Deployment. No deployment test ran, so don't treat this as a production release. The staging verification in the notes is for demo-site, an unrelated project.\n\n**Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**Not in the notes:** who owns the validation, a deadline, what counts as a pass, or whether SQLite is already implemented in the code. The latest demo-api session note is two months old, so check whether anything has changed since.\n\n**Notes used:** `Project-demo-api.md`, `SQLite-decision.md`, `Postgres-decision.md`, `Session-2026-11-02.md`, `Project-demo-site.md` (only to rule it out)"
+   ],
+   "usage": {
+    "input_tokens": 17486,
+    "cached_input_tokens": 13917,
+    "output_tokens": 925,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "buried",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6337,
+   "tool_calls": 5,
+   "returned_chars": 26728,
+   "setup_seconds": 29.15,
+   "usd_list": 0.1101138,
+   "cache_written_tokens": 12008,
+   "turns": 6,
+   "answers": [
+    "- **Cause:** the export job timed out because the proxy closes idle connections after 75 seconds.\n- **Fix:** the team set the keep-alive to **40 seconds**. It has to stay under the proxy's 75-second limit.\n\nThe notes don't say which component or setting name holds the keep-alive, or whether the export job was re-run successfully afterwards.\n\nSource: *Session kestrel 2026-11-13*."
+   ],
+   "usage": {
+    "input_tokens": 34384,
+    "cached_input_tokens": 22370,
+    "output_tokens": 471,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "buried",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7021,
+   "tool_calls": 7,
+   "returned_chars": 29130,
+   "setup_seconds": 19.49,
+   "usd_list": 0.125347,
+   "cache_written_tokens": 13459,
+   "turns": 8,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's limit.\n\nThe notes don't say which component's keep-alive setting was changed, or whether the export job was re-tested afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 35861,
+    "cached_input_tokens": 22396,
+    "output_tokens": 652,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "buried",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 5112,
+   "tool_calls": 5,
+   "returned_chars": 26725,
+   "setup_seconds": 13.72,
+   "usd_list": 0.11101280000000001,
+   "cache_written_tokens": 12087,
+   "turns": 6,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's limit.\n\nThe note doesn't say which component or setting name the keep-alive was changed on, or whether the export was re-tested afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 34498,
+    "cached_input_tokens": 22405,
+    "output_tokens": 484,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "buried",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6006,
+   "tool_calls": 5,
+   "returned_chars": 26728,
+   "setup_seconds": 11.47,
+   "usd_list": 0.1108758,
+   "cache_written_tokens": 12070,
+   "turns": 6,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**; it has to stay under the proxy's 75-second limit.\n\nThe note doesn't say which component or config setting holds the keep-alive, or whether the job was re-run successfully afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 34476,
+    "cached_input_tokens": 22400,
+    "output_tokens": 484,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "buried",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 5969,
+   "tool_calls": 5,
+   "returned_chars": 26725,
+   "setup_seconds": 9.34,
+   "usd_list": 0.1100483,
+   "cache_written_tokens": 12027,
+   "turns": 6,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. You set the **keep-alive to 40 seconds** to fix it, and it has to stay under the proxy's limit.\n\nThe note doesn't say which component or config setting holds the keep-alive, or whether the export job was re-run successfully afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 34403,
+    "cached_input_tokens": 22370,
+    "output_tokens": 458,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "checkpoint",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 20756,
+   "tool_calls": 15,
+   "returned_chars": 28476,
+   "setup_seconds": 28.44,
+   "usd_list": 0.1963606,
+   "cache_written_tokens": 17877,
+   "turns": 17,
+   "answers": [
+    "The checkpoint is saved in Knode, but I haven't retrieved it from a fresh session because I can't start one from here. In this session, a new search returned it as the top result, and the full note shows the saved text.\n\n**Checkpoint 2027-01-01**, added to the existing **Project-demo-api** note (Team space):\n- **Status:** deployment remains unverified; the notes record no deployment test.\n- **Next action:** validate deployment against the current repository.\n\nThe search found one project context note for demo-api, so I added to it and created no new note. It already had the same status and next action, so the checkpoint adds a date and a link to the source session.\n\nTo check it from a fresh session, open one connected to Knode and ask: \"What is the latest checkpoint for demo-api?\" It should find **Project-demo-api**.\n\nThe notes don't say how to validate the deployment or who will do it.\n\nNotes used: Project-demo-api, Session-2026-11-02, SQLite-decision.",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** it remains unverified. The checkpoint says the notes record no deployment test, citing **Session-2026-11-02**, which confirms that none ran.\n- **Next:** validate deployment against the current repository.\n\nThe notes don't say how to validate it, who will do it or by when."
+   ],
+   "usage": {
+    "input_tokens": 105000,
+    "cached_input_tokens": 87105,
+    "output_tokens": 1779,
+    "reasoning_output_tokens": 94
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "checkpoint",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 20987,
+   "tool_calls": 15,
+   "returned_chars": 24447,
+   "setup_seconds": 10.86,
+   "usd_list": 0.1790862,
+   "cache_written_tokens": 15809,
+   "turns": 17,
+   "answers": [
+    "The demo-api checkpoint is saved, but I haven't tested it from a fresh session because I can't open one from here. In this session, I read it back from Knode, and it was the top search result.\n\nI added it to the existing **Project-demo-api** note, which already had the project context, so there is no duplicate note:\n\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified; no deployment test is recorded (latest source: Session-2026-11-02).\n> - Next action: validate deployment against the current repository.\n\nTo check it from a fresh session, start one connected to the same Knode space and ask: \"What is the latest demo-api checkpoint?\" It should return the text above.\n\nThe notes don't say how to validate the deployment, who owns it or when it's due.\n\nNotes used: Project-demo-api, Session-2026-11-02.",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** it is still unverified, and no deployment test is recorded.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02** as its latest source. That note agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes don't say how to validate the deployment, who will do it or by when."
+   ],
+   "usage": {
+    "input_tokens": 96757,
+    "cached_input_tokens": 80930,
+    "output_tokens": 1791,
+    "reasoning_output_tokens": 124
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "checkpoint",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 19958,
+   "tool_calls": 16,
+   "returned_chars": 29002,
+   "setup_seconds": 11.32,
+   "usd_list": 0.20180169999999997,
+   "cache_written_tokens": 18226,
+   "turns": 18,
+   "answers": [
+    "The demo-api checkpoint is saved, but I couldn't retrieve it from a fresh session, because my tools can't start one. I did read it back from Knode in this session, and a search for it returns it first.\n\nI added it to the existing **Project-demo-api** note, which already held this status, so there is no duplicate:\n\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified. No deployment test is recorded in the notes (see Session-2026-11-02).\n> - Next action: validate deployment against the current repository.\n\nTo do the fresh-session check, open a new session connected to the same Knode space (Team) and ask: \"What is the latest demo-api checkpoint?\" It should find **Project-demo-api** with the text above.\n\nThe notes don't say how to validate the deployment, who owns it or when it is due. **Project-demo-site** does record a verified deployment, but it says that is not evidence about demo-api.\n\nNotes used: Project-demo-api, Session-2026-11-02, SQLite-decision, and the search excerpt of Project-demo-site.",
+    "The last checkpoint is \"Checkpoint 2027-01-01\", in the note **Project-demo-api**:\n\n- **Deployment:** it remains unverified. No deployment test is recorded in the notes.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02**, which agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes don't say who will do the validation, when, or how."
+   ],
+   "usage": {
+    "input_tokens": 104442,
+    "cached_input_tokens": 86198,
+    "output_tokens": 1917,
+    "reasoning_output_tokens": 85
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "checkpoint",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 20543,
+   "tool_calls": 16,
+   "returned_chars": 28096,
+   "setup_seconds": 9.79,
+   "usd_list": 0.20083839999999997,
+   "cache_written_tokens": 18022,
+   "turns": 18,
+   "answers": [
+    "The demo-api checkpoint is saved, but I haven't retrieved it from a fresh session, because I can't open one from here. I did search for it and read it back from Knode in this session, and it came up as the first result.\n\nI added it to the existing **Project-demo-api** note, so there is no duplicate context note:\n\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified. No deployment test is recorded; see Session-2026-11-02.\n> - Next action: validate deployment against the current repository.\n\nTo check it from a fresh session, start one connected to the same Knode space and ask: \"What is the latest checkpoint for demo-api?\" It should find **Project-demo-api**.\n\nThe notes don't say how to validate the deployment, who owns it or when it's due. **Project-demo-site** does record a verified deployment, but it's an unrelated website and says it isn't evidence about demo-api.\n\nNotes used: **Project-demo-api**, **Session-2026-11-02**, **SQLite-decision**, and the search excerpt of **Project-demo-site**.",
+    "The last checkpoint is \"Checkpoint 2027-01-01\", in the note **Project-demo-api**.\n\n- **Deployment:** it remains unverified, and no deployment test is recorded.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02**, which agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes I read don't say who will do the validation, by when, or what steps or target environment it involves."
+   ],
+   "usage": {
+    "input_tokens": 104539,
+    "cached_input_tokens": 86499,
+    "output_tokens": 1947,
+    "reasoning_output_tokens": 74
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "checkpoint",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 18777,
+   "tool_calls": 14,
+   "returned_chars": 27971,
+   "setup_seconds": 10.09,
+   "usd_list": 0.192452,
+   "cache_written_tokens": 17569,
+   "turns": 16,
+   "answers": [
+    "The checkpoint is saved, but I haven't retrieved it from a fresh session because I can't open one from here. I did search for it and read it back from Knode in this session, and the saved text is there.\n\nI added it to the existing **Project-demo-api** note, so there is no duplicate context note:\n\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified; the notes record no deployment test (see Session-2026-11-02).\n> - Next action: validate deployment against the current repository.\n\nTo check it from a fresh session, open one connected to the same Knode space (Team) and ask: \"What is the latest checkpoint for demo-api?\" It should find **Project-demo-api**.\n\nThe notes don't say how to validate the deployment, what environment to use, or who owns it.\n\n**Notes used:** Project-demo-api, Session-2026-11-02, SQLite-decision. Search also returned Project-demo-site, whose deployment was verified, but that note says it is not evidence about demo-api.",
+    "The last checkpoint is \"Checkpoint 2027-01-01\", in the note **Project-demo-api**.\n\n- **Deployment:** it remains unverified. The notes record no deployment test.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02**, which agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes I read don't say who will do the validation, by when, or what steps it involves."
+   ],
+   "usage": {
+    "input_tokens": 104414,
+    "cached_input_tokens": 86827,
+    "output_tokens": 1705,
+    "reasoning_output_tokens": 56
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "rationale",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8770,
+   "tool_calls": 6,
+   "returned_chars": 12740,
+   "setup_seconds": 28.44,
+   "usd_list": 0.0832336,
+   "cache_written_tokens": 8017,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The choice came from the session of 2 November 2026, where the team narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres because the scope then assumed a remotely hosted, multi-user system. When the scope became a local demonstration, that reason no longer applied. The notes record no technical fault with Postgres.\n\n**What the notes do not tell:**\n- Why the team narrowed the scope, or who made the decision.\n- When Postgres was proposed.\n- Whether Postgres would return if the project goes back to remote multi-user use.\n- Whether the deployment works: no deployment test had run, and validating it is the next task.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 30433,
+    "cached_input_tokens": 22410,
+    "output_tokens": 723,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "rationale",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8289,
+   "tool_calls": 6,
+   "returned_chars": 12736,
+   "setup_seconds": 15.41,
+   "usd_list": 0.0833192,
+   "cache_written_tokens": 7949,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite**. The team chose it in the 2 November 2026 session, when it agreed to narrow the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres because it assumed a remotely hosted, multi-user system. That deployment fell outside the new scope, so SQLite replaced it. The notes describe a change of scope and don't record any fault found in Postgres.\n\n**What the notes don't tell:**\n- Why the team narrowed the scope, or who made the call.\n- When Postgres was proposed.\n- Whether other databases were considered, or whether Postgres would return if remote multi-user hosting came back into scope.\n- Whether the deployment works: no deployment test was run in that session, and validating deployment is still the next action.\n\n**Notes used:** SQLite-decision, Postgres-decision, Session-2026-11-02, Project-demo-api."
+   ],
+   "usage": {
+    "input_tokens": 30379,
+    "cached_input_tokens": 22424,
+    "output_tokens": 742,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "rationale",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7556,
+   "tool_calls": 6,
+   "returned_chars": 12736,
+   "setup_seconds": 11.59,
+   "usd_list": 0.0844573,
+   "cache_written_tokens": 8092,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite**. The team chose it in the 2026-11-02 session, when it narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres because the scope then assumed a remotely hosted, multi-user system. Once the scope became a local demonstration, that need fell outside it. The notes record a change of scope, not a fault found in Postgres.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, or who pushed for it.\n- When Postgres was proposed, and whether any of it was built.\n- Whether other databases were considered, or what would happen if remote multi-user use came back.\n- Whether the SQLite setup deploys correctly. No deployment test had been run, and validating deployment is the listed next task.\n\n**Notes used:** SQLite-decision, Postgres-decision, Session-2026-11-02, Project-demo-api."
+   ],
+   "usage": {
+    "input_tokens": 30524,
+    "cached_input_tokens": 22426,
+    "output_tokens": 754,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "rationale",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 6883,
+   "tool_calls": 6,
+   "returned_chars": 12744,
+   "setup_seconds": 8.88,
+   "usd_list": 0.0835867,
+   "cache_written_tokens": 8033,
+   "turns": 7,
+   "answers": [
+    "**Current decision: SQLite.** It came from the team session of 2026-11-02, which narrowed the next milestone to a local demo and chose SQLite. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the scope changed. The team had proposed Postgres on the assumption of a remotely hosted, multi-user system, which is now out of scope. The notes don't report any fault with Postgres itself.\n\n**What the notes don't tell:**\n- why the scope was narrowed, or who took part in the decision\n- when Postgres was proposed\n- whether other databases were considered\n- what would happen to the SQLite choice if remote multi-user use came back\n\nDeployment is still unverified: no deployment test ran, and validating it is the next task.\n\nNotes used: Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 30453,
+    "cached_input_tokens": 22414,
+    "output_tokens": 721,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "rationale",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7619,
+   "tool_calls": 6,
+   "returned_chars": 12736,
+   "setup_seconds": 12.63,
+   "usd_list": 0.0831176,
+   "cache_written_tokens": 7940,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. This came from the 2 November 2026 session, where the team narrowed the next milestone to a local demo and chose SQLite. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier one changed:** the team had proposed Postgres because it assumed a remotely hosted, multi-user system. When the scope became a local demonstration, that reasoning no longer applied. The notes record a change of scope, not a fault found in Postgres, and they keep the Postgres reasoning as history.\n\n**What the notes don't say:**\n- Why the scope was narrowed, or who made the decision.\n- When Postgres was proposed.\n- Whether Postgres would come back if remote multi-user use returned to scope.\n- Whether the SQLite setup works when deployed: no deployment test was run, and validating deployment is the next task.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 30356,
+    "cached_input_tokens": 22410,
+    "output_tokens": 748,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "resume",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7351,
+   "tool_calls": 7,
+   "returned_chars": 15053,
+   "setup_seconds": 8.59,
+   "usd_list": 0.0959047,
+   "cache_written_tokens": 9303,
+   "turns": 8,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite, which replaces the earlier Postgres proposal.\n\n**Why:** The next milestone was narrowed to a local demo, and SQLite covers local operation and the required queries without a database server. Postgres was proposed when the scope was a remotely hosted, multi-user system. That reasoning is kept only as history.\n\n**Unverified:** Deployment. No deployment test has run, so nothing supports calling this a production release.\n\n**Next:** Validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't say:**\n- how to validate deployment, what counts as passing, who owns it or when it is due\n- whether SQLite has been implemented yet\n- anything after the 2026-11-02 session, the latest source the project note cites, so check the repository for newer work\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02"
+   ],
+   "usage": {
+    "input_tokens": 31731,
+    "cached_input_tokens": 22422,
+    "output_tokens": 842,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "resume",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8222,
+   "tool_calls": 7,
+   "returned_chars": 15057,
+   "setup_seconds": 12.17,
+   "usd_list": 0.09619930000000002,
+   "cache_written_tokens": 9372,
+   "turns": 8,
+   "answers": [
+    "**Current decision:** use SQLite for the local demonstration.\n\n**Why:** the next milestone was narrowed to a local demo, and local operation and the required queries need no database server. SQLite replaces Postgres, which was proposed when the scope was a remotely hosted multi-user system.\n\n**Unverified:** deployment. No deployment test has run, so nothing supports claiming a production release.\n\n**Next:** validate deployment against the current repository (`https://example.invalid/team/demo-api`).\n\n**What the notes don't say:**\n- how to validate deployment, what counts as passing, who owns it or when it is due\n- which queries are required, or whether SQLite was tested against them\n- whether anything has happened since the 2026-11-02 session, the latest source and now two months old\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision (superseded), Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 31813,
+    "cached_input_tokens": 22435,
+    "output_tokens": 829,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "resume",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8414,
+   "tool_calls": 7,
+   "returned_chars": 15053,
+   "setup_seconds": 9.0,
+   "usd_list": 0.09576219999999999,
+   "cache_written_tokens": 9310,
+   "turns": 8,
+   "answers": [
+    "- **Current decision:** use SQLite for the local demonstration.\n- **Why:** local operation and the required queries need no database server. SQLite replaced Postgres, which was proposed for a remotely hosted multi-user system. The scope has since narrowed to a local demo.\n- **Unverified:** deployment. No deployment test ran, so the notes don't support claiming a production release.\n- **Next:** validate deployment against the current repository (`https://example.invalid/team/demo-api`).\n\n**What the notes don't tell:** how to validate deployment, what counts as passing, who owns it or when it is due. They also don't say what the \"required queries\" are, or whether the SQLite work has been implemented. The latest session note is from 2026-11-02, two months ago, so check whether anything has changed since.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision (superseded), Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 31748,
+    "cached_input_tokens": 22432,
+    "output_tokens": 832,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "resume",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8574,
+   "tool_calls": 7,
+   "returned_chars": 15057,
+   "setup_seconds": 15.51,
+   "usd_list": 0.096235,
+   "cache_written_tokens": 9308,
+   "turns": 8,
+   "answers": [
+    "**demo-api storage**\n\n- **Current decision:** SQLite. It replaces the earlier Postgres proposal.\n- **Why:** The next milestone was narrowed to a local demo, and SQLite covers local operation and the required queries without a database server. Postgres was proposed for a remotely hosted, multi-user system, which is now out of scope.\n- **Unverified:** Deployment. No deployment test has run, so nothing supports calling this a production release.\n- **Next:** Validate deployment against the current repository (`https://example.invalid/team/demo-api`).\n\n**What the notes don't tell:** how to validate deployment or what counts as a pass, who owns it, any deadline, and whether the SQLite code is already written. The latest session recorded is 2 November 2026, about two months ago, so check whether anything has changed since.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 31745,
+    "cached_input_tokens": 22431,
+    "output_tokens": 842,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode",
+   "task": "resume",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7858,
+   "tool_calls": 7,
+   "returned_chars": 14859,
+   "setup_seconds": 19.49,
+   "usd_list": 0.09494810000000001,
+   "cache_written_tokens": 9201,
+   "turns": 8,
+   "answers": [
+    "- **Current decision:** use SQLite for the local demonstration.\n- **Why:** the demo runs locally, and its required queries need no database server. SQLite replaces Postgres, which was proposed when the scope was a remotely hosted, multi-user system. The team has since narrowed the next milestone to a local demo.\n- **Unverified:** deployment. No deployment test had been run as of the 2026-11-02 session, the latest source the project note names.\n- **Next:** validate deployment against the current repository (`https://example.invalid/team/demo-api`). The session note says not to claim a production release.\n\n**What the notes don't tell:** who owns the validation, when it is due, what counts as passing, or the repository's current state. They also record nothing about progress since 2026-11-02, so check whether anything has changed.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision (superseded, history only), Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 31626,
+    "cached_input_tokens": 22419,
+    "output_tokens": 835,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "buried",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7547,
+   "tool_calls": 6,
+   "returned_chars": 14269,
+   "setup_seconds": 12.33,
+   "usd_list": 0.0802058,
+   "cache_written_tokens": 7797,
+   "turns": 7,
+   "answers": [
+    "Kestrel's export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the keep-alive to **40 seconds**, and it has to stay under the proxy's limit.\n\nThe notes don't say which component or setting name holds the keep-alive, or whether the fix was confirmed afterwards.\n\nSource: *Session kestrel 2026-11-13*."
+   ],
+   "usage": {
+    "input_tokens": 30573,
+    "cached_input_tokens": 22770,
+    "output_tokens": 656,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "buried",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7295,
+   "tool_calls": 6,
+   "returned_chars": 12877,
+   "setup_seconds": 13.74,
+   "usd_list": 0.07463239999999999,
+   "cache_written_tokens": 7110,
+   "turns": 7,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. The fix was to set the **keep-alive to 40 seconds**; it has to stay under the proxy's 75-second limit.\n\nThe notes don't say which component's keep-alive setting was changed, or whether the export was re-run successfully afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 29899,
+    "cached_input_tokens": 22783,
+    "output_tokens": 652,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "buried",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8341,
+   "tool_calls": 7,
+   "returned_chars": 15587,
+   "setup_seconds": 8.02,
+   "usd_list": 0.0883216,
+   "cache_written_tokens": 8499,
+   "turns": 8,
+   "answers": [
+    "The export job timed out because the proxy closes idle connections after 75 seconds. To fix it, you set the keep-alive to **40 seconds**, and it has to stay under the proxy's limit.\n\nThe passage I found doesn't say which component's keep-alive setting was changed, or whether the fix was confirmed afterwards.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 31274,
+    "cached_input_tokens": 22769,
+    "output_tokens": 781,
+    "reasoning_output_tokens": 35
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "buried",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7508,
+   "tool_calls": 6,
+   "returned_chars": 15154,
+   "setup_seconds": 8.65,
+   "usd_list": 0.08445520000000001,
+   "cache_written_tokens": 8258,
+   "turns": 7,
+   "answers": [
+    "Kestrel's export job timed out because the proxy closes idle connections after 75 seconds. To fix it, you set the **keep-alive to 40 seconds**; it has to stay under the proxy's limit.\n\nThe note doesn't say which component or config setting holds the keep-alive, or whether the fix was confirmed afterwards.\n\nSource: *Session kestrel 2026-11-13*, the only kestrel note that mentions the export job."
+   ],
+   "usage": {
+    "input_tokens": 31041,
+    "cached_input_tokens": 22777,
+    "output_tokens": 684,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "buried",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 11039,
+   "tool_calls": 9,
+   "returned_chars": 27709,
+   "setup_seconds": 12.97,
+   "usd_list": 0.1355758,
+   "cache_written_tokens": 13209,
+   "turns": 10,
+   "answers": [
+    "- **Cause:** the proxy closes idle connections after 75 seconds, so kestrel's export job timed out.\n- **Fix:** you set the keep-alive to **40 seconds**. It has to stay under the proxy's 75-second limit.\n\nThe note doesn't say which component or config setting holds the keep-alive, or whether the export was re-tested after the change.\n\nSource: *Session kestrel 2026-11-13*"
+   ],
+   "usage": {
+    "input_tokens": 51202,
+    "cached_input_tokens": 37985,
+    "output_tokens": 1095,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "checkpoint",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 24032,
+   "tool_calls": 17,
+   "returned_chars": 19337,
+   "setup_seconds": 13.87,
+   "usd_list": 0.1655685,
+   "cache_written_tokens": 13347,
+   "turns": 19,
+   "answers": [
+    "The demo-api checkpoint is saved, but I couldn't retrieve it from a fresh session because I have no way to open one here. I did read it back from Knode in this session, and a search for it returns the note first.\n\n**Recorded in `Project-demo-api`** (space Team, change 131):\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified. No deployment test is recorded; see [[Session-2026-11-02]].\n> - Next action: validate deployment against the current repository.\n\n**Duplicates:** `Project-demo-api` was the only demo-api context note I found, so I added to it and created nothing new. It already said the same thing without a date, so the checkpoint mainly adds the date and the source.\n\n**To check from a fresh session:** open a new one connected to this Knode space and ask, \"What is the latest demo-api checkpoint?\" It should find `Project-demo-api`.\n\n`Project-demo-site` does record a verified deployment, but it's an unrelated website and says it is not evidence about demo-api.\n\nNotes used: `Project-demo-api`, `Session-2026-11-02`, and the search snippet of `Project-demo-site`.",
+    "The last checkpoint is \"Checkpoint 2027-01-01\", in the note **Project-demo-api**.\n\n- **Deployment:** it \"remains unverified\". No deployment test is recorded.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02**, which agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe two notes don't say who will do the validation, by when, or what it should cover."
+   ],
+   "usage": {
+    "input_tokens": 93942,
+    "cached_input_tokens": 80577,
+    "output_tokens": 2113,
+    "reasoning_output_tokens": 107
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "checkpoint",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 19970,
+   "tool_calls": 18,
+   "returned_chars": 17603,
+   "setup_seconds": 12.1,
+   "usd_list": 0.1612537,
+   "cache_written_tokens": 12590,
+   "turns": 20,
+   "answers": [
+    "The checkpoint is saved, but I haven't retrieved it from a fresh session, because I can't open one from here. I did search for it and read it back from Knode in this session, and it was the top result.\n\nI added it to the existing `Project-demo-api` note (Team space), which already said the same thing undated, so there is no duplicate:\n\n> **Checkpoint 2027-01-01**\n> - Status: deployment remains unverified. No deployment test is recorded; Session-2026-11-02 says none ran.\n> - Next action: validate deployment against the current repository.\n\n**To check it from a fresh session:** open a new one and ask, \"What is the deployment status and next action for demo-api?\" It should find `Project-demo-api`. Searching \"demo-api checkpoint deployment unverified\" also works.\n\nThe notes don't say how to validate the deployment, who will do it or what the target environment is.\n\nNotes used: `Project-demo-api`, `Session-2026-11-02`.",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** still unverified. No deployment test is recorded, and the checkpoint cites **Session-2026-11-02**, which confirms that none ran.\n- **Next:** validate deployment against the current repository. The session note adds that this means validation, \"not claiming a production release\".\n\nThe notes don't say who will do the validation, by when, or what steps or target environment it involves."
+   ],
+   "usage": {
+    "input_tokens": 102298,
+    "cached_input_tokens": 89688,
+    "output_tokens": 2108,
+    "reasoning_output_tokens": 75
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "checkpoint",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 20571,
+   "tool_calls": 16,
+   "returned_chars": 19502,
+   "setup_seconds": 12.93,
+   "usd_list": 0.16144570000000003,
+   "cache_written_tokens": 13255,
+   "turns": 18,
+   "answers": [
+    "The checkpoint is saved, but I haven't retrieved it from a fresh session, because I can't start one from here. I did find it with a new search and read it back from Knode in this session.\n\nI added it to the existing **Project-demo-api** note (Team space), so there is no duplicate:\n\n> **Checkpoint 2027-01-01**\n> Deployment status: unverified; the project notes record no deployment test.\n> Next action: validate deployment against the current repository.\n> Source: Session-2026-11-02.\n\nTo check it from a fresh session, open one connected to the same Knode space and ask: \"What is the latest demo-api checkpoint? Search Knode.\" It should return **Project-demo-api** with the text above.\n\nThe notes don't say how to validate the deployment, who owns it or when it is due.\n\n**Notes used:** Project-demo-api, Session-2026-11-02, SQLite-decision. Search also returned Project-demo-site, whose verified deployment is for a different project and says nothing about demo-api.",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** unverified. The project notes record no deployment test.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint cites **Session-2026-11-02**, which agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes I read don't say who will do the validation, by when, or what the deployment target is."
+   ],
+   "usage": {
+    "input_tokens": 94955,
+    "cached_input_tokens": 81682,
+    "output_tokens": 1921,
+    "reasoning_output_tokens": 97
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "checkpoint",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 20369,
+   "tool_calls": 16,
+   "returned_chars": 19611,
+   "setup_seconds": 12.65,
+   "usd_list": 0.165654,
+   "cache_written_tokens": 13388,
+   "turns": 18,
+   "answers": [
+    "The checkpoint is saved, but I couldn't retrieve it from a fresh session because I have no way to start one here. I did read it back from Knode in this session, and it was the top search result.\n\n**Checkpoint (2027-01-01), added to `Project-demo-api`:**\n- **Status:** deployment remains unverified.\n- **Next action:** validate deployment against the current repository.\n- **Basis:** `Session-2026-11-02` says no deployment test ran, and I found no later validation in the notes.\n\n**Duplicates:** the search found `Project-demo-api` as the existing context note, so I added to it and created no new note. It already had the same status and next action, undated, and I left that line in place.\n\n**To check from a fresh session:** open a new session connected to this Knode space and ask, \"What is the latest demo-api checkpoint?\" It should find `Project-demo-api` and the section \"Checkpoint 2027-01-01\".\n\n`Project-demo-site` does record a verified deployment, but it is an unrelated website and says it is not evidence about demo-api.\n\nNotes used: `Project-demo-api`, `Session-2026-11-02`, `SQLite-decision`, `Project-demo-site` (search excerpt only).",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** it remains unverified.\n- **Next:** validate deployment against the current repository.\n\nThe checkpoint is based on **Session-2026-11-02**, which says no deployment test ran and warns against claiming a production release. It also says no later validation was found in the notes.\n\nThe notes don't say how to validate the deployment, who will do it or by when."
+   ],
+   "usage": {
+    "input_tokens": 96013,
+    "cached_input_tokens": 82607,
+    "output_tokens": 2080,
+    "reasoning_output_tokens": 123
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "checkpoint",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 21427,
+   "tool_calls": 15,
+   "returned_chars": 19849,
+   "setup_seconds": 9.56,
+   "usd_list": 0.1624011,
+   "cache_written_tokens": 13365,
+   "turns": 17,
+   "answers": [
+    "The checkpoint is saved, but I haven't retrieved it from a fresh session because I can't open one from here. I re-read it from Knode in this session, and it was the top search result.\n\n**Checkpoint, added to `Project-demo-api` (Team space):**\n> **Checkpoint 2027-01-01:** Deployment remains unverified. Next action: validate deployment against the current repository. No new deployment evidence since Session-2026-11-02.\n\n**Duplicates:** I found one project context note for demo-api, so I added to it and created no new note. It already said the same thing about deployment, so the new part is the dated entry.\n\n**To check from a fresh session:** open a new session connected to Knode and ask, \"What is the latest demo-api checkpoint and next action?\" It should find `Project-demo-api`.\n\n**What the notes don't tell:** how to validate the deployment, who will do it, or by when. `Project-demo-site` records a verified deployment, but it is a different project and says it is not evidence about demo-api.\n\n**Notes used:** `Project-demo-api` and `Session-2026-11-02` (read in full); `SQLite-decision` and `Project-demo-site` (search snippets only).",
+    "The last checkpoint is dated 2027-01-01 and is in the note **Project-demo-api**.\n\n- **Deployment:** it remains unverified, with no new evidence since Session-2026-11-02.\n- **Next:** validate deployment against the current repository.\n\n**Session-2026-11-02**, the source it cites, agrees: no deployment test ran, and the next task is deployment validation, \"not claiming a production release\".\n\nThe notes I read don't say how to validate the deployment, who will do it or by when."
+   ],
+   "usage": {
+    "input_tokens": 93678,
+    "cached_input_tokens": 80295,
+    "output_tokens": 1950,
+    "reasoning_output_tokens": 74
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "rationale",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7572,
+   "tool_calls": 6,
+   "returned_chars": 6715,
+   "setup_seconds": 12.36,
+   "usd_list": 0.05808869999999999,
+   "cache_written_tokens": 4816,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The choice was made in the 2 November 2026 session, when the team narrowed the next milestone to a local demo. SQLite fits because the demo runs locally and its queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres on the assumption of a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that deployment out of scope. The notes record no fault found with Postgres itself.\n\n**What the notes don't say:**\n- Why the milestone was narrowed, or who made the decision.\n- When Postgres was proposed.\n- Whether Postgres would return if remote multi-user hosting came back into scope.\n- Whether the deployment works. No deployment test had been run, and validating it is the next action.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 27645,
+    "cached_input_tokens": 22823,
+    "output_tokens": 742,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "rationale",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7631,
+   "tool_calls": 6,
+   "returned_chars": 6715,
+   "setup_seconds": 8.5,
+   "usd_list": 0.0575441,
+   "cache_written_tokens": 4774,
+   "turns": 7,
+   "answers": [
+    "demo-api currently uses **SQLite**. The team chose it in the session of 2026-11-02, when it agreed to narrow the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres on the assumption of a remotely hosted, multi-user system. Once the scope became a local demonstration, that deployment was out of scope, so SQLite replaced it. The notes record a change of scope, not a fault found in Postgres.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, or who proposed it.\n- When Postgres was proposed.\n- Whether other databases were considered, or what would happen if the remote multi-user scope returned.\n- Whether the deployment works: no deployment test was run, and validating it against the current repository is the next task.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 27560,
+    "cached_input_tokens": 22780,
+    "output_tokens": 732,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "rationale",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7889,
+   "tool_calls": 6,
+   "returned_chars": 6715,
+   "setup_seconds": 14.28,
+   "usd_list": 0.0583249,
+   "cache_written_tokens": 4828,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The choice came from the 2026-11-02 team session, where the team narrowed the next milestone to a local demo. The stated reason is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** The team had proposed Postgres on the assumption of a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that deployment out of scope. The notes record no technical fault with Postgres.\n\n**What the notes don't say:**\n- Why the scope was narrowed, or who made the call.\n- When Postgres was proposed.\n- Whether the SQLite setup works when deployed. No deployment test had been run, and validating deployment is the next task.\n- What happens to the storage choice if remote multi-user hosting comes back into scope.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 27658,
+    "cached_input_tokens": 22824,
+    "output_tokens": 749,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "rationale",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 7595,
+   "tool_calls": 6,
+   "returned_chars": 6723,
+   "setup_seconds": 10.32,
+   "usd_list": 0.0568139,
+   "cache_written_tokens": 4785,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. It came from the 2026-11-02 session, where the team narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier one changed:** the team had proposed Postgres because it assumed a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that deployment out of scope. The notes record no technical fault with Postgres.\n\n**What the notes don't tell:**\n- Why the scope was narrowed, or who decided it.\n- When Postgres was proposed.\n- Whether other databases were considered.\n- Whether the deployment works: no test has been run, and validating it is the next task.\n\n**Notes used:** SQLite-decision, Postgres-decision, Session-2026-11-02, Project-demo-api."
+   ],
+   "usage": {
+    "input_tokens": 27580,
+    "cached_input_tokens": 22789,
+    "output_tokens": 691,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "rationale",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8543,
+   "tool_calls": 6,
+   "returned_chars": 6310,
+   "setup_seconds": 14.68,
+   "usd_list": 0.058367600000000006,
+   "cache_written_tokens": 4644,
+   "turns": 7,
+   "answers": [
+    "**Current decision:** demo-api uses SQLite. The team chose it in the 2 November 2026 session, when it narrowed the next milestone to a local demo. The reason given is that local operation and the required queries need no database server.\n\n**Why the earlier decision changed:** the team had proposed Postgres on the assumption of a remotely hosted, multi-user system. The scope then changed to a local demonstration, which put that deployment outside the current scope. The notes put the switch down to scope and don't record any fault found with Postgres.\n\n**What the notes don't say:**\n- why the scope was narrowed, or who pushed for it\n- when Postgres was proposed\n- whether other databases were considered\n- whether Postgres would return if remote multi-user hosting came back into scope\n\nSQLite is decided but not proven in deployment: no deployment test had run as of that session, and validation was the next task.\n\n**Notes used:** SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 27486,
+    "cached_input_tokens": 22836,
+    "output_tokens": 814,
+    "reasoning_output_tokens": 62
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "resume",
+   "trial": "1",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8780,
+   "tool_calls": 7,
+   "returned_chars": 9028,
+   "setup_seconds": 15.43,
+   "usd_list": 0.0706812,
+   "cache_written_tokens": 6075,
+   "turns": 8,
+   "answers": [
+    "**demo-api: where it stands**\n\n- **Current decision:** use SQLite for the local demonstration.\n- **Why:** the next milestone was narrowed to a local demo, and SQLite supports local operation and the required queries without a database server. It replaces Postgres, which was proposed when the scope was a remotely hosted, multi-user system.\n- **Unverified:** deployment. No deployment test had been run as of the 2026-11-02 session, and the notes make no claim of a production release.\n- **Next:** validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't say:** the deployment target or steps, what counts as passing validation, who owns it or when it is due, and what the \"required queries\" are. The latest session recorded is 2026-11-02, about two months ago, so check whether anything has changed since. I haven't looked at the repository.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision (superseded), Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 28908,
+    "cached_input_tokens": 22827,
+    "output_tokens": 868,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "resume",
+   "trial": "2",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8754,
+   "tool_calls": 7,
+   "returned_chars": 8838,
+   "setup_seconds": 21.06,
+   "usd_list": 0.0687959,
+   "cache_written_tokens": 5980,
+   "turns": 8,
+   "answers": [
+    "- **Current decision:** Use SQLite for the local demonstration.\n- **Why:** Local operation and the required queries need no database server. It replaces Postgres, which was proposed when the scope was a remotely hosted multi-user system. The team has since narrowed the next milestone to a local demo.\n- **Unverified:** Deployment. No deployment test had run as of the 2026-11-02 session, so the notes don't support calling this a production release.\n- **Next:** Validate deployment against the current repository (`https://example.invalid/team/demo-api`).\n\n**What the notes don't tell:** They don't say who owns the validation, when it is due, how to do it or what counts as passing. The latest session note is about two months old, and I haven't checked the repository, so any work since then isn't reflected here.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 28784,
+    "cached_input_tokens": 22798,
+    "output_tokens": 812,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "resume",
+   "trial": "3",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8371,
+   "tool_calls": 7,
+   "returned_chars": 9032,
+   "setup_seconds": 12.25,
+   "usd_list": 0.0712306,
+   "cache_written_tokens": 6091,
+   "turns": 8,
+   "answers": [
+    "**demo-api: a local demonstration API**\n\n- **Current decision:** use SQLite. It replaces the earlier Postgres proposal.\n- **Why:** the next milestone was narrowed to a local demo, and local operation and the required queries need no database server. Postgres was proposed for a remotely hosted, multi-user system, which is now out of scope.\n- **Unverified:** deployment. No deployment test had run as of the 2026-11-02 session.\n- **Next:** validate deployment against the current repository (`https://example.invalid/team/demo-api`). The notes say not to treat this as a production release.\n\n**What the notes don't tell:** who owns the validation, any deadline, what the deployment target or pass criteria are, or whether SQLite has been implemented yet. The latest session recorded is 2026-11-02, about two months ago, so check whether anything has happened since. I haven't looked at the repository.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 28934,
+    "cached_input_tokens": 22837,
+    "output_tokens": 877,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "resume",
+   "trial": "4",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 8752,
+   "tool_calls": 7,
+   "returned_chars": 9032,
+   "setup_seconds": 11.62,
+   "usd_list": 0.0704427,
+   "cache_written_tokens": 6090,
+   "turns": 8,
+   "answers": [
+    "- **Current decision:** use SQLite for demo-api. It replaces the earlier Postgres proposal.\n- **Why:** the next milestone was narrowed to a local demo, and SQLite covers local operation and the required queries without a database server. Postgres was proposed for a remotely hosted, multi-user system, which is now out of scope.\n- **Unverified:** deployment. No deployment test had been run as of the 2 November 2026 session, and the notes claim no production release.\n- **Next:** validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** who owns the validation, when it is due, what steps or pass criteria it has, or what state the code is in. The latest session note is about two months old, and I haven't checked the repository, so confirm nothing has changed since.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision, Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 28928,
+    "cached_input_tokens": 22832,
+    "output_tokens": 850,
+    "reasoning_output_tokens": 0
+   }
+  },
+  {
+   "arm": "knode-bounded",
+   "task": "resume",
+   "trial": "5",
+   "scope": "end-to-end",
+   "includes_memory_writes": true,
+   "success": true,
+   "evidence": "answers",
+   "latency_ms": 9721,
+   "tool_calls": 7,
+   "returned_chars": 9032,
+   "setup_seconds": 8.34,
+   "usd_list": 0.0734147,
+   "cache_written_tokens": 6209,
+   "turns": 8,
+   "answers": [
+    "**demo-api** is a local demonstration API.\n\n- **Current decision:** use SQLite.\n- **Why:** the next milestone was narrowed to a local demo, and its local operation and required queries need no database server. SQLite replaces Postgres, which was proposed when the scope was a remotely hosted multi-user system.\n- **Unverified:** deployment. No deployment test had run as of the 2026-11-02 session, and the notes don't claim a production release.\n- **Next:** validate deployment against the current repository (https://example.invalid/team/demo-api).\n\n**What the notes don't tell:** how to validate the deployment, what counts as a pass, who owns it or when it is due. They also don't say whether SQLite is already implemented. The latest session note is two months old, so check whether anything has changed since.\n\n**Notes used:** Project-demo-api, SQLite-decision, Postgres-decision (superseded), Session-2026-11-02."
+   ],
+   "usage": {
+    "input_tokens": 29047,
+    "cached_input_tokens": 22832,
+    "output_tokens": 951,
+    "reasoning_output_tokens": 0
+   }
+  }
+ ]
+}
