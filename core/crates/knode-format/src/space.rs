@@ -1457,6 +1457,16 @@ pub(crate) fn resolve_path(
     from: Option<&NodeId>,
     target: &str,
 ) -> Result<Option<String>> {
+    resolve_path_in(tx, from, target, None)
+}
+
+/// As [`resolve_path`], looking in `files` instead of in every path of the space when given.
+fn resolve_path_in(
+    tx: &Connection,
+    from: Option<&NodeId>,
+    target: &str,
+    files: Option<&Files>,
+) -> Result<Option<String>> {
     // A `[[../folder/note]]` names one file, relative to the linking note's: only that path.
     let relative = relative_target(tx, from, target)?;
     let exact = relative.is_some();
@@ -1465,22 +1475,59 @@ pub(crate) fn resolve_path(
         return Ok(None);
     }
     let suffix = format!("/{wanted}");
-    let like = like_name(wanted.rsplit('/').next().unwrap_or(&wanted));
-    let mut stmt = tx.prepare_cached(&format!(
-        "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
-         WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
-    ))?;
-    let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like])?;
-    let mut candidates = Vec::new();
-    while let Some(row) = rows.next()? {
-        let value: String = row.get(1)?;
-        let key = path_key(&value);
-        if key == wanted || (!exact && key.ends_with(&suffix)) {
-            candidates.push((row.get(0)?, Some(value)));
+    let name = name_of(&wanted);
+    let is_it = |key: &str| key == wanted || (!exact && key.ends_with(&suffix));
+    let candidates = match files {
+        Some(files) => {
+            let named = files.0.get(name).into_iter().flatten();
+            named
+                .filter(|(_, path)| is_it(&path_key(path)))
+                .map(|(id, path)| (id.clone(), Some(path.clone())))
+                .collect()
         }
-    }
-    drop(rows);
+        None => {
+            let mut stmt = tx.prepare_cached(&format!(
+                "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
+                 WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
+            ))?;
+            let mut rows = stmt.query(params![property_keys::MARKDOWN_PATH, like_name(name)])?;
+            let mut candidates = Vec::new();
+            while let Some(row) = rows.next()? {
+                let path: String = row.get(1)?;
+                if is_it(&path_key(&path)) {
+                    candidates.push((row.get(0)?, Some(path)));
+                }
+            }
+            candidates
+        }
+    };
     nearest(tx, from, candidates)
+}
+
+/// The last part of a path key: the name of the file.
+fn name_of(key: &str) -> &str {
+    key.rsplit('/').next().unwrap_or(key)
+}
+
+/// Every `markdown.path` of a space by the key of its file name, the oldest first, to resolve many
+/// links without reading them all for each one.
+struct Files(BTreeMap<String, Vec<(String, String)>>);
+
+impl Files {
+    fn of(tx: &Connection) -> Result<Self> {
+        let mut files: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+        let mut stmt = tx.prepare(&format!(
+            "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
+             WHERE p.key = ?1 ORDER BY {OLDEST}"
+        ))?;
+        let mut rows = stmt.query([property_keys::MARKDOWN_PATH])?;
+        while let Some(row) = rows.next()? {
+            let path: String = row.get(1)?;
+            let name = name_of(&path_key(&path)).to_owned();
+            files.entry(name).or_default().push((row.get(0)?, path));
+        }
+        Ok(Self(files))
+    }
 }
 
 /// A LIKE pattern, with `\\` as its escape, that finds every path with a file name of this key, and
@@ -1494,6 +1541,8 @@ fn like_name(key: &str) -> String {
         let part = match c {
             ' ' => ANY.to_owned(),
             '\\' | '%' | '_' => format!("\\{c}"),
+            // These have a twin that is not ASCII and has the same key: U+037E, U+1FEF and U+212A.
+            ';' | '`' | 'k' => "_".to_owned(),
             _ if c.is_ascii() => c.to_string(),
             _ => {
                 if like.last().is_some_and(|last| last != ANY) {
@@ -1590,6 +1639,7 @@ fn apply_body_links(
     links: &[knode_md::WikiLink],
     prov: i64,
     now: Timestamp,
+    files: Option<&Files>,
 ) -> Result<()> {
     let source = id.to_string();
     let mut targets = BTreeSet::new();
@@ -1601,7 +1651,7 @@ fn apply_body_links(
         if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
-        match resolve_body_link(tx, id, link)? {
+        match resolve_body_link(tx, id, link, files)? {
             Some(target) => {
                 targets.insert(target);
             }
@@ -1656,13 +1706,14 @@ fn resolve_body_link(
     conn: &Connection,
     id: &NodeId,
     link: &knode_md::WikiLink,
+    files: Option<&Files>,
 ) -> Result<Option<String>> {
     let mut found = resolve(conn, Some(id), &link.destination)?;
     if found.is_none() && link.heading.is_some() {
         found = resolve(conn, Some(id), &link.target)?;
     }
     if found.is_none() {
-        found = resolve_path(conn, Some(id), &link.target)?;
+        found = resolve_path_in(conn, Some(id), &link.target, files)?;
     }
     Ok(found)
 }
@@ -1680,7 +1731,7 @@ pub(crate) fn resolved_body_links(
         if attached.contains(link.destination.as_str()) || is_reference(link) {
             continue;
         }
-        if let Some(to) = resolve_body_link(conn, id, link)? {
+        if let Some(to) = resolve_body_link(conn, id, link, None)? {
             let text = relative_target(conn, Some(id), &link.target)?
                 .unwrap_or_else(|| link.target.clone());
             out.push((text, NodeId::parse(&to)?));
@@ -1696,6 +1747,17 @@ pub(crate) fn refresh_body_links(
     prov: i64,
     now: Timestamp,
 ) -> Result<()> {
+    refresh_body_links_in(tx, id, prov, now, None)
+}
+
+/// As [`refresh_body_links`], with the files of the space when many bodies are read.
+fn refresh_body_links_in(
+    tx: &Transaction<'_>,
+    id: &NodeId,
+    prov: i64,
+    now: Timestamp,
+    files: Option<&Files>,
+) -> Result<()> {
     let body: Option<String> = tx
         .query_row(
             "SELECT body FROM nodes WHERE id = ?1",
@@ -1704,7 +1766,7 @@ pub(crate) fn refresh_body_links(
         )
         .optional()?;
     if let Some(body) = body {
-        apply_body_links(tx, id, &knode_md::wiki_links(&body), prov, now)?;
+        apply_body_links(tx, id, &knode_md::wiki_links(&body), prov, now, files)?;
     }
     Ok(())
 }
@@ -1840,7 +1902,9 @@ pub(crate) fn make_title_keys_again(tx: &Transaction<'_>) -> Result<()> {
         let mut stmt = tx.prepare(sql)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            old |= !is_nfc(&row.get::<_, String>(0)?);
+            // Lower case can take a letter out of NFC.
+            let text: String = row.get(0)?;
+            old |= !is_nfc(&text) || !is_nfc(&text.to_lowercase());
         }
     }
     if !old {
@@ -1853,10 +1917,25 @@ pub(crate) fn make_title_keys_again(tx: &Transaction<'_>) -> Result<()> {
         let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         rows.collect::<rusqlite::Result<Vec<(String, i64, i64)>>>()?
     };
+    let files = Files::of(tx)?;
     for (source, prov, at) in sources {
-        refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
+        let (id, at) = (NodeId::parse(&source)?, Timestamp(at));
+        refresh_body_links_in(tx, &id, prov, at, Some(&files))?;
     }
     Ok(())
+}
+
+/// Whether a program from before schema version 7, which had the space open when it was moved, wrote
+/// a title key since. Reads only the index of the keys.
+pub(crate) fn has_old_title_keys(conn: &Connection) -> Result<bool> {
+    let mut stmt = conn.prepare("SELECT title_key FROM nodes INDEXED BY nodes_title_key")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if !is_nfc(row.get_ref(0)?.as_str().unwrap_or_default()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Turns the unresolved links waiting for `title` into `mentions` links to `id`.
@@ -2016,7 +2095,7 @@ pub(crate) fn insert_node(
         ],
     )?;
     set_tags(tx, id, &content.tags)?;
-    apply_body_links(tx, id, &extracted.links, prov, now)?;
+    apply_body_links(tx, id, &extracted.links, prov, now, None)?;
     resolve_waiting_links(tx, id, &content.title, prov, now)?;
     Ok(())
 }
@@ -2046,7 +2125,7 @@ pub(crate) fn apply_fields(
             "UPDATE nodes SET body = ?2, plain = ?3 WHERE id = ?1",
             params![id.to_string(), body, extracted.plain],
         )?;
-        apply_body_links(tx, id, &extracted.links, write.prov, write.now)?;
+        apply_body_links(tx, id, &extracted.links, write.prov, write.now, None)?;
     }
     if let Some(tags) = &fields.tags {
         set_tags(tx, id, tags)?;

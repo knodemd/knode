@@ -2614,6 +2614,7 @@ dependencies = [
  "knode-format",
  "knode-ingest",
  "knode-mcp",
+ "knode-md",
  "knode-remote",
  "knode-service",
  "knode-vault",

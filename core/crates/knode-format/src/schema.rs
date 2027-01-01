@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::{Error, Result};
 
@@ -117,7 +117,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
     };
     let found = check(version(conn)?)?;
     if found == MIGRATIONS.len() {
-        return Ok(());
+        return mend_title_keys(conn);
     }
     conn.busy_timeout(MIGRATION_BUSY)?;
     let done = loop {
@@ -136,12 +136,49 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
             tx.pragma_update(None, "user_version", next)?;
             Ok(tx.commit()?)
         })();
-        if step.is_err() {
-            break step;
+        if let Err(e) = step {
+            break Err(match e {
+                Error::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+                    if e.code == ErrorCode::ReadOnly =>
+                {
+                    Error::Invalid(
+                        "an older version of Knode made this space, and it cannot be brought up to \
+                         date because its files cannot be written"
+                            .into(),
+                    )
+                }
+                e => e,
+            });
         }
     };
     conn.busy_timeout(BUSY)?;
     done
+}
+
+/// A program of an older version that had the space open when it was moved goes on writing keys as
+/// before. They are made again the next time the space is opened, unless it cannot be written now.
+fn mend_title_keys(conn: &mut Connection) -> Result<()> {
+    if !crate::space::has_old_title_keys(conn)? {
+        return Ok(());
+    }
+    let mended = (|| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        crate::space::make_title_keys_again(&tx)?;
+        Ok(tx.commit()?)
+    })();
+    match mended {
+        Err(Error::Sqlite(rusqlite::Error::SqliteFailure(e, _)))
+            if matches!(
+                e.code,
+                ErrorCode::ReadOnly | ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
+            ) =>
+        {
+            Ok(())
+        }
+        // A space others share to be read only: its triggers refuse it.
+        Err(Error::ReadOnly) => Ok(()),
+        done => done,
+    }
 }
 
 /// Programs built from the source before version 6 was final made other tables for sync, and some

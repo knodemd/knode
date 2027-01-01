@@ -336,3 +336,111 @@ fn links_by_path_find_names_with_accents_signs_and_spaces() {
         assert_eq!(mentions(&space, &title), [format!("File {n}")], "{link}");
     }
 }
+
+/// Knode Service of the version before may still have the space open when the new app moves it.
+#[test]
+fn a_key_that_an_old_program_wrote_after_the_migration_is_mended() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    let mut space = Space::create(&path, "Garden").unwrap();
+    space
+        .create_node(NewNode::note("Typed", "[[Caf\u{e9}]]"), &ada())
+        .unwrap();
+    space
+        .create_node(NewNode::note("Cafe\u{301}", ""), &ada())
+        .unwrap();
+    drop(space);
+    without_nfc(
+        &path,
+        &[("Cafe\u{301}", "cafe\u{301}")],
+        &[("Typed", "caf\u{e9}")],
+    );
+    database(&path)
+        .execute_batch("PRAGMA user_version = 7")
+        .unwrap();
+    let space = Space::open(&path).unwrap();
+    assert_eq!(space.find_by_title("Caf\u{e9}").unwrap().len(), 1);
+    assert_eq!(mentions(&space, "Typed"), ["Cafe\u{301}"]);
+}
+
+/// What two mistakes in reading links left waiting is taken out.
+#[test]
+fn what_was_never_a_link_stops_waiting() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    let mut space = Space::create(&path, "Garden").unwrap();
+    let note = space
+        .create_node(NewNode::note("Beds", "[[Later]]"), &ada())
+        .unwrap();
+    space
+        .attach(&note.id, "beds.png", &b"x"[..], &ada())
+        .unwrap();
+    drop(space);
+    let conn = database(&path);
+    for target in ["", "beds.png"] {
+        conn.execute(
+            "INSERT INTO unresolved_links (source_id, target_key, target) VALUES (?1, ?2, ?2)",
+            [note.id.to_string().as_str(), target],
+        )
+        .unwrap();
+    }
+    conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    let space = Space::open(&path).unwrap();
+    assert_eq!(space.unresolved_links(&note.id).unwrap(), ["Later"]);
+}
+
+/// Letters that stop being in NFC in lower case, and some whose NFC is ASCII.
+#[test]
+fn links_by_path_find_unusual_letters_after_the_migration() {
+    for (file, link) in [
+        ("H\u{331}nmw", "\u{1e96}nmw"),
+        (
+            "\u{393}\u{3b9}\u{3b1}\u{3c4}\u{3af}\u{37e}",
+            "\u{393}\u{3b9}\u{3b1}\u{3c4}\u{3af};",
+        ),
+        ("5\u{212a}", "5k"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Garden.knode");
+        let mut space = Space::create(&path, "Garden").unwrap();
+        let at = Properties::from([(
+            property_keys::MARKDOWN_PATH.to_string(),
+            format!("In/{file}.md"),
+        )]);
+        space
+            .create_node_with_properties(NewNode::note("File", ""), &at, &ada())
+            .unwrap();
+        space
+            .create_node(NewNode::note("Link", format!("[[In/{link}]]")), &ada())
+            .unwrap();
+        assert_eq!(mentions(&space, "Link"), ["File"], "{link}");
+        drop(space);
+        without_nfc(
+            &path,
+            &[],
+            &[("Link", &format!("in/{}", link.to_lowercase()))],
+        );
+        let space = Space::open(&path).unwrap();
+        assert_eq!(
+            mentions(&space, "Link"),
+            ["File"],
+            "{link} after the migration"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_old_space_that_cannot_be_written_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Garden.knode");
+    drop(Space::create(&path, "Garden").unwrap());
+    let conn = database(&path);
+    conn.execute_batch("PRAGMA user_version = 6").unwrap();
+    drop(conn);
+    let file = path.join("knode.db");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let error = Space::open(&path).err().unwrap().to_string();
+    assert!(error.contains("cannot be written"), "{error}");
+}

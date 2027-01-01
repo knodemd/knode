@@ -1131,10 +1131,10 @@ fn filing(
     if let Some(found) = projects.iter().find(|p| p.node.id.to_string() == name) {
         return Ok(Filing::In(found.node.id));
     }
-    let key = name.to_lowercase();
+    let key = knode_md::title_key(name);
     let named: Vec<&Project> = projects
         .iter()
-        .filter(|p| p.node.title.to_lowercase() == key)
+        .filter(|p| knode_md::title_key(&p.node.title) == key)
         .collect();
     match named.as_slice() {
         [one] => Ok(Filing::In(one.node.id)),
@@ -1143,7 +1143,8 @@ fn filing(
                 !std::ptr::eq(*space, reach.home())
                     && space.backend.projects().is_ok_and(|all| {
                         all.iter().any(|p| {
-                            p.node.id.to_string() == name || p.node.title.to_lowercase() == key
+                            p.node.id.to_string() == name
+                                || knode_md::title_key(&p.node.title) == key
                         })
                     })
             });
@@ -2106,7 +2107,7 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
         }
         return Ok(ToolOutput::ok(text, structured));
     };
-    let key = wanted.to_lowercase();
+    let key = knode_md::title_key(&wanted);
     let found = per_space
         .iter()
         .find_map(|(space, all)| {
@@ -2117,7 +2118,7 @@ fn projects(reach: &Reach<'_>, args: ProjectsArgs) -> Outcome {
         .or_else(|| {
             per_space.iter().find_map(|(space, all)| {
                 all.iter()
-                    .find(|p| p.node.title.to_lowercase() == key)
+                    .find(|p| knode_md::title_key(&p.node.title) == key)
                     .map(|p| (*space, all, p))
             })
         });
@@ -3092,6 +3093,20 @@ mod tests {
         assert!(out.is_error);
         assert!(out.text.contains("\"web\""), "{}", out.text);
         assert!(backend.find_by_title("Third").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_project_is_found_however_its_accent_is_written() {
+        let (_dir, backend) = backend();
+        write(
+            &backend,
+            json!({ "title": "Cafe\u{301}", "kind": "project" }),
+        );
+        let args = json!({ "title": "Beans", "project": "CAF\u{c9}" });
+        let out = run(&backend, "write_node", args);
+        assert!(!out.is_error, "{}", out.text);
+        let out = run(&backend, "projects", json!({ "project": "caf\u{e9}" }));
+        assert!(out.text.contains("Beans"), "{}", out.text);
     }
 
     #[test]

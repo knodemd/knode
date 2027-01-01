@@ -63,7 +63,7 @@ pub fn preview(dir: impl AsRef<Path>) -> Result<PreviewReport> {
     for node in space.recent(count)? {
         let path = space.property(&node.id, crate::property_keys::PATH)?;
         titles
-            .entry(node.title.trim().to_lowercase())
+            .entry(knode_md::title_key(&node.title))
             .or_default()
             .push(path.clone().unwrap_or_else(|| node.title.clone()));
         notes.push(PreviewNote {

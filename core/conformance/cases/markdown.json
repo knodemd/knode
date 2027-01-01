@@ -67,6 +67,8 @@
 ]},
 {"id": "wiki-links-escaped", "spec": "6", "about": "An escaped bracket is text, and an escaped | in a table separates the label", "steps": [
   {"op": "markdown", "text": "\\[[a]]", "want": {"plain": "[[a]]", "links": []}},
+  {"op": "markdown", "text": "[[a\\]]", "want": {"plain": "[[a]]", "links": []}},
+  {"op": "markdown", "text": "[[a [b](c) d]]", "want": {"plain": "[[a b d]]", "links": []}},
   {"op": "markdown", "text": "[\\[a]]", "want": {"plain": "[[a]]", "links": []}},
   {"op": "markdown", "text": "| A |\n|---|\n| [[a\\|b]] |\n", "want": {"plain": "A\nb", "links": [{"destination": "a", "label": "b", "embed": false}]}}
 ]},
