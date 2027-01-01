@@ -46,6 +46,15 @@ pub use sync::*;
 
 uniffi::setup_scaffolding!();
 
+/// Gives the sign-in that waits on this Mac the `knode:` address a browser came back with. `false` when
+/// it is not one of those, or nothing waits for it. It takes as long as the service takes to sign in, so
+/// call it outside the main thread.
+#[cfg(feature = "desktop")]
+#[uniffi::export]
+pub fn hand_over_sign_in(url: String) -> bool {
+    knode_ingest::slack::oauth::hand_over(&url).unwrap_or(false)
+}
+
 /// The version of this crate.
 #[uniffi::export]
 pub fn version() -> String {

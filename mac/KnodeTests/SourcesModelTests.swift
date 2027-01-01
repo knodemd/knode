@@ -1,4 +1,5 @@
 import Foundation
+import KnodeCore
 import Synchronization
 import Testing
 @testable import Knode
@@ -730,6 +731,27 @@ final class FakeSignIn: SourceSignIn {
         await model.select(space)
         #expect(model.account(of: try #require(model.connectors.first)) == nil)
         #expect(!client.calls.contains { $0.hasPrefix("account") })
+    }
+
+    /// What Slack sends the browser back with is for the sign-in that waits, not an invitation.
+    @Test func anAddressThatIsNotOfASignInHereIsLeftAlone() {
+        let back = "knode://slack/callback?code=1&state=47821.x"
+        #expect(OpenInviteModel.link(in: back) == nil)
+        for other in ["knode://slack/callback?code=1&state=22.x", "knode://pair#v1.x", "https://slack.com/callback?code=1&state=47821.x"] {
+            #expect(!handOverSignIn(url: other), "\(other)")
+        }
+    }
+
+    /// The command makes a small app for a Mac without this one. This one takes its place.
+    @Test func theAppTakesThePlaceOfTheSmallAppOfTheCommand() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appending(path: "Library/Application Support/Knode")
+        try FileManager.default.createDirectory(at: folder.appending(path: "Knode Links.app/Contents"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "config.toml"))
+        BrowserSignIn.takeOver(home: home)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["config.toml"])
+        #expect(Bundle.main.object(forInfoDictionaryKey: "KnodeOpensSignIns") as? Bool == true)
     }
 
     @Test func onlyTheServiceWaitingForTheBrowserIsTriedAgain() {

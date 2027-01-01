@@ -7,6 +7,7 @@ mod history;
 mod import;
 mod index;
 mod instructions;
+mod links;
 mod maps;
 mod markdown;
 mod onboard;
@@ -53,6 +54,13 @@ enum Command {
     },
     /// Preview, install or remove Knode memory guidance in a project.
     Instructions(instructions::Options),
+    /// Open a `knode:` address the system gave, such as that of a browser that comes back from a
+    /// sign-in.
+    #[command(hide = true)]
+    OpenUrl {
+        /// The address.
+        url: String,
+    },
     /// Create a space, a <name>.knode file, in ~/Knode or --dir.
     Init {
         /// The name of the space.
@@ -470,8 +478,12 @@ pub(crate) fn shell_path(path: &Path) -> String {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if let Command::OpenUrl { url } = &cli.command {
+        return links::open(url);
+    }
     let paths = Paths::from_env()?;
     match cli.command {
+        Command::OpenUrl { .. } => unreachable!("done above"),
         Command::Init { name, dir, default } => init(&paths, &name, dir, default),
         Command::Search {
             query,

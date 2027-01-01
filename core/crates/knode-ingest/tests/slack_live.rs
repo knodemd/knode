@@ -598,7 +598,7 @@ fn query_param(url: &str, name: &str) -> String {
         .to_string()
 }
 
-/// Starts signing in: the page to open and the redirect it names.
+/// Starts signing in: the page to open and where the system takes the redirect it names.
 fn start(connector: &SlackConnector, secrets: &MemorySecrets) -> (String, String) {
     let state = connector
         .sign_in(
@@ -614,7 +614,13 @@ fn start(connector: &SlackConnector, secrets: &MemorySecrets) -> (String, String
     let redirect = query_param(&url, "redirect_uri")
         .replace("%3A", ":")
         .replace("%2F", "/");
-    (url, redirect)
+    assert_eq!(redirect, "knode://slack/callback");
+    let port = query_param(&url, "state")
+        .split_once('.')
+        .unwrap()
+        .0
+        .to_string();
+    (url, format!("http://localhost:{port}/slack/callback"))
 }
 
 #[test]
@@ -647,8 +653,6 @@ fn signs_in_with_pkce_and_no_client_secret() {
     assert!(!url.contains("secret"));
     let state = query_param(&url, "state");
     let challenge = query_param(&url, "code_challenge");
-    assert!(redirect.starts_with("http://localhost:"), "{redirect}");
-    assert!(redirect.ends_with("/slack/callback"));
     // While it waits, the state says which page to open.
     assert_eq!(
         connector.sign_in_state(&secrets).unwrap(),
@@ -696,7 +700,7 @@ fn signs_in_with_pkce_and_no_client_secret() {
     let p = &exchanges[0].params;
     assert_eq!(p["code"], "good-code");
     assert_eq!(p["client_id"], "1234.5678");
-    assert_eq!(p["redirect_uri"], redirect);
+    assert_eq!(p["redirect_uri"], "knode://slack/callback");
     assert!(!p.contains_key("client_secret"));
     assert!(exchanges[0].token.is_none());
     use base64::Engine;

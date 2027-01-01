@@ -53,6 +53,7 @@ struct KnodeApp: App {
         model.sync = sync
         model.devices = DevicesModel(sync: sync)
         if !testing { sync.start() }
+        if !testing { BrowserSignIn.takeOver() }
         // Apple's recognition writes recordings, with nothing to download. These are the small models that
         // tell voices apart and the large ones that make fewer mistakes, each for who wants it.
         let speechModels = SpeechModelStore(
@@ -181,7 +182,11 @@ struct KnodeApp: App {
                 }
                 .onOpenURL { url in
                     if url.scheme?.lowercased() == "knode" {
-                        if let link = OpenInviteModel.link(in: url.absoluteString) { model.openInvitation(link) }
+                        if let link = OpenInviteModel.link(in: url.absoluteString) {
+                            model.openInvitation(link)
+                        } else {
+                            BrowserSignIn.comeBack(with: url)
+                        }
                     } else if !model.incoming.take(url) { Task { await model.openSpace(at: url) } }
                 }
                 // Back from the terminal or an agent: list the spaces made meanwhile.

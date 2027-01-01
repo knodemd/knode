@@ -3,6 +3,7 @@
 //! session stays in the service, which keeps it only in the system keychain.
 
 use std::io::{BufRead, IsTerminal, Write};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 use knode_service::Client;
@@ -44,10 +45,29 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
                 },
             },
             SignInState::OpenBrowser { url } => {
+                let mut by_hand = false;
+                if comes_back_by_address(url) {
+                    let far = std::env::var_os("SSH_CONNECTION").is_some();
+                    match crate::links::register() {
+                        Err(e) if e.is::<crate::links::OldApp>() => return Err(e),
+                        Err(e) => {
+                            eprintln!(
+                                "The browser cannot come back to Knode by itself here: {e:#}."
+                            );
+                            by_hand = true;
+                        }
+                        Ok(()) => by_hand = far,
+                    }
+                }
                 println!("Sign in on this page, in your browser:\n\n  {url}\n");
                 open_in_browser(url);
-                ask_optional("Press Return once the browser says you are signed in")?;
-                SignInStep::Browser
+                if by_hand {
+                    hand_over_by_hand()?;
+                } else {
+                    println!("Waiting for the browser. Ctrl-C stops.");
+                }
+                state = wait_for_browser(client, source)?;
+                continue;
             }
             SignInState::CodeSent { via } => SignInStep::Code {
                 code: ask(&match via {
@@ -69,6 +89,44 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
             },
         };
         state = client.sources_sign_in(source, step)?;
+    }
+}
+
+/// Whether the page comes back with a `knode:` address, which something here has to open.
+fn comes_back_by_address(url: &str) -> bool {
+    url.contains("redirect_uri=knode%3A")
+}
+
+/// Takes the address the browser ended at from the person, for a browser on another computer or a
+/// system that opens no `knode:` address, and passes it on while the sign-in waits for it.
+fn hand_over_by_hand() -> Result<()> {
+    println!(
+        "Once you allow Knode, the browser tries to open an address that starts with\n\
+         knode://slack/callback. Copy it from the browser: some show it in a page that says it cannot\n\
+         be opened, and all of them in the network tab of their developer tools."
+    );
+    let address = ask("That address")?;
+    if knode_ingest::slack::oauth::local_callback(&address).is_none() {
+        bail!("this is not the address of Slack's page: copy all of it, also what follows the ?");
+    }
+    std::thread::spawn(move || knode_ingest::slack::oauth::hand_over(&address));
+    Ok(())
+}
+
+/// How long the person has to sign in on the page.
+const PATIENCE: Duration = Duration::from_secs(10 * 60);
+
+/// Goes on once the person signed in on the page. The service waits a while in each call, and then
+/// says to finish there first: that one is asked again, and any other error ends it.
+fn wait_for_browser(client: &Client, source: &str) -> Result<SignInState> {
+    let until = Instant::now() + PATIENCE;
+    loop {
+        match client.sources_sign_in(source, SignInStep::Browser) {
+            Err(e) if Instant::now() < until && e.to_string().contains("then go on") => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            done => return Ok(done?),
+        }
     }
 }
 

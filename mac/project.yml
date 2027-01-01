@@ -90,6 +90,8 @@ targets:
           - CFBundleURLName: md.knode.Knode
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes: [knode]
+        # The command asks for it before it sends a browser to come back here (links.rs in knode-cli).
+        KnodeOpensSignIns: true
         KnodeICloudContainer: $(KNODE_ICLOUD_CONTAINER)
         KnodeKeychainGroup: $(KNODE_KEYCHAIN_GROUP)
         NSContactsUsageDescription: Knode shows the people in your Messages conversations by their names in Contacts instead of their phone numbers and email addresses. The names stay on this Mac.
