@@ -543,6 +543,9 @@ From this folder:
 xcodebuild -scheme Knode -destination 'platform=macOS' build test
 ```
 
+The tests run inside the app, with an empty Knode home and no spaces: never yours. To give them another home,
+set `TEST_RUNNER_KNODE_HOME`.
+
 or open `Knode.xcodeproj` in Xcode and run the `Knode` scheme. Local builds are signed ad hoc, so no
 Apple developer team is needed.
 

@@ -28,12 +28,13 @@ struct KnodeApp: App {
     @State private var dockIndicator: RecordingDockIndicator
 
     init() {
+        // While tests run in the app, the list of spaces stays in memory and Knode's home is another one.
+        let testing = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
+        if testing { KnodeHome.leaveThePersonsOwn() }
         KFont.register()
         let store = RoutingSpaceStore()
         let command: @MainActor () -> KnodeCommand = { KnodeCommand(executable: CommandLineTool.forThisApp.executable()) }
         let service = ServiceMonitor(command: command)
-        // While tests run in the app, the list of spaces stays in memory.
-        let testing = ProcessInfo.processInfo.environment.keys.contains { $0.hasPrefix("XCTest") }
         let model = AppModel(
             store: store,
             recentSpaces: RecentSpaces(),
