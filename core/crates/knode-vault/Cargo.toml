@@ -23,9 +23,9 @@ csv = "=1.4.0"
 dom_query = "=0.28.0"
 dom_smoothie = "=0.18.2"
 flate2 = "=1.1.10"
-knode-format = { path = "../knode-format", version = "=0.0.0" }
-knode-md = { path = "../knode-md", version = "=0.0.0" }
-knode-sync = { path = "../knode-sync", version = "=0.0.0" }
+knode-format = { path = "../knode-format", version = "=0.1.0-beta.1" }
+knode-md = { path = "../knode-md", version = "=0.1.0-beta.1" }
+knode-sync = { path = "../knode-sync", version = "=0.1.0-beta.1" }
 lopdf = { version = "=0.42.0", default-features = false }
 mail-parser = { version = "=0.11.9", features = ["full_encoding"] }
 md5 = "=0.7.0"

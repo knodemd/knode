@@ -25,13 +25,13 @@ anyhow = "=1.0.104"
 chrono = { version = "=0.4.45", default-features = false, features = ["std", "clock"] }
 clap = { version = "=4.6.7", features = ["derive"] }
 jsonc-parser = { version = "=0.34.0", features = ["cst", "serde_json"] }
-knode-config = { path = "../knode-config", version = "=0.0.0" }
-knode-format = { path = "../knode-format", version = "=0.0.0" }
-knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
-knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
-knode-remote = { path = "../knode-remote", version = "=0.0.0" }
-knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
-knode-vault = { path = "../knode-vault", version = "=0.0.0" }
+knode-config = { path = "../knode-config", version = "=0.1.0-beta.1" }
+knode-format = { path = "../knode-format", version = "=0.1.0-beta.1" }
+knode-ingest = { path = "../knode-ingest", version = "=0.1.0-beta.1" }
+knode-mcp = { path = "../knode-mcp", version = "=0.1.0-beta.1" }
+knode-remote = { path = "../knode-remote", version = "=0.1.0-beta.1" }
+knode-service = { path = "../knode-service", version = "=0.1.0-beta.1", default-features = false }
+knode-vault = { path = "../knode-vault", version = "=0.1.0-beta.1" }
 # The QR that connects a device, drawn with text.
 qrcode = { version = "=0.14.1", default-features = false }
 serde = { version = "=1.0.230", features = ["derive"] }
@@ -42,7 +42,7 @@ toml_edit = "=0.25.17"
 [dev-dependencies]
 base64 = "=0.23.1"
 flate2 = "=1.1.10"
-knode-embed = { path = "../knode-embed", version = "=0.0.0", features = ["test-support"] }
+knode-embed = { path = "../knode-embed", version = "=0.1.0-beta.1", features = ["test-support"] }
 lopdf = { version = "=0.42.0", default-features = false }
 md5 = "=0.7.0"
 rusqlite = { version = "=0.40.2", features = ["bundled"] }

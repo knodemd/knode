@@ -6,7 +6,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-No version is released yet. Everything below is on `main`, so the first release carries all of it.
+No stable version is released yet. Everything below is on `main`, so the first one carries all of it. The
+beta of the command, at the end of this page, already has what the command does.
 It is grouped by the version of the [roadmap](https://knode.md/handbook/roadmap) each change
 belongs to, newest first.
 
@@ -724,3 +725,31 @@ Service and a first Mac app.
   offers to install the `knode` command.
 - **Builds for macOS and Linux**: Apple silicon, Intel and a universal binary, and Linux x86_64
   and arm64, with checksums. On Linux, `curl -fsSL https://knode.md/install.sh | sh` installs it.
+
+## [0.1.0-beta.1] - 2027-01-01
+
+The first version you can download: the `knode` command, for macOS and Linux. With it, all your AI agents
+share one memory, in a file on your computer. It is a beta: things may change, and we want to know what fails.
+
+To install it, paste this in Claude Code, Codex, Cursor or any agent that can run commands on your computer:
+
+> I want to use Knode. Read https://knode.md/agents.md and set it up for me.
+
+Or run the installer yourself: `curl -fsSL https://knode.md/install.sh | sh`
+
+### What it has
+
+- One memory for your agents, which they search and write through MCP. Each agent has a key of its own, and you
+  choose what each one may read.
+- Search by words, and by meaning if you turn it on: that downloads a model of about 490 MB, which runs on
+  your computer.
+- Your notes from Markdown, Obsidian and other apps, and your past conversations with your agents, if you ask for them.
+- The history of each note: who changed it, and undo.
+
+### What it does not have yet
+
+- **The Mac app and Homebrew.** They come with the first stable version.
+- **Apple's signature on the Mac command.** It installs from the terminal as above. If you download it with a
+  browser, macOS blocks it. After an update, macOS may ask again for permissions you had already given.
+- **Connecting Gmail, Telegram and Slack** with Knode's own registration.
+- **Knode on Windows**, other than through WSL.
