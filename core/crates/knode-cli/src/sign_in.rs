@@ -45,7 +45,6 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
                 },
             },
             SignInState::OpenBrowser { url } => {
-                println!("Sign in on this page, in a browser of this computer:\n\n  {url}\n");
                 let mut by_hand = false;
                 if comes_back_by_address(url) {
                     let far = std::env::var_os("SSH_CONNECTION").is_some();
@@ -60,6 +59,7 @@ pub fn run(client: &Client, source: &str) -> Result<()> {
                         Ok(()) => by_hand = far,
                     }
                 }
+                println!("Sign in on this page, in your browser:\n\n  {url}\n");
                 open_in_browser(url);
                 if by_hand {
                     hand_over_by_hand()?;
