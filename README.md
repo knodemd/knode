@@ -12,9 +12,10 @@ To set it up, tell an agent that can run commands on your computer, such as Clau
 I want to use Knode. Read https://knode.md/agents.md and set it up for me.
 ```
 
-> **There is no packaged release yet.** Your agent builds it from source, or you can
-> [do it yourself](#try-it-from-source). The first version is in the
-> [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
+> **The command is in beta**, for macOS and Linux. Without an agent:
+> `curl -fsSL https://knode.md/install.sh | sh`. The Mac app and Homebrew come with the first stable version,
+> in the [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md); until then, the app
+> [builds from source](#try-it-from-source).
 
 | | |
 |---|---|

@@ -29,14 +29,14 @@ desktop = ["dep:knode-service"]
 meaning = ["dep:knode-embed"]
 
 [dependencies]
-knode-config = { path = "../knode-config", version = "=0.0.0" }
-knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true, default-features = false }
-knode-format = { path = "../knode-format", version = "=0.0.0" }
-knode-md = { path = "../knode-md", version = "=0.0.0" }
-knode-ingest = { path = "../knode-ingest", version = "=0.0.0" }
+knode-config = { path = "../knode-config", version = "=0.1.0-beta.1" }
+knode-embed = { path = "../knode-embed", version = "=0.1.0-beta.1", optional = true, default-features = false }
+knode-format = { path = "../knode-format", version = "=0.1.0-beta.1" }
+knode-md = { path = "../knode-md", version = "=0.1.0-beta.1" }
+knode-ingest = { path = "../knode-ingest", version = "=0.1.0-beta.1" }
 # Only the rules of spaces: on a computer, search by meaning stays in Knode Service.
-knode-service = { path = "../knode-service", version = "=0.0.0", optional = true, default-features = false }
-knode-sync = { path = "../knode-sync", version = "=0.0.0" }
+knode-service = { path = "../knode-service", version = "=0.1.0-beta.1", optional = true, default-features = false }
+knode-sync = { path = "../knode-sync", version = "=0.1.0-beta.1" }
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"
 ulid = "=3.0.0"
@@ -44,8 +44,8 @@ uniffi = "=0.32.2"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 # The CPU and not the GPU: iOS stops an app that uses the GPU from the background.
-knode-embed = { path = "../knode-embed", version = "=0.0.0", optional = true, default-features = false, features = ["accelerate"] }
+knode-embed = { path = "../knode-embed", version = "=0.1.0-beta.1", optional = true, default-features = false, features = ["accelerate"] }
 
 [dev-dependencies]
-knode-embed = { path = "../knode-embed", version = "=0.0.0", features = ["test-support"] }
+knode-embed = { path = "../knode-embed", version = "=0.1.0-beta.1", features = ["test-support"] }
 tempfile = "=3.27.0"

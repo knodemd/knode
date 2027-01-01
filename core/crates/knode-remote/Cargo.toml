@@ -17,10 +17,10 @@ http = "=1.5.0"
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.22", default-features = false, features = ["tokio"] }
-knode-config = { path = "../knode-config", version = "=0.0.0" }
-knode-format = { path = "../knode-format", version = "=0.0.0" }
-knode-mcp = { path = "../knode-mcp", version = "=0.0.0" }
-knode-service = { path = "../knode-service", version = "=0.0.0", default-features = false }
+knode-config = { path = "../knode-config", version = "=0.1.0-beta.1" }
+knode-format = { path = "../knode-format", version = "=0.1.0-beta.1" }
+knode-mcp = { path = "../knode-mcp", version = "=0.1.0-beta.1" }
+knode-service = { path = "../knode-service", version = "=0.1.0-beta.1", default-features = false }
 percent-encoding = "=2.3.2"
 ring = "=0.17.14"
 rmcp = { version = "=3.5.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
