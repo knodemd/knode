@@ -23,7 +23,13 @@
   {"unchanged": true}
 ]},
 {"id": "refuse-other-id", "spec": "2, 13", "about": "The database does not belong to the manifest", "space": "invalid-id-differs", "steps": [
-  {"op": "open", "error": "id-mismatch"}
+  {"op": "open", "error": "id-mismatch"},
+  {"unchanged": true}
+]},
+{"id": "refuse-other-id-old", "spec": "13", "about": "The id is checked before migrating: the database of another space stays as it was", "space": "invalid-id-differs-old", "steps": [
+  {"op": "open", "error": "id-mismatch"},
+  {"unchanged": true},
+  {"sql": "PRAGMA user_version", "rows": [[5]]}
 ]},
 {"id": "refuse-missing-format", "spec": "2", "about": "format is required", "space": "invalid-format-missing", "steps": [
   {"op": "open", "error": "invalid-manifest"},

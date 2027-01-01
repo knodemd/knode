@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use rusqlite::{Connection, ErrorCode, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::{Error, Result};
 
@@ -20,19 +20,57 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0004-v03.sql"),
     include_str!("sql/0005-search-path.sql"),
     include_str!("sql/0006-sync.sql"),
+    include_str!("sql/0007-title-keys.sql"),
 ];
 
 /// The schema version this library writes: the `user_version` of an up to date `knode.db`.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;
 
-/// Sets the connection options every `knode.db` connection uses. What is deleted is written over
-/// with zeros: a note erased for good is not in the file any more.
-pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
+/// What a connection needs to read a database other programs may have open. Writes nothing.
+fn share(conn: &Connection) -> Result<()> {
     conn.busy_timeout(BUSY)?;
     // WebAssembly has no memory to share with other programs, which WAL uses to know who reads. A
     // connection that keeps the database for itself does without it.
     #[cfg(target_family = "wasm")]
     conn.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
+    Ok(())
+}
+
+/// Checks, before anything is written, that a database can be opened as the space `id`: that this
+/// library knows its schema version, and that it is not the database of another space.
+pub(crate) fn check(conn: &Connection, id: &str) -> Result<()> {
+    share(conn)?;
+    let found = version(conn)?;
+    if found > SCHEMA_VERSION {
+        return Err(Error::NewerSchema {
+            found,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    // Without tables it is a creation that did not finish: no space, of any id.
+    let stored: Option<String> = match found {
+        0 => None,
+        _ => conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                [crate::setting_keys::SPACE_ID],
+                |row| row.get(0),
+            )
+            .optional()?,
+    };
+    match stored {
+        Some(stored) if stored.eq_ignore_ascii_case(id) => Ok(()),
+        stored => Err(Error::MismatchedSpace {
+            expected: id.to_owned(),
+            found: stored.unwrap_or_default(),
+        }),
+    }
+}
+
+/// Sets the connection options every `knode.db` connection uses. What is deleted is written over
+/// with zeros: a note erased for good is not in the file any more.
+pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
+    share(conn)?;
     let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
         return Err(Error::Invalid(format!(
@@ -55,6 +93,9 @@ pub(crate) fn configure(conn: &mut Connection) -> Result<()> {
 /// The schema version that brings the tables of sync.
 const SYNC: u32 = 6;
 
+/// The schema version that compares titles in Unicode NFC, which SQL cannot do.
+const TITLE_KEYS: u32 = 7;
+
 /// The schema version of a database: its `user_version`.
 pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
@@ -75,9 +116,6 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
         Ok(found as usize)
     };
     let found = check(version(conn)?)?;
-    if found == SYNC as usize {
-        mend_early_sync(conn)?;
-    }
     if found == MIGRATIONS.len() {
         return Ok(());
     }
@@ -89,12 +127,17 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
             break Ok(());
         };
         let next = version(&tx)? + 1;
-        let step = tx
-            .execute_batch(sql)
-            .and_then(|()| tx.pragma_update(None, "user_version", next))
-            .and_then(|()| tx.commit());
-        if let Err(e) = step {
-            break Err(e.into());
+        let step = (|| {
+            tx.execute_batch(sql)?;
+            if next == TITLE_KEYS {
+                mend_early_sync(&tx)?;
+                crate::space::make_title_keys_again(&tx)?;
+            }
+            tx.pragma_update(None, "user_version", next)?;
+            Ok(tx.commit()?)
+        })();
+        if step.is_err() {
+            break step;
         }
     };
     conn.busy_timeout(BUSY)?;
@@ -104,41 +147,22 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
 /// Programs built from the source before version 6 was final made other tables for sync, and some
 /// set a search index that many edits break. While nothing was ever written in the tables they are
 /// made again as they are now; those with something are left alone. The index is always mended.
-///
-/// A space that cannot be written now opens as it is, and this is done another time.
-fn mend_early_sync(conn: &mut Connection) -> Result<()> {
-    if !Early::of(conn)?.any() {
-        return Ok(());
+/// Part of migration 7, so every space of version 6 is looked at once.
+fn mend_early_sync(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    let early = Early::of(tx)?;
+    if early.index {
+        tx.execute_batch(
+            "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 0);
+             INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild');",
+        )?;
     }
-    let mended = (|| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Read again: another program may have done it while this one waited.
-        let early = Early::of(&tx)?;
-        if early.index {
-            tx.execute_batch(
-                "INSERT INTO nodes_fts (nodes_fts, rank) VALUES ('secure-delete', 0);
-                 INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild');",
-            )?;
+    if !early.unused.is_empty() {
+        for table in &early.unused {
+            tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
         }
-        if !early.unused.is_empty() {
-            for table in &early.unused {
-                tx.execute_batch(&format!("DROP TABLE \"{table}\""))?;
-            }
-            tx.execute_batch(MIGRATIONS[SYNC as usize - 1])?;
-        }
-        tx.commit()
-    })();
-    match mended {
-        Err(rusqlite::Error::SqliteFailure(e, _))
-            if matches!(
-                e.code,
-                ErrorCode::ReadOnly | ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
-            ) =>
-        {
-            Ok(())
-        }
-        done => Ok(done?),
+        tx.execute_batch(MIGRATIONS[SYNC as usize - 1])?;
     }
+    Ok(())
 }
 
 /// What a space has from before version 6 was final.
@@ -151,10 +175,6 @@ struct Early {
 }
 
 impl Early {
-    fn any(&self) -> bool {
-        self.index || !self.unused.is_empty()
-    }
-
     fn of(conn: &Connection) -> rusqlite::Result<Self> {
         let sql = "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'sync_unnamed')";
         let mut early = Self::default();
@@ -231,7 +251,7 @@ mod tests {
         let mut conn = early();
         migrate(&mut conn).unwrap();
         assert_eq!(tables(&conn), tables(&fresh));
-        assert!(!Early::of(&conn).unwrap().any());
+        assert!(Early::of(&conn).unwrap().unused.is_empty());
         assert_eq!(version(&conn).unwrap(), SCHEMA_VERSION);
         migrate(&mut conn).unwrap();
         assert_eq!(tables(&conn), tables(&fresh));
@@ -249,34 +269,7 @@ mod tests {
             .query_row("SELECT device FROM sync_devices", [], |row| row.get(0))
             .unwrap();
         assert_eq!(device, "ada/mac");
-        assert!(!Early::of(&conn).unwrap().any());
-    }
-
-    #[test]
-    fn an_early_space_that_cannot_be_written_now_opens_and_is_mended_later() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("knode.db");
-        let mut conn = Connection::open(&path).unwrap();
-        make_early(&conn);
-        let before = tables(&conn);
-        conn.busy_timeout(Duration::ZERO).unwrap();
-
-        let writer = Connection::open(&path).unwrap();
-        writer
-            .execute_batch("PRAGMA journal_mode = WAL; BEGIN IMMEDIATE")
-            .unwrap();
-        migrate(&mut conn).unwrap();
-        assert_eq!(tables(&conn), before);
-        writer.execute_batch("ROLLBACK").unwrap();
-
-        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
-        let mut reader = Connection::open_with_flags(&path, flags).unwrap();
-        migrate(&mut reader).unwrap();
-        assert_eq!(tables(&reader), before);
-
-        migrate(&mut conn).unwrap();
-        assert_ne!(tables(&conn), before);
-        assert!(!Early::of(&conn).unwrap().any());
+        assert!(Early::of(&conn).unwrap().unused.is_empty());
     }
 
     #[test]
@@ -328,7 +321,7 @@ mod tests {
     fn a_fresh_database_has_every_table_of_the_latest_version() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
-        assert_eq!(SCHEMA_VERSION, 6);
+        assert_eq!(SCHEMA_VERSION, 7);
         for table in [
             "settings",
             "provenance",

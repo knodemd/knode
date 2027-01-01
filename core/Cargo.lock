@@ -2738,6 +2738,7 @@ name = "knode-md"
 version = "0.1.0-beta.1"
 dependencies = [
  "pulldown-cmark",
+ "unicode-normalization",
 ]
 
 [[package]]

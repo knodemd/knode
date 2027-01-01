@@ -44,5 +44,41 @@
   {"op": "chunks", "text": {"repeat": [["x", 2500]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 850, "end": 2000}, {"start": 1850, "end": 2500}]}},
   {"op": "chunks", "text": {"repeat": [["word ", 399], ["word", 1]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 855, "end": 1999}]}},
   {"op": "chunks", "text": {"repeat": [["é", 1200]]}, "want": {"chunks": [{"start": 0, "end": 1000}, {"start": 850, "end": 1200}]}}
+]},
+{"id": "wiki-links-brackets", "spec": "6", "about": "A link ends at the first ]], and the innermost [[ is the link", "steps": [
+  {"op": "markdown", "text": "[[a]b]]", "want": {"plain": "a]b", "links": [{"destination": "a]b", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[a[b]]", "want": {"plain": "a[b", "links": [{"destination": "a[b", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[[a]]]", "want": {"plain": "[a]", "links": [{"destination": "a", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[ [[a]] ]]", "want": {"plain": "[[ a ]]", "links": [{"destination": "a", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[a|[[b]]]]", "want": {"plain": "[[a|b]]", "links": [{"destination": "b", "label": null, "embed": false}]}}
+]},
+{"id": "wiki-links-labels", "spec": "6", "about": "A label keeps its text without markup; a second | is part of it", "steps": [
+  {"op": "markdown", "text": "[[a|b|c]]", "want": {"plain": "b|c", "links": [{"destination": "a", "label": "b|c", "embed": false}]}},
+  {"op": "markdown", "text": "[[a|*b* `c`]]", "want": {"plain": "b c", "links": [{"destination": "a", "label": "b c", "embed": false}]}},
+  {"op": "markdown", "text": "[[a|b\nc]]", "want": {"plain": "b c", "links": [{"destination": "a", "label": "b c", "embed": false}]}},
+  {"op": "markdown", "text": "![[a|b]]", "want": {"plain": "b", "links": [{"destination": "a", "label": "b", "embed": true}]}},
+  {"op": "markdown", "text": "[[Roadmap|Roadmap]]", "want": {"plain": "Roadmap", "links": [{"destination": "Roadmap", "label": null, "embed": false}]}}
+]},
+{"id": "wiki-links-text", "spec": "6", "about": "A destination is text, without Markdown or HTML of its own", "steps": [
+  {"op": "markdown", "text": "[[a **b** c]]", "want": {"plain": "a **b** c", "links": [{"destination": "a **b** c", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[a_b_c]]", "want": {"plain": "a_b_c", "links": [{"destination": "a_b_c", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[[a&amp;b]]", "want": {"plain": "a&amp;b", "links": [{"destination": "a&amp;b", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "**[[a]]** ~~[[b]]~~", "want": {"plain": "a b", "links": [{"destination": "a", "label": null, "embed": false}, {"destination": "b", "label": null, "embed": false}]}}
+]},
+{"id": "wiki-links-escaped", "spec": "6", "about": "An escaped bracket is text, and an escaped | in a table separates the label", "steps": [
+  {"op": "markdown", "text": "\\[[a]]", "want": {"plain": "[[a]]", "links": []}},
+  {"op": "markdown", "text": "[\\[a]]", "want": {"plain": "[[a]]", "links": []}},
+  {"op": "markdown", "text": "| A |\n|---|\n| [[a\\|b]] |\n", "want": {"plain": "A\nb", "links": [{"destination": "a", "label": "b", "embed": false}]}}
+]},
+{"id": "wiki-links-blocks", "spec": "6", "about": "Blocks and code come first, and an empty destination is not a link", "steps": [
+  {"op": "markdown", "text": "[[a `b]] c`", "want": {"plain": "[[a b]] c", "links": []}},
+  {"op": "markdown", "text": "[[a\n\nb]]", "want": {"plain": "[[a\nb]]", "links": []}},
+  {"op": "markdown", "text": "    [[a]]\n", "want": {"plain": "[[a]]", "links": []}},
+  {"op": "markdown", "text": "<!-- [[a]] -->\n", "want": {"plain": "", "links": []}},
+  {"op": "markdown", "text": "x [[ ]] ![[a]]", "want": {"plain": "x a", "links": [{"destination": "a", "label": null, "embed": true}]}}
+]},
+{"id": "wiki-links-beside-links", "spec": "6", "about": "[[a]](b) is a link and text, and a link inside another makes the outer one text", "steps": [
+  {"op": "markdown", "text": "[[a]](http://x)", "want": {"plain": "a(http://x)", "links": [{"destination": "a", "label": null, "embed": false}]}},
+  {"op": "markdown", "text": "[x [[a]] y](http://x)", "want": {"plain": "[x a y](http://x)", "links": [{"destination": "a", "label": null, "embed": false}]}}
 ]}
 ]

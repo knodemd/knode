@@ -1,0 +1,3 @@
+-- Schema version 7: titles are compared in Unicode NFC, so an e with an accent is the same letter
+-- however it was typed. SQL cannot do it: the program makes nodes.title_key again from the titles
+-- and, where a key or a path was not in NFC, reads again the links of every body.

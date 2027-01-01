@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use ulid::{Generator, Ulid};
+use unicode_normalization::is_nfc;
 
 use crate::merge::merge;
 use crate::nearest::Nearest;
@@ -120,8 +121,8 @@ impl Space {
 
     /// Opens an existing space.
     ///
-    /// Checks the format version in `manifest.json`, brings `knode.db` up to the current schema
-    /// version if it is older, and checks that the database belongs to the manifest. Fails with
+    /// Checks the format version in `manifest.json` and that the database belongs to the manifest,
+    /// and then brings `knode.db` up to the current schema version if it is older. Fails with
     /// [`Error::UnsupportedFormat`] or [`Error::NewerSchema`] for a space written by a newer
     /// version of Knode.
     pub fn open(path: impl AsRef<Path>) -> Result<Space> {
@@ -135,24 +136,9 @@ impl Space {
             return Err(Error::NotASpace(path));
         }
         let mut conn = Connection::open(db)?;
+        schema::check(&conn, &manifest.id)?;
         schema::configure(&mut conn)?;
         schema::migrate(&mut conn)?;
-        let stored: Option<String> = conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                [SPACE_ID_KEY],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if !stored
-            .as_deref()
-            .is_some_and(|id| id.eq_ignore_ascii_case(&manifest.id))
-        {
-            return Err(Error::MismatchedSpace {
-                expected: manifest.id.clone(),
-                found: stored.unwrap_or_default(),
-            });
-        }
         for dir in [BLOBS_DIR, SYNC_DIR] {
             fs::create_dir_all(path.join(dir))?;
         }
@@ -1479,26 +1465,7 @@ pub(crate) fn resolve_path(
         return Ok(None);
     }
     let suffix = format!("/{wanted}");
-    // Only paths containing the longest word of the file name can match (keys join runs of
-    // spaces, so the name as a whole may be written with more). SQLite's LIKE ignores case for
-    // ASCII only, so a word with other letters is compared in full below without this filter.
-    let name = wanted
-        .rsplit('/')
-        .next()
-        .unwrap_or(&wanted)
-        .split_whitespace()
-        .max_by_key(|w| w.len())
-        .unwrap_or("");
-    let like = if name.is_ascii() {
-        format!(
-            "%{}%",
-            name.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        )
-    } else {
-        "%".to_owned()
-    };
+    let like = like_name(wanted.rsplit('/').next().unwrap_or(&wanted));
     let mut stmt = tx.prepare_cached(&format!(
         "SELECT p.node_id, p.value FROM properties p JOIN nodes n ON n.id = p.node_id
          WHERE p.key = ?1 AND p.value LIKE ?2 ESCAPE '\\' ORDER BY {OLDEST}"
@@ -1514,6 +1481,33 @@ pub(crate) fn resolve_path(
     }
     drop(rows);
     nearest(tx, from, candidates)
+}
+
+/// A LIKE pattern, with `\\` as its escape, that finds every path with a file name of this key, and
+/// few others: each is compared in full afterwards. SQLite ignores case for ASCII only and knows
+/// nothing of accents, so other letters may be anything, as may the one before them, which a
+/// path can have joined to its accent. So may spaces, since keys join runs of them.
+fn like_name(key: &str) -> String {
+    const ANY: &str = "%";
+    let mut like = vec![ANY.to_owned()];
+    for c in key.chars() {
+        let part = match c {
+            ' ' => ANY.to_owned(),
+            '\\' | '%' | '_' => format!("\\{c}"),
+            _ if c.is_ascii() => c.to_string(),
+            _ => {
+                if like.last().is_some_and(|last| last != ANY) {
+                    like.pop();
+                }
+                ANY.to_owned()
+            }
+        };
+        if part != ANY || like.last().is_none_or(|last| last != ANY) {
+            like.push(part);
+        }
+    }
+    like.push(ANY.to_owned());
+    like.concat()
 }
 
 /// A `[[link]]` target written relative to the linking note's file, as Obsidian writes links
@@ -1812,6 +1806,53 @@ pub(crate) fn resolve_shared_names_again(tx: &Transaction<'_>) -> Result<()> {
             }
         }
     }
+    for (source, prov, at) in sources {
+        refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
+    }
+    Ok(())
+}
+
+/// Migration 7: title keys are compared in Unicode NFC. Makes every key again and, in a space where
+/// one was not in NFC, reads the links again: a link typed on one system finds now the note that
+/// was named on another. They keep the time and author their note last had.
+pub(crate) fn make_title_keys_again(tx: &Transaction<'_>) -> Result<()> {
+    let mut old = false;
+    {
+        let mut rows = tx.prepare("SELECT seq, title, title_key FROM nodes")?;
+        let mut rows = rows.query([])?;
+        let mut update = tx.prepare("UPDATE nodes SET title_key = ?2 WHERE seq = ?1")?;
+        while let Some(row) = rows.next()? {
+            let key = knode_md::title_key(&row.get::<_, String>(1)?);
+            if key != row.get::<_, String>(2)? {
+                update.execute(params![row.get::<_, i64>(0)?, key])?;
+                old = true;
+            }
+        }
+    }
+    // What a link waits for, and the paths links are compared with, which are not stored as keys.
+    for sql in [
+        "SELECT target_key FROM unresolved_links",
+        "SELECT value FROM properties WHERE key = 'markdown.path'",
+    ] {
+        if old {
+            break;
+        }
+        let mut stmt = tx.prepare(sql)?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            old |= !is_nfc(&row.get::<_, String>(0)?);
+        }
+    }
+    if !old {
+        return Ok(());
+    }
+    let sources = {
+        let mut stmt = tx.prepare(
+            "SELECT id, updated_by, updated_at FROM nodes WHERE instr(body, '[[') ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        rows.collect::<rusqlite::Result<Vec<(String, i64, i64)>>>()?
+    };
     for (source, prov, at) in sources {
         refresh_body_links(tx, &NodeId::parse(&source)?, prov, Timestamp(at))?;
     }

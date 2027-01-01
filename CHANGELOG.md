@@ -196,6 +196,11 @@ belongs to, newest first.
   Settings > Appearance > Palette goes back to ink and paper.
 - The text of a note reads in full ink in the preview, not in grey, and the sidebar names what were
   icons alone: Home, Graph and Sources. *Connect your agents* is now *Connect your AIs*.
+- **An accent is the same however it was typed.** A link to `Café` finds the note although one of the two came from a
+  file system that writes `é` as two characters. Links that were waiting for that find their note when the space is
+  opened, which moves it to schema version 7. Older versions of Knode cannot open it after that.
+- The database of another space is refused before anything in it changes.
+- A link to an attachment works inside a table (`[[beds.png\|the beds]]`), and `[[ ]]` is not a link.
 - Spaces move to schema version 6 when they are opened. Older versions of Knode cannot open them
   after that. Several programs can do it at the same moment: one moves the space and the rest wait.
 

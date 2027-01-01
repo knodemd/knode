@@ -53,5 +53,18 @@
   {"sql": "SELECT name, dimensions, chunking FROM embedding_models", "rows": [["example/basis-vectors", 4, "knode-1"]]},
   {"sql": "SELECT count(*) FROM embedding_chunks", "rows": [[3]]},
   {"op": "search", "query": "local", "want": {"nodes": ["01M6CTXZPTRDP1K8WWCGCXMV9X"]}}
+]},
+{"id": "migrate-accents", "spec": "7.2, 13", "about": "From schema version 6: titles and links whose accents are written in two ways meet, and nothing else changes", "space": "accents-6", "steps": [
+  {"sql": "SELECT count(*) FROM changes", "as": "changes"},
+  {"sql": "SELECT count(*) FROM history", "as": "versions"},
+  {"op": "open"},
+  {"schema": true},
+  {"sql": "SELECT title = 'Cafe' || char(769), title_key = 'caf' || char(233) FROM nodes WHERE seq = 1", "rows": [[1, 1]]},
+  {"op": "links", "id": "01M5TZQ9000000000000000002", "want": {"links": [{"kind": "mentions", "node": "01M5TZQ9000000000000000001", "outgoing": true}]}},
+  {"op": "links", "id": "01M5TZQ9000000000000000003", "want": {"links": [{"kind": "mentions", "node": "01M5TZQ9000000000000000006", "outgoing": true}]}},
+  {"sql": "SELECT source_id, target_key = 't' || char(233) FROM unresolved_links", "rows": [["01M5TZQ9000000000000000004", 1]]},
+  {"sql": "SELECT count(*) FROM links l JOIN nodes n ON n.id = l.source_id WHERE l.created_at = n.updated_at AND l.created_by = n.updated_by", "rows": [[2]]},
+  {"sql": "SELECT count(*) FROM changes", "rows": [["${changes}"]]},
+  {"sql": "SELECT count(*) FROM history", "rows": [["${versions}"]]}
 ]}
 ]
