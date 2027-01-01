@@ -1,7 +1,32 @@
 # Memory workflow evaluation
 
-This is a reproducible fixture and offline results validator, **not measured token savings**.
-It never calls a model, estimates tokens from characters, or reads a personal vault.
+A reproducible fixture, a validator of results, and a runner of trials with a real model. Nothing here
+estimates tokens from characters or reads a personal vault, and only `run_trials.py` calls a model.
+
+## What was measured
+
+1 January 2027, Claude Opus 5.6 in Claude Code, 125 invented notes (about 57,000 tokens), four tasks,
+five trials of each. All 80 trials passed the check of their answer. Means of a trial, every session
+and every write included:
+
+| The agent has | Input and output tokens | Of them, not from the cache | Tool calls | List price |
+|---|---|---|---|---|
+| Every note in its context (`files-full`) | 123,000 | 18,700 | 1 | $0.18 |
+| The files, and looks for what it needs (`files-selective`) | 25,400 | 5,200 | 7 | $0.06 |
+| Knode (`knode`) | 51,000 | 12,800 | 8 | $0.12 |
+| Knode, reading excerpts (`knode-bounded`) | 48,000 | 9,400 | 9 | $0.10 |
+
+- **Knode used 59 to 61 % fewer tokens than loading everything**, and **twice as many as an agent that
+  searches files on the same disk**. Against that one it saved nothing in any of the four tasks.
+- Two reasons: its tools and instructions take about 2,700 tokens more at the start of every
+  conversation, and a search returns more text than a list of file names does.
+- With search by meaning off, one trial of each task took from the same to 93 % more: a question in plain
+  words often found nothing.
+- This is one model, one client and one small, tidy corpus where every note says its project. It says
+  nothing of larger ones, of notes that do not share words with the question, or of what files cannot
+  do: several agents, other devices, who wrote what.
+
+`results/` has every trial, with its answers and what else limits it.
 
 ## Run a fair comparison
 
@@ -62,6 +87,21 @@ Report every task, failures, overhead and no-benefit cases. Inspect per-task raw
 means can conceal a regression. Do not claim savings until real comparable runs exist.
 
 Stored memory remains local, but retrieved text goes to the model provider when used by an agent.
+
+## Run the trials
+
+**This uses a model and is billed to whoever is signed in to Claude Code**: 100 sessions, about $9 at
+list price for five trials.
+
+```sh
+python3 large_corpus.py /tmp/corpus
+python3 run_trials.py --knode <built CLI> --models <folder of the search model> \
+    --corpus /tmp/corpus --out /tmp/trials --trials 5
+python3 evaluate.py /tmp/trials/results.json --corpus /tmp/corpus
+```
+
+Sessions start without your settings, instructions, skills or servers, and Knode runs in a disposable
+home. Without `--models` it searches by words only.
 
 ## Local workflow smoke test
 

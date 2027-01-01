@@ -145,11 +145,12 @@ def report(data, expected_hash, task_ids):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
+    parser.add_argument("--corpus", type=Path, help="The corpus of the trials, when it is not corpus/")
     args = parser.parse_args()
     root = Path(__file__).parent
     tasks = json.loads((root / "tasks.json").read_text())
     try:
-        result = report(json.loads(args.results.read_text()), corpus_hash(root / "corpus"), {t["id"] for t in tasks})
+        result = report(json.loads(args.results.read_text()), corpus_hash(args.corpus or root / "corpus"), {t["id"] for t in tasks})
     except (ValueError, TypeError, KeyError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
