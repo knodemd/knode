@@ -201,7 +201,7 @@ pub(crate) fn begin(client_id: &str, ports: &[u16]) -> Result<PendingSignIn, Sou
 /// sign-in that started it waits. `None` for any other address: nothing else is ever opened.
 pub fn local_callback(url: &str) -> Option<String> {
     let (port, query) = callback_of(url, &REDIRECT_PORTS)?;
-    Some(format!("http://localhost:{port}{REDIRECT_PATH}?{query}"))
+    Some(format!("http://127.0.0.1:{port}{REDIRECT_PATH}?{query}"))
 }
 
 fn callback_of<'a>(url: &'a str, ports: &[u16]) -> Option<(u16, &'a str)> {
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn only_slacks_callback_of_a_sign_in_here_is_opened() {
         let url = "knode://slack/callback?code=1.2.ab&state=47822.x_Y-z";
-        let local = "http://localhost:47822/slack/callback?code=1.2.ab&state=47822.x_Y-z";
+        let local = "http://127.0.0.1:47822/slack/callback?code=1.2.ab&state=47822.x_Y-z";
         assert_eq!(local_callback(url).as_deref(), Some(local));
         let slashed = url.replace("callback?", "callback/?");
         assert_eq!(local_callback(&slashed).as_deref(), Some(local));

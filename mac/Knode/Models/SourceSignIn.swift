@@ -1,5 +1,7 @@
+import CoreServices
 import Foundation
 import KnodeCore
+import os
 
 /// One step of signing in to a source, shown in the Connect sheet: a few fields to fill in (a
 /// phone number, a code, a password, an app password) or a page the person signs in on in the
@@ -225,6 +227,20 @@ struct ServiceSourceSignIn: SourceSignIn {
 enum BrowserSignIn {
     static func comeBack(with url: URL) {
         let address = url.absoluteString
-        Task.detached(priority: .userInitiated) { _ = handOverSignIn(url: address) }
+        // It waits for the service, so not on a thread that Swift shares out.
+        DispatchQueue.global(qos: .userInitiated).async {
+            if !handOverSignIn(url: address) {
+                Logger(subsystem: "md.knode.Knode", category: "sign-in").notice("Nothing waits for the address a browser opened.")
+            }
+        }
+    }
+
+    /// Takes away the small app that the `knode` command makes to open these addresses on a Mac without
+    /// this one: with both, the system could choose it.
+    static func takeOver(home: URL = .homeDirectory) {
+        let helper = home.appending(path: "Library/Application Support/Knode/Knode Links.app", directoryHint: .isDirectory)
+        guard FileManager.default.fileExists(atPath: helper.path) else { return }
+        try? FileManager.default.removeItem(at: helper)
+        LSRegisterURL(Bundle.main.bundleURL as CFURL, true)
     }
 }

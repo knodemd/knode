@@ -296,5 +296,8 @@ fn uninstall(paths: &Paths) -> Result<()> {
         }
         thread::sleep(Duration::from_millis(50));
     }
+    if crate::links::unregister()? {
+        println!("This computer no longer opens knode: addresses with the knode command.");
+    }
     take_away(paths)
 }

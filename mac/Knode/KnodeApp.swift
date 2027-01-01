@@ -53,6 +53,7 @@ struct KnodeApp: App {
         model.sync = sync
         model.devices = DevicesModel(sync: sync)
         if !testing { sync.start() }
+        if !testing { BrowserSignIn.takeOver() }
         // Apple's recognition writes recordings, with nothing to download. These are the small models that
         // tell voices apart and the large ones that make fewer mistakes, each for who wants it.
         let speechModels = SpeechModelStore(

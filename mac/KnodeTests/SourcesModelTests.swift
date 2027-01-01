@@ -742,6 +742,18 @@ final class FakeSignIn: SourceSignIn {
         }
     }
 
+    /// The command makes a small app for a Mac without this one. This one takes its place.
+    @Test func theAppTakesThePlaceOfTheSmallAppOfTheCommand() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appending(path: "Library/Application Support/Knode")
+        try FileManager.default.createDirectory(at: folder.appending(path: "Knode Links.app/Contents"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "config.toml"))
+        BrowserSignIn.takeOver(home: home)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["config.toml"])
+        #expect(Bundle.main.object(forInfoDictionaryKey: "KnodeOpensSignIns") as? Bool == true)
+    }
+
     @Test func onlyTheServiceWaitingForTheBrowserIsTriedAgain() {
         #expect(ServiceSourceSignIn.isStillWaiting(.remote(code: -32004, kind: "sign-in", message: "sign in again: allow Knode on Slack's page in the browser first, then go on")))
         #expect(!ServiceSourceSignIn.isStillWaiting(.remote(code: -32004, kind: "sign-in", message: "sign in again: the browser did not come back: sign in again")))
