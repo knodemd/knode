@@ -5,24 +5,29 @@
 //! which answers the operations of the suite with the core. To run the suite by hand:
 //!
 //! ```sh
-//! python3 conformance/run.py -v -- cargo test -q -p knode-sync --test conformance -- adapter
+//! python3 conformance/run.py -v -- cargo test -q -p knode-service --test conformance -- adapter
 //! ```
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use knode_format::{
-    ActorKind, ChunkVector, EmbeddingModelSpec, Error, FolderSpec, GrantLevel, GraphViewSpec,
-    GroupSpec, ImportedNode, LinkKindSpec, NewNode, NodeId, NodeUpdate, PositionSpec, Properties,
-    Provenance, SearchMode, Space, StaleNode, Timestamp, chunk_markdown,
+    ActorKind, ChunkVector, EmbeddingModelSpec, Error, FileRename, FolderSpec, GrantLevel,
+    GraphViewSpec, GroupSpec, ImportedNode, LinkKindSpec, NewNode, NodeId, NodeUpdate,
+    PositionSpec, Properties, Provenance, SearchMode, Space, StaleNode, Timestamp, chunk_markdown,
 };
+use knode_service::{conformance, markdown::record_path};
 use knode_sync::{BodyEdit, Docs};
 use serde_json::{Map, Value, json};
 
 /// Cases where the core does not do what the specification says. Each is an open question of the
 /// format; the suite fails when one of them passes, so the list stays true.
-const KNOWN: &[&str] = &[];
+const KNOWN: &[&str] = &[
+    // A space nobody has set up yet gets no conversations: knodemd/format#56.
+    "route-new-space",
+];
 
 fn main() -> ExitCode {
     if std::env::args().any(|arg| arg == "adapter") {
@@ -172,8 +177,20 @@ fn on(capture: bool) -> &'static str {
 
 #[derive(Default)]
 struct Core {
-    space: Option<Space>,
+    /// The spaces that are open, by what the case calls them.
+    spaces: BTreeMap<String, Space>,
     docs: Docs,
+}
+
+/// What the suite calls the space of a request: the first one when it does not say.
+fn called(ask: &Request, key: &str) -> String {
+    ask.some(key).unwrap_or_else(|| "first".into())
+}
+
+/// Paths are recorded with the home folder of this machine: the suite says which it is.
+fn live_in(home: &str) {
+    // SAFETY: the adapter has one thread.
+    unsafe { std::env::set_var("HOME", home) };
 }
 
 impl Core {
@@ -189,9 +206,20 @@ impl Core {
                 };
                 let manifest = space.manifest();
                 let answer = json!({ "id": manifest.id, "name": manifest.name });
-                self.space = Some(space);
+                self.spaces.insert(called(ask, "in"), space);
                 return Ok(answer);
             }
+            "record-path" => {
+                live_in(ask.text("home"));
+                return Ok(json!({ "path": record_path(Path::new(ask.text("path"))) }));
+            }
+            "matches" => {
+                let mut paths: Vec<String> = ask.read("paths");
+                paths.retain(|path| conformance::matches(ask.text("pattern"), path));
+                return Ok(json!({ "matches": paths }));
+            }
+            "route" => return self.route(ask),
+            "move-project" | "undo-move" => return self.across(op, ask),
             "markdown" => {
                 let read = knode_md::extract(ask.text("text"));
                 let links: Vec<Value> = read
@@ -216,11 +244,52 @@ impl Core {
             }
             _ => {}
         }
-        let space = self.space.as_mut().expect("a space is open");
+        let space = self
+            .spaces
+            .get_mut(&called(ask, "in"))
+            .expect("the space is open");
         match read(space, op, ask) {
             None => write(space, &mut self.docs, op, ask),
             Some(answer) => answer,
         }
+    }
+
+    /// The spaces a conversation goes to.
+    fn route(&self, ask: &Request) -> Result<Value, Refused> {
+        live_in(ask.text("home"));
+        let id = |name: String| self.spaces[&name].manifest().id.clone();
+        let found = conformance::destinations(
+            self.spaces.values(),
+            ask.some("default").map(id),
+            Path::new(ask.text("path")),
+            Path::new(ask.text("file")),
+        )?;
+        let names = self
+            .spaces
+            .iter()
+            .filter(|(_, space)| found.contains(&space.manifest().id));
+        Ok(json!({ "spaces": names.map(|(name, _)| name).collect::<Vec<_>>() }))
+    }
+
+    /// The operations that write two spaces.
+    fn across(&mut self, op: &str, ask: &Request) -> Result<Value, Refused> {
+        let by = &ask.who("by");
+        let here = called(ask, "in");
+        let mut space = self.spaces.remove(&here).expect("the space is open");
+        let key = if op == "undo-move" { "other" } else { "to" };
+        let other = self
+            .spaces
+            .get_mut(ask.text(key))
+            .expect("the other space is open");
+        let done = match op {
+            "undo-move" => space.undo_move(ask.whole("change"), other, by).map(drop),
+            _ => ask
+                .id("id")
+                .and_then(|id| space.move_project(&id, other, by).map(drop)),
+        };
+        self.spaces.insert(here, space);
+        done?;
+        Ok(json!({}))
     }
 }
 
@@ -306,6 +375,15 @@ fn read(space: &Space, op: &str, ask: &Request) -> Option<Result<Value, Refused>
                 json!({ "folders": folders })
             }
             "agents" => agents(space)?,
+            "level" => {
+                let level = conformance::level(space, ask.text("agent"), ask.text("fingerprint"))?;
+                json!({ "level": level.as_str() })
+            }
+            "export" => {
+                knode_vault::export(space, ask.text("path"))
+                    .map_err(|e| Refused("other", e.to_string()))?;
+                json!({})
+            }
             "link-kinds" => {
                 let kinds: Vec<_> = space.link_kinds()?;
                 let kinds: Vec<_> = kinds.iter().filter(|k| !k.built_in).collect();
@@ -566,6 +644,24 @@ fn write(space: &mut Space, docs: &mut Docs, op: &str, ask: &Request) -> Result<
         "detach" => {
             space.detach(&ask.id("id")?, ask.text("name"), by)?;
         }
+        "discard" => {
+            let (id, name) = (ask.id("id")?, ask.text("name"));
+            let attached = space.attachments(&id)?;
+            let file = attached.iter().find(|a| a.name == name);
+            let file = file.ok_or_else(|| Refused("not-found", format!("no file {name}")))?;
+            let copy = Request(&ask.0["copy"]);
+            let mut text = copy.text("text").as_bytes();
+            let copy = copy.0.is_object().then(|| {
+                let text: &mut dyn std::io::Read = &mut text;
+                (copy.text("name"), text)
+            });
+            let same = |_: &_, _: &_, _: &str, _: &str| FileRename::default();
+            space.discard(&id, name, &file.hash, copy, same, by)?;
+        }
+        "file-conversations" => {
+            live_in(ask.text("home"));
+            conformance::file_conversations(space, by)?;
+        }
         "purge-blobs" => drop(space.purge_blobs(by)?),
         "add-model" => {
             let spec = EmbeddingModelSpec::new(ask.text("name"), ask.read("dimensions"));
@@ -598,6 +694,8 @@ fn write(space: &mut Space, docs: &mut Docs, op: &str, ask: &Request) -> Result<
             let document = docs.open_doc(space, &ask.id("id")?)?;
             answer.insert("text".into(), document.text.into());
         }
+        "sync-body" => drop(docs.write_doc_to_sqlite(space, &ask.id("id")?)?),
+        "compact" => drop(docs.compact(space, &ask.id("id")?)?),
         "edit-body" => {
             let edit = BodyEdit::text(ask.text("body"));
             docs.apply_local_edit(space, &ask.id("id")?, edit, by)?;

@@ -1,0 +1,27 @@
+[
+{"id": "discard", "spec": "15.1, 20.6", "about": "A file the person does not keep leaves its node and stays in blobs/, and no purge of unused files takes it", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "attach", "id": "${a}", "name": "a.txt", "text": "test"},
+  {"op": "discard", "id": "${a}", "name": "a.txt", "by": "claude", "error": "person-only"},
+  {"op": "node", "id": "${a}", "want": {"attachments": [{"name": "a.txt"}]}},
+  {"op": "discard", "id": "${a}", "name": "a.txt"},
+  {"op": "node", "id": "${a}", "want": {"attachments": []}},
+  {"sql": "SELECT json_extract(d.value, '$.name'), json_extract(d.value, '$.hash'), json_extract(d.value, '$.size'), json_type(d.value, '$.at'), json_type(d.value, '$.smaller'), json_type(d.value, '$.copy') FROM settings s, json_each(s.value) d WHERE s.key = 'media.discarded.${a}'", "rows": [["a.txt", "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", 4, "integer", null, null]]},
+  {"sql": "SELECT action, subject, json_extract(detail, '$.discarded') FROM changes WHERE id > 1 ORDER BY id", "rows": [["attachment.add", "${a}", null], ["attachment.remove", "${a}", 1]]},
+  {"op": "purge-blobs"},
+  {"file": "blobs/9f/86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "exists": true},
+  {"sql": "SELECT count(*) FROM blobs", "rows": [[1]]}
+]},
+{"id": "discard-for-copy", "spec": "20.6", "about": "A smaller copy takes the place of the original, and the list says which", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "attach", "id": "${a}", "name": "a.txt", "text": "test"},
+  {"op": "discard", "id": "${a}", "name": "a.txt", "copy": {"name": "small.txt", "text": "used"}},
+  {"op": "node", "id": "${a}", "want": {"attachments": [{"name": "small.txt", "hash": "f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc", "size": 4}]}},
+  {"sql": "SELECT json_extract(d.value, '$.name'), json_extract(d.value, '$.smaller'), json_extract(d.value, '$.copy') FROM settings s, json_each(s.value) d WHERE s.key = 'media.discarded.${a}'", "rows": [["a.txt", "small.txt", "f839161355091fcd9e33f571e0b11c60217a5009f9973e769c13d7858db162cc"]]},
+  {"sql": "SELECT action, json_extract(detail, '$.discarded') FROM changes WHERE id > 2 ORDER BY action", "rows": [["attachment.add", null], ["attachment.remove", 1]]},
+  {"op": "purge-blobs"},
+  {"op": "blob", "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "want": {"text": "test"}}
+]}
+]

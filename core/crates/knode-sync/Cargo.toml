@@ -12,7 +12,6 @@ readme = "README.md"
 documentation = "https://docs.rs/knode-sync"
 keywords = ["knode", "crdt", "collaboration", "markdown", "notes"]
 categories = ["data-structures", "text-processing"]
-# The tests need the conformance suite, outside this folder.
 exclude = ["tests"]
 
 [dependencies]
@@ -49,8 +48,3 @@ zeroize = "1.9.2"
 [dev-dependencies]
 rusqlite = { version = "=0.40.2", features = ["bundled"] }
 tempfile = "=3.27.0"
-
-# The conformance suite of the format, with its own runner (core/conformance/).
-[[test]]
-name = "conformance"
-harness = false

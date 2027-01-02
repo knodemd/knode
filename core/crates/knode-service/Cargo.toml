@@ -58,3 +58,10 @@ lopdf = { version = "=0.42.0", default-features = false }
 md5 = "=0.7.0"
 tempfile = "=3.27.0"
 zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# The conformance suite of the format, with its own runner (core/conformance/). It is here because
+# this crate has everything the format describes: where captured conversations go, what an agent may
+# do, and the crates that write, merge and export.
+[[test]]
+name = "conformance"
+harness = false

@@ -144,6 +144,7 @@ $(SRCROOT)/../core/crates/knode-service/src/client/recordings.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/sources.rs
 $(SRCROOT)/../core/crates/knode-service/src/client/sync.rs
 $(SRCROOT)/../core/crates/knode-service/src/coedit.rs
+$(SRCROOT)/../core/crates/knode-service/src/conformance.rs
 $(SRCROOT)/../core/crates/knode-service/src/devices.rs
 $(SRCROOT)/../core/crates/knode-service/src/devices/host.rs
 $(SRCROOT)/../core/crates/knode-service/src/error.rs

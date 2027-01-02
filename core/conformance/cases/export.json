@@ -1,0 +1,31 @@
+[
+{"id": "export-path", "spec": "5.9", "about": "A node is written to the file it came from while its title fits it, and keys of the importer stay out of its properties", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Plan", "body": "Dig the beds.", "properties": {"markdown.path": "Projects/Plan.md", "x.gardener.beds": "3"}},
+  {"op": "create-node", "title": "Renamed", "body": "Water them.", "properties": {"markdown.path": "Projects/Before.md"}},
+  {"op": "export"},
+  {"exported": "Projects/Plan.md", "has": ["Dig the beds.", "x.gardener.beds"], "lacks": ["markdown.path"]},
+  {"exported": "Projects/Before.md", "exists": false}
+]},
+{"id": "export-frontmatter", "spec": "5.9", "about": "A file whose frontmatter Knode did not write gets it back as it was", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Plan", "body": "Dig the beds.", "properties": {"markdown.path": "Plan.md", "markdown.style": "vault", "markdown.frontmatter": "cssclasses:   [wide]\nrating: 4 # of 5\n"}},
+  {"op": "export"},
+  {"exported": "Plan.md", "has": ["cssclasses:   [wide]\nrating: 4 # of 5\n", "Dig the beds."], "lacks": ["markdown."]}
+]},
+{"id": "export-attachments", "spec": "20.4", "about": "An attachment is a file next to that of its node, and a link by hash becomes its path", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Plan", "properties": {"markdown.path": "Projects/Plan.md"}, "as": "plan"},
+  {"op": "attach", "id": "${plan}", "name": "beds.txt", "text": "test"},
+  {"op": "update-node", "id": "${plan}", "body": "![[beds.txt]] and [the beds](knode:blob/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)"},
+  {"op": "export"},
+  {"exported": "Projects/beds.txt", "text": "test"},
+  {"exported": "Projects/Plan.md", "has": ["![[beds.txt]]", "[the beds](", "beds.txt)"], "lacks": ["knode:blob/"]}
+]},
+{"id": "export-references", "spec": "7.6", "about": "Of a reference to another space that is not there to follow, an export has only the text", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "Plan", "body": "After [[knode:01M5TZQ9000000000000000000/01M5TZQ9000000000000000002|the roadmap]], rest.", "properties": {"markdown.path": "Plan.md"}},
+  {"op": "export"},
+  {"exported": "Plan.md", "has": ["After the roadmap, rest."], "lacks": ["01M5TZQ9000000000000000000", "01M5TZQ9000000000000000002"]}
+]}
+]
