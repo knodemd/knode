@@ -23,5 +23,80 @@
   {"op": "edit-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "body": "Release v0.4 together soon."},
   {"sql": "SELECT count(*) > 1, min(value) > 0 FROM loro_docs, json_each(version) JOIN loro_peers ON peer = key", "rows": [[1, 1]]},
   {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.4 together soon."}}
+]},
+{"id": "loro-merge", "spec": "21.2, 21.4, 21.5", "about": "An edit from another device is merged into the body, as a change of who made it", "space": "example-editing", "steps": [
+  {"sql": "INSERT OR IGNORE INTO provenance (actor_kind, actor, session, source) VALUES ('person', 'Bea', '', '')", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '101', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000001.loro", "from": "loro/start.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"op": "node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"body": "Draft: Release v0.3 together.", "updated_by": {"kind": "person", "actor": "Bea"}}},
+  {"sql": "SELECT h.body, p.actor_kind, p.actor FROM history h JOIN provenance p ON p.id = h.changed_by ORDER BY h.seq DESC LIMIT 1", "rows": [["Draft: Release v0.3 together.", "person", "Bea"]]},
+  {"sql": "SELECT (SELECT count(*) FROM history), (SELECT count(*) FROM changes), (SELECT value FROM loro_docs, json_each(version) WHERE key = '101')", "rows": [[4, 4, 7]]},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"sql": "SELECT count(*) FROM history", "rows": [[4]]}
+]},
+{"id": "loro-merge-two", "spec": "21.2, 21.4, 21.5", "about": "Two edits made at once both stay, in any order and though one comes twice, and nobody is said to have made both", "space": "example-editing", "steps": [
+  {"sql": "INSERT OR IGNORE INTO provenance (actor_kind, actor, session, source) VALUES ('person', 'Bea', '', '')", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '101', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '102', id, 0 FROM provenance WHERE actor = 'codex'", "rows": []},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000001.loro", "from": "loro/end.loro"},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000002.loro", "from": "loro/start.loro"},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000003.loro", "from": "loro/end.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"op": "node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"body": "Draft: Release v0.3 together. Then rest."}},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Draft: Release v0.3 together. Then rest."}},
+  {"sql": "SELECT h.body, p.actor_kind, p.actor FROM history h JOIN provenance p ON p.id = h.changed_by ORDER BY h.seq DESC LIMIT 1", "rows": [["Draft: Release v0.3 together. Then rest.", "system", "knode"]]}
+]},
+{"id": "loro-merge-one-author", "spec": "21.5", "about": "Two peers of the same person are that person", "space": "example-editing", "steps": [
+  {"sql": "INSERT OR IGNORE INTO provenance (actor_kind, actor, session, source) VALUES ('person', 'Bea', '', '')", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '101', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '102', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000001.loro", "from": "loro/start.loro"},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000002.loro", "from": "loro/end.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"sql": "SELECT h.body, p.actor_kind, p.actor FROM history h JOIN provenance p ON p.id = h.changed_by ORDER BY h.seq DESC LIMIT 1", "rows": [["Draft: Release v0.3 together. Then rest.", "person", "Bea"]]}
+]},
+{"id": "loro-lost-update", "spec": "21.5", "about": "A document that lacks an update is made equal to the body, which stays as it is", "space": "example-editing", "steps": [
+  {"remove": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZR0YPH9QGY4PRP8WFJJ.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.3 together."}},
+  {"sql": "SELECT body, (SELECT count(*) FROM loro_docs), (SELECT count(*) FROM history) FROM nodes", "rows": [["Release v0.3 together.", 1, 3]]},
+  {"op": "edit-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "body": "Release v0.3 together soon."},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.3 together soon."}}
+]},
+{"id": "loro-compact", "spec": "21.2, 21.6", "about": "Compacting writes the whole document as its snapshot, removes the updates it read, and changes nothing of the node", "space": "example-editing", "steps": [
+  {"op": "open"},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZR0YPH9QGY4PRP8WFJJ.loro", "exists": true},
+  {"op": "compact", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/snapshot.loro", "exists": true},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZR0YPH9QGY4PRP8WFJJ.loro", "exists": false},
+  {"op": "open"},
+  {"op": "document", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"text": "Release v0.3 together."}},
+  {"sql": "SELECT body, (SELECT count(*) FROM loro_docs), (SELECT count(*) FROM history), (SELECT count(*) FROM changes) FROM nodes", "rows": [["Release v0.3 together.", 1, 3, 3]]}
+]},
+{"id": "loro-compact-merge", "spec": "21.6", "about": "An edit made before the compaction, that comes after it, still merges: the snapshot keeps the history of the document", "space": "example-editing", "steps": [
+  {"sql": "INSERT OR IGNORE INTO provenance (actor_kind, actor, session, source) VALUES ('person', 'Bea', '', '')", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '101', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"sql": "INSERT INTO loro_peers (peer, provenance, created_at) SELECT '102', id, 0 FROM provenance WHERE actor = 'Bea'", "rows": []},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000001.loro", "from": "loro/end.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"op": "compact", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000001.loro", "exists": false},
+  {"put": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/updates/01M6CTXZS00000000000000002.loro", "from": "loro/start.loro"},
+  {"op": "open"},
+  {"op": "sync-body", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"op": "node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM", "want": {"body": "Draft: Release v0.3 together. Then rest."}}
+]},
+{"id": "loro-delete-purge", "spec": "17.7, 21.6", "about": "The document of a deleted node stays; that of a purged one goes", "space": "example-editing", "steps": [
+  {"op": "open"},
+  {"op": "delete-node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM/snapshot.loro", "exists": true},
+  {"op": "purge-node", "id": "01M6CTXZQAJ8KVDMDG30Z3FRGM"},
+  {"file": "sync/nodes/01M6CTXZQAJ8KVDMDG30Z3FRGM", "exists": false}
 ]}
 ]

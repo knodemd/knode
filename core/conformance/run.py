@@ -83,14 +83,21 @@ class Case:
         self.case = case
         self.names = {}
         self.source = None
-        self.package = folder / "New.knode"
+        self.folder = folder
+        self.packages = {"first": folder / "New.knode"}
         if "space" in case:
-            self.source = (HERE / "spaces" / f"{case['space']}.knode").resolve()
-            self.package = folder / self.source.name
-            shutil.copytree(self.source, self.package)
+            self.source = self.fixture("first", case["space"])
         self.adapter = subprocess.Popen(
             command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8"
         )
+
+    def fixture(self, name, space):
+        """Copies a space of the suite, as the one a case calls `name`."""
+        source = (HERE / "spaces" / f"{space}.knode").resolve()
+        # Apart from the others: a case may open the same space twice.
+        self.packages[name] = self.folder / name / source.name
+        shutil.copytree(source, self.packages[name])
+        return source
 
     def run(self):
         try:
@@ -108,6 +115,9 @@ class Case:
             self.adapter.stdout.close()
 
     def step(self, step):
+        self.package = self.packages.setdefault(
+            step.get("in", "first"), self.folder / f"{step.get('in')}.knode"
+        )
         if "op" in step:
             self.operation(step)
         elif "sql" in step:
@@ -127,6 +137,14 @@ class Case:
         elif "file" in step:
             if (self.package / step["file"]).exists() != step["exists"]:
                 raise Failed(f"{step['file']} {'is missing' if step['exists'] else 'exists'}")
+        elif "put" in step:
+            file = self.package / step["put"]
+            file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(HERE / step["from"], file)
+        elif "remove" in step:
+            (self.package / step["remove"]).unlink()
+        elif "exported" in step:
+            self.exported(step)
         elif "unchanged" in step:
             for name in ("manifest.json", "knode.db"):
                 if (self.package / name).read_bytes() != (self.source / name).read_bytes():
@@ -140,9 +158,14 @@ class Case:
             raise Failed(found)
 
     def operation(self, step):
-        request = {k: v for k, v in step.items() if k not in ("want", "error", "as")}
+        request = {k: v for k, v in step.items() if k not in ("want", "error", "as", "space")}
         if step["op"] in ("open", "create"):
+            if "space" in step:
+                self.fixture(step["in"], step["space"])
+                self.package = self.packages[step["in"]]
             request["path"] = str(self.package)
+        if step["op"] == "export":
+            request["path"] = str(self.folder / "exported")
         request["by"] = request.get("by", "ada")
         for key in ("by", "created_by", "updated_by"):
             if key in request:
@@ -167,6 +190,23 @@ class Case:
         self.expect(step.get("want", {}), answer)
         if "as" in step:
             self.names[step["as"]] = answer["id"]
+
+    def exported(self, step):
+        """A file of the folder `export` wrote: its whole text, or what it has and has not."""
+        file = self.folder / "exported" / step["exported"]
+        if file.is_file() != step.get("exists", True):
+            raise Failed(f"{step['exported']} {'exists' if file.is_file() else 'is missing'}")
+        if not file.is_file():
+            return
+        text = file.read_text(encoding="utf-8")
+        if "text" in step and text != step["text"]:
+            raise Failed(f"{step['exported']} is {text[:400]!r}")
+        for part in step.get("has", []):
+            if part not in text:
+                raise Failed(f"{step['exported']} lacks {part!r}: {text[:400]!r}")
+        for part in step.get("lacks", []):
+            if part in text:
+                raise Failed(f"{step['exported']} has {part!r}: {text[:400]!r}")
 
     def database(self):
         """The database as another program sees it."""

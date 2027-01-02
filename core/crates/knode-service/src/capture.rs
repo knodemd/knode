@@ -372,6 +372,24 @@ impl Routes {
     }
 }
 
+/// The ids of the spaces, of `spaces`, a conversation held in `project` and read from `file` goes
+/// to. `default` is the id of the default space.
+pub(crate) fn destinations<'a>(
+    spaces: impl IntoIterator<Item = &'a Space>,
+    default: Option<String>,
+    project: &Path,
+    file: &Path,
+) -> knode_format::Result<Vec<String>> {
+    let mut routes = Routes {
+        default,
+        ..Routes::default()
+    };
+    for space in spaces {
+        routes.add(space, &space.manifest().id)?;
+    }
+    Ok(routes.route_at(None, Some(project), file))
+}
+
 /// The spaces capture writes to, for [`Capture::sync_all_to`]: the routes the service keeps,
 /// and the spaces as it has them open.
 struct Router {

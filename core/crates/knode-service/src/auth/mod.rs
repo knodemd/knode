@@ -368,6 +368,20 @@ fn level_of(
     })
 }
 
+/// What an agent with this id and key may do in `space`, by what the space itself says (16.6).
+pub(crate) fn level_by_key(
+    space: &Space,
+    id: &str,
+    fingerprint: &str,
+) -> knode_format::Result<GrantLevel> {
+    let agent = AgentSession {
+        id: id.into(),
+        name: String::new(),
+        fingerprint: fingerprint.into(),
+    };
+    level_of(space, &agent, &[])
+}
+
 /// Whether the agent may see the space the service opened at `path`.
 pub(crate) fn can_read(state: &State, agent: &AgentSession, path: &Path) -> bool {
     still_valid(state, agent).is_ok() && level_in(state, agent, path).0 >= GrantLevel::Read

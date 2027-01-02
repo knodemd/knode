@@ -44,6 +44,8 @@ mod auth;
 mod capture;
 mod client;
 mod coedit;
+#[doc(hidden)]
+pub mod conformance;
 pub mod devices;
 mod error;
 pub mod import;

@@ -26,7 +26,7 @@ fi
 rm -rf "$copy"
 mkdir -p "$copy"
 # What runs it, without what makes it.
-git -C "$format" archive HEAD:conformance run.py schema.json cases spaces | tar x -C "$copy"
+git -C "$format" archive HEAD:conformance run.py schema.json cases spaces 'loro/*.loro' | tar x -C "$copy"
 echo "https://github.com/knodemd/format/tree/$(git -C "$format" rev-parse HEAD)/conformance" > "$copy/SOURCE"
 cd "$copy"
 find . -type f ! -name SHA256SUMS | LC_ALL=C sort | xargs shasum -a 256 > SHA256SUMS

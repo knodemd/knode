@@ -1,0 +1,50 @@
+[
+{"id": "agent-level", "spec": "16.3, 16.4, 16.5, 16.6", "about": "An agent has the level of its grant only with a key of its own that is not revoked", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "add-agent", "name": "codex", "kind": "codex", "as": "codex"},
+  {"op": "add-agent", "name": "claude-code", "kind": "claude-code", "as": "claude"},
+  {"op": "add-key", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+  {"op": "add-key", "agent": "${claude}", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab"},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "want": {"level": "none"}},
+  {"op": "set-grant", "agent": "${codex}", "level": "read"},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "want": {"level": "read"}},
+  {"op": "set-grant", "agent": "${codex}", "level": "write"},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "want": {"level": "write"}},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab", "want": {"level": "none"}},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef", "want": {"level": "none"}},
+  {"op": "level", "agent": "${claude}", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab", "want": {"level": "none"}},
+  {"op": "level", "agent": "01M5TZQ9000000000000000098", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "want": {"level": "none"}},
+  {"op": "add-key", "agent": "${codex}", "fingerprint": "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef"},
+  {"op": "revoke-key", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "want": {"level": "none"}},
+  {"op": "level", "agent": "${codex}", "fingerprint": "sha256:efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef", "want": {"level": "write"}}
+]},
+{"id": "access-changes", "spec": "16.8, 17.1", "about": "Every change to agents, keys and grants says what it was done to, and by whom", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "add-agent", "name": "codex", "kind": "codex", "as": "codex"},
+  {"op": "add-key", "agent": "${codex}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+  {"op": "set-grant", "agent": "${codex}", "level": "read"},
+  {"op": "set-grant", "agent": "${codex}", "level": "write"},
+  {"op": "revoke-key", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"},
+  {"sql": "SELECT c.action, c.subject, json_extract(c.detail, '$.previous'), json_extract(c.detail, '$.level'), p.actor FROM changes c JOIN provenance p ON p.id = c.changed_by ORDER BY c.id", "rows": [["agent.add", "${codex}", null, null, "Ada"], ["agent.key.add", "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", null, null, "Ada"], ["grant.set", "${codex}", "none", "read", "Ada"], ["grant.set", "${codex}", "read", "write", "Ada"], ["agent.key.revoke", "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", null, null, "Ada"]]}
+]},
+{"id": "people-only", "spec": "16.6, 17.7, 20.5", "about": "What an agent may never do, whatever its level", "steps": [
+  {"op": "create", "name": "Notes"},
+  {"op": "create-node", "title": "A", "as": "a"},
+  {"op": "add-agent", "name": "claude-code", "kind": "claude-code", "as": "claude"},
+  {"op": "add-key", "agent": "${claude}", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab"},
+  {"op": "set-grant", "agent": "${claude}", "level": "write"},
+  {"op": "set-folder", "kind": "project", "path": "~/acme", "capture": "on", "rules": {}, "as": "f"},
+  {"sql": "SELECT count(*) FROM changes", "as": "before"},
+  {"op": "set-setting", "key": "capture.enabled", "value": "off", "by": "claude", "error": "person-only"},
+  {"op": "set-folder", "id": "${f}", "kind": "project", "path": "~/acme", "capture": "off", "rules": {}, "by": "claude", "error": "person-only"},
+  {"op": "remove-folder", "id": "${f}", "by": "claude", "error": "person-only"},
+  {"op": "add-agent", "name": "codex", "kind": "codex", "by": "claude", "error": "person-only"},
+  {"op": "add-key", "agent": "${claude}", "fingerprint": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "by": "claude", "error": "person-only"},
+  {"op": "revoke-key", "fingerprint": "sha256:abababababababababababababababababababababababababababababababab", "by": "claude", "error": "person-only"},
+  {"op": "set-grant", "agent": "${claude}", "level": "read", "by": "claude", "error": "person-only"},
+  {"op": "purge-node", "id": "${a}", "by": "claude", "error": "person-only"},
+  {"op": "purge-blobs", "by": "claude", "error": "person-only"},
+  {"sql": "SELECT count(*) = ${before} FROM changes", "rows": [[1]]}
+]}
+]
